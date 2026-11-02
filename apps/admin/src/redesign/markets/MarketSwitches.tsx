@@ -3,6 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
 
+import type { MarketAvailabilityView } from "@/lib/api";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 
 import ProviderSwitch from "../sign-in-options/ProviderSwitch";
@@ -17,9 +18,12 @@ import {
   type MarketsOverview,
 } from "./marketsApi";
 import {
+  HOLD_REASON_MAX,
   closeConsequence,
   countsForCountry,
   feeRuleWords,
+  openCheck,
+  openConsequence,
   pauseConsequence,
   type MarketCounts,
   type MarketRow,
@@ -28,9 +32,10 @@ import {
 /**
  * The two switches of a country and the question each flip asks first.
  * Close new sign-ups (1D) and pause withdrawals (1E) ask for a reason and
- * show the counts; opening and resuming ask too, without a reason. Every flip
- * takes effect right away on the server (`PATCH /admin/market-availability`,
- * Super Admin only).
+ * show the counts; opening and resuming ask too, without a reason. Opening
+ * says when payouts start with it, and asks for a tick when the country has no
+ * fee rule. Every flip takes effect right away on the server
+ * (`PATCH /admin/market-availability`, Super Admin only).
  */
 
 type SwitchKind = "signups" | "withdrawals";
@@ -146,9 +151,10 @@ function dialogWords(ask: SwitchAsk, counts: MarketCounts): DialogWords {
     return ask.next
       ? {
           title: `Open new sign-ups in ${name}?`,
-          consequence: `New members who pick ${name} are placed there from now on.`,
+          consequence: openConsequence(ask.row),
           confirmLabel: `Open new sign-ups in ${name}`,
           tone: "primary",
+          check: openCheck(ask.row),
         }
       : {
           title: `Close new sign-ups in ${name}?`,
@@ -175,11 +181,26 @@ function dialogWords(ask: SwitchAsk, counts: MarketCounts): DialogWords {
       };
 }
 
-function doneToast(ask: SwitchAsk): ToastMessage {
+/** What opening left running, in the words of the view the server answered. */
+function payoutsAfterOpening(
+  view: MarketAvailabilityView,
+  code: string,
+): string | undefined {
+  const state = view.availability[code];
+  if (!state) return undefined;
+  return state.withdrawalsEnabled
+    ? "Withdrawals are running there too."
+    : "Withdrawals there stay paused.";
+}
+
+function doneToast(ask: SwitchAsk, view: MarketAvailabilityView): ToastMessage {
   const name = ask.row.name;
   if (ask.kind === "signups") {
     return ask.next
-      ? { title: `New sign-ups open in ${name}` }
+      ? {
+          title: `New sign-ups open in ${name}`,
+          text: payoutsAfterOpening(view, ask.row.code),
+        }
       : {
           title: `New sign-ups closed in ${name}`,
           text: "Members already there keep their accounts.",
@@ -190,12 +211,23 @@ function doneToast(ask: SwitchAsk): ToastMessage {
     : { title: `Withdrawals paused in ${name}` };
 }
 
+/** The server's words as a sentence, so another can follow. */
+function asSentence(text: string): string {
+  return /[.!?]$/.test(text) ? text : `${text}.`;
+}
+
 /**
  * One flow per page: `ask` opens the question, `ui` draws it and the toast.
  * A refusal stays in the dialog in the server's words, and the list is read
- * again so each switch shows what is stored.
+ * again so each switch shows what is stored. If that read fails too
+ * (`stateKnown` false, the page shows 1F), the question closes, so nothing
+ * can be sent again while the state is unknown, and the refusal moves to the
+ * toast.
  */
-export function useMarketSwitchFlow(canEdit: boolean): {
+export function useMarketSwitchFlow(
+  canEdit: boolean,
+  stateKnown: boolean,
+): {
   ask: (ask: SwitchAsk) => void;
   ui: ReactNode;
 } {
@@ -227,7 +259,7 @@ export function useMarketSwitchFlow(canEdit: boolean): {
       );
       setPending(null);
       setError(null);
-      setToast(doneToast(ask));
+      setToast(doneToast(ask, view));
     },
     onError: (failure) => {
       setError(getApiErrorMessage(failure, "The change was not saved."));
@@ -235,8 +267,31 @@ export function useMarketSwitchFlow(canEdit: boolean): {
     },
   });
 
+  // 1F under an open question: close it during this render, before the
+  // dialog can draw again, and keep the refusal in view.
+  if (pending && !stateKnown && !save.isPending) {
+    const refusal = error ? `${asSentence(error)} ` : "";
+    setPending(null);
+    setError(null);
+    setToast({
+      title: "The change was not saved",
+      text: `${refusal}The switches could not be read again, so their state is unknown.`,
+    });
+  }
+
+  function confirm(current: SwitchAsk, reason: string) {
+    // The server refuses a longer reason; say so before sending it.
+    if (!current.next && reason.length > HOLD_REASON_MAX) {
+      setError(
+        `Keep the reason to ${HOLD_REASON_MAX} characters or fewer. It has ${reason.length}.`,
+      );
+      return;
+    }
+    save.mutate({ ask: current, reason });
+  }
+
   function ask(next: SwitchAsk) {
-    if (!canEdit || !next.row.state) return;
+    if (!canEdit || !stateKnown || !next.row.state) return;
     // The home country is never closed: every account that cannot be placed falls back to it.
     if (next.kind === "signups" && next.row.isHome) return;
     setError(null);
@@ -266,7 +321,7 @@ export function useMarketSwitchFlow(canEdit: boolean): {
           check={words.check}
           busy={save.isPending}
           error={error}
-          onConfirm={(reason) => save.mutate({ ask: pending, reason })}
+          onConfirm={(reason) => confirm(pending, reason)}
           onCancel={() => {
             setPending(null);
             setError(null);

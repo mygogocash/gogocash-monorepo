@@ -11,7 +11,10 @@ import {
   countsForCountry,
   feeRuleWords,
   filterMarketRows,
+  keepRowOrder,
   legalWords,
+  openCheck,
+  openConsequence,
   parseCountryTab,
   pauseConsequence,
   type MarketRow,
@@ -262,6 +265,75 @@ describe("confirm consequences", () => {
     expect(closeConsequence("Vietnam", { kind: "none" })).toMatch(
       /Counts: not available for this country\.$/,
     );
+  });
+});
+
+describe("opening new sign-ups", () => {
+  const rows = buildMarketRows(COUNTRIES, VIEW, CHROME);
+
+  it("says withdrawals stay paused where they are paused, and asks for no tick", () => {
+    const row = rowFor(rows, "VN");
+    const closed = {
+      ...row,
+      state: { launched: false, withdrawalsEnabled: false },
+    };
+    expect(openConsequence(closed)).toBe(
+      "New members who pick Vietnam are placed there from now on. Withdrawals there stay paused.",
+    );
+    expect(openCheck(row)).toBeUndefined();
+  });
+
+  it("says payouts start too where withdrawals run on a fee rule", () => {
+    expect(openConsequence(rowFor(rows, "AF"))).toBe(
+      "New members who pick Afghanistan are placed there from now on. Withdrawals are running there, so members in Afghanistan can also withdraw from now on.",
+    );
+    expect(openCheck(rowFor(rows, "AF"))).toBeUndefined();
+  });
+
+  it("warns, and asks for a tick, where withdrawals run with no fee rule", () => {
+    expect(openConsequence(rowFor(rows, "LA"))).toBe(
+      "New members who pick Laos are placed there from now on. Withdrawals are running there, so members in Laos can also withdraw from now on. Laos has no withdrawal fee rule yet: pause its withdrawals first, or add one in Fee structure.",
+    );
+    expect(openCheck(rowFor(rows, "LA"))).toBe(
+      "I checked that members in Laos may withdraw before it has a fee rule.",
+    );
+  });
+});
+
+describe("keepRowOrder", () => {
+  const rows = buildMarketRows(COUNTRIES, VIEW, CHROME);
+
+  it("keeps the order the list opened with while the same countries are in it", () => {
+    const flipped = buildMarketRows(
+      COUNTRIES,
+      {
+        ...VIEW,
+        availability: {
+          ...VIEW.availability,
+          VN: { launched: false, withdrawalsEnabled: false },
+        },
+      },
+      CHROME,
+    );
+    // Ranked afresh, Vietnam drops below Laos.
+    expect(flipped.map((row) => row.code)).toEqual([
+      "TH",
+      "LA",
+      "VN",
+      "AF",
+      "KH",
+    ]);
+    expect(
+      keepRowOrder(
+        flipped,
+        rows.map((row) => row.code),
+      ).map((row) => row.code),
+    ).toEqual(["TH", "VN", "LA", "AF", "KH"]);
+  });
+
+  it("ranks afresh when a country is added or none was kept yet", () => {
+    expect(keepRowOrder(rows, [])).toEqual(rows);
+    expect(keepRowOrder(rows, ["TH", "VN", "LA", "AF"])).toEqual(rows);
   });
 });
 

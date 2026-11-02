@@ -171,7 +171,7 @@ function CountryView({ market }: { market: string }) {
     queryKey: MARKETS_OVERVIEW_KEY,
     queryFn: loadMarketsOverview,
   });
-  const flow = useMarketSwitchFlow(canEdit);
+  const flow = useMarketSwitchFlow(canEdit, !overview.isError);
 
   const row = overview.data
     ? buildMarketRows(

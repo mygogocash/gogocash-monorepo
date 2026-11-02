@@ -248,16 +248,18 @@ describe("MarketCountryPage (1B)", () => {
   });
 
   it.each([
-    ["app-menu", "App menu", "App menu editor for VN"],
-    ["home-layout", "Home layout", "Home layout editor for VN"],
-    ["sign-in", "Sign-in options", "Sign-in editor for VN"],
-    ["brands", "Brands and shops", "Brands editor for VN"],
+    ["app-menu", "App menu", ["App menu editor for VN"]],
+    ["home-layout", "Home layout", ["Home layout editor for VN"]],
+    ["sign-in", "Sign-in options", ["Sign-in editor for VN"]],
+    ["brands", "Brands and shops", ["Artwork for VN", "Brands editor for VN"]],
   ])(
-    "1B ?tab=%s > %s keeps today's editor for the country",
-    async (tab, label, text) => {
+    "1B ?tab=%s > %s keeps today's editors for the country",
+    async (tab, label, texts) => {
       nav.search = `tab=${tab}`;
       renderPage();
-      expect(await screen.findByText(text)).toBeTruthy();
+      for (const text of texts) {
+        expect(await screen.findByText(text)).toBeTruthy();
+      }
       const current = within(
         screen.getByRole("navigation", { name: /views$/ }),
       ).getByRole("link", { name: label });

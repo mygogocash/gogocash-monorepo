@@ -30,6 +30,7 @@ import { MARKETS_OVERVIEW_KEY, loadMarketsOverview } from "./marketsApi";
 import {
   buildMarketRows,
   filterMarketRows,
+  keepRowOrder,
   legalWords,
   type MarketRow,
 } from "./marketsModel";
@@ -56,6 +57,16 @@ function countryLine(row: MarketRow): string {
   ]
     .filter(Boolean)
     .join(" · ");
+}
+
+function sameOrder(
+  rows: readonly MarketRow[],
+  order: readonly string[],
+): boolean {
+  return (
+    rows.length === order.length &&
+    rows.every((row, index) => row.code === order[index])
+  );
 }
 
 function columns(
@@ -145,9 +156,9 @@ export default function MarketsPage() {
     queryKey: MARKETS_OVERVIEW_KEY,
     queryFn: loadMarketsOverview,
   });
-  const flow = useMarketSwitchFlow(canEdit);
+  const flow = useMarketSwitchFlow(canEdit, !overview.isError);
 
-  const rows = useMemo(
+  const ranked = useMemo(
     () =>
       overview.data
         ? buildMarketRows(
@@ -158,6 +169,11 @@ export default function MarketsPage() {
         : [],
     [overview.data],
   );
+  // A flip keeps the row where it is (and its switch keeps focus) until a
+  // country is added; the order is recorded the first time it is drawn.
+  const [order, setOrder] = useState<readonly string[]>([]);
+  const rows = useMemo(() => keepRowOrder(ranked, order), [ranked, order]);
+  if (!sameOrder(rows, order)) setOrder(rows.map((row) => row.code));
   const shown = useMemo(() => filterMarketRows(rows, search), [rows, search]);
   const openCount = rows.filter((row) => row.state?.launched).length;
   const tableColumns = columns(canEdit, flow.ask);
@@ -217,7 +233,17 @@ export default function MarketsPage() {
         <p className="text-ggc-body text-ggc-ink-muted m-0 tabular-nums">
           {`${rows.length} countries · ${openCount} open to new sign-ups`}
         </p>
-        {shown.length === 0 ? (
+        {rows.length === 0 ? (
+          <StateBlock
+            variant="empty"
+            title="No countries in the list yet"
+            text={
+              canEdit
+                ? "Use Add a country to start."
+                : "A Super Admin adds countries here."
+            }
+          />
+        ) : shown.length === 0 ? (
           <StateBlock
             variant="empty"
             title={`No country matches "${search.trim()}"`}

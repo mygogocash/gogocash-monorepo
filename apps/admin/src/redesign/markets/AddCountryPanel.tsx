@@ -2,8 +2,9 @@
 
 import { COUNTRY_FEE_LANES, type CountryFeeLane } from "@gogocash/contracts";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useState, type ChangeEvent } from "react";
+import { useId, useState, type ChangeEvent } from "react";
 
+import type { MarketAvailabilityView } from "@/lib/api";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 
 import Button from "../ui/Button";
@@ -21,12 +22,30 @@ import {
  * fee rule, open now) in the 440px side panel. Super Admin only, as the
  * server's `POST /admin/countries`. "Open now" is a second write after the
  * country exists; if only that one fails, the country stays added and closed.
+ *
+ * A new country's withdrawals read Running, so opening it starts payouts too.
+ * On the US dollar lane that uses the US dollar rule. A Thai baht lane country
+ * has no fee rule until one is added in Fee structure, so it cannot open here.
  */
 
 const FEE_LANE_WORDS: Record<CountryFeeLane, string> = {
-  USD: "Uses the US dollar rule",
-  THB: "Uses the Thai baht rule",
+  USD: "US dollar lane: uses the US dollar rule",
+  THB: "Thai baht lane: needs its own rule in Fee structure",
 };
+
+const OPEN_NOW_HELP: Record<CountryFeeLane, string> = {
+  USD: "Withdrawals run there too once it opens, unless you pause them.",
+  THB: "A Thai baht lane country has no fee rule until you add one in Fee structure. Open it from the list after that.",
+};
+
+/** What opening left running, in the words of the view the server answered. */
+function openedWords(view: MarketAvailabilityView, code: string): string {
+  const state = view.availability[code];
+  if (!state) return "New sign-ups are open there.";
+  return state.withdrawalsEnabled
+    ? "New sign-ups are open there, and withdrawals are running."
+    : "New sign-ups are open there. Withdrawals are paused.";
+}
 
 const CHECKBOX =
   "accent-ggc-accent mt-px size-4.5 shrink-0 cursor-pointer disabled:cursor-not-allowed";
@@ -42,12 +61,16 @@ type Props = {
 
 export default function AddCountryPanel({ existing, onClose, onAdded }: Props) {
   const queryClient = useQueryClient();
+  const openHelpId = useId();
   const [code, setCode] = useState("");
   const [name, setName] = useState("");
   const [timezone, setTimezone] = useState("Asia/Bangkok");
   const [feeLane, setFeeLane] = useState<CountryFeeLane>("USD");
   const [openNow, setOpenNow] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const canOpenNow = feeLane === "USD";
+  // The lane decides, so a tick left over from the other lane never opens it.
+  const opening = openNow && canOpenNow;
 
   const repeated = CODE.test(code) && existing.includes(code);
   const ready =
@@ -64,27 +87,20 @@ export default function AddCountryPanel({ existing, onClose, onAdded }: Props) {
         timezone: timezone.trim(),
         feeLane,
       });
-      if (!openNow) return { openError: null };
+      if (!opening)
+        return { text: "New sign-ups stay closed until you open them." };
       try {
-        await setMarketSwitch({ market: code, launched: true });
-        return { openError: null };
+        const view = await setMarketSwitch({ market: code, launched: true });
+        return { text: openedWords(view, code) };
       } catch (failure) {
         return {
-          openError: getApiErrorMessage(failure, "the server did not answer."),
+          text: `It was not opened: ${getApiErrorMessage(failure, "the server did not answer.")}`,
         };
       }
     },
-    onSuccess: ({ openError }) => {
+    onSuccess: ({ text }) => {
       void queryClient.invalidateQueries({ queryKey: MARKETS_OVERVIEW_KEY });
-      const added = name.trim();
-      onAdded({
-        title: `Added ${added}`,
-        text: !openNow
-          ? "New sign-ups stay closed until you open them."
-          : openError
-            ? `It was not opened: ${openError}`
-            : "New sign-ups are open there.",
-      });
+      onAdded({ title: `Added ${name.trim()}`, text });
     },
     onError: (failure) => {
       setError(getApiErrorMessage(failure, "The country was not added."));
@@ -166,22 +182,33 @@ export default function AddCountryPanel({ existing, onClose, onAdded }: Props) {
           value: lane,
           label: FEE_LANE_WORDS[lane],
         }))}
-        onChange={(event: ChangeEvent<HTMLSelectElement>) =>
-          setFeeLane(event.target.value as CountryFeeLane)
-        }
+        onChange={(event: ChangeEvent<HTMLSelectElement>) => {
+          const lane = event.target.value as CountryFeeLane;
+          setFeeLane(lane);
+          if (lane !== "USD") setOpenNow(false);
+        }}
       />
-      <label className="flex cursor-pointer items-start gap-2.5">
-        <input
-          type="checkbox"
-          checked={openNow}
-          disabled={busy}
-          onChange={(event) => setOpenNow(event.target.checked)}
-          className={CHECKBOX}
-        />
-        <span className="text-ggc-body text-ggc-ink">
-          Open to new sign-ups now
-        </span>
-      </label>
+      <div className="flex flex-col gap-1">
+        <label className="flex cursor-pointer items-start gap-2.5">
+          <input
+            type="checkbox"
+            checked={opening}
+            disabled={busy || !canOpenNow}
+            aria-describedby={openHelpId}
+            onChange={(event) => setOpenNow(event.target.checked)}
+            className={CHECKBOX}
+          />
+          <span className="text-ggc-body text-ggc-ink">
+            Open to new sign-ups now
+          </span>
+        </label>
+        <p
+          id={openHelpId}
+          className="text-ggc-caption text-ggc-ink-muted m-0 pl-7"
+        >
+          {OPEN_NOW_HELP[feeLane]}
+        </p>
+      </div>
       {error ? (
         <p role="alert" className="text-ggc-body text-ggc-danger m-0">
           {error}

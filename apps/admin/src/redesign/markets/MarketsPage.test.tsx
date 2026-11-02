@@ -274,7 +274,9 @@ describe("MarketsPage boards", () => {
   it("1C Add a country > the live fields in the side panel; open now is a second write", async () => {
     const user = userEvent.setup();
     api.addCountry.mockResolvedValue({ countries: [] });
-    api.setMarketSwitch.mockResolvedValue(overview().view);
+    const opened = overview().view;
+    opened.availability.SG = { launched: true, withdrawalsEnabled: true };
+    api.setMarketSwitch.mockResolvedValue(opened);
     renderPage();
 
     const opener = await screen.findByRole("button", { name: "Add a country" });
@@ -311,13 +313,127 @@ describe("MarketsPage boards", () => {
         feeLane: "USD",
       }),
     );
-    expect(api.setMarketSwitch).toHaveBeenCalledWith({
+    expect(api.setMarketSwitch.mock.calls[0][0]).toStrictEqual({
       market: "SG",
       launched: true,
     });
     expect(await screen.findByText("Added Singapore")).toBeTruthy();
-    expect(screen.getByText("New sign-ups are open there.")).toBeTruthy();
+    // Opening also starts payouts, so the toast says what the server stored.
+    expect(
+      screen.getByText(
+        "New sign-ups are open there, and withdrawals are running.",
+      ),
+    ).toBeTruthy();
     expect(screen.queryByRole("dialog", { name: "Add a country" })).toBeNull();
+  });
+
+  /** Fills the Add a country panel with Singapore and returns the panel. */
+  async function fillSingapore(user: ReturnType<typeof userEvent.setup>) {
+    await user.click(
+      await screen.findByRole("button", { name: "Add a country" }),
+    );
+    const panel = screen.getByRole("dialog", { name: "Add a country" });
+    await user.type(within(panel).getByLabelText("Country code"), "SG");
+    await user.type(within(panel).getByLabelText("Name"), "Singapore");
+    return panel;
+  }
+
+  it("1C Add a country > without the Open now tick the country is added and never opened", async () => {
+    const user = userEvent.setup();
+    api.addCountry.mockResolvedValue({ countries: [] });
+    renderPage();
+
+    const panel = await fillSingapore(user);
+    expect(
+      (
+        within(panel).getByLabelText(
+          "Open to new sign-ups now",
+        ) as HTMLInputElement
+      ).checked,
+    ).toBe(false);
+    await user.click(
+      within(panel).getByRole("button", { name: "Add country" }),
+    );
+
+    expect(await screen.findByText("Added Singapore")).toBeTruthy();
+    expect(
+      screen.getByText("New sign-ups stay closed until you open them."),
+    ).toBeTruthy();
+    expect(api.addCountry).toHaveBeenCalledTimes(1);
+    expect(api.setMarketSwitch).not.toHaveBeenCalled();
+  });
+
+  it("1C Add a country > a failed open keeps the country and says so in the server's words", async () => {
+    const user = userEvent.setup();
+    api.addCountry.mockResolvedValue({ countries: [] });
+    api.setMarketSwitch.mockRejectedValue({
+      status: 409,
+      data: { message: "SG has no withdrawal fee rule" },
+    });
+    renderPage();
+
+    const panel = await fillSingapore(user);
+    await user.click(within(panel).getByLabelText("Open to new sign-ups now"));
+    await user.click(
+      within(panel).getByRole("button", { name: "Add country" }),
+    );
+
+    expect(await screen.findByText("Added Singapore")).toBeTruthy();
+    expect(
+      screen.getByText("It was not opened: SG has no withdrawal fee rule"),
+    ).toBeTruthy();
+    expect(screen.queryByText(/New sign-ups are open there/)).toBeNull();
+  });
+
+  it("1C Add a country > the fee rule names the lanes; the Thai baht lane cannot open now", async () => {
+    const user = userEvent.setup();
+    api.addCountry.mockResolvedValue({ countries: [] });
+    api.setMarketSwitch.mockResolvedValue(overview().view);
+    renderPage();
+
+    const panel = await fillSingapore(user);
+    const fee = within(panel).getByLabelText("Fee rule") as HTMLSelectElement;
+    expect(Array.from(fee.options).map((option) => option.text)).toEqual([
+      "US dollar lane: uses the US dollar rule",
+      "Thai baht lane: needs its own rule in Fee structure",
+    ]);
+    // On the US dollar lane, opening starts payouts too, and the panel says so.
+    expect(
+      within(panel).getByText(
+        "Withdrawals run there too once it opens, unless you pause them.",
+      ),
+    ).toBeTruthy();
+
+    const openNow = within(panel).getByLabelText(
+      "Open to new sign-ups now",
+    ) as HTMLInputElement;
+    await user.click(openNow);
+    await user.selectOptions(fee, "THB");
+    expect(openNow.checked).toBe(false);
+    expect(openNow.disabled).toBe(true);
+    expect(
+      within(panel).getByText(
+        "A Thai baht lane country has no fee rule until you add one in Fee structure. Open it from the list after that.",
+      ),
+    ).toBeTruthy();
+    // Back on the US dollar lane, the old tick is gone: opening is asked again.
+    await user.selectOptions(fee, "USD");
+    expect(openNow.checked).toBe(false);
+    expect(openNow.disabled).toBe(false);
+    await user.selectOptions(fee, "THB");
+
+    await user.click(
+      within(panel).getByRole("button", { name: "Add country" }),
+    );
+    await waitFor(() =>
+      expect(api.addCountry).toHaveBeenCalledWith(
+        expect.objectContaining({ iso2: "SG", feeLane: "THB" }),
+      ),
+    );
+    expect(
+      await screen.findByText("New sign-ups stay closed until you open them."),
+    ).toBeTruthy();
+    expect(api.setMarketSwitch).not.toHaveBeenCalled();
   });
 
   it("1C Add a country > a refusal shows the server's words; Escape closes and focus returns", async () => {
@@ -540,6 +656,260 @@ describe("MarketsPage boards", () => {
     expect(
       await screen.findByRole("switch", { name: "New sign-ups in Vietnam" }),
     ).toBeTruthy();
+  });
+});
+
+/** 32 countries: Zambia open on page 1, then 30 closed ones that sort before it. */
+function crowded(): MarketsOverview {
+  const base = overview();
+  const codes = [
+    ..."ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("").map((letter) => `Q${letter}`),
+    "XA",
+    "XB",
+    "XC",
+    "XD",
+  ];
+  const others: MarketsOverview["countries"] = codes.map((code) => ({
+    iso2: code,
+    name: `Test ${code}`,
+    timezone: "UTC",
+    locale_ids: ["en"],
+    payout_rails: ["crypto"],
+    fee_lane: "USD",
+  }));
+  return {
+    ...base,
+    countries: [
+      base.countries[0],
+      {
+        iso2: "ZM",
+        name: "Zambia",
+        timezone: "Africa/Lusaka",
+        locale_ids: ["en"],
+        payout_rails: ["crypto"],
+        fee_lane: "USD",
+      },
+      ...others,
+    ],
+    view: {
+      availability: {
+        TH: { launched: true, withdrawalsEnabled: true },
+        ZM: { launched: true, withdrawalsEnabled: true },
+        ...Object.fromEntries(
+          codes.map((code) => [
+            code,
+            { launched: false, withdrawalsEnabled: false },
+          ]),
+        ),
+      },
+      recorded: [],
+      readiness: [],
+    },
+  };
+}
+
+describe("MarketsPage opening and the review round 1 cases", () => {
+  it("Open new sign-ups > asks first, writes nothing until confirmed, then sends launched true with no reason", async () => {
+    const user = userEvent.setup();
+    const opened = overview().view;
+    opened.availability.LA = { launched: true, withdrawalsEnabled: false };
+    api.setMarketSwitch.mockResolvedValue(opened);
+    renderPage();
+
+    await user.click(
+      await screen.findByRole("switch", { name: "New sign-ups in Laos" }),
+    );
+    const dialog = screen.getByRole("dialog", {
+      name: "Open new sign-ups in Laos?",
+    });
+    expect(api.setMarketSwitch).not.toHaveBeenCalled();
+    expect(dialog.textContent).toContain(
+      "New members who pick Laos are placed there from now on. Withdrawals there stay paused.",
+    );
+    expect(within(dialog).queryByLabelText(/Why/)).toBeNull();
+    expect(within(dialog).queryByRole("checkbox")).toBeNull();
+
+    await user.click(
+      within(dialog).getByRole("button", { name: "Open new sign-ups in Laos" }),
+    );
+    await waitFor(() => expect(api.setMarketSwitch).toHaveBeenCalledTimes(1));
+    expect(api.setMarketSwitch.mock.calls[0][0]).toStrictEqual({
+      market: "LA",
+      launched: true,
+    });
+    expect(await screen.findByText("New sign-ups open in Laos")).toBeTruthy();
+    expect(screen.getByText("Withdrawals there stay paused.")).toBeTruthy();
+    expect(api.loadMarketsSummary).not.toHaveBeenCalled();
+  });
+
+  it("Open new sign-ups > where withdrawals run, the question says payouts start too; with no fee rule it needs a tick", async () => {
+    const user = userEvent.setup();
+    const running = overview();
+    running.view.availability.LA = {
+      launched: false,
+      withdrawalsEnabled: true,
+    };
+    api.loadMarketsOverview.mockResolvedValue(running);
+    const opened = overview().view;
+    opened.availability.LA = { launched: true, withdrawalsEnabled: true };
+    api.setMarketSwitch.mockResolvedValue(opened);
+    renderPage();
+
+    const toggle = await screen.findByRole("switch", {
+      name: "New sign-ups in Laos",
+    });
+    // A closed country pays nothing out, even with withdrawals running.
+    expect(
+      within(rowOf("Laos")).getByText("No withdrawals while closed"),
+    ).toBeTruthy();
+
+    await user.click(toggle);
+    const dialog = screen.getByRole("dialog", {
+      name: "Open new sign-ups in Laos?",
+    });
+    expect(dialog.textContent).toContain(
+      "New members who pick Laos are placed there from now on. Withdrawals are running there, so members in Laos can also withdraw from now on. Laos has no withdrawal fee rule yet: pause its withdrawals first, or add one in Fee structure.",
+    );
+    const confirm = within(dialog).getByRole("button", {
+      name: "Open new sign-ups in Laos",
+    }) as HTMLButtonElement;
+    expect(confirm.disabled).toBe(true);
+    await user.click(
+      within(dialog).getByRole("checkbox", {
+        name: "I checked that members in Laos may withdraw before it has a fee rule.",
+      }),
+    );
+    await user.click(confirm);
+
+    await waitFor(() => expect(api.setMarketSwitch).toHaveBeenCalledTimes(1));
+    expect(api.setMarketSwitch.mock.calls[0][0]).toStrictEqual({
+      market: "LA",
+      launched: true,
+    });
+    expect(await screen.findByText("New sign-ups open in Laos")).toBeTruthy();
+    expect(screen.getByText("Withdrawals are running there too.")).toBeTruthy();
+  });
+
+  it("a flipped row keeps its place, so it stays on its page and its switch keeps focus", async () => {
+    const user = userEvent.setup();
+    const before = crowded();
+    api.loadMarketsOverview.mockResolvedValue(before);
+    const after = crowded().view;
+    after.availability.ZM = { launched: false, withdrawalsEnabled: true };
+    api.setMarketSwitch.mockResolvedValue(after);
+    renderPage();
+
+    await user.click(
+      await screen.findByRole("switch", { name: "New sign-ups in Zambia" }),
+    );
+    const dialog = screen.getByRole("dialog", {
+      name: "Close new sign-ups in Zambia?",
+    });
+    await user.type(
+      within(dialog).getByLabelText("Why are new sign-ups closing?"),
+      "Test",
+    );
+    await user.click(
+      within(dialog).getByRole("button", {
+        name: "Close new sign-ups in Zambia",
+      }),
+    );
+
+    expect(
+      await screen.findByText("New sign-ups closed in Zambia"),
+    ).toBeTruthy();
+    const toggle = screen.getByRole("switch", {
+      name: "New sign-ups in Zambia",
+    });
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
+    expect(document.activeElement).toBe(toggle);
+    const table = screen.getByRole("table", { name: "Countries" });
+    const names = within(table)
+      .getAllByRole("row")
+      .slice(1, 3)
+      .map((row) => within(row).getAllByRole("cell")[0].textContent);
+    expect(names[1]).toMatch(/Zambia/);
+  });
+
+  it("an empty country list says so, not that the search missed", async () => {
+    api.loadMarketsOverview.mockResolvedValue({
+      ...overview(),
+      countries: [],
+    });
+    renderPage();
+
+    expect(
+      await screen.findByText("No countries in the list yet"),
+    ).toBeTruthy();
+    expect(screen.getByText("Use Add a country to start.")).toBeTruthy();
+    expect(screen.queryByText(/No country matches/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Clear filters" })).toBeNull();
+  });
+
+  it("a reason over 500 characters is caught before the server", async () => {
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(
+      await screen.findByRole("switch", { name: "New sign-ups in Vietnam" }),
+    );
+    const dialog = screen.getByRole("dialog", {
+      name: "Close new sign-ups in Vietnam?",
+    });
+    await user.click(
+      within(dialog).getByLabelText("Why are new sign-ups closing?"),
+    );
+    await user.paste("x".repeat(501));
+    await user.click(
+      within(dialog).getByRole("button", {
+        name: "Close new sign-ups in Vietnam",
+      }),
+    );
+    expect((await within(dialog).findByRole("alert")).textContent).toBe(
+      "Keep the reason to 500 characters or fewer. It has 501.",
+    );
+    expect(api.setMarketSwitch).not.toHaveBeenCalled();
+  });
+
+  it("when the list cannot be read again after a refusal, the question closes and the refusal stays in view", async () => {
+    const user = userEvent.setup();
+    api.loadMarketsOverview
+      .mockResolvedValueOnce(overview())
+      .mockRejectedValue({
+        status: 503,
+        data: { message: "Service unavailable" },
+      });
+    api.setMarketSwitch.mockRejectedValue({
+      status: 500,
+      data: { message: "Internal server error" },
+    });
+    renderPage();
+
+    await user.click(
+      await screen.findByRole("switch", { name: "New sign-ups in Vietnam" }),
+    );
+    const dialog = screen.getByRole("dialog", {
+      name: "Close new sign-ups in Vietnam?",
+    });
+    await user.type(
+      within(dialog).getByLabelText("Why are new sign-ups closing?"),
+      "Test",
+    );
+    await user.click(
+      within(dialog).getByRole("button", {
+        name: "Close new sign-ups in Vietnam",
+      }),
+    );
+
+    expect(await screen.findByText("Could not load markets")).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.getByText("The change was not saved")).toBeTruthy();
+    expect(
+      screen.getByText(
+        "Internal server error. The switches could not be read again, so their state is unknown.",
+      ),
+    ).toBeTruthy();
+    expect(api.setMarketSwitch).toHaveBeenCalledTimes(1);
   });
 });
 

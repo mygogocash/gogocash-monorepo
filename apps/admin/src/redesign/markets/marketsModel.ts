@@ -112,6 +112,28 @@ export function buildMarketRows(
   );
 }
 
+/**
+ * The list ranks by state, so a flip would move the row the admin just changed,
+ * often onto another page, and its switch would lose focus. While the same
+ * countries are in the list, keep the order it opened with; a country added
+ * or removed ranks the list afresh.
+ */
+export function keepRowOrder(
+  rows: readonly MarketRow[],
+  order: readonly string[],
+): MarketRow[] {
+  const place = new Map(order.map((code, index) => [code, index]));
+  if (
+    order.length !== rows.length ||
+    rows.some((row) => !place.has(row.code))
+  ) {
+    return [...rows];
+  }
+  return [...rows].sort(
+    (a, b) => (place.get(a.code) ?? 0) - (place.get(b.code) ?? 0),
+  );
+}
+
 export function filterMarketRows(
   rows: readonly MarketRow[],
   search: string,
@@ -208,6 +230,32 @@ export function pauseConsequence(name: string, counts: MarketCounts): string {
   const waiting = counts.counts.withdrawals_in_review;
   return `${rule} ${plural(waiting, "withdrawal request", "withdrawal requests")} from ${name} ${waiting === 1 ? "is" : "are"} waiting for review.`;
 }
+
+/**
+ * Opening new sign-ups: a closed country pays nothing out, so opening one
+ * whose withdrawals read Running (the default) starts payouts too. The
+ * question says so, and warns when the country has no fee rule.
+ */
+export function openConsequence(row: MarketRow): string {
+  const name = row.name;
+  const placed = `New members who pick ${name} are placed there from now on.`;
+  if (!row.state?.withdrawalsEnabled) {
+    return `${placed} Withdrawals there stay paused.`;
+  }
+  const payouts = `Withdrawals are running there, so members in ${name} can also withdraw from now on.`;
+  if (row.feeRule !== "missing") return `${placed} ${payouts}`;
+  return `${placed} ${payouts} ${name} has no withdrawal fee rule yet: pause its withdrawals first, or add one in Fee structure.`;
+}
+
+/** The tick opening needs when payouts would start with no fee rule. */
+export function openCheck(row: MarketRow): string | undefined {
+  return row.state?.withdrawalsEnabled && row.feeRule === "missing"
+    ? `I checked that members in ${row.name} may withdraw before it has a fee rule.`
+    : undefined;
+}
+
+/** The server's `@MaxLength(500)` on `holdReason`. */
+export const HOLD_REASON_MAX = 500;
 
 /* ---------- 1B, a country opened ---------- */
 
