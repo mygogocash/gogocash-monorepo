@@ -80,6 +80,7 @@ import { CreditScoresController } from './credit-scores/credit-scores.controller
 // Phase 4B: Membership
 import { MembershipController } from './membership/membership.controller';
 import { MembershipService } from './membership/membership.service';
+import { MembershipSummaryService } from './membership/membership-summary.service';
 import { TrackingLinksController } from './tracking-links/tracking-links.controller';
 import { TrackingLinksService } from './tracking-links/tracking-links.service';
 import { FeatureStatusController } from './feature-status/feature-status.controller';
@@ -111,6 +112,8 @@ import { BrandPagesController } from './brand-pages/brand-pages.controller';
 import { BrandPagesService } from './brand-pages/brand-pages.service';
 import { FindCampaignController } from './find-campaign/find-campaign.controller';
 import { FindCampaignService } from './find-campaign/find-campaign.service';
+import { CategoryOrderController } from './category-order/category-order.controller';
+import { CategoryOrderService } from './category-order/category-order.service';
 import {
   ShopLink,
   ShopLinkSchema,
@@ -131,6 +134,10 @@ import { MemberActivityController } from './member-activity/member-activity.cont
 import { MemberActivityService } from './member-activity/member-activity.service';
 import { MemberLookupController } from './member-lookup/member-lookup.controller';
 import { MemberLookupService } from './member-lookup/member-lookup.service';
+import { AdminGoGoPassController } from './gogopass/admin-gogopass.controller';
+import { AdminGoGoPassService } from './gogopass/admin-gogopass.service';
+import { MemberMergeController } from './member-merge/member-merge.controller';
+import { MemberMergePreviewService } from './member-merge/member-merge-preview.service';
 import { UntaggedOrdersAdminController } from './untagged-orders/untagged-orders-admin.controller';
 import { ShopOrdersWatchAdminController } from './shop-orders-watch/shop-orders-watch-admin.controller';
 import { AdminMoneyOperationsService } from './money-operations/admin-money-operations.service';
@@ -308,6 +315,10 @@ import { NotificationModule } from 'src/notification/notification.module';
 import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
 import { ProgrammeRulesModule } from 'src/programme-rules/programme-rules.module';
 import { GoGoPassBillingLedgerDataModule } from 'src/customer-billing/gogopass-billing-ledger-data.module';
+import {
+  GoGoPassBillingEvent,
+  GoGoPassBillingEventSchema,
+} from 'src/customer-billing/schemas/gogopass-billing-ledger.schema';
 
 @Module({
   imports: [
@@ -424,6 +435,10 @@ import { GoGoPassBillingLedgerDataModule } from 'src/customer-billing/gogopass-b
       // Phase 4B
       { name: MembershipTier.name, schema: MembershipTierSchema },
       { name: Membership.name, schema: MembershipSchema },
+      // #4361 (BE-02, page 26): read only, by the membership summary's paid
+      // count. GoGoPassBillingLedgerDataModule keeps its own registration to
+      // itself; the indexes stay migration-owned (autoIndex: false).
+      { name: GoGoPassBillingEvent.name, schema: GoGoPassBillingEventSchema },
       // Phase 5
       { name: SubscriptionPlan.name, schema: SubscriptionPlanSchema },
       { name: Subscription.name, schema: SubscriptionSchema },
@@ -498,6 +513,13 @@ import { GoGoPassBillingLedgerDataModule } from 'src/customer-billing/gogopass-b
     // #4363: the member lookup the v2 pages share (exact email, phone or
     // member ID; read-only, country-scoped, rate limited, access-logged).
     MemberLookupController,
+    // #4209 (BE-10): the GoGoPass pilot members, their fee waivers and Quest
+    // bonus points for page 28 (read-only, country-scoped, access-logged).
+    AdminGoGoPassController,
+    // #4336 (BE-09) slice A: the merge compare sheet (Super Admin, read-only,
+    // country-scoped, access-logged) and the write's guarded stub, behind
+    // MEMBER_MERGE_ENABLED, which moves nothing until slice B.
+    MemberMergeController,
     // #3130 slice C: read-only untagged-order counts; the service comes from
     // OpsAlertModule, which also runs the alert.
     UntaggedOrdersAdminController,
@@ -509,6 +531,9 @@ import { GoGoPassBillingLedgerDataModule } from 'src/customer-billing/gogopass-b
     TrackingLivenessController,
     BrandPagesController,
     FindCampaignController,
+    // #4216: category display order (own controller so it does not collide
+    // with #3982 edits on AdminController).
+    CategoryOrderController,
     ShopLinksController,
     AdminSessionController,
   ],
@@ -516,6 +541,7 @@ import { GoGoPassBillingLedgerDataModule } from 'src/customer-billing/gogopass-b
     AdminService,
     BrandPagesService,
     FindCampaignService,
+    CategoryOrderService,
     ShopLinksService,
     ShopLinksXtraImportService,
     AffiliateCatalogAdminService,
@@ -538,6 +564,7 @@ import { GoGoPassBillingLedgerDataModule } from 'src/customer-billing/gogopass-b
     ReferralsService,
     ReferralAttributionRepairService,
     MembershipService,
+    MembershipSummaryService,
     TrackingLinksService,
     FeatureStatusService,
     SubscriptionsService,
@@ -550,6 +577,8 @@ import { GoGoPassBillingLedgerDataModule } from 'src/customer-billing/gogopass-b
     UniversalSearchService,
     MemberActivityService,
     MemberLookupService,
+    AdminGoGoPassService,
+    MemberMergePreviewService,
     StuckReservationAutoClearCron,
     JwtService,
     JobService,

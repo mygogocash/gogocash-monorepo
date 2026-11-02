@@ -25,6 +25,7 @@ const READ_HANDLERS = [
   'getBlacklist',
 ];
 const MUTATION_HANDLERS = [
+  'clashCheck',
   'createRule',
   'updateRule',
   'deleteRule',

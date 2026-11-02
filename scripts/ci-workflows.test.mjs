@@ -2059,11 +2059,21 @@ test('devsecops gitleaks uses a pinned, redacted, deterministic HEAD baseline', 
  * (follow-redirects 1.16.1) were retired. #4924 moved the lockfile to
  * node-forge 1.4.1 and follow-redirects 1.16.2, so neither purl is in the
  * tree, and the follow-redirects entry would have expired on 2026-11-02.
+ *
+ * 2026-11-01: CVE-2023-54404 (zod 3.25.76, Dependabot #180) was retired. #5161
+ * moved the app to Expo SDK 58.0.22, whose @expo/cli no longer depends on zod,
+ * and the root overrides pin zod 4.6.7, so no 3.x package is left in the tree.
+ * The legacy zod/v3 implementation inside 4.6.7 is still reachable through
+ * admin-mcp's advertised schemas from a local stdio caller (see the note in
+ * .trivyignore.yaml). The upgrade went in under a one-time min-release-age
+ * exception the founder approved for exactly 50 versions published 2026-10-26
+ * to 2026-10-31: Expo's packages, including noxcturnal (a single-maintainer
+ * package published from GitHub Actions without a provenance attestation), and
+ * Meta's React Native and Hermes compiler.
  */
 const ACCEPTED_TRIVY_EXCEPTIONS = [
   { id: 'CVE-2026-101916', purls: ['pkg:npm/@grpc/grpc-js@1.9.16'] },
   { id: 'CVE-2026-93687', purls: ['pkg:npm/braces@3.0.3'] },
-  { id: 'CVE-2023-54404', purls: ['pkg:npm/zod@3.25.76'] },
 ];
 
 test('Trivy exceptions are exactly the reviewed, unexpired set', () => {
@@ -2363,6 +2373,9 @@ test('hidden-code scan runs before anything executes repository code', () => {
   const firstGate = hook.search(/^\s*run '/m);
   const hookScan = hook.indexOf('node scripts/check-hidden-code.mjs');
   assert.ok(hookScan > 0 && hookScan < firstGate, 'pre-push must scan before its first gate loads any config');
+  const doctor = hook.indexOf('node scripts/agent-doctor.mjs');
+  assert.ok(doctor > hookScan, 'pre-push must run agent-doctor after the hidden-code scan');
+  assert.ok(doctor < firstGate, 'pre-push must run agent-doctor before workspace gates load tooling');
   assert.match(read('.githooks/pre-commit'), /check-hidden-code\.mjs" --staged/, 'pre-commit must scan the index');
 
   for (const [dockerfile, build] of [
@@ -2589,6 +2602,22 @@ test('release automation never forces, never skips evidence, and keeps productio
     automerge,
     /was not merged/,
     'a refusal must fail the job visibly — run #1 refused and reported green',
+  );
+  const lockAt = automerge.indexOf('node scripts/risk-tier.mjs --founder-locked');
+  const mergeAt = automerge.indexOf('gh pr merge');
+  assert.ok(
+    lockAt !== -1 && mergeAt !== -1 && lockAt < mergeAt,
+    'automerge must run the founder-lock check before gh pr merge',
+  );
+  assert.match(
+    automerge,
+    /founder-locked path; founder merges/,
+    'a founder-locked refusal must be visible in the log and the PR comment',
+  );
+  assert.match(
+    automerge,
+    /ref: main/,
+    'automerge must run the policy script from main, not the PR head',
   );
   assert.doesNotMatch(automerge, /--admin/, 'automerge must never bypass requirements with --admin');
   assert.doesNotMatch(automerge, /--rebase|--merge\b/, 'automerge must never use non-squash strategies');

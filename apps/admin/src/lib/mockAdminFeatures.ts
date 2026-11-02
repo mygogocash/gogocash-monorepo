@@ -2,6 +2,10 @@
  * Mock REST handlers for new admin feature modules (credit score, membership, etc.).
  * Routed from `handleMockApiRequest` when path starts with `admin/<feature>/...`.
  */
+import {
+  ADMIN_V2_REFERRAL_PAYOUT_STATE_MESSAGE,
+  ADMIN_V2_REFERRAL_PAYOUT_STATES,
+} from "@gogocash/contracts";
 import { mockUsers, setManualCashbackStatus } from "@/app/api/mock/data";
 import { MOCK_TRACKING_LINKS } from "@/data/mockDeeplinks";
 import { tierFromScore } from "@/lib/creditTier";
@@ -1810,7 +1814,22 @@ export function tryMockAdminFeaturesRequest(
 
   /* ---------- Referral payout ledger ---------- */
   if (path[1] === "referral-payouts" && m === "GET") {
+    // #4195 BE-30b: the split the Paid and "Waiting or voided" frames count.
+    // Any other value is 400 in the pipe's words, as the API refuses it.
+    const state = searchParams.get("state");
+    if (
+      state !== null &&
+      !ADMIN_V2_REFERRAL_PAYOUT_STATES.some((known) => known === state)
+    ) {
+      return jsonErr(400, {
+        statusCode: 400,
+        message: ADMIN_V2_REFERRAL_PAYOUT_STATE_MESSAGE,
+      });
+    }
+
     let rows = payoutLedger();
+    if (state === "paid") rows = rows.filter((r) => r.state === "paid");
+    if (state === "not_paid") rows = rows.filter((r) => r.state !== "paid");
 
     const term = search.trim();
     if (term) {
@@ -2415,12 +2434,12 @@ type MockLivenessRow = {
   offer_id: number;
   merchant_id: number;
   offer_name: string;
-  source: "involve";
+  source: "involve" | "accesstrade" | "optimise" | "impact";
   tracking_link_host: string;
   preview_host: string;
   provider_offer_id: number | null;
   provider_merchant_id: number | null;
-  partner_availability: "available" | "unavailable";
+  partner_availability: "available" | "unavailable" | "unknown";
   hop_class: MockHopClass;
   hop_probed_at: string | null;
   hop_status: number | null;
@@ -2514,6 +2533,108 @@ const mockLivenessRows: MockLivenessRow[] = [
       product_authority: "reviewed",
     },
   },
+  {
+    _id: "68ffba1ab92bdb08196e7bc3",
+    offer_id: 5510,
+    merchant_id: 88001,
+    offer_name: "Shopee TH",
+    source: "accesstrade",
+    tracking_link_host: "go.accesstrade.vn",
+    preview_host: "shopee.co.th",
+    provider_offer_id: null,
+    provider_merchant_id: null,
+    partner_availability: "unknown",
+    hop_class: "never_probed",
+    hop_probed_at: null,
+    hop_status: null,
+    hop_host: null,
+    hop_error: null,
+    remap_previous_offer_id: null,
+    remap_next_offer_id: null,
+    relinked_at: null,
+    relink_from_offer_id: null,
+    relink_to_offer_id: null,
+    applied_by_type: null,
+    applied_by_label: null,
+    applied_at: null,
+    unhide_override_reason: null,
+    skip_auto_hide: false,
+    can_relink: false,
+    can_unhide: false,
+    mintability: {
+      can_mint: true,
+      reason: "ok",
+      product_authority: "reviewed",
+    },
+  },
+  {
+    _id: "68ffba1ab92bdb08196e7bd4",
+    offer_id: 6102,
+    merchant_id: 77002,
+    offer_name: "Agoda",
+    source: "optimise",
+    tracking_link_host: "clk.omgt3.com",
+    preview_host: "agoda.com",
+    provider_offer_id: null,
+    provider_merchant_id: null,
+    partner_availability: "unavailable",
+    hop_class: "merchant",
+    hop_probed_at: "2026-08-22T14:05:00.000Z",
+    hop_status: 302,
+    hop_host: "agoda.com",
+    hop_error: null,
+    remap_previous_offer_id: null,
+    remap_next_offer_id: null,
+    relinked_at: null,
+    relink_from_offer_id: null,
+    relink_to_offer_id: null,
+    applied_by_type: "admin",
+    applied_by_label: "krit.s",
+    applied_at: "2026-08-22T14:05:00.000Z",
+    unhide_override_reason: null,
+    skip_auto_hide: false,
+    can_relink: false,
+    can_unhide: true,
+    mintability: {
+      can_mint: true,
+      reason: "ok",
+      product_authority: "reviewed",
+    },
+  },
+  {
+    _id: "68ffba1ab92bdb08196e7be5",
+    offer_id: 7203,
+    merchant_id: 66003,
+    offer_name: "Nike",
+    source: "impact",
+    tracking_link_host: "goto.nike.com",
+    preview_host: "nike.com",
+    provider_offer_id: null,
+    provider_merchant_id: null,
+    partner_availability: "unavailable",
+    hop_class: "paused_interstitial",
+    hop_probed_at: "2026-08-22T14:06:00.000Z",
+    hop_status: 200,
+    hop_host: "impact.com",
+    hop_error: null,
+    remap_previous_offer_id: null,
+    remap_next_offer_id: null,
+    relinked_at: null,
+    relink_from_offer_id: null,
+    relink_to_offer_id: null,
+    applied_by_type: "system",
+    applied_by_label: "catalog-probe",
+    applied_at: "2026-08-22T14:06:00.000Z",
+    unhide_override_reason: null,
+    skip_auto_hide: false,
+    can_relink: false,
+    can_unhide: false,
+    mintability: {
+      can_mint: false,
+      reason: "partner_unavailable",
+      product_authority: "reviewed",
+    },
+  },
 ];
 
 function mockTrackingLiveness(
@@ -2548,13 +2669,18 @@ function mockTrackingLiveness(
         paused_interstitial: mockLivenessRows.filter(
           (r) => r.hop_class === "paused_interstitial",
         ).length,
-        identity_remap: 0,
-        unknown: 0,
-        never_probed: 0,
+        identity_remap: mockLivenessRows.filter(
+          (r) => r.hop_class === "identity_remap",
+        ).length,
+        unknown: mockLivenessRows.filter((r) => r.hop_class === "unknown")
+          .length,
+        never_probed: mockLivenessRows.filter(
+          (r) => r.hop_class === "never_probed",
+        ).length,
         unavailable_count: mockLivenessRows.filter(
           (r) => r.partner_availability === "unavailable",
         ).length,
-        last_catalog_probe_at: "2026-08-22T14:03:00.000Z",
+        last_catalog_probe_at: "2026-08-22T14:06:00.000Z",
       },
     });
   }

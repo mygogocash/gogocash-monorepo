@@ -292,8 +292,10 @@ type LiveShopDetailFields = {
   /** Affiliate-network ids for minting per-user tracked links on Shop Now. */
   merchantId?: number;
   offerId?: number;
-  /** #503 — platform/marketplace brand; gates the brand-detail suggestion rails. */
+  /** #503 — platform/marketplace brand; gates the brand-detail suggestion rails + "Platform brand" tag (#3885). */
   isPlatform: boolean;
+  /** #3885 — Brand info "Top brand" (`extra_store`). */
+  isTopBrand: boolean;
   /**
    * #955 — admin Max cap for the active cashback source; null when unset.
    * Cleared fixture `maxPerTransaction` so Grocery Galaxy prose cannot leak.
@@ -546,6 +548,7 @@ export function mapMerchantOfferToShopDetail<
     extraCashback: cashback,
     id: offer._id,
     isPlatform: offer.is_platform === true,
+    isTopBrand: offer.extra_store === true,
     logoText: initialsFromBrand(liveName),
     logoUri: firstImageUri(
       apiBaseUrl,

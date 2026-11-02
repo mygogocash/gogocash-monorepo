@@ -25,6 +25,8 @@ export type UntaggedShopWeek = {
   shop: string;
   count: number;
   previousCount: number;
+  /** Brand page id when the server sent one (#4201); null while waiting. */
+  brandPageId: string | null;
 };
 
 export type UntaggedOrdersReport = {
@@ -76,6 +78,10 @@ export async function getUntaggedOrdersWeekly(): Promise<UntaggedOrdersReport> {
       if (!isRecord(value)) return [];
       const rowCount = count(value.count);
       if (typeof value.week !== "string" || rowCount === null) return [];
+      const brandPageId =
+        typeof value.brand_page_id === "string" && value.brand_page_id.trim()
+          ? value.brand_page_id.trim()
+          : null;
       return [
         {
           week: value.week,
@@ -84,6 +90,7 @@ export async function getUntaggedOrdersWeekly(): Promise<UntaggedOrdersReport> {
           shop: String(value.shop ?? ""),
           count: rowCount,
           previousCount: count(value.previous_count) ?? 0,
+          brandPageId,
         },
       ];
     },

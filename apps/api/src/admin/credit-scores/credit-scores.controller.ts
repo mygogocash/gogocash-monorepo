@@ -24,6 +24,10 @@ import {
   OverrideCreditScoreDto,
 } from './dto/credit-score.dto';
 import { requireAdminActor } from '../activity/admin-activity.actor';
+import { AdminActivityService } from '../activity/admin-activity.service';
+import { recordAdminRead } from '../activity/admin-activity-read';
+import { RateLimit } from 'src/auth/rate-limit.decorator';
+import { RateLimitGuard } from 'src/auth/rate-limit.guard';
 
 @ApiTags('Admin Credit Scores')
 @Controller('admin/credit-scores')
@@ -33,6 +37,7 @@ import { requireAdminActor } from '../activity/admin-activity.actor';
 export class CreditScoresController {
   constructor(
     private readonly creditScoresService: CreditScoresService,
+    private readonly adminActivity: AdminActivityService,
     @Optional() private readonly adminScope?: AdminScopeService,
   ) {}
 
@@ -42,13 +47,29 @@ export class CreditScoresController {
       : Promise.resolve(HQ_ACCESS);
   }
 
+  /**
+   * #4703: every member's email, up to 100 a page, to the viewer tier. GET
+   * /user's rate limit, and each read writes one admin access-log entry (the
+   * count, page and member ids; never the search). If that write fails, the
+   * read fails.
+   */
   @Roles('viewer')
+  @UseGuards(RateLimitGuard)
+  @RateLimit({ windowMs: 60_000, max: 60 })
   @Get()
   async findAll(@Query() query: CreditScoreQueryDto, @Req() req?: Request) {
-    return this.creditScoresService.findAll(
+    const result = await this.creditScoresService.findAll(
       query,
       await this.resolveAccess(req),
     );
+    await recordAdminRead(this.adminActivity, req, {
+      action: 'credit_score.list_viewed',
+      entity_type: 'credit_score',
+      summary: 'Viewed credit score list',
+      search: query.search,
+      result: { data: result.data, pagination: result.meta },
+    });
+    return result;
   }
 
   /**
@@ -57,13 +78,40 @@ export class CreditScoresController {
    * and market scope. Declared above `:userId`, which would otherwise take
    * `summary` as a member id.
    */
+  // #4703: the list's rate limit too, so this summary keeps its list's
+  // guards (pinned in admin-rbac-guards.spec.ts, BE-02).
   @Roles('viewer')
+  @UseGuards(RateLimitGuard)
+  @RateLimit({ windowMs: 60_000, max: 60 })
   @Get('summary')
   async summary(@Query() query: CreditScoreQueryDto, @Req() req?: Request) {
-    return this.creditScoresService.summary(
-      query,
-      await this.resolveAccess(req),
-    );
+    const access = await this.resolveAccess(req);
+    // Either read failing fails the view, so no entry is written short.
+    const [result, matchedIds] = await Promise.all([
+      this.creditScoresService.summary(query, access),
+      this.creditScoresService.summaryMatchedIds(query, access),
+    ]);
+    // #5041: a search makes these counts an existence check, so every view
+    // writes one admin access-log entry, like the MyCashback users counts: the
+    // kind and length of the search, the members counted and, for a search,
+    // the members it matched (at most 100), never the search. If that write
+    // fails, the read fails.
+    await recordAdminRead(this.adminActivity, req, {
+      action: 'credit_score.summary_viewed',
+      entity_type: 'credit_score',
+      summary: 'Viewed credit score counts',
+      search: query.search,
+      result: {
+        data: matchedIds.map((_id) => ({ _id })),
+        pagination: {
+          total: Object.values(result.summary.counts).reduce(
+            (sum, count) => sum + count,
+            0,
+          ),
+        },
+      },
+    });
+    return result;
   }
 
   @Roles('viewer')

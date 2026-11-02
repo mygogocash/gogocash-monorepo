@@ -5,7 +5,20 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import ConversionPage from "@/app/(admin)/(others-pages)/conversion/page";
 
+import CreatedConversionsPage from "./CreatedConversionsPage";
 import CreatedConversionsRoute from "./route";
+
+const search = vi.hoisted(() => ({ tab: null as string | null }));
+
+vi.mock("next/navigation", () => ({
+  useSearchParams: () => ({
+    get: (key: string) => (key === "tab" ? search.tab : null),
+  }),
+}));
+
+vi.mock("./CreatedConversionsPage", () => ({
+  default: () => <div data-testid="created-conversions-page" />,
+}));
 
 const props = {
   params: Promise.resolve({}),
@@ -23,9 +36,10 @@ function findElement(node: ReactNode, type: unknown): ReactElement | null {
 afterEach(() => {
   cleanup();
   vi.unstubAllEnvs();
+  search.tab = null;
 });
 
-describe("/conversion?tab=created: the design-mix switch (#4357)", () => {
+describe("/conversion?tab=created: the design-mix switch (#4206)", () => {
   it("given NEXT_PUBLIC_ADMIN_DESIGN_MIX=created-conversions > then the tab route wraps today's page", async () => {
     vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", "frame,created-conversions");
     const route = findElement(
@@ -46,14 +60,27 @@ describe("/conversion?tab=created: the design-mix switch (#4357)", () => {
     ).toBeNull();
   });
 
-  it("given the stub > then today's tab renders unchanged", () => {
+  it("given tab=created > then the redesigned page, not today's tab", () => {
+    search.tab = "created";
+    render(<CreatedConversionsRoute legacy={<p>today's tab</p>} />);
+    expect(screen.getByTestId("created-conversions-page")).toBeTruthy();
+    expect(screen.queryByText("today's tab")).toBeNull();
+  });
+
+  it("given another tab > then today's page stays", () => {
+    search.tab = null;
     render(<CreatedConversionsRoute legacy={<p>today's tab</p>} />);
     expect(screen.getByText("today's tab")).toBeTruthy();
+    expect(screen.queryByTestId("created-conversions-page")).toBeNull();
   });
 
   it("given every piece of this route off > then the page is today's page, untouched", async () => {
     vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", "frame");
     const page = (await ConversionPage(props)) as ReactElement;
     expect((page.type as { name: string }).name).toBe("ClassicConversionPage");
+  });
+
+  it("CreatedConversionsPage is the redesigned module the created tab mounts", () => {
+    expect(CreatedConversionsPage).toBeTypeOf("function");
   });
 });

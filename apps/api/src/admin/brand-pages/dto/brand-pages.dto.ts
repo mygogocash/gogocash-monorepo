@@ -13,6 +13,14 @@ import {
   MaxLength,
   Min,
 } from 'class-validator';
+import {
+  ADMIN_V2_BRAND_LIST_SORTS,
+  ADMIN_V2_BRAND_PARTNERS,
+  ADMIN_V2_PROGRAM_STATES,
+  type AdminV2BrandListSort,
+  type AdminV2BrandPartner,
+  type AdminV2ProgramState,
+} from '@gogocash/contracts';
 
 export class ListBrandPagesQueryDto {
   @ApiProperty({ description: 'Country code (TH, SG…) or GLOBAL' })
@@ -54,6 +62,36 @@ export class ListBrandPagesQueryDto {
   @Min(1)
   @Max(100)
   limit?: number;
+
+  /** #3971: Waiting for review / Paused / other programme-state frames. */
+  @ApiPropertyOptional({ enum: ADMIN_V2_PROGRAM_STATES })
+  @IsOptional()
+  @IsIn([...ADMIN_V2_PROGRAM_STATES])
+  state?: AdminV2ProgramState;
+
+  /** #3971: keep rows that have a programme from this partner. */
+  @ApiPropertyOptional({ enum: ADMIN_V2_BRAND_PARTNERS })
+  @IsOptional()
+  @IsIn([...ADMIN_V2_BRAND_PARTNERS])
+  partner?: AdminV2BrandPartner;
+
+  /** #3971: `name` (default) or live rows then highest rate. */
+  @ApiPropertyOptional({ enum: ADMIN_V2_BRAND_LIST_SORTS })
+  @IsOptional()
+  @IsIn([...ADMIN_V2_BRAND_LIST_SORTS])
+  sort?: AdminV2BrandListSort;
+}
+
+/**
+ * #3971: `GET /admin/brand-pages/summary`. Country only; the global pipe
+ * refuses any other key.
+ */
+export class BrandListSummaryQueryDto {
+  @ApiProperty({ description: 'Country code (TH, SG…) or GLOBAL' })
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(40)
+  country!: string;
 }
 
 /** Brand info set once on the brand page, then written into every programme. */
@@ -63,6 +101,18 @@ export class UpdateBrandPageInfoDto {
   @IsString()
   @MaxLength(120)
   name?: string;
+
+  /**
+   * #3980 — brand URL slug. Lowercase letters, numbers and hyphens after
+   * normalize; refused when another brand (or its former slug) holds it.
+   */
+  @ApiPropertyOptional({
+    description: 'Brand URL slug (lowercase letters, numbers, hyphens)',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  slug?: string;
 
   @ApiPropertyOptional({ description: 'Show the brand in Top Brands' })
   @IsOptional()

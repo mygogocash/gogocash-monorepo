@@ -7,6 +7,14 @@
  *
  * Exit 0 always for classification (advisory). Exit 2 only when the config or
  * git invocation itself is unusable.
+ *
+ * `--founder-locked` is the automerge gate, not the advisory classifier.
+ * It exits 0 only when the changed-file list was computed, contains at most
+ * 100 paths, and none of those paths match a `founderLocked: true` glob.
+ * `.depot/**` and `scripts/risk-tier.*` are locked even when their config
+ * rule is not `founderLocked`. An unreadable list or a longer list exits
+ * non-zero (fail closed). Matching is any founderLocked glob, not first-match,
+ * so a later low rule cannot exempt a locked path.
  */
 import { readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
@@ -15,6 +23,18 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 export const TIER_RANK = Object.freeze({ low: 0, medium: 1, high: 2 });
 const TIERS = /** @type {const} */ (['low', 'medium', 'high']);
+
+/** Automerge refuses when the inspected path list is longer than this. */
+export const FOUNDER_LOCKED_FILE_CAP = 100;
+
+/**
+ * Locked for automerge even when the config rule is not `founderLocked`.
+ * Keeps a PR from editing the gate or the classifier and then merging itself
+ * while `main`'s copy of this script is what automerge runs.
+ */
+export const AUTOMERGE_LOCK_EXTRA_GLOBS = Object.freeze(['.depot/**', 'scripts/risk-tier.*']);
+
+const FOUNDER_LOCK_REFUSAL = 'founder-locked path; founder merges';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const DEFAULT_CONFIG = resolve(here, 'risk-tier.config.json');
@@ -135,6 +155,48 @@ export function classifyPaths(paths, config) {
   };
 }
 
+function pathIsFounderLocked(filePath, config) {
+  for (const rule of config.rules) {
+    if (rule.founderLocked === true && matchGlob(rule.glob, filePath)) return true;
+  }
+  for (const glob of AUTOMERGE_LOCK_EXTRA_GLOBS) {
+    if (matchGlob(glob, filePath)) return true;
+  }
+  return false;
+}
+
+/**
+ * Automerge decision for an already-computed path list.
+ * `opts.error` or a non-array list is unreadable (fail closed).
+ * More than FOUNDER_LOCKED_FILE_CAP unique paths is too-many-files (fail closed)
+ * and does not return a partial allow-list.
+ * @param {string[] | null | undefined} paths
+ * @param {{ rules: Array<{glob:string,founderLocked?:boolean}> }} config
+ * @param {{ error?: unknown }} [opts]
+ */
+export function evaluateFounderLock(paths, config, opts = {}) {
+  if (opts.error || !Array.isArray(paths)) {
+    return { blocked: true, locked: [], reason: 'unreadable' };
+  }
+  const unique = [];
+  const seen = new Set();
+  for (const path of paths) {
+    const norm = String(path).replaceAll('\\', '/').replace(/^\.\//, '');
+    if (!norm || seen.has(norm)) continue;
+    seen.add(norm);
+    unique.push(norm);
+  }
+  if (unique.length > FOUNDER_LOCKED_FILE_CAP) {
+    return { blocked: true, locked: [], reason: 'too-many-files' };
+  }
+  const locked = unique.filter((filePath) => pathIsFounderLocked(filePath, config)).sort();
+  return {
+    blocked: locked.length > 0,
+    locked,
+    reason: locked.length > 0 ? 'locked' : 'ok',
+  };
+}
+
 export function suggestedLabels(result, config) {
   const labels = [config.labels[result.tier] ?? `risk:${result.tier}`];
   if (result.founderLocked) labels.push('proof-required');
@@ -180,6 +242,48 @@ function changedPathsFromGit({ base, head }) {
     .filter(Boolean);
 }
 
+function changedPathsFromPullRequest({ repo, pr }) {
+  if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(String(repo || ''))) {
+    throw new Error('founder-lock: unreadable (invalid repo)');
+  }
+  if (!/^[0-9]+$/.test(String(pr || ''))) {
+    throw new Error('founder-lock: unreadable (invalid pr)');
+  }
+  const run = spawnSync(
+    'gh',
+    [
+      'api',
+      '--paginate',
+      `repos/${repo}/pulls/${pr}/files?per_page=100`,
+      '--jq',
+      '.[] | [.filename, (.previous_filename // "")] | @tsv',
+    ],
+    { encoding: 'utf8', cwd: resolve(here, '..') },
+  );
+  if (run.error) throw new Error(run.error.message);
+  if (run.status !== 0) {
+    const err = (run.stderr || run.stdout || '').trim() || `gh api failed for PR ${pr}`;
+    throw new Error(err);
+  }
+  return pathsFromPullFileListing(run.stdout);
+}
+
+/** TSV rows from `gh api --jq` pulls/files: filename, then previous_filename. */
+export function pathsFromPullFileListing(stdout) {
+  const paths = [];
+  for (const line of String(stdout).split('\n')) {
+    if (!line.trim()) continue;
+    const tab = line.indexOf('\t');
+    if (tab === -1) throw new Error('founder-lock: unreadable (malformed file list)');
+    const filename = line.slice(0, tab).trim();
+    const previous = line.slice(tab + 1).trim();
+    if (!filename) throw new Error('founder-lock: unreadable (missing filename)');
+    paths.push(filename);
+    if (previous && previous !== filename) paths.push(previous);
+  }
+  return paths;
+}
+
 function parseArgs(argv) {
   const out = {
     base: process.env.RISK_TIER_BASE || 'origin/main',
@@ -188,13 +292,19 @@ function parseArgs(argv) {
     files: null,
     config: DEFAULT_CONFIG,
     warn: false,
+    founderLocked: false,
+    repo: process.env.REPO || '',
+    pr: '',
   };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === '--json') out.json = true;
     else if (arg === '--warn') out.warn = true;
+    else if (arg === '--founder-locked') out.founderLocked = true;
     else if (arg === '--base') out.base = argv[++i];
     else if (arg === '--head') out.head = argv[++i];
+    else if (arg === '--repo') out.repo = argv[++i];
+    else if (arg === '--pr') out.pr = argv[++i];
     else if (arg === '--config') out.config = argv[++i];
     else if (arg === '--files') {
       out.files = [];
@@ -221,7 +331,9 @@ function main(argv = process.argv.slice(2), { stdout = process.stdout, stderr = 
   if (args.help) {
     stdout.write(
       'Usage: node scripts/risk-tier.mjs [--base REF] [--head REF] [--files PATH...] [--json] [--warn]\n' +
-        'Suggests a risk tier and label names from changed paths. Does not apply labels.\n',
+        '       node scripts/risk-tier.mjs --founder-locked [--files PATH... | --pr N --repo OWNER/NAME | --base REF --head REF]\n' +
+        'Suggests a risk tier and label names from changed paths. Does not apply labels.\n' +
+        '--founder-locked exits non-zero when a path is founder-locked, the file list cannot be computed, or it exceeds 100 paths.\n',
     );
     return 0;
   }
@@ -230,8 +342,35 @@ function main(argv = process.argv.slice(2), { stdout = process.stdout, stderr = 
   try {
     config = loadConfig(args.config);
   } catch (err) {
+    if (args.founderLocked) {
+      stderr.write(`${FOUNDER_LOCK_REFUSAL}\n`);
+      stderr.write('founder-lock: unreadable\n');
+    }
     stderr.write(`${err.message}\n`);
     return 2;
+  }
+
+  if (args.founderLocked) {
+    let paths;
+    try {
+      if (args.files) paths = args.files;
+      else if (args.pr) paths = changedPathsFromPullRequest({ repo: args.repo, pr: args.pr });
+      else paths = changedPathsFromGit({ base: args.base, head: args.head });
+    } catch (err) {
+      stderr.write(`${FOUNDER_LOCK_REFUSAL}\n`);
+      stderr.write('founder-lock: unreadable\n');
+      stderr.write(`${err.message}\n`);
+      return 2;
+    }
+    const decision = evaluateFounderLock(paths, config);
+    if (decision.blocked) {
+      stderr.write(`${FOUNDER_LOCK_REFUSAL}\n`);
+      stderr.write(`founder-lock: ${decision.reason}\n`);
+      if (decision.locked.length > 0) stdout.write(`${decision.locked.join('\n')}\n`);
+      return decision.reason === 'unreadable' ? 2 : 1;
+    }
+    stdout.write('founder-lock: ok\n');
+    return 0;
   }
 
   let paths;

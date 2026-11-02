@@ -196,6 +196,11 @@ import {
 import { WalletAdjustment } from 'src/admin/wallets/schemas/wallet-adjustment.schema';
 import { commitWalletAdjustment } from 'src/admin/wallets/wallet-adjustment-command';
 import {
+  MEMBER_CREDIT_STATE_PROJECTION,
+  frozenWalletCreditRefusal,
+  isWalletFrozen,
+} from 'src/admin/wallets/frozen-wallet-refusal';
+import {
   REWARD_CONVERSION_OFFER_NAME,
   isRewardGrantToWalletAdjustmentEnabled,
   normalizeRewardFields,
@@ -7412,6 +7417,31 @@ export class WithdrawService {
             code: 'COMPENSATION_FROM_MEMBER_WALLET',
             message: COMPENSATION_FROM_MEMBER_WALLET_MESSAGE,
           });
+        }
+        // #5124: a frozen wallet takes no reward (decision A on #3504). The
+        // member row is locked in this transaction, the per-member
+        // serialization point withdrawals and wallet adjustments use, so a
+        // freeze that lands after the lookup above is still refused. Quest
+        // rank prizes skip this until the founder answers batch question 5.
+        if (!questRank) {
+          const member = await this.userModel
+            .findOneAndUpdate(
+              { _id: new Types.ObjectId(userId) },
+              { $inc: { withdraw_lock_seq: 1 } },
+              {
+                returnDocument: 'after',
+                session,
+                projection: MEMBER_CREDIT_STATE_PROJECTION,
+              },
+            )
+            .lean()
+            .exec();
+          if (!member) {
+            throw new HttpException({ message: 'User not found' }, 400);
+          }
+          if (isWalletFrozen(member)) {
+            throw frozenWalletCreditRefusal();
+          }
         }
         [conversion] = (await this.conversionModel.create([data], {
           session,

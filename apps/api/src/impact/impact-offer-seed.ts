@@ -15,8 +15,8 @@ import { isValidImpactTrackingLink } from './impact-tracking-link';
  * hop is `tracking_link`; the merchant site is `preview_url` / merchant_domains.
  *
  * Rates (#3112): the partner's percent is kept as the partner's terms
- * (`commissions`, one `{ Commission }` row, as bulk attach and manual create
- * store it), so the member-rate check can compare against it. The member
+ * (`commissions`, one `{ Commission }` row, as bulk attach stores it), so the
+ * member-rate check can compare against it. The member
  * rate (`commission_store`) is the low end of the first percent (or range)
  * the payout text states, x (1 - Fee Structure system fee), cut to 2 decimals
  * by the one server rule (`memberCeiling`). For a single range, the low end

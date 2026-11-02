@@ -8,10 +8,12 @@ import {
   NotFoundException,
   Optional,
 } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { randomInt } from 'node:crypto';
-import { Model, QueryFilter, Types } from 'mongoose';
+import { Connection, Model, QueryFilter, Types } from 'mongoose';
 import { User } from 'src/user/schemas/user.schema';
+import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
+import type { AdminActor } from 'src/admin/activity/admin-activity.actor';
 import {
   ADMIN_GEO_OUT_OF_SCOPE,
   HQ_ACCESS,
@@ -38,6 +40,11 @@ import { CommerceOrder } from './schemas/order.schema';
 import { InventoryReservation } from './schemas/inventory-reservation.schema';
 import { PaymentAttempt } from './schemas/payment-attempt.schema';
 import { buildCheckoutRedirectUrls } from './commerce-checkout-urls';
+import {
+  orderHistoryEntryForStatus,
+  presentOrderHistory,
+  type StoredOrderHistoryEntry,
+} from './commerce-order-history';
 import { validateAdminOrderStatusTransition } from './commerce-order-status';
 import { toMemberOrder, type MemberOrder } from './member-order';
 import {
@@ -75,6 +82,8 @@ export class CommerceService {
     @Optional()
     @InjectModel(User.name)
     private readonly userModel?: Model<User>,
+    @Optional() private readonly adminActivity?: AdminActivityService,
+    @Optional() @InjectConnection() private readonly connection?: Connection,
   ) {}
 
   private async assertOrderInScope(
@@ -249,6 +258,7 @@ export class CommerceService {
     const cart = await this.getOrCreateActiveCart(validatedUserId);
     if (!cart.items.length) throw new BadRequestException('Cart is empty');
 
+    const madeAt = new Date();
     const order = await this.orderModel.create({
       order_number: this.createOrderNumber(),
       user_id: validatedUserId,
@@ -258,6 +268,14 @@ export class CommerceService {
       total_amount: cart.subtotal_amount,
       payment_status: 'pending',
       shipping_address: dto.shipping_address || {},
+      history: [
+        orderHistoryEntryForStatus(
+          'pending_payment',
+          { kind: 'member' },
+          null,
+          madeAt,
+        ),
+      ],
     });
 
     await this.reserveInventory(
@@ -367,13 +385,14 @@ export class CommerceService {
       .limit(Math.min(query.limit || 50, 100))
       .lean()
       .exec();
-    return this.withMemberNames(orders ?? []);
+    return this.withAdminOrderExtras(orders ?? []);
   }
 
   async updateOrderStatus(
     id: string,
     dto: UpdateOrderStatusDto,
     access: AdminGeoAccess = HQ_ACCESS,
+    actor?: AdminActor,
   ) {
     const orderId = requireObjectId(id, 'order id');
 
@@ -402,30 +421,122 @@ export class CommerceService {
         .exec();
     }
 
+    const now = new Date();
+    const historyStep = orderHistoryEntryForStatus(
+      dto.status as 'processing' | 'fulfilled' | 'cancelled' | 'refunded',
+      {
+        kind: 'admin',
+        admin_id: actor?.id ?? null,
+        label: actor?.label ?? actor?.id ?? null,
+      },
+      dto.admin_note,
+      now,
+    );
     const patch: Record<string, unknown> = {
       status: dto.status,
       admin_note: dto.admin_note,
     };
-    if (dto.status === 'fulfilled') patch.fulfilled_at = new Date();
+    if (dto.status === 'fulfilled') patch.fulfilled_at = now;
     if (dto.status === 'refunded') patch.payment_status = 'refunded';
     if (dto.status === 'cancelled') patch.payment_status = 'failed';
 
-    const updated = await this.orderModel
-      .findByIdAndUpdate(orderId, { $set: patch }, { returnDocument: 'after' })
-      .lean()
-      .exec();
-    if (!updated) throw new NotFoundException('Order not found');
-    const [row] = await this.withMemberNames([updated]);
+    const updated = await this.commitAdminStatusChange({
+      orderId,
+      patch,
+      historyStep,
+      actor,
+      access,
+      previousStatus: order.status,
+      nextStatus: dto.status,
+    });
+    const [row] = await this.withAdminOrderExtras([updated]);
     return row;
   }
 
   /**
-   * #3667 (BE-01): every admin commerce order row carries `memberName` from
-   * the buyer's username. No first_name / last_name — that waits on Fronk.
+   * #4255: status, history step and Platform activity in one transaction when
+   * a Mongo session is available; otherwise best-effort sequential writes.
    */
-  private async withMemberNames<T extends { user_id?: string }>(
+  private async commitAdminStatusChange(input: {
+    orderId: Types.ObjectId;
+    patch: Record<string, unknown>;
+    historyStep: StoredOrderHistoryEntry;
+    actor?: AdminActor;
+    access: AdminGeoAccess;
+    previousStatus: string;
+    nextStatus: string;
+  }) {
+    const run = async (session?: import('mongoose').ClientSession) => {
+      const update = this.orderModel.findByIdAndUpdate(
+        input.orderId,
+        {
+          $set: input.patch,
+          $push: { history: input.historyStep },
+        },
+        { returnDocument: 'after', ...(session ? { session } : {}) },
+      );
+      const updated = await update.lean().exec();
+      if (!updated) throw new NotFoundException('Order not found');
+
+      if (this.adminActivity && input.actor?.id) {
+        const activity = {
+          actor_type: 'admin' as const,
+          actor_id: input.actor.id,
+          actor_label: input.actor.label || input.actor.id,
+          action: 'commerce.order.status_changed',
+          entity_type: 'commerce_order',
+          entity_id: String(input.orderId),
+          summary: `Changed store order status to ${input.nextStatus}`,
+          metadata: {
+            previous_status: input.previousStatus,
+            status: input.nextStatus,
+            step: input.historyStep.step,
+            ...(input.historyStep.note
+              ? { admin_note: input.historyStep.note }
+              : {}),
+          },
+        };
+        if (session) {
+          await this.adminActivity.appendRequired(activity, session);
+        } else {
+          await this.adminActivity.append(activity);
+        }
+      }
+      return updated;
+    };
+
+    if (!this.connection?.startSession) {
+      return run();
+    }
+    const session = await this.connection.startSession();
+    try {
+      let result: Awaited<ReturnType<typeof run>> | undefined;
+      await session.withTransaction(async () => {
+        result = await run(session);
+      });
+      if (!result) throw new NotFoundException('Order not found');
+      return result;
+    } finally {
+      await session.endSession();
+    }
+  }
+
+  /**
+   * #3667 (BE-01) + #4255: every admin commerce order row carries
+   * `memberName` and `history` (empty when the order predates history).
+   */
+  private async withAdminOrderExtras<
+    T extends { user_id?: string; history?: unknown },
+  >(
     orders: T[],
-  ): Promise<Array<T & { memberName: ReturnType<typeof adminV2MemberName> }>> {
+  ): Promise<
+    Array<
+      T & {
+        memberName: ReturnType<typeof adminV2MemberName>;
+        history: ReturnType<typeof presentOrderHistory>;
+      }
+    >
+  > {
     if (orders.length === 0) return [];
     const usernames = await this.usernamesByUserId(
       orders.map((order) => order.user_id),
@@ -435,6 +546,7 @@ export class CommerceService {
       memberName: adminV2MemberName(
         order.user_id ? usernames.get(order.user_id) : undefined,
       ),
+      history: presentOrderHistory(order.history),
     }));
   }
 
@@ -500,11 +612,22 @@ export class CommerceService {
         'committed',
       );
       await this.commitReservedInventory(committedReservations);
+      const paidAt = new Date();
       await Promise.all([
         this.orderModel.findByIdAndUpdate(attempt.order_id, {
-          status: 'paid',
-          payment_status: 'paid',
-          paid_at: new Date(),
+          $set: {
+            status: 'paid',
+            payment_status: 'paid',
+            paid_at: paidAt,
+          },
+          $push: {
+            history: orderHistoryEntryForStatus(
+              'paid',
+              { kind: 'system' },
+              null,
+              paidAt,
+            ),
+          },
         }),
       ]);
       const order = await this.orderModel
@@ -530,10 +653,21 @@ export class CommerceService {
         'released',
       );
       await this.releaseReservedInventory(releasedReservations);
+      const cancelledAt = new Date();
       await Promise.all([
         this.orderModel.findByIdAndUpdate(attempt.order_id, {
-          status: 'cancelled',
-          payment_status: 'failed',
+          $set: {
+            status: 'cancelled',
+            payment_status: 'failed',
+          },
+          $push: {
+            history: orderHistoryEntryForStatus(
+              'cancelled',
+              { kind: 'system' },
+              null,
+              cancelledAt,
+            ),
+          },
         }),
       ]);
     }

@@ -19,6 +19,7 @@ import {
   probeInvolveTrackingHop,
   trackingHopPersistFields,
   TRACKING_HOP_PROBE_CONCURRENCY,
+  type InvolveTrackingHopObservation,
 } from 'src/involve/involve-tracking-hop';
 import {
   CASHBACK_ALLOWED_CLAUSE,
@@ -30,6 +31,7 @@ import {
   Offer,
   type PartnerHiddenReason,
 } from 'src/offer/schemas/offer.schema';
+import { probeOptimiseTrackingHop } from 'src/optimise/optimise-tracking-hop';
 import { dispatchCatalogueVisibilityAlert } from 'src/ops-alert/catalogue-visibility-alert';
 import { OpsAlertService } from 'src/ops-alert/ops-alert.service';
 import { ProgrammeRulesService } from 'src/programme-rules/programme-rules.service';
@@ -42,6 +44,9 @@ import {
   type CatalogueActor,
   type CatalogueVisibilityRow,
 } from './catalogue-visibility';
+
+/** Networks whose catalogue sync can bring a hidden programme back. */
+export type AutoReturnNetwork = 'involve' | 'optimise';
 
 /**
  * #3112 S2 switch for the auto-return WRITE. Fail-closed like
@@ -60,11 +65,13 @@ export function isCatalogueAutoReturnEnabled(
 /** Link checks per run. Hidden programmes past this wait for the next run. */
 export const AUTO_RETURN_MAX_PER_RUN = 200;
 
-const AUTO_RETURN_ACTOR: CatalogueActor = {
-  type: 'system',
-  id: 'catalogue-auto-return:involve',
-  label: 'Catalogue auto-return',
-};
+function autoReturnActor(network: AutoReturnNetwork): CatalogueActor {
+  return {
+    type: 'system',
+    id: `catalogue-auto-return:${network}`,
+    label: 'Catalogue auto-return',
+  };
+}
 
 export type AutoReturnReport = {
   enabled: boolean;
@@ -100,16 +107,50 @@ type Candidate = {
   mint_circuit_last_failure_at?: Date | null;
 };
 
-type TrackingHopObservation = Awaited<
-  ReturnType<typeof probeInvolveTrackingHop>
->;
+/**
+ * Involve and Optimise hop observations share the persist shape. Optimise never
+ * sets a remap class; its `merchant` / `unknown` values are Involve-compatible.
+ */
+type TrackingHopObservation = InvolveTrackingHopObservation;
 
-const LIVE_ROW = {
-  source: { $in: ['involve', null] },
-  disabled: { $ne: true },
-  status: { $nin: ['pending_review', 'rejected'] },
-  ...CASHBACK_ALLOWED_CLAUSE,
-};
+function liveRowFilter(network: AutoReturnNetwork) {
+  return {
+    source: network === 'involve' ? { $in: ['involve', null] } : 'optimise',
+    disabled: { $ne: true },
+    status: { $nin: ['pending_review', 'rejected'] },
+    ...CASHBACK_ALLOWED_CLAUSE,
+  };
+}
+
+/**
+ * Involve can also return a closed mint-circuit hide. Optimise has no mint
+ * circuit, so only the partner-list / pause reasons apply there.
+ */
+function returnableReasons(
+  network: AutoReturnNetwork,
+): readonly PartnerHiddenReason[] {
+  return network === 'involve'
+    ? [...AUTO_RETURN_HIDDEN_REASONS, 'mint_failures']
+    : AUTO_RETURN_HIDDEN_REASONS;
+}
+
+async function probeTrackingHop(
+  network: AutoReturnNetwork,
+  url: string,
+): Promise<TrackingHopObservation> {
+  if (network === 'involve') return probeInvolveTrackingHop(url);
+  // Optimise's merchant/unknown map onto the Involve persist enum; remap ids
+  // stay null.
+  const hop = await probeOptimiseTrackingHop(url);
+  return {
+    class: hop.class === 'merchant' ? 'merchant' : 'unknown',
+    status: hop.status,
+    host: hop.host,
+    error: hop.error,
+    remap_previous_offer_id: null,
+    remap_next_offer_id: null,
+  };
+}
 
 /**
  * The mint circuit's hide may be undone only while the circuit is not open:
@@ -134,12 +175,6 @@ function mintCircuitNotOpen(now: Date) {
     ],
   };
 }
-
-/** Every saved reason the auto-return can bring a programme back for. */
-const RETURNABLE_REASONS: readonly PartnerHiddenReason[] = [
-  ...AUTO_RETURN_HIDDEN_REASONS,
-  'mint_failures',
-];
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -200,6 +235,27 @@ export class CatalogueAutoReturnService {
     feedRows: readonly Record<string, unknown>[],
     now: Date = new Date(),
   ): Promise<AutoReturnReport> {
+    return this.returnRelisted('involve', feedRows, now);
+  }
+
+  /**
+   * #3112: same auto-return as Involve, for Optimise. Uses the Optimise link
+   * probe (redirect leaves Optimise hosts → shop). Optimise has no mint
+   * circuit, so only `partner_dropped` / `link_paused` come back. Report-only
+   * until `CATALOGUE_AUTO_RETURN_ENABLED=1`. Never throws.
+   */
+  async returnRelistedOptimise(
+    feedRows: readonly Record<string, unknown>[],
+    now: Date = new Date(),
+  ): Promise<AutoReturnReport> {
+    return this.returnRelisted('optimise', feedRows, now);
+  }
+
+  private async returnRelisted(
+    network: AutoReturnNetwork,
+    feedRows: readonly Record<string, unknown>[],
+    now: Date,
+  ): Promise<AutoReturnReport> {
     const enabled = isCatalogueAutoReturnEnabled();
     const report: AutoReturnReport = {
       enabled,
@@ -210,10 +266,10 @@ export class CatalogueAutoReturnService {
       returnedUnreviewed: [],
     };
     try {
-      await this.run(feedRows, now, report);
+      await this.run(network, feedRows, now, report);
     } catch (error) {
       this.logger.error(
-        `Catalogue auto-return failed: ${
+        `Catalogue auto-return (${network}) failed: ${
           error instanceof Error ? error.message : String(error)
         }`,
       );
@@ -222,27 +278,31 @@ export class CatalogueAutoReturnService {
   }
 
   private async run(
+    network: AutoReturnNetwork,
     feedRows: readonly Record<string, unknown>[],
     now: Date,
     report: AutoReturnReport,
   ): Promise<void> {
     const ids = feedOfferIds(feedRows);
     if (ids.length === 0) return;
-    const notOpen = mintCircuitNotOpen(now);
+    const actor = autoReturnActor(network);
+    const liveRow = liveRowFilter(network);
+    const reasons = returnableReasons(network);
+    const andClauses: Record<string, unknown>[] = [
+      {
+        $or: [{ offer_id: { $in: ids } }, { provider_offer_id: { $in: ids } }],
+      },
+      { partner_hidden_reason: { $in: [...reasons] } },
+    ];
+    // Involve only: a mint-circuit hide waits for the circuit to close.
+    if (network === 'involve') {
+      andClauses.push(mintCircuitNotOpen(now));
+    }
     const filter = {
-      ...LIVE_ROW,
+      ...liveRow,
       partner_availability: 'unavailable',
       tracking_link: { $type: 'string' },
-      $and: [
-        {
-          $or: [
-            { offer_id: { $in: ids } },
-            { provider_offer_id: { $in: ids } },
-          ],
-        },
-        { partner_hidden_reason: { $in: [...RETURNABLE_REASONS] } },
-        notOpen,
-      ],
+      $and: andClauses,
     };
     const selected = (await this.offerModel
       .find(filter as never)
@@ -257,21 +317,27 @@ export class CatalogueAutoReturnService {
       .exec()) as unknown as Candidate[];
     report.candidates = selected.length;
     if (selected.length === 0) return;
-    // The query already leaves out an open circuit. The same rule is applied to
-    // each row again in memory, so a query that drifts from brandMintCircuitState
-    // cannot return a programme whose circuit is open (#4108).
-    const candidates = selected.filter((row) => {
-      if (brandMintCircuitState(row, now) !== 'open') return true;
-      report.kept.push({ offerId: String(row._id), why: 'circuit_open' });
-      return false;
-    });
+    // Involve only: the query already leaves out an open circuit. The same rule
+    // is applied again in memory, so a query that drifts from
+    // brandMintCircuitState cannot return a programme whose circuit is open.
+    const candidates =
+      network === 'involve'
+        ? selected.filter((row) => {
+            if (brandMintCircuitState(row, now) !== 'open') return true;
+            report.kept.push({
+              offerId: String(row._id),
+              why: 'circuit_open',
+            });
+            return false;
+          })
+        : selected;
 
     if (!isTrackingLivenessProbesEnabled()) {
       // No link check, no return: "its link opens the shop" cannot be shown.
       for (const row of candidates) {
         report.kept.push({ offerId: String(row._id), why: 'link_check_off' });
       }
-      this.logSummary(report);
+      this.logSummary(network, report);
       return;
     }
 
@@ -296,7 +362,7 @@ export class CatalogueAutoReturnService {
         });
         return;
       }
-      const observation = await probeInvolveTrackingHop(url);
+      const observation = await probeTrackingHop(network, url);
       if (observation.class !== 'merchant') {
         await this.keepHidden(report, row, 'link_not_shop', observation, now);
         return;
@@ -313,16 +379,16 @@ export class CatalogueAutoReturnService {
         return;
       }
       const reason = row.partner_hidden_reason as PartnerHiddenReason;
-      const unchanged = {
+      const unchanged: Record<string, unknown> = {
         _id: row._id,
-        ...LIVE_ROW,
+        ...liveRow,
         partner_availability: 'unavailable',
         partner_hidden_reason: reason,
-        // A failure during the probe may have re-opened the circuit: the row
-        // then stays hidden, as a definitive failure re-hides it at once. Every
-        // reason waits for its circuit (#4108).
-        $and: [notOpen],
       };
+      // Involve only: a failure during the probe may have re-opened the circuit.
+      if (network === 'involve') {
+        unchanged.$and = [mintCircuitNotOpen(now)];
+      }
       let matched: boolean;
       try {
         const result = await this.offerModel.updateOne(unchanged as never, {
@@ -330,7 +396,7 @@ export class CatalogueAutoReturnService {
             partner_availability: 'available',
             ...PARTNER_HIDDEN_CLEARED,
             ...trackingHopPersistFields(observation, now),
-            ...appliedByFields(AUTO_RETURN_ACTOR, now),
+            ...appliedByFields(actor, now),
           },
         });
         matched = (result?.matchedCount ?? 0) > 0;
@@ -340,7 +406,7 @@ export class CatalogueAutoReturnService {
         );
         // #4108 N4: the reply may have been lost after the server applied the
         // write. The row's own state decides: it is returned only if it landed.
-        matched = await this.returnLanded(row._id, now);
+        matched = await this.returnLanded(row._id, now, actor);
         if (!matched) {
           report.kept.push({ offerId, why: 'write_failed' });
           return;
@@ -355,13 +421,13 @@ export class CatalogueAutoReturnService {
       returned.push({ row, reason, unreviewed: gate.unreviewed });
     });
 
-    for (const reason of RETURNABLE_REASONS) {
+    for (const reason of reasons) {
       const rows: CatalogueVisibilityRow[] = returned
         .filter((entry) => entry.reason === reason)
         .map(({ row, unreviewed }) => ({
           _id: row._id,
           offer_id: row.offer_id,
-          source: row.source ?? 'involve',
+          source: row.source ?? network,
           name: catalogueRowName(row),
           live: true,
           unreviewed,
@@ -369,19 +435,19 @@ export class CatalogueAutoReturnService {
       await auditCatalogueVisibility(this.adminActivity, {
         kind: 'returned',
         reason,
-        actor: AUTO_RETURN_ACTOR,
+        actor,
         rows,
         now,
       });
     }
     await dispatchCatalogueVisibilityAlert(this.opsAlerts, {
       kind: 'returned',
-      source: 'involve',
+      source: network,
       programmeIds: returned.map(({ row }) => String(row._id)),
       names: returned.map(({ row }) => catalogueRowName(row)),
       now,
     });
-    this.logSummary(report);
+    this.logSummary(network, report);
   }
 
   /**
@@ -461,7 +527,11 @@ export class CatalogueAutoReturnService {
    * and this run's applied time (#4108 L2). An earlier run's stamp is not this
    * run's return. A failed read says no.
    */
-  private async returnLanded(id: Types.ObjectId, now: Date): Promise<boolean> {
+  private async returnLanded(
+    id: Types.ObjectId,
+    now: Date,
+    actor: CatalogueActor,
+  ): Promise<boolean> {
     try {
       const row = (await this.offerModel
         .findOne({ _id: id })
@@ -477,7 +547,7 @@ export class CatalogueAutoReturnService {
       const appliedAt = row?.tracking_liveness_applied_at;
       return (
         row?.partner_availability === 'available' &&
-        row?.tracking_liveness_applied_by_id === AUTO_RETURN_ACTOR.id &&
+        row?.tracking_liveness_applied_by_id === actor.id &&
         appliedAt instanceof Date &&
         appliedAt.getTime() === now.getTime()
       );
@@ -486,7 +556,10 @@ export class CatalogueAutoReturnService {
     }
   }
 
-  private logSummary(report: AutoReturnReport): void {
+  private logSummary(
+    network: AutoReturnNetwork,
+    report: AutoReturnReport,
+  ): void {
     const kept = new Map<string, number>();
     for (const entry of report.kept) {
       kept.set(entry.why, (kept.get(entry.why) ?? 0) + 1);
@@ -495,7 +568,7 @@ export class CatalogueAutoReturnService {
       .map(([why, count]) => `${why}=${count}`)
       .join(' ');
     const message =
-      `Catalogue auto-return (involve, ${report.enabled ? 'on' : 'report-only'}): ` +
+      `Catalogue auto-return (${network}, ${report.enabled ? 'on' : 'report-only'}): ` +
       `candidates=${report.candidates} returned=${report.returned.length} ` +
       `returned_unreviewed=${report.returnedUnreviewed.length} ` +
       `would_return=${report.wouldReturn.length} kept=${report.kept.length}` +

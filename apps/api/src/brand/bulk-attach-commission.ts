@@ -42,6 +42,13 @@ export type BulkCommissionBuild =
     }
   | { ok: false; reason: string };
 
+/** Why a flat row is refused: it needs a 3-letter currency (#5176). */
+const FLAT_CURRENCY_REASON = 'flat_currency_must_be_3_letter_code';
+
+function isCurrencyCode(value: string | undefined): value is string {
+  return value !== undefined && /^[A-Z]{3}$/.test(value);
+}
+
 /** Fee % → net factor. Non-finite / out-of-range fees fall back to 30%. */
 function netFactorForBulkFee(feePercent: number): number {
   const fee =
@@ -134,6 +141,12 @@ export function parseBulkCommissionIntent(input: {
   }
 
   const currency = (input.currency ?? '').trim().toUpperCase() || undefined;
+  // #5176: a flat amount is stored as `CCC n.nn`, the only amount form the
+  // member-rate rule reads. Without a currency it would be stored as a bare
+  // number, which the rule reads as a percent partner rate.
+  if (typeRaw === 'flat' && !isCurrencyCode(currency)) {
+    return { ok: false, reason: FLAT_CURRENCY_REASON };
+  }
   const maxRate =
     input.max_rate != null &&
     typeof input.max_rate === 'number' &&
@@ -164,23 +177,30 @@ export function buildBulkCommissionPatch(
       ? { max_rate: cutMoney2(intent.maxRate) }
       : {};
   if (intent.type === 'percent') {
+    // #5126: the member rate comes from the partner rate as stored (cut), so
+    // it is never above the member-rate rule's limit for that stored rate.
+    const partner = cutMoney2(intent.defaultRate);
     return {
       ok: true,
       type: 'percent',
-      commissions: [{ Commission: `${cutMoney2(intent.defaultRate)}%` }],
-      commission_store: applyBulkPlatformFee(intent.defaultRate, fee),
+      commissions: [{ Commission: `${partner}%` }],
+      commission_store: applyBulkPlatformFee(partner, fee),
       fee_percent: fee,
       ...maxMeta,
     };
   }
 
-  const amount = cutMoney2(intent.defaultRate);
+  // #5176: `USD 9.10`, the form the member-rate rule reads as an amount (and
+  // the form the Impact catalogue refresh writes). Never a bare number.
   const currency = intent.currency?.trim().toUpperCase();
-  const label = currency ? `${amount} ${currency}` : String(amount);
+  if (!isCurrencyCode(currency)) {
+    return { ok: false, reason: FLAT_CURRENCY_REASON };
+  }
+  const amount = cutMoney2(intent.defaultRate);
   return {
     ok: true,
     type: 'flat',
-    commissions: [{ Commission: label }],
+    commissions: [{ Commission: `${currency} ${amount.toFixed(2)}` }],
     commission_store: undefined,
     fee_percent: fee,
     note: 'flat – manual',

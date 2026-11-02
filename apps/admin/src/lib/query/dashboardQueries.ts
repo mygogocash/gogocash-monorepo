@@ -16,7 +16,7 @@ const DASHBOARD_API_CONFIGURATION_MESSAGE =
  * Production must fail closed when its API URL was accidentally omitted, rather
  * than quietly serving fixture numbers as if they were real.
  */
-function assertDashboardApiConfiguration(): void {
+export function assertDashboardApiConfiguration(): void {
   if (
     process.env.NODE_ENV === "production" &&
     !isAdminApiConfigured(process.env.NEXT_PUBLIC_API_URL)

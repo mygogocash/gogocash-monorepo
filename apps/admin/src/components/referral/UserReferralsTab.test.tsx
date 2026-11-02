@@ -45,6 +45,24 @@ vi.mock("@/hooks/usePermissions", () => ({
 vi.mock("react-hot-toast", () => ({
   default: { error: vi.fn(), success: vi.fn() },
 }));
+// #3482: https invite base so the classic tab shows the QR.
+vi.mock("@/lib/appLinks", () => ({
+  APP_BASE_URL: "https://app.gogocash.co",
+  appLinks: {
+    invite: (code: string) =>
+      `https://app.gogocash.co/?ref=${encodeURIComponent(code)}`,
+  },
+}));
+const inviteQr = vi.hoisted(() => ({
+  downloadInviteQrPng: vi.fn().mockResolvedValue(true),
+}));
+vi.mock("@/lib/inviteQr", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/inviteQr")>();
+  return {
+    ...actual,
+    downloadInviteQrPng: inviteQr.downloadInviteQrPng,
+  };
+});
 
 import UserReferralsTab from "./UserReferralsTab";
 
@@ -240,10 +258,29 @@ describe("UserReferralsTab header", () => {
 
   it("given the member has a referral code > then their invite link can be copied", async () => {
     renderTab();
-    expect(await screen.findByText(/K7M2QX/)).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: /copy invite link/i }),
+      await screen.findByRole("button", { name: /copy invite link/i }),
     ).toBeInTheDocument();
+    expect(screen.getAllByText(/K7M2QX/).length).toBeGreaterThan(0);
+  });
+
+  it("given a referral code > then the code row, QR, and download show (#3482)", async () => {
+    const { encodeInviteQr } = await import("@/lib/inviteQr");
+    const inviteUrl = "https://app.gogocash.co/?ref=K7M2QX";
+    expect((await encodeInviteQr(inviteUrl))?.text).toBe(inviteUrl);
+
+    renderTab();
+    expect(
+      await screen.findByRole("button", { name: /copy invite code/i }),
+    ).toBeInTheDocument();
+    expect(
+      await screen.findByRole("img", { name: "Invite link QR code" }),
+    ).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /download qr/i }));
+    expect(inviteQr.downloadInviteQrPng).toHaveBeenCalledWith(
+      inviteUrl,
+      "K7M2QX",
+    );
   });
 
   /*
@@ -259,6 +296,15 @@ describe("UserReferralsTab header", () => {
     await screen.findByText("Nok");
     expect(
       screen.queryByRole("button", { name: /copy invite link/i }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /copy invite code/i }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("img", { name: "Invite link QR code" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /download qr/i }),
     ).not.toBeInTheDocument();
   });
 });

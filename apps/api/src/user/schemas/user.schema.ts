@@ -4,7 +4,7 @@ import {
   type UserLocale,
 } from '@gogocash/contracts';
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
-import { HydratedDocument, Types } from 'mongoose';
+import { HydratedDocument, Schema as MongooseSchema, Types } from 'mongoose';
 
 export type UserDocument = HydratedDocument<User>;
 
@@ -464,6 +464,15 @@ export class User {
 
   @Prop({ type: Date, required: false, default: null })
   anonymized_at: Date | null;
+
+  /**
+   * #4336: the account this one was merged into, set once by the admin merge
+   * and never cleared. The merge preview reads it (`already_merged`); nothing
+   * writes it until the merge write ships (#4336 slice B, behind
+   * MEMBER_MERGE_ENABLED). No default, so no other write stamps it.
+   */
+  @Prop({ type: MongooseSchema.Types.ObjectId, required: false })
+  merged_into_user_id?: Types.ObjectId;
 
   /**
    * #2781 — superseded by `firebase_uids_pending_delete` (#2800). Read only, so

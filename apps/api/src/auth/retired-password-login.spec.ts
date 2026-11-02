@@ -63,13 +63,13 @@ describe('oldPasswordLoginsOf (#3664)', () => {
     ).toEqual({ remove: [], retire: ['f-1'] });
   });
 
-  it('lists nothing for an account with no password login, and never the new login', () => {
+  it('retires a Google sign-up main login too, and never lists the new login', () => {
     expect(
       oldPasswordLoginsOf(
         { id_firebase: 'g-main', provider: 'google.com' },
         undefined,
       ),
-    ).toEqual({ remove: [], retire: [] });
+    ).toEqual({ remove: [], retire: ['g-main'] });
     expect(
       oldPasswordLoginsOf(
         { id_firebase: 'line_a', provider: 'line', id_password: ' pw-new ' },
@@ -97,6 +97,35 @@ describe('oldPasswordLoginsOf (#3664)', () => {
           id_password: 'email_a@b.co',
         },
         'pw-new',
+      ),
+    ).toEqual({ remove: [], retire: [] });
+  });
+
+  // #4430 item 1: every sign-in rewrites provider (auth.service.ts
+  // signInFirebase), so a password sign-up whose last sign-in was Google
+  // reads 'google.com' while its password still reaches it.
+  it.each(['google.com', 'facebook.com', 'apple.com', 'phone', 'line'])(
+    'retires the main login whatever the last sign-in wrote to provider (%s)',
+    (provider) => {
+      expect(
+        oldPasswordLoginsOf({ id_firebase: 'pw-b', provider }, 'pw-new'),
+      ).toEqual({ remove: [], retire: ['pw-b'] });
+    },
+  );
+
+  it('PIN: a row with no recorded provider keeps its main login, as before', () => {
+    for (const provider of [undefined, null, '', '   ', 42]) {
+      expect(
+        oldPasswordLoginsOf({ id_firebase: 'uid-legacy', provider }, 'pw-new'),
+      ).toEqual({ remove: [], retire: [] });
+    }
+  });
+
+  it('PIN: never lists the main login when it is the new address login', () => {
+    expect(
+      oldPasswordLoginsOf(
+        { id_firebase: 'pw-b', provider: 'google.com' },
+        'pw-b',
       ),
     ).toEqual({ remove: [], retire: [] });
   });

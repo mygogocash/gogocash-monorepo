@@ -189,6 +189,30 @@ describe('GET and POST /impact/postback (#3111 slice 2)', () => {
     }
   });
 
+  it('given ingest returns null (no mint receipt) > then answers SKIPPED and logs impact_notice_skipped_no_mint', async () => {
+    openRoute();
+    conversionIngestService.upsertFromNetworkPostback.mockResolvedValueOnce(
+      null,
+    );
+    const warn = jest
+      .spyOn(Logger.prototype, 'warn')
+      .mockImplementation(() => undefined);
+    try {
+      const res = await request(app.getHttpServer()).get(
+        `/impact/postback?token=${SECRET}&${notice()}`,
+      );
+      expect(res.status).toBe(200);
+      expect(res.text).toBe('SKIPPED');
+      expect(
+        conversionIngestService.upsertFromNetworkPostback,
+      ).toHaveBeenCalledTimes(1);
+      expect(warn).toHaveBeenCalledWith('impact_notice_skipped_no_mint');
+      expect(warn).not.toHaveBeenCalledWith('impact_notice_skipped');
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   it.each(['false', '1', 'TRUE'])(
     'given ENABLE_IMPACT_CONVERSION_INGESTION=%s (not the literal true) > then answers 503 and stores nothing',
     async (value) => {

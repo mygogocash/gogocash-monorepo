@@ -634,6 +634,64 @@ describe("Admin v2 Phase 6 mock: behaviour (#4380)", () => {
     expect(ignored.status).toBe(200);
   });
 
+  it("product create (#4259): appends a draft and refuses without catalog:manage", () => {
+    const created = answer(
+      call(
+        "POST",
+        "admin/catalog/products",
+        {},
+        {
+          title: "Desk lamp",
+          slug: "desk-lamp",
+          brand_id: "cs1",
+          shop_slug: "gadgethub",
+          default_sku: "GH-LAMP-001",
+          price_amount: 89_000,
+          currency: "THB",
+          inventory_quantity: 5,
+          variants: [
+            {
+              sku: "GH-LAMP-001",
+              title: "White",
+              price_amount: 89_000,
+              currency: "THB",
+              inventory_quantity: 5,
+              active: true,
+            },
+          ],
+          status: "draft",
+        },
+      ),
+    );
+    expect(created.status).toBe(201);
+    const body = created.body as Body;
+    expect(body.title).toBe("Desk lamp");
+    expect(body.status).toBe("draft");
+    expect(body.default_sku).toBe("GH-LAMP-001");
+    const ids = (
+      answer(call("GET", "admin/catalog/products")).body as Body[]
+    ).map((row) => row._id);
+    expect(ids[0]).toBe(body._id);
+    const refused = answer(
+      call(
+        "POST",
+        "admin/catalog/products",
+        {},
+        { title: "Nope", brand_id: "cs1" },
+        "editor",
+      ),
+    );
+    expect(refused.status).toBe(403);
+  });
+
+  it("product archive (#4259): DELETE marks archived", () => {
+    const archived = answer(call("DELETE", `admin/catalog/products/${e2}`));
+    expect(archived.status).toBe(200);
+    expect((archived.body as Body).status).toBe("archived");
+    const rows = answer(call("GET", "admin/catalog/products")).body as Body[];
+    expect(rows.find((row) => row._id === e2)!.status).toBe("archived");
+  });
+
   it("shop name check: the stored form, taken, free for its own shop, and empty", () => {
     const check = (query: Record<string, string>) =>
       answer(call("GET", "admin/catalog/shops/slug-check", query)).body;

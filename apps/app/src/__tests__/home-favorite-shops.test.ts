@@ -21,6 +21,8 @@ const saved = (id: string): CatalogBrand => ({
   expireInDays: null,
   href: `/brand/${id}`,
   id,
+  isPlatform: false,
+  isTopBrand: false,
   logo: `https://logo.test/${id}.png`,
   name: id,
   showGrabCoupon: false,

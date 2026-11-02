@@ -83,6 +83,10 @@ import {
   playIntegrityErrorCopy,
   type PlayIntegrityHeaders,
 } from "@mobile/withdraw/playIntegrity";
+import {
+  PAYOUT_WALLET_COPY,
+  sendWithPayoutWalletProof,
+} from "@mobile/withdraw/payoutWalletStepUp";
 import { usePublicCountries } from "@mobile/i18n/usePublicCountries";
 import { resolveWithdrawFeeAndMin } from "@mobile/withdraw/resolveWithdrawFeeAndMin";
 import { isCheckWithdrawResponse, withdrawProcessingDaysLabel } from "@mobile/api/walletTypes";
@@ -137,6 +141,7 @@ import { MethodGuide } from "@mobile/screens/guide/method/MethodGuide";
 import { NewMemberPayoutSaved } from "@mobile/screens/guide/newMember/NewMemberPayoutSaved";
 import { NEW_MEMBER_SOURCE } from "@mobile/screens/guide/newMember/newMemberModel";
 import { WithdrawGuide } from "@mobile/screens/guide/withdraw/WithdrawGuide";
+import { useAddSignInStepUp } from "@mobile/screens/guide/profileInfo/useAddSignInStepUp";
 import {
   withdrawConfirmationId,
   withdrawGuideMethods,
@@ -589,6 +594,9 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
     ? "bank"
     : (payoutMethodTabs[0] ?? "bank");
   const { methods, saveMethod, findMethodById } = usePayoutMethods();
+  // #4661: "Confirm it's you" for a manual MiniPay payout to another wallet.
+  // Rendered once, in the withdraw form below; inert until the server asks.
+  const stepUp = useAddSignInStepUp();
   const {
     id: editMethodId,
     coupon: couponQuery,
@@ -1564,33 +1572,43 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
             });
             withdrawCommandRef.current = command;
 
-            // Stablecoin-only markets use this rail on native Android too, so
-            // it is attested like bank transfer: a fresh challenge per attempt,
+            // #4661: the first attempt, and at most one more after "Confirm
+            // it's you" (sendWithPayoutWalletProof). Stablecoin-only markets
+            // use this rail on native Android too, so each attempt is attested
+            // like bank transfer: its own challenge (a nonce is single use),
             // bound to this command's Idempotency-Key. No headers on web/iOS.
-            integrity = await getPlayIntegrityHeaders({
-              action: "withdraw.manual",
-              idempotencyKey: command.key,
-              post: playIntegrityChallengePost(client, requestIdentity),
-            });
+            // Each attempt re-checks the account first. The proof rides only
+            // on the retry, as `reauth_proof`, and is kept nowhere.
+            const sendManual = async (reauthProof?: string) => {
+              const attestation = await getPlayIntegrityHeaders({
+                action: "withdraw.manual",
+                idempotencyKey: command.key,
+                post: playIntegrityChallengePost(client, requestIdentity),
+              });
+              integrity = attestation;
 
-            const submitScope = resolveWithdrawCommandUserScope(
-              await sessionStore.getSession(),
-            );
-            if (submitScope !== userScope) {
-              throw new Error(
-                "The signed-in account changed before withdrawal submission.",
+              const submitScope = resolveWithdrawCommandUserScope(
+                await sessionStore.getSession(),
               );
-            }
+              if (submitScope !== userScope) {
+                throw new Error(
+                  "The signed-in account changed before withdrawal submission.",
+                );
+              }
 
-            const confirmation = await withdrawApi.requestManual(
-              {
-                address: miniPayAddress,
-                amount: decision.amount,
-                currency: manualCurrency,
-              },
-              command.key,
-              integrity.headers,
-            );
+              return withdrawApi.requestManual(
+                {
+                  address: miniPayAddress,
+                  amount: decision.amount,
+                  currency: manualCurrency,
+                  ...(reauthProof ? { reauthProof } : {}),
+                },
+                command.key,
+                attestation.headers,
+              );
+            };
+            const { proven, result: confirmation } =
+              await sendWithPayoutWalletProof(sendManual, stepUp.requestProof);
             if (
               !mobileSessionMatchesIdentity(
                 await sessionStore.getSession(),
@@ -1620,12 +1638,17 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
             // `withdrawal.requested` from createManualWithdrawRequest). Firing them
             // here too would double-count every MiniPay withdrawal. Pinned by
             // analytics-intent-wiring.test.ts.
+            const submittedMessage = tc(
+              "Cashback withdrawal of {amount} {currency} to MiniPay submitted successfully!",
+            )
+              .replace("{amount}", formatWithdrawAmountText(decision.amount))
+              .replace("{currency}", manualCurrency);
+            // #4661: a payout made with a proof goes to another wallet, so it
+            // waits out the server's 72-hour cool-down. The member hears it here.
             setSuccessMsg(
-              tc(
-                "Cashback withdrawal of {amount} {currency} to MiniPay submitted successfully!",
-              )
-                .replace("{amount}", formatWithdrawAmountText(decision.amount))
-                .replace("{currency}", manualCurrency),
+              proven
+                ? `${submittedMessage} ${tc(PAYOUT_WALLET_COPY.PAYOUT_WALLET_COOLDOWN)}`
+                : submittedMessage,
             );
             return;
           }
@@ -2516,6 +2539,8 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
             missing-order route, but nothing may sit between the amount and its own
             submit button. */}
         <ShortcutCardGroup cards={["missingOrders"]} />
+        {/* #4661: the "Confirm it's you" sheet for a manual payout to another wallet. */}
+        {stepUp.sheet}
       </View>
     );
 

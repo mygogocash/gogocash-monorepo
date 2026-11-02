@@ -74,20 +74,23 @@ export function OfferGuide({ onBack, onCopyLink, rows }: OfferGuideProps) {
                     </GText>
                   ) : null}
                 </View>
-                <MotionPressable
-                  accessibilityLabel={tc(COPY.copyLink)}
-                  accessibilityRole="button"
-                  hitSlop={8}
-                  hoverLift={false}
-                  onPress={() => onCopyLink(row.deeplink)}
-                  pressScale={0.94}
-                  style={styles.copyHit}
-                >
-                  <Copy color={g.greenText} size={18} />
-                  <GText bold color={g.greenText} size={14}>
-                    {tc(COPY.copyLink)}
-                  </GText>
-                </MotionPressable>
+                {/* #4938 (D12): Shopee TH's terms forbid sharing its links in chat apps, so a marked row has no Copy. */}
+                {row.shareRestricted ? null : (
+                  <MotionPressable
+                    accessibilityLabel={tc(COPY.copyLink)}
+                    accessibilityRole="button"
+                    hitSlop={8}
+                    hoverLift={false}
+                    onPress={() => onCopyLink(row.deeplink)}
+                    pressScale={0.94}
+                    style={styles.copyHit}
+                  >
+                    <Copy color={g.greenText} size={18} />
+                    <GText bold color={g.greenText} size={14}>
+                      {tc(COPY.copyLink)}
+                    </GText>
+                  </MotionPressable>
+                )}
               </View>
             ))}
           </View>

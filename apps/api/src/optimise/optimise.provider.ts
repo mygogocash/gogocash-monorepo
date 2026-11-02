@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import {
   seedOnlyPartnerPreviewUrl,
   seedOnlyPartnerTrackingLink,
@@ -10,6 +10,7 @@ import {
   type CatalogueSyncOptions,
   type RefreshOfferOptions,
 } from 'src/affiliate/affiliate-provider.interface';
+import { CatalogueAutoReturnService } from 'src/affiliate/catalogue-auto-return.service';
 import { isTrustedOptimiseTrackingLink } from 'src/affiliate/tracking-link-authority';
 import { OptimiseService } from './optimise.service';
 
@@ -35,7 +36,12 @@ export function isOptimiseEnabled(
 export class OptimiseAffiliateProvider implements AffiliateNetworkProvider {
   readonly source: NetworkSource = 'optimise';
 
-  constructor(private readonly optimiseService: OptimiseService) {}
+  constructor(
+    private readonly optimiseService: OptimiseService,
+    // #3112: Optimise link probe + auto-return after sync. Optional for
+    // hand-built specs; affiliate.module.spec asserts the service is registered.
+    @Optional() private readonly autoReturn?: CatalogueAutoReturnService,
+  ) {}
 
   isEnabled(): boolean {
     return isOptimiseEnabled();
@@ -44,7 +50,14 @@ export class OptimiseAffiliateProvider implements AffiliateNetworkProvider {
   async syncOffers(
     options?: CatalogueSyncOptions,
   ): Promise<{ upserted: number }> {
-    return this.optimiseService.syncOffers(options);
+    const result = await this.optimiseService.syncOffers(options);
+    // #3112: bring back hidden Optimise programmes this list has again whose
+    // link opens the shop (report-only until CATALOGUE_AUTO_RETURN_ENABLED=1).
+    // Never throws.
+    if (this.autoReturn) {
+      await this.autoReturn.returnRelistedOptimise(result.feedRows);
+    }
+    return { upserted: result.upserted };
   }
 
   async mintTrackingLink(req: {

@@ -8,6 +8,12 @@ timestamp: 2026-07-28T00:00:00Z
 
 # Change log
 
+- **2026-11-01** — Added [card-claim-lock](./practice/card-claim-lock.md) and
+  the label convention in [docs/agents/claim-lock.md](../docs/agents/claim-lock.md).
+  Before starting a card, stop if an open PR says `Part of #n` or a `claimed:`
+  label exists. [stacked-prs](./delivery/stacked-prs.md) now forbids a new PR
+  stacked on an open PR for the same card; wait until it merges, then branch
+  from `main`. No check, test, review, or protected-area rule is weakened.
 - **2026-10-31** — Added [quality](./quality/index.md): daily merged-PR
   sampler (`scripts/sample-merged.mjs`) and the money-arithmetic lint
   ratchet (`MinorUnits` + `scripts/lint-money-arithmetic.mjs`). Protected

@@ -88,6 +88,73 @@ describe("the referral payout and receipt fixtures (#3484 S2b L6)", () => {
     expect(rows.every((row) => row.bonus_currency === "THB")).toBe(true);
   });
 
+  /*
+   * #4195 BE-30b: the ledger filters by the split the two frames count, paid
+   * or "Waiting or voided", narrowed before the page is cut, as the API does.
+   */
+  describe("given the ledger's state filter (#4195 BE-30b)", () => {
+    function ledger(query: Record<string, string>) {
+      return tryMockAdminFeaturesRequest({
+        method: "GET",
+        path: ["admin", "referral-payouts"],
+        searchParams: new URLSearchParams(query),
+        body: undefined,
+      });
+    }
+    type Page = {
+      data: { _id: string; state: string }[];
+      meta: { total: number; page: number; limit: number; totalPages: number };
+    };
+
+    it("then paid keeps the paid rows only, and counts only them", () => {
+      const all = ledger({ page: "1", limit: "100" })?.body as Page;
+      const paid = ledger({ page: "1", limit: "100", state: "paid" })
+        ?.body as Page;
+
+      expect(paid.data.length).toBeGreaterThan(0);
+      expect(paid.data.every((row) => row.state === "paid")).toBe(true);
+      // Every row but the waiting one and the voided one.
+      expect(paid.meta.total).toBe(all.meta.total - 2);
+    });
+
+    it("then not_paid keeps the waiting and the voided rows, and counts only them", () => {
+      const notPaid = ledger({ page: "1", limit: "100", state: "not_paid" })
+        ?.body as Page;
+
+      expect(notPaid.data.map((row) => row._id)).toEqual([
+        "pay_waiting_1",
+        "pay_voided_1",
+      ]);
+      expect(notPaid.meta).toEqual({
+        total: 2,
+        page: 1,
+        limit: 100,
+        totalPages: 1,
+      });
+    });
+
+    it("then it narrows before the page is cut", () => {
+      const page2 = ledger({ page: "2", limit: "1", state: "not_paid" })
+        ?.body as Page;
+
+      expect(page2.data.map((row) => row._id)).toEqual(["pay_voided_1"]);
+      expect(page2.meta.total).toBe(2);
+    });
+
+    it.each(["pending", "voided", "PAID", ""])(
+      "then state=%p is refused with 400 in the contract words",
+      (state) => {
+        const result = ledger({ state });
+
+        expect(result?.status).toBe(400);
+        expect(result?.body).toEqual({
+          statusCode: 400,
+          message: "state must be one of the following values: paid, not_paid",
+        });
+      },
+    );
+  });
+
   it("given a friend's receipt > then every line says where its bonus stands, and the totals carry the slots", () => {
     const friendId = payoutRows()[0]!.friend._id;
     const result = tryMockAdminFeaturesRequest({

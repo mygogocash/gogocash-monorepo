@@ -99,6 +99,9 @@ describe("native runtime roster", () => {
     { introducedIn: "1.0.6", pkg: "react-native-google-mobile-ads" },
     { introducedIn: "1.0.8", pkg: "expo-tracking-transparency" },
     { introducedIn: "1.0.9", pkg: "expo-widgets" },
+    // expo-status-bar was Android-only native until 58.0.4 added the iOS
+    // ExpoStatusBar module (#5161).
+    { introducedIn: "1.0.13", pkg: "expo-status-bar" },
   ] as const;
 
   const parse = (v: string) => v.split(".").map(Number);
@@ -196,8 +199,8 @@ describe("native runtime roster", () => {
   // previously approved 0.9.0 train, which is closed. 1.0.3 is the Android
   // LINE SDK runtime and remains higher than that closed train.
   it("version > given App Store Connect closed 0.9.0 > then CFBundleShortVersionString stays above it", () => {
-    // 1.0.12: native Facebook Login on production builds (see app.config.js).
-    expect(configVersion).toBe("1.0.12");
+    // 1.0.13: Expo SDK 58.0.22 and React Native 0.88.1 changed native code (#5161).
+    expect(configVersion).toBe("1.0.13");
     expect(gte(configVersion, "0.9.1")).toBe(true);
   });
 });

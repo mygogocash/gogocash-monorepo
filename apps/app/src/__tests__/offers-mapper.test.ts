@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isMyOfferList } from "../api/offersTypes";
+import { isMyOfferList, type MyOfferRecord } from "../api/offersTypes";
 import { mapMyOffersToRows, resolveMyOfferRows, type MyOfferRow } from "../api/offersMapper";
 
 // POST /offer/my-offers returns bare lean Deeplink docs joined with offer_name.
@@ -20,6 +20,7 @@ const demoRows: readonly MyOfferRow[] = [
     id: "row-1",
     offer_id: "OFFER-1024",
     offer_name: "Agoda Summer Cashback",
+    shareRestricted: false,
   },
   {
     createdAt: "22 Mar 2026",
@@ -27,6 +28,7 @@ const demoRows: readonly MyOfferRow[] = [
     id: "row-2",
     offer_id: "OFFER-1008",
     offer_name: "Shopee Daily Deal",
+    shareRestricted: false,
   },
 ];
 
@@ -51,6 +53,7 @@ describe("mapMyOffersToRows", () => {
         id: "684a40ffddc06da72b9852bb",
         offer_id: "1024",
         offer_name: "Agoda Summer Cashback",
+        shareRestricted: false,
       },
     ]);
   });
@@ -64,7 +67,20 @@ describe("mapMyOffersToRows", () => {
       id: "x1",
       offer_id: "",
       offer_name: "",
+      shareRestricted: false,
     });
+  });
+
+  // #4938 (D12): the API marks Shopee TH rows; the screen hides Copy on them.
+  it("given share_restricted true > then the row is marked share-restricted", () => {
+    expect(mapMyOffersToRows([{ ...liveDeeplink, share_restricted: true }])[0]?.shareRestricted).toBe(true);
+  });
+
+  it("given share_restricted missing or not exactly true (an older API) > then the row is not marked", () => {
+    for (const share_restricted of [undefined, false, "true", 1]) {
+      const record = { ...liveDeeplink, share_restricted } as unknown as MyOfferRecord;
+      expect(mapMyOffersToRows([record])[0]?.shareRestricted).toBe(false);
+    }
   });
 });
 

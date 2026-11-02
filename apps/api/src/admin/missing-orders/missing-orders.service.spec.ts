@@ -1092,25 +1092,97 @@ describe('MissingOrdersService canonical MissionOrder contract', () => {
       expect(result.trackedConversions).toEqual([]);
     });
 
-    it('findAll > never carries tracked conversions (list rows stay as they were)', async () => {
+    it("findAll > given a row whose order is the claimant's own conversion > then it carries it, and a row without one carries an empty list (#3502)", async () => {
+      // The claimant's claim for another order, and another member's claim
+      // for this same order number: neither row may show the conversion.
+      const otherOrder = canonicalClaim({
+        _id: new Types.ObjectId('507f1f77bcf86cd799439013'),
+        order_id: 'ORDER-10',
+      });
+      const otherMember = canonicalClaim({
+        _id: new Types.ObjectId('507f1f77bcf86cd799439014'),
+        user_id: otherUserId,
+      });
+      const model = makeModel();
+      model.find.mockReturnValue(
+        queryReturning([canonicalClaim(), otherOrder, otherMember]),
+      );
+      const conversionModel = conversionStore([trackedRow]);
       const service = new MissingOrdersService(
-        makeModel() as never,
+        model as never,
+        makeOfferModel() as never,
+        undefined,
+        undefined,
+        conversionModel as never,
+      );
+
+      const result = await service.findAll({ page: '1', limit: '20' });
+
+      expect(result.data.map((claim) => claim.trackedConversions)).toEqual([
+        [
+          {
+            conversionId: '676970821',
+            status: 'approved',
+            offerName: 'Shopee TH - CPS',
+            convertedAt: '2026-06-24T10:00:00.000Z',
+          },
+        ],
+        [],
+        [],
+      ]);
+      // Each row reads only its own claimant's conversions.
+      expect(
+        conversionModel.find.mock.calls.map(([filter]) =>
+          String(filter.user_id),
+        ),
+      ).toEqual([
+        USER_ID.toHexString(),
+        USER_ID.toHexString(),
+        otherUserId.toHexString(),
+      ]);
+      // Paid and the member net still travel on partnerSettlement.
+      expect(result.data[0]?.partnerSettlement).toMatchObject({
+        partnerPaid: true,
+        payment: 'paid',
+        conversionIds: ['676970821'],
+      });
+      expect(result.data[2]?.partnerSettlement).toBeNull();
+    });
+
+    it('findAll > given stage=paid > then each row of the frame carries its own tracked conversions (#3502)', async () => {
+      const model = makeModel(canonicalClaim({ status: 'approved' }));
+      const service = new MissingOrdersService(
+        model as never,
         makeOfferModel() as never,
         undefined,
         undefined,
         conversionStore([trackedRow]) as never,
       );
 
-      const result = await service.findAll({ page: '1', limit: '20' });
-
-      // The shipped list must not grow Tracking from this field. Paid and the
-      // member net travel on partnerSettlement instead (#3502).
-      expect(result.data[0]).not.toHaveProperty('trackedConversions');
-      expect(result.data[0]?.partnerSettlement).toMatchObject({
-        partnerPaid: true,
-        payment: 'paid',
-        conversionIds: ['676970821'],
+      const result = await service.findAll({
+        page: '1',
+        limit: '20',
+        stage: 'paid',
       });
+
+      expect(result.data.map((claim) => claim.trackedConversions)).toEqual([
+        [
+          {
+            conversionId: '676970821',
+            status: 'approved',
+            offerName: 'Shopee TH - CPS',
+            convertedAt: '2026-06-24T10:00:00.000Z',
+          },
+        ],
+      ]);
+      expect(result.data[0]?.partnerSettlement?.partnerPaid).toBe(true);
+      // The Paid frame's own read (the newest 200 approved claims, never
+      // skipped), so the row came through the frame and not the plain list.
+      expect(model.find).toHaveBeenCalledWith({ status: 'approved' });
+      expect(model.listQuery.sort).toHaveBeenCalledWith({ createdAt: -1 });
+      expect(model.listQuery.limit).toHaveBeenCalledWith(200);
+      expect(model.listQuery.lean).toHaveBeenCalled();
+      expect(model.listQuery.skip).not.toHaveBeenCalled();
     });
 
     it('submit > given the order is already tracked > then refuses with 409 naming the conversion and leaves the claim New', async () => {

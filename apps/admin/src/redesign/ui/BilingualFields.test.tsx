@@ -310,3 +310,77 @@ describe("redesign BilingualFields", () => {
     expect(first?.isConnected).toBe(false);
   });
 });
+
+describe("redesign BilingualFields errors", () => {
+  function WithErrors({
+    errors,
+    placeholders,
+  }: {
+    errors: Partial<Record<"en" | "th", string | null>>;
+    placeholders?: string[];
+  }) {
+    return (
+      <BilingualFields
+        label="Card line"
+        languages={EN_TH}
+        value={{ en: "of what your friend spends", th: "ของเพื่อน" }}
+        placeholders={placeholders}
+        errors={errors}
+        onChange={() => {}}
+      />
+    );
+  }
+
+  it("given a page's own problem for one box > then that box turns red and points at the words, and the other box does not", () => {
+    render(
+      <WithErrors errors={{ en: "Describe it as a share of cashback." }} />,
+    );
+    expect(box("English")).toHaveAttribute("aria-invalid", "true");
+    expect(box("English")).toHaveAccessibleDescription(
+      "Describe it as a share of cashback.",
+    );
+    expect(box("Thai")).not.toHaveAttribute("aria-invalid");
+    expect(box("Thai")).not.toHaveAccessibleDescription(/cashback/);
+  });
+
+  it("given a page's own words for a missing locked word > then they replace the kit's sentence on that box only, and the chip still says missing", () => {
+    render(
+      <WithErrors
+        placeholders={["{percent}"]}
+        errors={{ en: "This line needs {percent}." }}
+      />,
+    );
+    expect(box("English")).toHaveAccessibleDescription(
+      "{percent} (missing) This line needs {percent}.",
+    );
+    // The Thai box lost it too, and the page gave no words for it.
+    expect(box("Thai")).toHaveAccessibleDescription(
+      "{percent} (missing) {percent} is missing. Type it back where it belongs.",
+    );
+  });
+
+  it("given errors > then each box's line under it is a polite live region before any problem, so a problem that appears is announced", () => {
+    const { rerender } = render(<WithErrors errors={{}} />);
+    const english = box("English");
+    const help = document.getElementById(
+      english.getAttribute("aria-describedby") ?? "",
+    );
+    expect(help).toHaveAttribute("role", "status");
+    expect(english).not.toHaveAttribute("aria-invalid");
+
+    rerender(<WithErrors errors={{ en: "Too long for the card." }} />);
+    expect(help?.isConnected).toBe(true);
+    expect(help).toHaveTextContent("Too long for the card.");
+    expect(english).toHaveAttribute("aria-invalid", "true");
+  });
+
+  it("given no errors prop > then the line under a box is not a live region (the counter would be read out on every key)", () => {
+    render(
+      <Harness initial={{ en: "Invite", th: "ชวน" }} maxCharacters={60} />,
+    );
+    const help = document.getElementById(
+      box("English").getAttribute("aria-describedby") ?? "",
+    );
+    expect(help).not.toHaveAttribute("role");
+  });
+});

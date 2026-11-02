@@ -186,4 +186,35 @@ describe("ensureGtagLoaded", () => {
     });
     expect(JSON.stringify(gtag.mock.calls)).not.toContain(id);
   });
+
+  it("sets the scrubbed page_location before the landing page_view, so gtag.js's own hits name the same page (#5031)", () => {
+    const gtag = vi.fn();
+    vi.stubGlobal("window", {
+      gtag,
+      location: {
+        href: "https://app.gogocash.co/auth/callback?code=GA4CODE&keep=1#tgWebAppData=GA4TG",
+      },
+    });
+    vi.stubGlobal("document", { referrer: "" });
+
+    expect(configureGtagMeasurement("G-TESTPROP")).toBe(true);
+    expect(gtag.mock.calls).toEqual([
+      [
+        "config",
+        "G-TESTPROP",
+        {
+          allow_ad_personalization_signals: false,
+          allow_google_signals: false,
+          send_page_view: false,
+        },
+      ],
+      ["set", { page_location: "https://app.gogocash.co/auth/callback?keep=1" }],
+      [
+        "event",
+        "page_view",
+        { page_location: "https://app.gogocash.co/auth/callback?keep=1" },
+      ],
+    ]);
+    expect(JSON.stringify(gtag.mock.calls)).not.toMatch(/GA4CODE|GA4TG|#/);
+  });
 });

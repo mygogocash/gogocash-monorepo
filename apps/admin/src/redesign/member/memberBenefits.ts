@@ -1,4 +1,9 @@
 import { formatDate } from "@/lib/dateFormat";
+import {
+  historyFromScorePoints,
+  scoreHistoryQuery,
+  type ScoreRange,
+} from "@/lib/scoreHistoryRange";
 import { CYCLE_LABEL, planCycle } from "@/lib/subscriptionCycle";
 import type {
   CreditScore,
@@ -12,6 +17,9 @@ import type {
 
 import { EMPTY_VALUE, formatDateTimeParts, formatMoney } from "../format";
 import type { StatusTone } from "../ui/statusTones";
+
+export type { ScoreRange };
+export { historyFromScorePoints, scoreHistoryQuery };
 
 /**
  * Board 3A, "Benefits and scoring" (MemberC, benefits view): the cards, the
@@ -493,8 +501,6 @@ export function filterBillingLines(
   );
 }
 
-export type ScoreRange = "3M" | "6M" | "1Y" | "All";
-
 export type ScoreChartModel = {
   note: string;
   label: string;
@@ -531,16 +537,20 @@ const MONTHS = [
 /**
  * The board's score drawing, 600 by 180: one point per month, gridlines every
  * 50 points with 10 points of room, the area under the line in accent-soft.
+ * When `alreadyRanged` is set, the rows already match the pressed window
+ * (from `getScoreHistory`) and are not sliced again.
  */
 export function scoreChart(
   history: CreditScore["history"],
   range: ScoreRange,
+  options?: { alreadyRanged?: boolean },
 ): ScoreChartModel | null {
   const sorted = [...history].sort(
     (a, b) => new Date(a.date).getTime() - new Date(b.date).getTime(),
   );
   const { note, months } = RANGE[range];
-  const shown = months ? sorted.slice(-months) : sorted;
+  const shown =
+    options?.alreadyRanged || !months ? sorted : sorted.slice(-months);
   if (shown.length < 2) return null;
   const vals = shown.map((point) => point.score);
   const lo = Math.floor((Math.min(...vals) - 10) / 50) * 50;

@@ -9,7 +9,15 @@
  *
  * Never mass-rewrite existing live URL slugs; only auto-gen on create or when
  * an admin/CSV explicitly supplies a *new* value.
+ *
+ * #3980 / #4365 — collision filters and conflict copy live here so the brand
+ * page slug save and the shop-slug check share one rule: a slug is taken when
+ * it is another brand's current `brand_slug` / `shop_slug`, or a retained
+ * `former_slugs` entry (so old customer links keep working and no brand can
+ * reclaim another brand's retired slug).
  */
+
+import type { Types } from 'mongoose';
 
 /** Lowercase kebab-case URL slug. Punctuation → hyphen; diacritics fold. */
 export function slugifyBrandName(name: string): string {
@@ -21,6 +29,36 @@ export function slugifyBrandName(name: string): string {
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/-+/g, '-')
     .replace(/^-+|-+$/g, '');
+}
+
+/** Mongo filter: slug is this brand's current or retained former URL slug. */
+export function brandSlugTakenFilter(
+  slug: string,
+  excludeBrandId?: Types.ObjectId,
+): Record<string, unknown> {
+  return {
+    $or: [{ brand_slug: slug }, { former_slugs: slug }],
+    ...(excludeBrandId ? { _id: { $ne: excludeBrandId } } : {}),
+  };
+}
+
+/** Mongo filter: shop slug is already on another brand. */
+export function shopSlugTakenFilter(
+  slug: string,
+  excludeBrandId?: Types.ObjectId,
+): Record<string, unknown> {
+  return {
+    shop_slug: slug,
+    ...(excludeBrandId ? { _id: { $ne: excludeBrandId } } : {}),
+  };
+}
+
+export function brandSlugConflictMessage(slug: string): string {
+  return `A brand with slug "${slug}" already exists. Pass a different brand_slug or update the existing record.`;
+}
+
+export function shopSlugConflictMessage(slug: string): string {
+  return `Shop slug "${slug}" is already used by another brand.`;
 }
 
 /**

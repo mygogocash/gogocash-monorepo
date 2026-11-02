@@ -91,6 +91,43 @@ const REFERRAL_CAMPAIGN_DATE_FIELDS = new Set<string>([
   'bonus_period_ends_at',
 ]);
 
+/**
+ * What a save may carry. The period's two dates arrive from the admin as ISO
+ * strings (SaveReferralProgrammeDto) and are parsed by the campaign loop in
+ * `save`, so they are typed wider than the stored Date (#5239).
+ */
+type ReferralProgrammeSaveInput = ReferralProgrammeCopy &
+  Partial<
+    Omit<
+      InviterRewardSettings,
+      'bonus_period_starts_at' | 'bonus_period_ends_at'
+    >
+  > & {
+    bonus_period_starts_at?: string | Date | null;
+    bonus_period_ends_at?: string | Date | null;
+  };
+
+/*
+ * #5239: THE PAYOUTS HOLD IS SAVED ON ITS OWN.
+ *
+ * The classic Inviter reward form sent the hold with every rules save, so a
+ * form opened before somebody put payouts on hold sent the old "running" value
+ * back and released the hold. A save that carries the hold together with any
+ * other field is refused, so no rules save, from any page or any tab left open,
+ * can move it. The redesign page already sends Pause and Resume on their own.
+ */
+const HOLD_SAVED_ALONE_MESSAGE =
+  'Nothing was saved. Pausing or resuming payouts must be saved on its own, without other changes. Reload the page and try again.';
+
+function holdSentWithOtherSettings(input: object | null | undefined): boolean {
+  if (!input) return false;
+  const fields = input as Record<string, unknown>;
+  if (typeof fields.referral_bonus_paused !== 'boolean') return false;
+  return Object.keys(fields).some(
+    (field) => field !== 'referral_bonus_paused' && fields[field] !== undefined,
+  );
+}
+
 export interface ReferralProgrammeForAdmin {
   referral_bonus_percent: number;
   copy: ReferralProgrammeCopy;
@@ -460,7 +497,7 @@ export class ReferralProgrammeService implements OnModuleInit {
    * time.
    */
   async save(
-    input: ReferralProgrammeCopy & Partial<InviterRewardSettings>,
+    input: ReferralProgrammeSaveInput,
     actorInput: string | AdminActor,
   ): Promise<ReferralProgrammeForAdmin> {
     const actor: AdminActor =
@@ -477,6 +514,19 @@ export class ReferralProgrammeService implements OnModuleInit {
             field: 'updated_by',
             reason:
               'These words are quoted to members as the terms of a payout, so a change has to carry a name.',
+          },
+        ],
+      });
+    }
+
+    if (holdSentWithOtherSettings(input)) {
+      throw new BadRequestException({
+        message: HOLD_SAVED_ALONE_MESSAGE,
+        errors: [
+          {
+            field: 'referral_bonus_paused',
+            reason:
+              'Pausing or resuming payouts is saved on its own, so a form opened before a pause cannot release it by saving other settings.',
           },
         ],
       });
@@ -574,7 +624,7 @@ export class ReferralProgrammeService implements OnModuleInit {
     const campaignErrors: ReferralCopyError[] = [];
 
     for (const field of REFERRAL_CAMPAIGN_FIELDS) {
-      if (!(field in input)) continue;
+      if ((input as Record<string, unknown>)[field] === undefined) continue;
       const value = (input as Record<string, unknown>)[field];
       if (value === null || value === '') {
         delete mergedCampaign[field];
@@ -603,7 +653,12 @@ export class ReferralProgrammeService implements OnModuleInit {
     );
     if (campaignErrors.length) {
       throw new BadRequestException({
-        message: 'The special bonus period was not saved.',
+        // The global filter passes `message` alone to the admin, so the
+        // reasons ride in it (#5239).
+        message: [
+          'The special bonus period was not saved.',
+          ...new Set(campaignErrors.map((error) => error.reason)),
+        ].join(' '),
         errors: campaignErrors,
       });
     }
@@ -613,15 +668,31 @@ export class ReferralProgrammeService implements OnModuleInit {
      * for the app's own words back, and a stored empty string would render as a
      * blank line on the card instead.
      */
-    const update: Record<string, unknown> = {
-      $set: {
-        ...trimmed,
-        ...mergedReward,
-        ...mergedCampaign,
-        updated_by: updatedBy.trim(),
-      },
+    const set: Record<string, unknown> = {
+      ...trimmed,
+      ...mergedReward,
+      ...mergedCampaign,
+      updated_by: updatedBy.trim(),
     };
     const unset = [...cleared, ...clearedCampaign];
+    /*
+     * #5239: `storedReward()` also reads the period, so `mergedReward` carries
+     * the stored campaign values. A field being cleared must leave `$set`:
+     * Mongo refuses an update that names one path in both `$set` and `$unset`
+     * ("would create a conflict"), so switching a period off failed outright.
+     */
+    for (const field of unset) delete set[field];
+    /*
+     * #5239 (review L2): `mergedReward` carries the hold as this save read it.
+     * A Pause that committed after that read would be written back and the
+     * pause released, so the hold is written only when this save sends a
+     * boolean for it. A null or absent hold is not sent, as the merge above
+     * reads it.
+     */
+    if (typeof input.referral_bonus_paused !== 'boolean') {
+      delete set.referral_bonus_paused;
+    }
+    const update: Record<string, unknown> = { $set: set };
     if (unset.length) {
       update.$unset = Object.fromEntries(unset.map((f) => [f, '']));
     }

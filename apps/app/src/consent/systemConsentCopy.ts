@@ -9,7 +9,8 @@
  * - Short “why” before costly OS dialogs (push, camera/photos).
  * - Denied recovery points at device Settings (T2 `openAppSettings`).
  * - Never cookie language (App Review 5.1.2(i)).
- * - ATT one-liner is Watch/AdMob-only — not cold start, not PDPA.
+ * - ATT one-liner is Watch/AdMob-only, not PDPA. The ATT prompt itself is asked
+ *   once on first launch (#5116); see src/ads/trackingPromptOnLaunch.ts.
  * - PDPA banner strings live in `src/pdpa/consentBannerCopy.ts` and are
  *   orthogonal — do not rewrite them here.
  *

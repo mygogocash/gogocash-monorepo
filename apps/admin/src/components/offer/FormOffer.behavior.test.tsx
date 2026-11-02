@@ -632,6 +632,70 @@ describe("FormOffer behavior", () => {
     });
   });
 
+  // #5125: a Create Brand row stores no partner rate (`commissions: []`) and
+  // its member rate in `commission_store`. Fetch-best answers 0 for it, never
+  // the member rate, so Auto must leave the member rate alone instead of
+  // taking the fee off it (5, then 3.5 on Save, then 2.45 on the next Auto).
+  it("Auto on a manual brand with no partner rate keeps the member rate and says no partner rate was found (#5125)", async () => {
+    mocks.fetcher.mockImplementation((path: string) =>
+      Promise.resolve(path === "/offer/admin/category/list" ? [] : {}),
+    );
+    mocks.post.mockImplementation((path: string) =>
+      Promise.resolve(
+        path === "/admin/commission-management/fetch-best"
+          ? {
+              data: {
+                bestRatePercent: 0,
+                partnerRates: [],
+                currency: "THB",
+                suggestedDeeplink: "",
+                trackingModel: "CPS",
+                offerName: "Manual Five",
+                affiliateNetworkId: "involve_asia",
+                affiliateNetworkName: "Involve Asia",
+                partnerMaxCap: null,
+                adminMaxCap: null,
+              },
+            }
+          : { data: {} },
+      ),
+    );
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const manualOffer: Offer = {
+      ...offer("manual-5"),
+      source: "manual",
+      commissions: [],
+      commission_store: 5,
+    };
+    render(root(queryClient, form("manual-5", 5), manualOffer));
+    const user = userEvent.setup();
+
+    await user.click(
+      within(section("offer-section-cashback")).getByRole("button", {
+        name: "Edit",
+      }),
+    );
+    await user.click(
+      within(section("offer-section-cashback")).getByRole("button", {
+        name: "Auto applying with 30% fee",
+      }),
+    );
+
+    await waitFor(() => {
+      expect(toast.error).toHaveBeenCalledWith(
+        "No partner rate found. Set commission in Commission Management or switch to Manual.",
+      );
+    });
+    expect(mocks.post).toHaveBeenCalledWith(
+      "/admin/commission-management/fetch-best",
+      { offerId: "manual-5", affiliateNetworkId: "involve_asia" },
+    );
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(screen.getByTestId("commission-store")).toHaveTextContent("5");
+  });
+
   // #518 — Edit Brand exposes the raw affiliate URL and auto-generates the app
   // link, replacing the old hand-editable app-deeplink input.
   function trackingInput(name: string): HTMLInputElement | null {

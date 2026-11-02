@@ -47,11 +47,17 @@ import {
   secondaryLoginRefused,
 } from './firebase-secondary-login';
 import { firebaseLoginPredatesRevocation } from './firebase-session-revocation';
+import { currentPhoneOf } from './current-phone';
 import {
   currentPasswordLoginOf,
   oldPasswordLoginsOf,
   passwordSignInRetired,
 } from './retired-password-login';
+import {
+  otherProviderOnPhoneLogin,
+  phoneSignInNumberReplaced,
+  phoneSignUpLoginWithOtherProvider,
+} from './replaced-phone-login';
 import { JwtService } from '@nestjs/jwt';
 import * as crypto from 'crypto';
 import {
@@ -127,7 +133,10 @@ function currentPhoneProofRequired(): BadRequestException {
   });
 }
 
-/** The account's verified phone (E.164), or '' when it has none. */
+/**
+ * The account's verified phone (E.164), or '' when it has none.
+ * Sign-in and recycled-phone checks use this only — not legacy `mobile`.
+ */
 function verifiedPhoneOf(user: unknown): string {
   const value = (user as { verified_phone_e164?: unknown } | null)
     ?.verified_phone_e164;
@@ -230,6 +239,39 @@ export { ADD_SIGN_IN_STEP_UP_ENABLED_ENV } from './add-sign-in-step-up-switch';
  * sign-in itself.
  */
 export const PHONE_ADD_SIGN_IN_MAX_AGE_MS = 5 * 60_000;
+
+/**
+ * #2816: whether a Firebase sign-in is recent enough to prove the signer holds
+ * the phone number now. `auth_time` is in seconds and survives token refreshes.
+ * A missing or unreadable `auth_time` is never fresh. Both phone sign-in paths
+ * that need proof of the number (the holder of a number and a match by phone
+ * number) use this one test.
+ */
+function freshFirebaseSignIn(authTime: unknown, nowMs: number): boolean {
+  const authTimeMs =
+    typeof authTime === 'number' && Number.isFinite(authTime)
+      ? authTime * 1000
+      : Number.NaN;
+  return (
+    Number.isFinite(authTimeMs) &&
+    nowMs - authTimeMs <= PHONE_ADD_SIGN_IN_MAX_AGE_MS
+  );
+}
+
+/**
+ * #2816: the answer when a phone sign-in reaches an account through its number
+ * but was made more than PHONE_ADD_SIGN_IN_MAX_AGE_MS ago. The device sent an
+ * old Firebase sign-in, so a new code fixes it. 401 like PHONE_LINK_REQUIRED.
+ * The message has no "link" wording, so builds that do not know this code
+ * show their generic "sign in again" copy, not the link-your-phone copy.
+ */
+function phoneSignInStale(): UnauthorizedException {
+  return new UnauthorizedException({
+    code: 'PHONE_SIGN_IN_STALE',
+    message:
+      'Your phone sign-in has expired. Request a new code and try again.',
+  });
+}
 
 /**
  * #3670 (option A): how old an email or password login attached by the
@@ -931,9 +973,13 @@ export class AuthService {
         });
         resolvedByPasswordLink = Boolean(userExist);
       }
-      // A staging token never matches an account by phone.
-      if (!viaSecondary && !userExist && data.phone_number) {
+      let resolvedByPhoneLookup = false;
+      // Only a Firebase phone sign-in finds an account by its number (#2816).
+      // A password, Google or Facebook login can carry a number too when one
+      // was added outside the app. A staging token never matches by phone.
+      if (!viaSecondary && !userExist && isPhoneSignIn && data.phone_number) {
         userExist = await this.findUserByPhone(data.phone_number);
+        resolvedByPhoneLookup = Boolean(userExist);
       }
 
       if (userExist) {
@@ -941,6 +987,21 @@ export class AuthService {
           throw new ForbiddenException(
             'This account is disabled. Contact support.',
           );
+        }
+        // #2816: a phone sign-in that reaches this account only through a phone
+        // number match is a fresh sign-in too. The phone login it arrives on may
+        // still hold an old number at Google, and a session for that login can
+        // mint tokens for the number without an SMS. Sign-ins that match by uid
+        // are unchanged.
+        if (
+          resolvedByPhoneLookup &&
+          isPhoneSignIn &&
+          !freshFirebaseSignIn(data.auth_time, Date.now())
+        ) {
+          this.logger.warn(
+            `Phone sign-in refused for user=${userExist._id.toString()}: a phone-number match needs a fresh sign-in (#2816)`,
+          );
+          throw phoneSignInStale();
         }
         // #3664: an email change retires the old address's password login when
         // the same uid is still the account's main or a linked social login,
@@ -958,6 +1019,102 @@ export class AuthService {
             code: 'EMAIL_LINK_REQUIRED',
             message:
               'This email is not linked to your GoGoCash account. Sign in with your original method, then link email and password from Profile.',
+          });
+        }
+        // #2816: a phone sign-up's own login (its id_firebase) reaches it only
+        // through a phone sign-in. The app never adds another method to a
+        // phone login, but whoever still holds a session for a recycled
+        // number's old login can add a password or Google to it at Firebase,
+        // with no SMS, and those sign-ins carry a fresh auth_time.
+        if (
+          phoneSignUpLoginWithOtherProvider(
+            userExist,
+            data.uid,
+            data.firebase?.sign_in_provider,
+          )
+        ) {
+          this.logger.warn(
+            `Sign-in refused for user=${userExist._id.toString()}: another method on a phone sign-up's own login (#2816)`,
+          );
+          throw new UnauthorizedException(
+            "Your sign-in couldn't be verified. Please sign in again.",
+          );
+        }
+        // #2816: a phone login the account moved off still holds the old
+        // number at Google, so whoever is given that number next signs in as
+        // it. A phone sign-in whose number is not the verified phone signs in
+        // as the account that holds the number as its verified phone, or gets
+        // the same answer as a number that is on no account, before any write.
+        if (
+          phoneSignInNumberReplaced(
+            userExist,
+            data.firebase?.sign_in_provider,
+            data.phone_number,
+          )
+        ) {
+          // #2816: the number now belongs to whichever account holds it as its
+          // verified phone. That member signs in to their own account, with no
+          // identity, phone or provider write. This holder path needs a fresh
+          // sign-in (see the freshness check below). Staging tokens never match
+          // by phone. No account holds it: the same answer as an unlinked
+          // number.
+          const holder =
+            !viaSecondary && data.phone_number
+              ? await this.userService.findOne({
+                  verified_phone_e164: data.phone_number,
+                })
+              : null;
+          if (holder && String(holder._id) !== String(userExist._id)) {
+            // #2816: the token's number is on login P's record, and the account
+            // that left that number may still hold a Firebase session for P
+            // and mint fresh tokens for it without an SMS. Only a sign-in made
+            // in the last few minutes proves the signer holds the number now.
+            if (!freshFirebaseSignIn(data.auth_time, Date.now())) {
+              this.logger.warn(
+                `Phone sign-in refused for user=${userExist._id.toString()}: the number's holder needs a fresh sign-in (#2816)`,
+              );
+              throw phoneSignInStale();
+            }
+            if (holder.disabled) {
+              throw new ForbiddenException(
+                'This account is disabled. Contact support.',
+              );
+            }
+            if (
+              firebaseLoginPredatesRevocation(
+                data.auth_time,
+                (holder as { sessions_revoked_at?: unknown })
+                  .sessions_revoked_at,
+              )
+            ) {
+              throw new UnauthorizedException({
+                code: 'SESSION_REVOKED',
+                message: 'Your session has ended. Please sign in again.',
+              });
+            }
+            this.logger.warn(
+              `Phone sign-in moved from user=${userExist._id.toString()} to user=${holder._id.toString()}: the number is the second account's verified phone (#2816)`,
+            );
+            const sessionTokens = await this.issueSessionTokens({
+              userId: holder._id.toString(),
+              session_version: readUserSessionVersion(holder),
+              firebaseId: holder.id_firebase,
+            });
+            return {
+              user: holder,
+              token: sessionTokens.token,
+              refresh_token: sessionTokens.refresh_token,
+              is_new_user: false,
+              auth_flow: 'login' as const,
+            };
+          }
+          this.logger.warn(
+            `Phone sign-in refused for user=${userExist._id.toString()}: the number is not the account's verified phone (#2816)`,
+          );
+          throw new UnauthorizedException({
+            code: 'PHONE_LINK_REQUIRED',
+            message:
+              'This phone number is not linked to your GoGoCash account. Sign in with your original method, then link it from Profile.',
           });
         }
         // SEC-7: a Firebase login that existed when the account signed out
@@ -1027,9 +1184,9 @@ export class AuthService {
         // #3665 — a phone sign-in proves the number it signed in with, not the
         // one the account already holds. Replacing a different verified number
         // needs a fresh code to that number first (POST /auth/reauth/phone,
-        // then POST /auth/firebase), so a sign-in never swaps it. That covers a
-        // phone login whose number was changed at Firebase, and an old number
-        // still signing in after the member moved to a new one.
+        // then POST /auth/firebase), so a sign-in never swaps it. #2816 now
+        // refuses such a sign-in earlier in this block, so this stays as a
+        // second guard: a sign-in never replaces the verified number.
         const accountPhone = verifiedPhoneOf(userExist);
         const signInWouldReplacePhone =
           isPhoneSignIn &&
@@ -1156,6 +1313,21 @@ export class AuthService {
         });
       }
 
+      // #2816: a login that holds a phone number is a phone login, and the app
+      // never adds another method to one. A new account made from such a
+      // sign-in would bind a recycled number's old login to an account that
+      // the number's next holder then reaches by phone.
+      if (
+        otherProviderOnPhoneLogin(
+          data.firebase?.sign_in_provider,
+          data.phone_number,
+        )
+      ) {
+        throw new UnauthorizedException(
+          "Your sign-in couldn't be verified. Please sign in again.",
+        );
+      }
+
       // #4430: a Firebase login that an account already holds as its linked
       // Google, Facebook or password login (the lookups above search only
       // this token's own field) never becomes a new account. That account
@@ -1219,17 +1391,42 @@ export class AuthService {
         ...(isPhoneSignIn && data.phone_number
           ? { verified_phone_e164: data.phone_number }
           : {}),
+        // #2816: a phone login can be a recycled number's old login, and the
+        // number's previous holder may still hold a Firebase session for it.
+        // SEC-7 (here and in the guard) refuses every session of this account
+        // made before sessions_revoked_at. The comparison is strict and at
+        // whole seconds, so this sign-in and every later one still pass.
+        ...(isPhoneSignIn &&
+        typeof data.auth_time === 'number' &&
+        Number.isFinite(data.auth_time)
+          ? { sessions_revoked_at: new Date(data.auth_time * 1000) }
+          : {}),
         provider: data?.firebase?.sign_in_provider,
         age_attested_at: new Date(),
         ...termsAcceptance,
       };
-      const user = (
-        await this.accountRegistration.registerVerified({
-          source: registrationSource,
-          user: newUser,
-          referral_id: payload?.referral_id,
-        })
-      ).user as UserDocument;
+      const registration = await this.accountRegistration.registerVerified({
+        source: registrationSource,
+        user: newUser,
+        referral_id: payload?.referral_id,
+      });
+      const user = registration.user as UserDocument;
+      // #2816: a registration that raced another one for the same login gets
+      // that account back unchanged (created: false), without the stamp above.
+      // Hold this sign-in to that account's SEC-7 stamp as well.
+      if (
+        registration.created === false &&
+        firebaseLoginPredatesRevocation(
+          data.auth_time,
+          (user as { sessions_revoked_at?: unknown } | undefined)
+            ?.sessions_revoked_at,
+        )
+      ) {
+        throw new UnauthorizedException({
+          code: 'SESSION_REVOKED',
+          message: 'Your session has ended. Please sign in again.',
+        });
+      }
 
       if (user?.disabled) {
         throw new ForbiddenException(
@@ -1861,7 +2058,9 @@ export class AuthService {
       });
     }
 
-    const currentPhone = verifiedPhoneOf(user);
+    // #3665: include a normalised legacy `mobile` so pre-verified_phone rows
+    // can prove the number the change-phone sheet already shows.
+    const currentPhone = currentPhoneOf(user);
     if (!currentPhone) {
       throw new BadRequestException({
         code: 'NO_CURRENT_PHONE',
@@ -1976,8 +2175,10 @@ export class AuthService {
       }
 
       // #3665 — checked after the conflict above, so a number that cannot be
-      // linked anyway does not burn the member's proof.
-      const currentPhone = verifiedPhoneOf(user);
+      // linked anyway does not burn the member's proof. A normalised legacy
+      // `mobile` counts as the current number too, so replacing it needs the
+      // same proof as a verified_phone_e164 row.
+      const currentPhone = currentPhoneOf(user);
       if (currentPhone && currentPhone !== decoded.phone_number) {
         await this.spendPhoneChangeProof(user, currentPhone, reauthProof);
       } else if (
@@ -2972,6 +3173,9 @@ export class AuthService {
       passwordUid || undefined,
       // #3664: the old address's password logins, read before the swap.
       oldPasswordLoginsOf(user, passwordUid),
+      // #4430 item 2: the same write ends every session of the account; the
+      // route hands the device that made the change a fresh pair.
+      new Date(),
     );
     if (!updated) {
       this.logger.warn(
@@ -2980,6 +3184,30 @@ export class AuthService {
       throw currentEmailProofRequired();
     }
     return { user: updated };
+  }
+
+  /**
+   * #4430 item 2 (founder decision "other devices"): POST /auth/email/change.
+   * `changeEmail` ends every session of the account in the same write as the
+   * change; this then hands the device that made it a fresh access and
+   * refresh token at the new session_version, with the claims a sign-in
+   * gives, so only the OTHER devices sign in again. An app build that ignores
+   * the pair is signed out at its next request, like the other devices.
+   */
+  async changeEmailKeepingThisSession(input: {
+    userId: string;
+    tempToken: string;
+    reauthProof?: string;
+    firebaseIdToken?: string;
+  }) {
+    const { user } = await this.changeEmail(input);
+    const tokens = await this.issueSessionTokens({
+      userId: user._id.toString(),
+      session_version: readUserSessionVersion(user),
+      firebaseId: String(user.id_firebase ?? ''),
+      passwordLoginId: currentPasswordLoginOf(user),
+    });
+    return { user, token: tokens.token, refresh_token: tokens.refresh_token };
   }
 
   /** The account's verified email, or a 400 NO_CURRENT_EMAIL refusal. */

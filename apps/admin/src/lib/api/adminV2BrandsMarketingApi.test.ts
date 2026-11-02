@@ -2,10 +2,15 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ADMIN_V2_CATEGORY_ORDER_CHANGED_MESSAGE } from "@gogocash/contracts";
 import {
+  checkBrandShopSlug,
+  checkSearchRuleClash,
   findCampaign,
   getBrandList,
   getBrandListSummary,
+  getCountriesWithRegions,
+  saveBrandCountries,
   saveCategoryOrder,
+  sendBackCampaign,
 } from "@/lib/api/adminV2BrandsMarketingApi";
 import client from "@/lib/axios/client";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
@@ -87,6 +92,73 @@ describe("admin v2 Brands and Marketing client (#4377)", () => {
     } as const;
     await expect(findCampaign(body)).resolves.toEqual(response);
     expect(post).toHaveBeenCalledWith("/admin/find-campaign", body);
+  });
+
+  it("posts the search clash check", async () => {
+    const response = { clashes: [] };
+    post.mockResolvedValue(reply(response));
+    const body = {
+      offer_id: "o1",
+      treatment: "boost" as const,
+      keywords: ["travel"],
+      weight: 2,
+    };
+    await expect(checkSearchRuleClash(body)).resolves.toEqual(response);
+    expect(post).toHaveBeenCalledWith("/admin/search/rules/clash-check", body);
+  });
+
+  it("reads countries with regions", async () => {
+    const response = { regions: [] };
+    get.mockResolvedValue(reply(response));
+    await expect(getCountriesWithRegions()).resolves.toEqual(response);
+    expect(get).toHaveBeenCalledWith("/admin/countries-with-regions");
+  });
+
+  it("puts brand countries", async () => {
+    const response = {
+      id: "665f0c0ffee00000000b1001",
+      countries: ["TH", "VN"],
+      worldwide: false,
+    };
+    put.mockResolvedValue(reply(response));
+    await expect(
+      saveBrandCountries("665f0c0ffee00000000b1001", {
+        countries: ["TH", "VN"],
+      }),
+    ).resolves.toEqual(response);
+    expect(put).toHaveBeenCalledWith(
+      "/brand/665f0c0ffee00000000b1001/countries",
+      {
+        countries: ["TH", "VN"],
+      },
+    );
+  });
+
+  it("checks a brand shop slug", async () => {
+    const response = { slug: "acme", available: true, reason: null };
+    get.mockResolvedValue(reply(response));
+    await expect(checkBrandShopSlug({ slug: "acme" })).resolves.toEqual(
+      response,
+    );
+    expect(get).toHaveBeenCalledWith("/brand/shop-slug-check", {
+      params: { slug: "acme" },
+    });
+  });
+
+  it("posts Send back with a note", async () => {
+    const response = {
+      campaign: { id: "nc-send-back-1", status: "draft", send_back: {} },
+      changed: true,
+    };
+    post.mockResolvedValue(reply(response));
+    const body = { note: "Fix the Thai copy" };
+    await expect(sendBackCampaign("nc-send-back-1", body)).resolves.toEqual(
+      response,
+    );
+    expect(post).toHaveBeenCalledWith(
+      "/admin/notification-campaigns/nc-send-back-1/send-back",
+      body,
+    );
   });
 
   it("a refused save rejects with the response the client's interceptor makes, so the page shows the API's words", async () => {

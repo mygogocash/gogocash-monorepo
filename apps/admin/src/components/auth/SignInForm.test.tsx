@@ -7,6 +7,8 @@ import SignInForm from "./SignInForm";
 
 const authMock = vi.hoisted(() => ({
   signIn: vi.fn(),
+  // What useSearchParams() returns; the callbackUrl table sets it per row.
+  search: new URLSearchParams("callbackUrl=%2Fquest"),
 }));
 
 vi.mock("next-auth/react", () => ({
@@ -14,7 +16,7 @@ vi.mock("next-auth/react", () => ({
 }));
 
 vi.mock("next/navigation", () => ({
-  useSearchParams: () => new URLSearchParams("callbackUrl=%2Fquest"),
+  useSearchParams: () => authMock.search,
 }));
 
 vi.mock("next/link", () => ({
@@ -221,4 +223,100 @@ describe("SignInForm", () => {
 
     vi.unstubAllEnvs();
   });
+});
+
+/**
+ * The callbackUrl table from redesign/auth/SignInPage.test.tsx (#5109), run
+ * on this classic form, the one production serves (#5148). After sign-in the
+ * browser goes to a same-site path only, from the credentials form and from
+ * quick access. Control and blank characters are built from their code
+ * points, never written literally.
+ */
+const ch = (code: number) => String.fromCharCode(code);
+const MARKUP = '<img src=x onerror="alert(1)">';
+const SAME_SITE = "/quest?status=pending_review";
+type CallbackRow = [label: string, expected: string, raw: string];
+const CALLBACKS: CallbackRow[] = [
+  ["//evil.com", "/dashboard", "//evil.com"],
+  ["with a backslash", "/dashboard", "/\\evil.com"],
+  ["https://evil.com", "/dashboard", "https://evil.com"],
+  ["with a TAB between the slashes", "/dashboard", `/${ch(9)}/evil.com`],
+  ["with a U+3000 space before //", "/dashboard", `${ch(0x3000)}//evil.com`],
+  ["javascript:alert(1)", "/dashboard", "javascript:alert(1)"],
+  ["holding markup", "/dashboard", MARKUP],
+  ["a same-site path with a query", SAME_SITE, SAME_SITE],
+];
+
+describe("SignInForm callbackUrl (#5148)", () => {
+  const defaultSearch = authMock.search;
+  let restoreLocation: (() => void) | undefined;
+
+  afterEach(() => {
+    restoreLocation?.();
+    restoreLocation = undefined;
+    cleanup();
+    authMock.signIn.mockReset();
+    authMock.search = defaultSearch;
+    vi.unstubAllEnvs();
+  });
+
+  /**
+   * Swaps window.location so the redirect is recorded, not followed (the
+   * pattern in redesign/auth/SignInPage.test.tsx).
+   */
+  function recordRedirect() {
+    const original = window.location;
+    const hrefSet = vi.fn();
+    Object.defineProperty(window, "location", {
+      configurable: true,
+      value: { ...original, href: "" },
+    });
+    Object.defineProperty(window.location, "href", {
+      configurable: true,
+      set: hrefSet,
+      get: () => "",
+    });
+    restoreLocation = () => {
+      Object.defineProperty(window, "location", {
+        configurable: true,
+        value: original,
+      });
+    };
+    return hrefSet;
+  }
+
+  it.each(CALLBACKS)(
+    "callbackUrl %s > after sign-in the browser goes to %s",
+    async (_label, expected, raw) => {
+      const user = userEvent.setup();
+      authMock.signIn.mockResolvedValue({ ok: true });
+      authMock.search = new URLSearchParams([["callbackUrl", raw]]);
+      render(<SignInForm />);
+      await user.type(screen.getByLabelText(/^email/i), "admin@gogocash.co");
+      await user.type(screen.getByLabelText(/^password/i), "secret");
+      const hrefSet = recordRedirect();
+      await user.click(screen.getByRole("button", { name: /^sign in$/i }));
+      await waitFor(() => expect(hrefSet).toHaveBeenCalledWith(expected));
+      expect(hrefSet).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it.each(CALLBACKS)(
+    "quick access, callbackUrl %s > after sign-in the browser goes to %s",
+    async (_label, expected, raw) => {
+      // Quick access is offered only with no API URL, in development.
+      vi.stubEnv("NEXT_PUBLIC_API_URL", undefined);
+      vi.stubEnv("NODE_ENV", "development");
+      const user = userEvent.setup();
+      authMock.signIn.mockResolvedValue({ ok: true });
+      authMock.search = new URLSearchParams([["callbackUrl", raw]]);
+      render(<SignInForm />);
+      const hrefSet = recordRedirect();
+      await user.click(
+        screen.getByRole("button", { name: /sign in with mock account/i }),
+      );
+      await waitFor(() => expect(hrefSet).toHaveBeenCalledWith(expected));
+      expect(hrefSet).toHaveBeenCalledTimes(1);
+    },
+  );
 });

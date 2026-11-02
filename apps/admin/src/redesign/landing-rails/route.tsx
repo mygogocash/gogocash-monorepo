@@ -1,14 +1,20 @@
 "use client";
 
+import { useSearchParams } from "next/navigation";
 import type { ReactNode } from "react";
+
+import LandingRailsPage from "./LandingRailsPage";
 
 /**
  * Tab 32, Landing rails (#4219): `/brands?tab=landing-rails` with the
- * `landing-rails` design-mix piece on. Pre-wired by #4357: until #4219 builds
- * the page, this stub hands back today's page (`legacy`) for every tab of the
- * route. The page ticket replaces this file; the switch line in the route's
- * page.tsx stays.
+ * `landing-rails` design-mix piece on. Only the Landing rails tab is redesigned;
+ * every other Brands tab keeps today's page (`legacy`). The switch line in
+ * brands/page.tsx stays.
  */
 export default function LandingRailsRoute({ legacy }: { legacy: ReactNode }) {
+  const searchParams = useSearchParams();
+  if (searchParams.get("tab") === "landing-rails") {
+    return <LandingRailsPage />;
+  }
   return <>{legacy}</>;
 }

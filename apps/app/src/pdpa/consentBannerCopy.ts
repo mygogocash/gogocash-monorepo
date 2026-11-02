@@ -5,12 +5,13 @@
 // 10d3111b83bd on 2026-08-13 under Guideline 5.1.2(i): the consent prompt said
 // "We use cookies in the delivery of our services" and offered "Accept all
 // cookies", so the reviewer read it as a tracking consent and asked for App
-// Tracking Transparency. The iOS build has no WebView and no in-app browser
-// (click-outs go through Linking.openURL to Safari), so it sets no cookies at
-// all — the wording was simply inaccurate. Cookie language stays banned on
-// native. From 1.0.8 the iOS binary DOES ship AdMob + ATT, so iosConsentBanner
-// names AdMob instead of claiming the app does not track. Android copy is
-// unchanged. The same codebase still serves app.gogocash.co, where cookie
+// Tracking Transparency. The app's own code sets no cookies: click-outs go
+// through Linking.openURL to Safari, and the Learn Center guide runs in a
+// private web view that keeps none (incognito). So the wording was simply
+// inaccurate. Cookie language stays banned on native. From 1.0.8 the iOS
+// binary ships AdMob + ATT, but iosConsentBanner names neither: it scopes the
+// no-tracking line to the in-app analytics (see its doc comment). Android copy
+// is unchanged. The same codebase still serves app.gogocash.co, where cookie
 // wording is correct and PDPA-required.
 //
 // DESIGN. `webCookieConsentBanner` and `webPrivacyCenterPage` are NOT modified.
@@ -67,16 +68,17 @@ export const nativeConsentBanner: ConsentBannerCopy = {
 };
 
 /**
- * iOS ships AdMob + ATT. The Android denial ("does not track") is no longer
- * true on this platform. Keep cookie language out (App Review 5.1.2(i)). Do
- * not name IDFA / ATT here — that prompt only runs if the member taps Watch.
- * AdMob is disclosed in App Privacy, the ATT usage string, and the Privacy
- * Notice.
+ * iOS ships AdMob + ATT, so the app-wide denial ("GoGoCash does not track")
+ * stays Android-only. The iOS denial is scoped to the in-app analytics, which
+ * App Review asked for on 1 Nov 2026 (#5116). Keep cookie language out
+ * (App Review 5.1.2(i)). The notice still names no IDFA, ATT or AdMob, because
+ * the ATT prompt explains itself. AdMob is disclosed in App Privacy, the ATT
+ * usage string, and the Privacy Notice.
  */
 export const iosConsentBanner: ConsentBannerCopy = {
   ...nativeConsentBanner,
   bodyPart1:
-    "GoGoCash uses in-app analytics to improve the app. We never sell your data to data brokers. To see what we collect and change your choices, read our ",
+    "GoGoCash uses in-app analytics to improve the app. These analytics do not track you across other companies' apps or websites, and we never sell your data to data brokers. To see what we collect and change your choices, read our ",
 };
 
 export function resolveConsentBannerCopy(platformOS: string): ConsentBannerCopy {

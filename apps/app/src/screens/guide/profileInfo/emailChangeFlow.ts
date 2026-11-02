@@ -32,8 +32,10 @@ import { PROFILE_INFO_GUIDE_COPY as COPY } from "./profileInfoGuideCopy";
  * sends it again for the new address's Firebase login without typing it twice.
  *
  * The step-1 proof and the password live only in this flow's memory, for one
- * opening of the sheet. Nothing here logs, stores or puts in a URL a proof, a
- * token, a code, a password or an address. Before every request the flow
+ * opening of the sheet. Nothing here logs or puts in a URL a proof, a token, a
+ * code, a password or an address, and the only thing it stores is the session:
+ * the new email and (#4430) the fresh pair the change answers with. Before
+ * every request the flow
  * re-reads the stored session and stops if it is not the account it started
  * for. Every Firebase sign-in is made now; no cached Firebase token is used.
  */
@@ -405,9 +407,19 @@ export function createEmailChangeFlow(
         password = "";
         newTempToken = "";
         try {
+          // #4430 item 2: the server ended every other session; the fresh pair
+          // keeps this device signed in. Written only while the stored session
+          // is still the one that made the change, so a session that changed
+          // meanwhile is never overwritten (that device signs in again).
           await store.updateSessionIfAccessTokenMatches?.(accessToken, {
             email,
             ...(firebaseIdToken ? { has_email_password: true } : {}),
+            ...(changed.session
+              ? {
+                  access_token: changed.session.accessToken,
+                  refresh_token: changed.session.refreshToken,
+                }
+              : {}),
           });
         } catch {
           // The change landed on the server; the page catches up on the next profile read.

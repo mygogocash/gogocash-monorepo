@@ -68,6 +68,16 @@ export class ListAdminActivityQueryDto {
   @MaxLength(ADMIN_ACTIVITY_MAX_FILTER_LENGTH)
   entity_id?: string;
 
+  /**
+   * #3982 — brand change history: the brand row itself plus every programme
+   * event that stamped `metadata.brand_id` / `subject_ids` for this brand.
+   */
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(ADMIN_ACTIVITY_MAX_FILTER_LENGTH)
+  brand_id?: string;
+
   @ApiPropertyOptional({ maxLength: ADMIN_ACTIVITY_MAX_SEARCH_LENGTH })
   @IsOptional()
   @IsString()

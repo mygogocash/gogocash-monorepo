@@ -41,7 +41,13 @@ import {
 } from './dto/update-admin.dto';
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { UserAdmin } from './user-admin/schemas/user-admin.schema';
-import { ClientSession, Connection, Model, Types } from 'mongoose';
+import {
+  ClientSession,
+  Connection,
+  Model,
+  Types,
+  type PipelineStage,
+} from 'mongoose';
 import {
   Withdraw,
   type WithdrawDocument,
@@ -91,12 +97,30 @@ import {
 } from 'src/withdraw/withdraw-dual-payout';
 import { AdminActivityService } from './activity/admin-activity.service';
 import type { AdminActor } from './activity/admin-activity.actor';
+import {
+  diffActivityFields,
+  diffActivityRecord,
+  summarizeActivityChanges,
+} from './activity/admin-activity-changes';
+import {
+  brandIdOf,
+  diffOfferProgrammeFields,
+  offerProgrammeActivityMetadata,
+  OFFER_PROGRAMME_AUDIT_FIELDS,
+  programmeDisplayName,
+  summarizeOfferProgrammeChanges,
+} from './activity/offer-programme-activity';
 import { InvolveService } from 'src/involve/involve.service';
-import { assertCanGrantAdminRole } from './admin-role-grant';
+import {
+  ROLE_GRANT_FORBIDDEN_MESSAGE,
+  assertCanGrantAdminRole,
+} from './admin-role-grant';
 import {
   assertNotOwnMemberContact,
   assertTwoPersonApproval,
 } from './two-person-approval';
+import { AdminRoleService } from './roles/admin-role.service';
+import { roleHasAccess } from './user-admin/schemas/user-admin.schema';
 import { ConversionIngestService } from 'src/involve/conversion-ingest.service';
 import { affSub1ForUserId } from 'src/withdraw/conversion-user-id.util';
 import { isBoundedAdminMoneyAmount } from 'src/common/admin-money-amount';
@@ -171,7 +195,18 @@ import {
   labelOpenPartnerReversal,
 } from 'src/common/partner-reversal';
 import { escapeRegexLiteral } from 'src/common/escape-regex';
-import { parseIso2 } from '@gogocash/contracts';
+import { adminListPaging } from 'src/common/admin-list-paging';
+import {
+  ADMIN_V2_CONVERSION_EXPORT_MAX_ROWS,
+  ADMIN_V2_CONVERSION_EXPORT_TOO_LARGE_MESSAGE,
+  parseIso2,
+} from '@gogocash/contracts';
+import {
+  CONVERSION_EXPORT_MARKET_MESSAGE,
+  CONVERSION_EXPORT_PROJECTION,
+  renderConversionCsv,
+  type ConversionExportRow,
+} from './conversion-export';
 import { CountriesService } from 'src/countries/countries.service';
 import { marketListFilterMatch, parseMarketListFilter } from 'src/utils/market';
 import {
@@ -262,6 +297,12 @@ import {
   resolveMemberRateFeePercent,
   type MemberRateCheck,
 } from 'src/offer/member-rate-rule';
+import {
+  enforceMemberRateCeiling,
+  memberRateRefuseMode,
+  type MemberRateRefuseMode,
+  refusesAboveLimit,
+} from 'src/offer/member-rate-refusal';
 import {
   INVOLVE_SHOP_SOURCE,
   InvolveShop,
@@ -771,6 +812,9 @@ export class AdminService {
     @Optional()
     @InjectModel(InvolveShop.name)
     private readonly involveShopModel?: Model<InvolveShop>,
+    // #4262: resolve custom role ids on PATCH /admin/:id. Optional so specs
+    // that construct AdminService without AdminRoleModule still compile.
+    @Optional() private readonly adminRoles?: AdminRoleService,
   ) {}
 
   private async registeredCmsCodes(): Promise<readonly string[]> {
@@ -893,14 +937,10 @@ export class AdminService {
     access: AdminGeoAccess = HQ_ACCESS,
   ) {
     const adminId = requireObjectId(id, 'admin id');
-    const role = requireOneOf(
-      requireTrimmedString(updateAdminDto.role, 32, 'admin role'),
-      ADMIN_ASSIGNABLE_ROLES,
-      'admin role',
+    const role = await this.requireAssignableAdminRole(
+      updateAdminDto.role,
+      actor.role,
     );
-    // #3113: the route is superadmin-only; the same ceiling here means a
-    // dropped decorator cannot let a lower tier grant Super Admin or Accountant.
-    assertCanGrantAdminRole(actor.role, role);
     const actorId = requireTrimmedString(actor.id, 128, 'admin actor id');
     const actorLabel = requireTrimmedString(
       actor.label || actor.id,
@@ -1973,6 +2013,31 @@ export class AdminService {
   }
 
   /**
+   * Built-in roles use the #3113 grant ceiling; custom role ids (#4262) are
+   * Super Admin only and must already exist in `admin_roles` (system: false).
+   */
+  private async requireAssignableAdminRole(
+    rawRole: unknown,
+    actorRole: string | undefined | null,
+  ): Promise<string> {
+    const role = requireTrimmedString(rawRole, 64, 'admin role');
+    if ((ADMIN_ASSIGNABLE_ROLES as readonly string[]).includes(role)) {
+      assertCanGrantAdminRole(actorRole, role);
+      return role;
+    }
+    if (!roleHasAccess(actorRole, 'superadmin')) {
+      throw new ForbiddenException(ROLE_GRANT_FORBIDDEN_MESSAGE);
+    }
+    const exists = this.adminRoles
+      ? await this.adminRoles.existsCustomRole(role)
+      : false;
+    if (!exists) {
+      throw new BadRequestException('Unknown admin role.');
+    }
+    return role;
+  }
+
+  /**
    * Free-text clauses for the admin withdraw list.
    *
    * Six clauses are plain regexes on the withdrawal row itself — the payout
@@ -2042,8 +2107,8 @@ export class AdminService {
   }
 
   async getWithdrawAll(
-    page: number = 1,
-    limit: number = 10,
+    requestedPage?: number,
+    requestedLimit?: number,
     search?: string,
     status?: string,
     method?: string,
@@ -2066,6 +2131,8 @@ export class AdminService {
     access: AdminGeoAccess = HQ_ACCESS,
     sort?: string,
   ) {
+    // #5041: every caller gets at most 100 rows from a real page.
+    const { page, limit } = adminListPaging(requestedPage, requestedLimit);
     const clamped = clampRequestedMarket(market, access.countrySet);
     if (clamped.kind === 'empty') {
       return {
@@ -2420,8 +2487,8 @@ export class AdminService {
   }
 
   async getConversionAll(
-    page: number = 1,
-    limit: number = 10,
+    requestedPage?: number,
+    requestedLimit?: number,
     search?: string,
     key?: string,
     status?: string,
@@ -2429,6 +2496,8 @@ export class AdminService {
     market?: string,
     access: AdminGeoAccess = HQ_ACCESS,
   ) {
+    // #5041: every caller gets at most 100 rows from a real page.
+    const { page, limit } = adminListPaging(requestedPage, requestedLimit);
     const clamped = clampRequestedMarket(market, access.countrySet);
     if (clamped.kind === 'empty') {
       return {
@@ -2471,42 +2540,7 @@ export class AdminService {
         },
         { $skip: skip },
         { $limit: limit },
-        {
-          // offer_id is unique only WITHIN a source (Involve vs Optimise/
-          // Accesstrade can share a numeric offer_id). Match the offer on BOTH
-          // source and offer_id so $unwind can't duplicate the conversion by
-          // joining a same-id offer from another network. For Involve-only data
-          // $$src === 'involve', i.e. byte-identical to the previous behaviour.
-          $lookup: {
-            from: 'offers',
-            let: buildConversionOfferLookupVariables(),
-            pipeline: [
-              {
-                $match: {
-                  $expr: {
-                    $and: [
-                      { $eq: [{ $ifNull: ['$source', 'involve'] }, '$$src'] },
-                      { $eq: ['$offer_id', '$$oid'] },
-                    ],
-                  },
-                },
-              },
-              { $limit: 1 },
-            ],
-            as: 'offer',
-          },
-        },
-        { $unwind: { path: '$offer', preserveNullAndEmptyArrays: true } },
-        // #2848: the wallet's own payoutNew rule (fee and Max cap exemptions,
-        // Max cap only from the enforcement cutoff), so support reads the
-        // amount the wallet actually pays.
-        ...buildConversionPayoutStages({
-          feeSystemPercent: fee.system,
-          feeMaxCap: fee.max_cap,
-          maxCapEnforceFrom: resolveMaxCapEnforceFrom(
-            process.env.MAX_CAP_ENFORCE_FROM,
-          ),
-        }),
+        ...this.conversionListOfferPayoutStages(fee),
         {
           $project: {
             conversion_id: 1,
@@ -2613,6 +2647,123 @@ export class AdminService {
         totalPages,
       },
     };
+  }
+
+  /**
+   * #4364 (BE-23): the conversion list as a CSV file, page 20's "Export
+   * (CSV)". Every matching row, newest first, with the list's own filter and
+   * country scope (`buildConversionListFilter` + `mergeMarketScope`) and the
+   * list's member cashback (`conversionListOfferPayoutStages`), so the file
+   * and the list cannot disagree. `access` has no head-office default: the
+   * controller refuses when it cannot resolve the admin's countries.
+   *
+   * Two refusals the list does not make, so the file is always the whole
+   * answer to what was asked:
+   * - a `market` that is not one ISO-2 code is a 400 (the list drops it,
+   *   which would widen the file to every market);
+   * - more than ADMIN_V2_CONVERSION_EXPORT_MAX_ROWS matches is a 400 with the
+   *   agreed message, never a cut file. The count runs first, so a refusal
+   *   joins no offers; the read takes one row past the cap, so rows that
+   *   arrive after the count are refused too.
+   */
+  async exportConversionList(
+    query: { search?: string; key?: string; status?: string; market?: string },
+    access: AdminGeoAccess,
+  ): Promise<{ csv: string; rowCount: number }> {
+    const market = query.market?.trim() ?? '';
+    if (market !== '' && parseIso2(market) === undefined) {
+      throw new BadRequestException(CONVERSION_EXPORT_MARKET_MESSAGE);
+    }
+    const clamped = clampRequestedMarket(market, access.countrySet);
+    if (clamped.kind === 'empty') {
+      return { csv: renderConversionCsv([]), rowCount: 0 };
+    }
+    const filter = mergeMarketScope(
+      this.buildConversionListFilter(
+        query.search,
+        query.key,
+        query.status,
+        clamped.kind === 'value' ? clamped.value : undefined,
+      ),
+      access.countrySet,
+    );
+    const counted = await this.conversionModel
+      .aggregate<{ total: number }>([{ $match: filter }, { $count: 'total' }])
+      .exec();
+    if ((counted[0]?.total ?? 0) > ADMIN_V2_CONVERSION_EXPORT_MAX_ROWS) {
+      throw new BadRequestException(
+        ADMIN_V2_CONVERSION_EXPORT_TOO_LARGE_MESSAGE,
+      );
+    }
+    const fee = await this.feeRateModel.findOne().exec();
+    if (!fee) {
+      throw new HttpException({ message: 'Fee rate not found' }, 400);
+    }
+    const rows = await this.conversionModel
+      .aggregate<ConversionExportRow>([
+        { $match: filter },
+        { $sort: { datetime_conversion: -1 } },
+        { $limit: ADMIN_V2_CONVERSION_EXPORT_MAX_ROWS + 1 },
+        ...this.conversionListOfferPayoutStages(fee),
+        { $project: CONVERSION_EXPORT_PROJECTION },
+      ])
+      .exec();
+    if (rows.length > ADMIN_V2_CONVERSION_EXPORT_MAX_ROWS) {
+      throw new BadRequestException(
+        ADMIN_V2_CONVERSION_EXPORT_TOO_LARGE_MESSAGE,
+      );
+    }
+    return { csv: renderConversionCsv(rows), rowCount: rows.length };
+  }
+
+  /**
+   * The conversion list's offer join and member cashback (`payoutNew`), shared
+   * by the list and its CSV export (#4364) so both read the same amount. Run
+   * after the rows are cut to a page (or the export cap): every stage is 1:1
+   * per conversion.
+   */
+  private conversionListOfferPayoutStages(fee: {
+    system: number;
+    max_cap: number;
+  }): PipelineStage[] {
+    return [
+      {
+        // offer_id is unique only WITHIN a source (Involve vs Optimise/
+        // Accesstrade can share a numeric offer_id). Match the offer on BOTH
+        // source and offer_id so $unwind can't duplicate the conversion by
+        // joining a same-id offer from another network. For Involve-only data
+        // $$src === 'involve', i.e. byte-identical to the previous behaviour.
+        $lookup: {
+          from: 'offers',
+          let: buildConversionOfferLookupVariables(),
+          pipeline: [
+            {
+              $match: {
+                $expr: {
+                  $and: [
+                    { $eq: [{ $ifNull: ['$source', 'involve'] }, '$$src'] },
+                    { $eq: ['$offer_id', '$$oid'] },
+                  ],
+                },
+              },
+            },
+            { $limit: 1 },
+          ],
+          as: 'offer',
+        },
+      },
+      { $unwind: { path: '$offer', preserveNullAndEmptyArrays: true } },
+      // #2848: the wallet's own payoutNew rule (fee and Max cap exemptions,
+      // Max cap only from the enforcement cutoff), so support reads the
+      // amount the wallet actually pays.
+      ...buildConversionPayoutStages({
+        feeSystemPercent: fee.system,
+        feeMaxCap: fee.max_cap,
+        maxCapEnforceFrom: resolveMaxCapEnforceFrom(
+          process.env.MAX_CAP_ENFORCE_FROM,
+        ),
+      }),
+    ];
   }
 
   async getConversionInWithdraw(
@@ -2850,10 +3001,25 @@ export class AdminService {
     // activity log with who saved it. The admin editor's save always passes
     // its admin when it sends rates (AdminController.updateOffer); the fee is
     // read before anything is written.
+    // #4939: behind MEMBER_RATE_CEILING_REFUSE_ENABLED, a save that raises one
+    // is refused here, before any upload, Top Brands sync or write, whether or
+    // not the session names an admin (an upsize-only save may not). Off, the
+    // fee is read only with an admin, as before.
+    const memberRateRefuse = memberRateRefuseMode();
     const memberRateFee =
-      actor && adminSaveSendsMemberRates(updateData)
+      (actor || memberRateRefuse !== 'off') &&
+      adminSaveSendsMemberRates(updateData)
         ? await this.memberRateFeePercent()
         : undefined;
+    const memberRateWouldRefuse =
+      memberRateFee !== undefined && memberRateRefuse !== 'off'
+        ? await this.checkMemberRateCeilingForSave(
+            id,
+            updateData,
+            memberRateFee,
+            memberRateRefuse,
+          )
+        : false;
     if (updateData.merchant_domains !== undefined) {
       updateData = {
         ...updateData,
@@ -2865,6 +3031,26 @@ export class AdminService {
     if (updateData.shop_now_url !== undefined) {
       updateData = await this.withCheckedShopNowUrl(id, updateData);
     }
+    // #3982: before snapshot for programme field history (rates, caps, …).
+    const programmeBefore =
+      actor != null
+        ? await this.offerModel
+            .findById(requireObjectId(id))
+            .select(
+              [
+                '_id',
+                'brand_id',
+                'offer_name',
+                'offer_name_display',
+                'currency',
+                'countries',
+                'countries_iso',
+                ...OFFER_PROGRAMME_AUDIT_FIELDS,
+              ].join(' '),
+            )
+            .lean()
+            .exec()
+        : null;
     const updated = await this.writeOfferUpdate(id, updateData, actor);
     if (memberRateFee !== undefined && actor && updated) {
       await this.flagMemberRateAbovePartner(
@@ -2873,6 +3059,7 @@ export class AdminService {
         memberRateFee,
         actor,
         access,
+        memberRateWouldRefuse,
       );
     }
     if (cashbackChange && actor) {
@@ -2880,6 +3067,7 @@ export class AdminService {
       // #2874 guard, so every change is in the activity log. Appended after
       // the write, as offer.approved is; a failed append is not swallowed.
       const next = updateData.cashback_allowed === true;
+      const brandId = brandIdOf(programmeBefore ?? {});
       await this.adminActivity.append({
         actor_type: 'admin',
         actor_id: actor.id,
@@ -2892,10 +3080,75 @@ export class AdminService {
           ...activityGeoMetadata(cashbackChange.markets, access),
           cashback_allowed_before: cashbackChange.stored,
           cashback_allowed: next,
+          ...(brandId ? { brand_id: brandId, subject_ids: [brandId] } : {}),
         },
       });
     }
+    if (actor && programmeBefore && updated) {
+      await this.recordOfferProgrammeActivity({
+        offerId: id,
+        before: programmeBefore as unknown as Record<string, unknown>,
+        after: updated as unknown as Record<string, unknown>,
+        patch: updateData as unknown as Record<string, unknown>,
+        actor,
+        access,
+      });
+    }
     return updated;
+  }
+
+  /**
+   * #3982 — one activity row for programme field changes on an admin save.
+   * Only fields present on the PATCH are compared, so media-only saves and
+   * incomplete after-snapshots cannot invent false before→null diffs.
+   */
+  private async recordOfferProgrammeActivity(input: {
+    offerId: string;
+    before: Record<string, unknown>;
+    after: Record<string, unknown>;
+    patch: Record<string, unknown>;
+    actor: AdminActor;
+    access: AdminGeoAccess;
+  }): Promise<void> {
+    const fields = OFFER_PROGRAMME_AUDIT_FIELDS.filter((field) =>
+      Object.prototype.hasOwnProperty.call(input.patch, field),
+    );
+    if (fields.length === 0) return;
+    // Diff the intended patch values against the before snapshot — not the
+    // lean after document, which may omit unchanged keys in tests and in
+    // projected returns.
+    const afterForDiff: Record<string, unknown> = { ...input.before };
+    for (const field of fields) {
+      afterForDiff[field] = input.patch[field];
+    }
+    const changes = diffOfferProgrammeFields(
+      input.before,
+      afterForDiff,
+      fields,
+    );
+    if (changes.length === 0) return;
+    const brandId = brandIdOf(input.before) ?? brandIdOf(input.after);
+    const program = programmeDisplayName(input.after);
+    await this.adminActivity.append({
+      actor_type: 'admin',
+      actor_id: input.actor.id,
+      actor_label: input.actor.label,
+      action: 'offer.updated',
+      entity_type: 'offer',
+      entity_id: input.offerId,
+      summary: summarizeOfferProgrammeChanges({
+        program,
+        changes,
+        currency: input.after.currency ?? input.before.currency,
+      }),
+      metadata: {
+        ...activityGeoMetadata(
+          tokensFromOffer(input.after) ?? tokensFromOffer(input.before),
+          input.access,
+        ),
+        ...offerProgrammeActivityMetadata({ brandId, changes }),
+      },
+    });
   }
 
   /**
@@ -3202,19 +3455,18 @@ export class AdminService {
   /**
    * The Top brands record for the Platform activity panel (#3960): the desktop
    * and mobile lists a save stores, and the lists it replaces, each entry with
-   * its offer id, canonical brand id and a display name. The lookups run before
-   * the config write, so a failed lookup refuses the save rather than saving
-   * with no record.
+   * its offer id, canonical brand id and a display name.
+   *
+   * Saved-list names are looked up before the config write so a failed lookup
+   * refuses the save. The previous lists come from the document
+   * `findOneAndUpdate` returns (`returnDocument: 'before'`), so two concurrent
+   * saves cannot both claim the same previous lists (#4176 LOW).
    */
   private async topBrandActivityLists(
-    filter: Record<string, unknown>,
+    previous: unknown,
     savedDesktop: readonly { offerId: string }[],
     savedMobile: readonly { offerId: string }[],
   ) {
-    const previous = await this.topBrandConfigModel
-      .findOne(filter)
-      .lean()
-      .exec();
     const previousDesktop = resolveDeviceBrandEntries(previous, 'desktop');
     const previousMobile = resolveDeviceBrandEntries(previous, 'mobile');
     const offerIds = [
@@ -3274,6 +3526,18 @@ export class AdminService {
       previous_brands_desktop: describeList(previousDesktop),
       previous_brands_mobile: describeList(previousMobile),
     };
+  }
+
+  /**
+   * Look up display names for the lists this save will store (#3960). Runs
+   * before the write so a failed lookup refuses the save. Previous-list names
+   * are resolved after the atomic write with {@link topBrandActivityLists}.
+   */
+  private async assertTopBrandActivityNames(
+    savedDesktop: readonly { offerId: string }[],
+    savedMobile: readonly { offerId: string }[],
+  ): Promise<void> {
+    await this.topBrandActivityLists(null, savedDesktop, savedMobile);
   }
 
   /**
@@ -3859,12 +4123,54 @@ export class AdminService {
     id: string,
     updateData: AdminCategoryUpdateData,
     access: AdminGeoAccess = HQ_ACCESS,
+    actor?: AdminActor,
   ) {
     assertCanMutateGlobal(access);
-    return this.categoryIntegrity.withNormalWrite({
+    // Only read the before snapshot when an actor will write an activity row,
+    // so media-integrity recovery paths keep their existing findById order.
+    const before = actor?.id
+      ? await this.categoryModel.findById(id).lean()
+      : null;
+    const result = await this.categoryIntegrity.withNormalWrite({
       legacy: () => this.updateCategoryLegacy(id, updateData),
       enforced: () => this.updateCategoryWithIntegrity(id, updateData),
     });
+    if (actor?.id && before && result) {
+      const after = result as {
+        name?: unknown;
+        image?: unknown;
+        banner?: unknown;
+      };
+      const changes = diffActivityFields(
+        {
+          name: before.name,
+          image: before.image,
+          banner: before.banner,
+        },
+        {
+          name: after.name,
+          image: after.image,
+          banner: after.banner,
+        },
+        ['name', 'image', 'banner'],
+      );
+      if (changes.length > 0) {
+        await this.adminActivity.append({
+          actor_type: 'admin',
+          actor_id: actor.id,
+          actor_label: actor.label,
+          action: 'category.updated',
+          entity_type: 'category',
+          entity_id: id,
+          summary: summarizeActivityChanges(changes),
+          metadata: {
+            ...activityGeoMetadata([], access),
+            changes,
+          },
+        });
+      }
+    }
+    return result;
   }
 
   private async updateCategoryLegacy(
@@ -4491,6 +4797,13 @@ export class AdminService {
       filter?: Record<string, unknown>;
       identity?: Record<string, unknown>;
       slotCount?: 3 | 5;
+      activity?: {
+        actor?: AdminActor;
+        action: string;
+        entity_type: string;
+        entity_id: string;
+        market?: string;
+      };
     } = {},
   ) {
     const filter = options.filter ?? {};
@@ -4709,6 +5022,15 @@ export class AdminService {
       delete payload[`end_date_${slot}`];
     }
 
+    const bannerChanges =
+      options.activity?.actor?.id &&
+      diffActivityRecord(
+        Object.fromEntries(
+          Object.keys(payload).map((key) => [key, current[key]]),
+        ),
+        payload,
+      );
+
     try {
       await model
         .findOneAndUpdate(
@@ -4725,6 +5047,27 @@ export class AdminService {
     }
     if (options.deferMediaCleanup) {
       await cleanupMedia(replacedMedia);
+    }
+    if (
+      options.activity?.actor?.id &&
+      bannerChanges &&
+      bannerChanges.length > 0
+    ) {
+      const { actor, action, entity_type, entity_id, market } =
+        options.activity;
+      await this.adminActivity.append({
+        actor_type: 'admin',
+        actor_id: actor.id,
+        actor_label: actor.label,
+        action,
+        entity_type,
+        entity_id,
+        summary: summarizeActivityChanges(bannerChanges),
+        metadata: {
+          ...(market ? { market } : {}),
+          changes: bannerChanges,
+        },
+      });
     }
     return { message: successMessage };
   }
@@ -4760,26 +5103,49 @@ export class AdminService {
     updateData: UpdateBannerHomeDto,
     access: AdminGeoAccess = HQ_ACCESS,
     market?: string,
+    actor?: AdminActor,
   ) {
     assertCanMutateGlobal(access);
     requireAdminCmsMarket(market, await this.registeredCmsCodes());
     return this.resolveHomeBannerWriteOptions(market).then(
-      ({ filter, identity }) =>
-        this.updateBanner(
+      ({ filter, identity }) => {
+        const marketCode =
+          typeof identity.market === 'string' ? identity.market : undefined;
+        return this.updateBanner(
           updateData,
           this.bannerModel,
           MEDIA_FOLDER.BANNER_HOME,
           'Update banner home success',
-          { filter, identity },
-        ),
+          {
+            filter,
+            identity,
+            activity: actor?.id
+              ? {
+                  actor,
+                  action: 'banner.home.updated',
+                  entity_type: 'banner',
+                  entity_id: marketCode ?? 'home',
+                  market: marketCode,
+                }
+              : undefined,
+          },
+        );
+      },
     );
   }
 
   updateAllBrandBanner(
     updateData: UpdateBannerHomeDto,
     access: AdminGeoAccess = HQ_ACCESS,
+    actor?: AdminActor,
   ) {
-    return this.updateSpecificPageBanner('all-brands', updateData, access);
+    return this.updateSpecificPageBanner(
+      'all-brands',
+      updateData,
+      access,
+      undefined,
+      actor,
+    );
   }
 
   async updateSpecificPageBanner(
@@ -4787,11 +5153,14 @@ export class AdminService {
     updateData: UpdateSpecificPageBannerDto | UpdateBannerHomeDto,
     access: AdminGeoAccess = HQ_ACCESS,
     market?: string,
+    actor?: AdminActor,
   ) {
     assertCanMutateGlobal(access);
     const target = requireSpecificPageBannerTarget(targetValue);
     const { filter, identity } =
       await this.resolveSpecificPageBannerWriteOptions(target, market);
+    const marketCode =
+      typeof identity.market === 'string' ? identity.market : 'TH';
     return this.updateBanner(
       updateData,
       this.specificPageBannerModel,
@@ -4804,6 +5173,15 @@ export class AdminService {
         filter,
         identity,
         slotCount: 3,
+        activity: actor?.id
+          ? {
+              actor,
+              action: 'banner.page.updated',
+              entity_type: 'specific_page_banner',
+              entity_id: `${target}:${marketCode}`,
+              market: marketCode,
+            }
+          : undefined,
       },
     );
   }
@@ -5177,32 +5555,42 @@ export class AdminService {
       }
       const configFilter =
         resolved.kind === 'legacy' ? {} : { market: resolved.market };
-      // #3960: the lists this save replaces are read before the write, so a
-      // failed lookup refuses the save instead of saving with no record.
-      const activityLists = actor?.id
-        ? await this.topBrandActivityLists(
-            configFilter,
-            persistedDesktop,
-            persistedMobile,
-          )
-        : undefined;
-      await this.topBrandConfigModel.updateOne(
-        configFilter,
-        {
-          $set: {
-            brands: persistedDesktop,
-            brandsDesktop: persistedDesktop,
-            brandsMobile: persistedMobile,
-            ...(resolved.kind === 'market' ? { market: resolved.market } : {}),
+      // #3960: saved-list names are checked before the write so a failed
+      // lookup refuses the save. The previous lists come from the atomic
+      // write's before-document (#4176 LOW).
+      if (actor?.id) {
+        await this.assertTopBrandActivityNames(
+          persistedDesktop,
+          persistedMobile,
+        );
+      }
+      const previousConfig = await this.topBrandConfigModel
+        .findOneAndUpdate(
+          configFilter,
+          {
+            $set: {
+              brands: persistedDesktop,
+              brandsDesktop: persistedDesktop,
+              brandsMobile: persistedMobile,
+              ...(resolved.kind === 'market'
+                ? { market: resolved.market }
+                : {}),
+            },
           },
-        },
-        { upsert: true },
-      );
+          { upsert: true, returnDocument: 'before' },
+        )
+        .lean()
+        .exec();
       await mirrorTopBrandExtraStoreFlags(
         this.offerModel,
         topBrandMemberIds(brandsDesktop, brandsMobile),
       );
       if (actor?.id) {
+        const activityLists = await this.topBrandActivityLists(
+          previousConfig,
+          persistedDesktop,
+          persistedMobile,
+        );
         await this.adminActivity.append({
           actor_type: 'admin',
           actor_id: actor.id,
@@ -5246,31 +5634,34 @@ export class AdminService {
 
     const configFilter =
       resolved.kind === 'legacy' ? {} : { market: resolved.market };
-    // #3960: as on the device path, the lists are read before the write.
-    const activityLists = actor?.id
-      ? await this.topBrandActivityLists(
-          configFilter,
-          persistedBrands,
-          persistedBrands,
-        )
-      : undefined;
-    await this.topBrandConfigModel.updateOne(
-      configFilter,
-      {
-        $set: {
-          brands: persistedBrands,
-          brandsDesktop: persistedBrands,
-          brandsMobile: persistedBrands,
-          ...(resolved.kind === 'market' ? { market: resolved.market } : {}),
+    if (actor?.id) {
+      await this.assertTopBrandActivityNames(persistedBrands, persistedBrands);
+    }
+    const previousConfig = await this.topBrandConfigModel
+      .findOneAndUpdate(
+        configFilter,
+        {
+          $set: {
+            brands: persistedBrands,
+            brandsDesktop: persistedBrands,
+            brandsMobile: persistedBrands,
+            ...(resolved.kind === 'market' ? { market: resolved.market } : {}),
+          },
         },
-      },
-      { upsert: true },
-    );
+        { upsert: true, returnDocument: 'before' },
+      )
+      .lean()
+      .exec();
     await mirrorTopBrandExtraStoreFlags(
       this.offerModel,
       topBrandMemberIds(normalizedBrands, normalizedBrands),
     );
     if (actor?.id) {
+      const activityLists = await this.topBrandActivityLists(
+        previousConfig,
+        persistedBrands,
+        persistedBrands,
+      );
       await this.adminActivity.append({
         actor_type: 'admin',
         actor_id: actor.id,
@@ -5637,11 +6028,12 @@ export class AdminService {
   }
 
   /**
-   * #3112 S4: flags (never blocks) a saved member rate above partner x
-   * (1 - fee), cut to 2 decimals, in the admin activity log with who saved it,
-   * the fee, the ceiling and each value above it. It reads the row as saved,
-   * and is appended after the write, as offer.approved is; a failed append is
-   * not swallowed.
+   * #3112 S4: flags a saved member rate above partner x (1 - fee), cut to 2
+   * decimals, in the admin activity log with who saved it, the fee, the
+   * ceiling and each value above it. It reads the row as saved, and is
+   * appended after the write, as offer.approved is; a failed append is not
+   * swallowed. It never blocks: a raise is refused earlier, and only while
+   * the #4939 switch is `1` (`checkMemberRateCeilingForSave`).
    */
   private async flagMemberRateAbovePartner(
     id: string,
@@ -5649,6 +6041,8 @@ export class AdminService {
     feePercent: number,
     actor: AdminActor,
     access: AdminGeoAccess,
+    /** #4939: the save went through only because the refusal is at `dry-run`. */
+    wouldRefuse = false,
   ): Promise<void> {
     const row = (
       saved && typeof (saved as { toObject?: unknown }).toObject === 'function'
@@ -5682,7 +6076,61 @@ export class AdminService {
         findings: check.findings
           .filter((finding) => finding.ceiling !== null)
           .map(({ field, member, ceiling }) => ({ field, member, ceiling })),
+        ...(wouldRefuse ? { would_refuse: true } : {}),
       },
+    });
+  }
+
+  /**
+   * #4939: compares the stored rates with the rates this save leaves, by the
+   * shared rule (`enforceMemberRateCeiling`), before anything is written.
+   * Throws 409 `MEMBER_RATE_ABOVE_PARTNER` at `1`; returns true at `dry-run`
+   * when the save would be refused. The after-row is built as the write
+   * builds it (updateOfferLegacy / updateOfferWithIntegrity). A missing row
+   * is left to the write's not-found answer.
+   */
+  private async checkMemberRateCeilingForSave(
+    id: string,
+    updateData: AdminOfferUpdateData,
+    feePercent: number,
+    mode: MemberRateRefuseMode,
+  ): Promise<boolean> {
+    const stored = await this.offerModel
+      .findById(requireObjectId(id))
+      .select(
+        'source offer_id commission_store commissions product_type upsize_special_commission upsize_product_types',
+      )
+      .lean()
+      .exec();
+    if (!stored) return false;
+    return enforceMemberRateCeiling({
+      mode,
+      before: stored,
+      after: {
+        ...stored,
+        commission_store:
+          updateData.commission_store ?? stored.commission_store,
+        ...(updateData.product_type !== undefined
+          ? {
+              product_type: coerceProductTypeForPersist(
+                updateData.product_type,
+              ),
+            }
+          : {}),
+        ...(updateData.upsize_special_commission !== undefined
+          ? { upsize_special_commission: updateData.upsize_special_commission }
+          : {}),
+        ...(updateData.upsize_product_types !== undefined
+          ? {
+              upsize_product_types: coerceProductTypeForPersist(
+                updateData.upsize_product_types,
+              ),
+            }
+          : {}),
+      },
+      feePercent,
+      offerId: id,
+      path: 'update-offer',
     });
   }
 
@@ -5694,7 +6142,7 @@ export class AdminService {
   async getOfferMemberRateCheck(
     offerId: string,
     access: AdminGeoAccess = HQ_ACCESS,
-  ): Promise<MemberRateCheck> {
+  ): Promise<MemberRateCheck & { refuses_above: boolean }> {
     const offer = await this.offerModel
       .findById(requireObjectId(offerId))
       .select(
@@ -5704,13 +6152,23 @@ export class AdminService {
       .exec();
     if (!offer) throw new NotFoundException('Offer not found');
     assertOfferReadable(tokensFromOffer(offer), access.countrySet);
-    return memberRateCheck(
+    const check = memberRateCheck(
       {
         ...offer,
         xtra_shops: await this.xtraShopsForOffer(offer._id),
       },
       await this.memberRateFeePercent(),
     );
+    return {
+      ...check,
+      // #4939, #5176: the brand page says new saves above the limit are
+      // refused only on a row whose saves the switch refuses.
+      refuses_above: refusesAboveLimit(
+        memberRateRefuseMode(),
+        offer,
+        check.findings,
+      ),
+    };
   }
 
   /**

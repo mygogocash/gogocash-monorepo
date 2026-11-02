@@ -39,12 +39,14 @@ export class OptionalFirebaseAuthGuard implements CanActivate {
       if (!subject) {
         return true;
       }
-      const currentVersion =
-        await this.firebaseAuthGuard.liveSessionVersion(subject);
-      if (
-        currentVersion === null ||
-        readSessionVersion(decoded.session_version) !== currentVersion
-      ) {
+      // #4430 item 2: pass the token's version so a newer token reads the
+      // account again instead of ranking as a guest for up to a minute.
+      const claimedVersion = readSessionVersion(decoded.session_version);
+      const currentVersion = await this.firebaseAuthGuard.liveSessionVersion(
+        subject,
+        claimedVersion,
+      );
+      if (currentVersion === null || claimedVersion !== currentVersion) {
         return true;
       }
       request['user'] = { ...decoded, sub: subject, userId: subject };

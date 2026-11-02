@@ -410,12 +410,17 @@ export class WithdrawFeeCouponsService {
         const nextQuantity =
           dto.quantity !== undefined ? dto.quantity : existing.quantity;
         this.assertQuantity(nextUnlimited, nextQuantity);
-        this.assertActorMayManagePrivilege(actor, {
-          discount_mode: discountMode,
-          discount_value:
-            discountMode === 'waive' ? 0 : Number(discountValue ?? 0),
-          unlimited_quantity: nextUnlimited,
-        });
+        // #5216: an Admin may switch off any coupon. A write that only
+        // switches it off skips the Super Admin rule; switching on, and a
+        // write that sends any other key, keep it.
+        if (!this.isSwitchOffOnly(dto)) {
+          this.assertActorMayManagePrivilege(actor, {
+            discount_mode: discountMode,
+            discount_value:
+              discountMode === 'waive' ? 0 : Number(discountValue ?? 0),
+            unlimited_quantity: nextUnlimited,
+          });
+        }
 
         if (dto.start_at || dto.end_at) {
           const startAt = new Date(dto.start_at ?? existing.start_at);
@@ -496,6 +501,9 @@ export class WithdrawFeeCouponsService {
    * Unlimited inventory, waive, 100% percent, and any fixed discount require
    * superadmin — fixed values are capped to baseFee at redeem time, so a
    * large fixed coupon is a de-facto full waive.
+   *
+   * #5216: a write that only switches a coupon off skips this check (see
+   * `update`).
    */
   private assertActorMayManagePrivilege(
     actor: AdminActor,
@@ -519,6 +527,20 @@ export class WithdrawFeeCouponsService {
       return true;
     }
     return false;
+  }
+
+  /**
+   * #5216: true when this write only switches the coupon off: `disabled` is
+   * true and no other key carries a value. It is judged on the keys the body
+   * sent, never on whether a value equals the stored one, so a write that
+   * skips the Super Admin rule can change nothing but `disabled`. A key sent
+   * as null counts as sent.
+   */
+  private isSwitchOffOnly(dto: UpdateWithdrawFeeCouponDto): boolean {
+    if (dto.disabled !== true) return false;
+    return Object.entries(dto).every(
+      ([key, value]) => key === 'disabled' || value === undefined,
+    );
   }
 
   private assertDiscountValue(

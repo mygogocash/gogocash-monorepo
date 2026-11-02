@@ -612,3 +612,29 @@ describe('MembershipQueryDto under the global validation pipe (#2887)', () => {
     ).rejects.toBeInstanceOf(BadRequestException);
   });
 });
+
+describe('MembershipService tier activity', () => {
+  it('createTier > with actor > appends membership_tier.created', async () => {
+    const append = jest.fn().mockResolvedValue(undefined);
+    const create = jest.fn().mockResolvedValue({
+      _id: new Types.ObjectId(),
+      toObject: () => ({ name: 'Gold', price: 99, currency: 'THB' }),
+    });
+    const service = new MembershipService(
+      {} as never,
+      { create } as never,
+      {} as never,
+      { append } as never,
+    );
+    await service.createTier(
+      { name: 'Gold', price: 99, currency: 'THB' } as never,
+      { id: 'admin-1', label: 'Ops' },
+    );
+    expect(append).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'membership_tier.created',
+        entity_type: 'membership_tier',
+      }),
+    );
+  });
+});

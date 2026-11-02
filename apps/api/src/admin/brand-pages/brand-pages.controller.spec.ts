@@ -11,6 +11,7 @@ import { AuthAdminGuard } from '../jwt-auth-admin.guard';
 import { HQ_ACCESS } from '../scope/admin-geo-scope';
 import { BrandPagesController } from './brand-pages.controller';
 import {
+  BrandListSummaryQueryDto,
   ListBrandPagesQueryDto,
   SetBrandMainLinkDto,
   UpdateBrandPageInfoDto,
@@ -33,6 +34,7 @@ describe('BrandPagesController', () => {
 
   it.each([
     ['list', RequestMethod.GET, '/'],
+    ['summary', RequestMethod.GET, 'summary'],
     ['get', RequestMethod.GET, ':brandId/:country'],
     ['updateInfo', RequestMethod.PATCH, ':brandId/:country'],
     ['setMainLink', RequestMethod.PUT, ':brandId/:country/main-link'],
@@ -41,10 +43,25 @@ describe('BrandPagesController', () => {
     expect(Reflect.getMetadata(PATH_METADATA, proto[method])).toBe(path);
   });
 
-  it('lets any admin viewer read the pages', () => {
-    for (const method of ['list', 'get']) {
+  it('lets any admin viewer read the pages and the #3971 summary', () => {
+    for (const method of ['list', 'summary', 'get']) {
       expect(Reflect.getMetadata(ROLES_KEY, proto[method])).toEqual(['viewer']);
     }
+  });
+
+  it('given a summary request > then it passes the signed-in market access', async () => {
+    const summary = jest.fn().mockResolvedValue({ summary: {} });
+    const adminScope = {
+      resolveFromRequest: jest.fn().mockResolvedValue(HQ_ACCESS),
+    };
+    const controller = new BrandPagesController(
+      { summary } as never,
+      adminScope as never,
+    );
+
+    await controller.summary({ country: 'TH' }, {} as never);
+
+    expect(summary).toHaveBeenCalledWith({ country: 'TH' }, HQ_ACCESS);
   });
 
   it('keeps writes at superadmin only, the same bar as the programme page save', () => {
@@ -115,6 +132,41 @@ describe('brand page DTOs', () => {
     });
     expect(await validate(dto)).toHaveLength(0);
     expect(dto).toMatchObject({ page: 2, limit: 20 });
+  });
+
+  it('given #3971 state/partner/sort outside their lists > then the list query is refused', async () => {
+    const errors = await validate(
+      plainToInstance(ListBrandPagesQueryDto, {
+        country: 'TH',
+        state: 'paused',
+        partner: 'shopback',
+        sort: 'rate',
+      }),
+    );
+    expect(errors.map((e) => e.property).sort()).toEqual([
+      'partner',
+      'sort',
+      'state',
+    ]);
+  });
+
+  it('given #3971 accepted state/partner/sort > then the list query passes', async () => {
+    const errors = await validate(
+      plainToInstance(ListBrandPagesQueryDto, {
+        country: 'TH',
+        state: 'pending_review',
+        partner: 'involve',
+        sort: 'live_rate',
+      }),
+    );
+    expect(errors).toHaveLength(0);
+  });
+
+  it('given no country > then the summary query is refused', async () => {
+    const errors = await validate(
+      plainToInstance(BrandListSummaryQueryDto, {}),
+    );
+    expect(errors.map((e) => e.property)).toContain('country');
   });
 
   it('given a Top Brands value that is not true/false > then the save is refused', async () => {

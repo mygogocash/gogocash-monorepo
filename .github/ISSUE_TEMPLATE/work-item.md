@@ -25,6 +25,20 @@ labels: "source: needs-triage, area: needs-triage"
 Triage applies labels separately; body text is not label automation.
 Add type/priority/solve/product labels as appropriate. -->
 
+## Ready card
+
+### Decision needed (founder)?
+
+<!-- yes or no. If yes, name the decision and who must answer. An open founder decision means do not start the card. -->
+
+### Design source (link + exported spec text)
+
+<!-- Link, then paste the exported spec text so the card still stands if the link is unavailable. -->
+
+### Protected path? (withdraw / rewards / referral / auto-pick / prod-env-DB)
+
+<!-- yes or no. If yes, name which path. Answering this does not relax any existing check, test, review, or protected-area rule. -->
+
 ## Where to look (unverified)
 
 <!-- Suspected area; distinguish guesses from established evidence. -->

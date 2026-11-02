@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const adminModulesApi = vi.hoisted(() => ({
@@ -9,10 +10,18 @@ const adminModulesApi = vi.hoisted(() => ({
   putCreditScoreOverride: vi.fn(),
 }));
 
+const scoreHistoryApi = vi.hoisted(() => ({
+  getScoreHistory: vi.fn(),
+}));
+
 vi.mock("@/lib/api/adminModulesApi", () => ({
   getCreditScoreAudit: adminModulesApi.getCreditScoreAudit,
   getCreditScoreDetail: adminModulesApi.getCreditScoreDetail,
   putCreditScoreOverride: adminModulesApi.putCreditScoreOverride,
+}));
+
+vi.mock("@/lib/api/adminV2MembersQuestApi", () => ({
+  getScoreHistory: scoreHistoryApi.getScoreHistory,
 }));
 
 vi.mock("@/hooks/usePermissions", () => ({
@@ -32,8 +41,16 @@ vi.mock("react-hot-toast", () => ({
 vi.mock("recharts", () => ({
   CartesianGrid: () => <g data-testid="cartesian-grid" />,
   Line: () => <g data-testid="line" />,
-  LineChart: ({ children }: { children: React.ReactNode }) => (
-    <div data-testid="line-chart">{children}</div>
+  LineChart: ({
+    children,
+    data,
+  }: {
+    children: React.ReactNode;
+    data?: unknown[];
+  }) => (
+    <div data-testid="line-chart" data-points={data?.length ?? 0}>
+      {children}
+    </div>
   ),
   ResponsiveContainer: ({ children }: { children: React.ReactNode }) => (
     <div data-testid="responsive-container">{children}</div>
@@ -60,12 +77,32 @@ function renderPanel(userId = "unknown-user") {
   );
 }
 
+const DETAIL = {
+  userId: "u1",
+  userName: "Somchai",
+  email: "",
+  currentScore: 700,
+  tier: "silver" as const,
+  lastUpdated: "2026-08-02T07:10:00.000Z",
+};
+
 afterEach(cleanup);
 
 describe("UserScoringPanel", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     adminModulesApi.getCreditScoreAudit.mockResolvedValue([]);
+    scoreHistoryApi.getScoreHistory.mockResolvedValue({
+      userId: "u1",
+      from: "2026-06",
+      to: "2026-11",
+      accountOpenedMonth: "2026-02",
+      points: [
+        { month: "2026-06", score: 650, tier: "Silver", recorded: true },
+        { month: "2026-07", score: 670, tier: "Silver", recorded: false },
+        { month: "2026-08", score: 700, tier: "Silver", recorded: true },
+      ],
+    });
   });
 
   it("UserScoringPanel__given_partial_credit_score_detail__then_renders_without_factor_crash", async () => {
@@ -98,17 +135,105 @@ describe("UserScoringPanel", () => {
   });
 });
 
+describe("UserScoringPanel score history (#3480)", () => {
+  beforeEach(() => {
+    cleanup();
+    vi.clearAllMocks();
+    adminModulesApi.getCreditScoreDetail.mockResolvedValue(DETAIL);
+    adminModulesApi.getCreditScoreAudit.mockResolvedValue([]);
+    scoreHistoryApi.getScoreHistory.mockResolvedValue({
+      userId: "u1",
+      from: "2026-06",
+      to: "2026-11",
+      accountOpenedMonth: "2026-02",
+      points: [
+        { month: "2026-06", score: 650, tier: "Silver", recorded: true },
+        { month: "2026-07", score: 670, tier: "Silver", recorded: false },
+        { month: "2026-08", score: 700, tier: "Silver", recorded: true },
+      ],
+    });
+  });
+
+  it("loads 6M by default and draws the history API points", async () => {
+    renderPanel("u1");
+    expect(await screen.findByTestId("line-chart")).toBeInTheDocument();
+    await waitFor(() => {
+      expect(scoreHistoryApi.getScoreHistory).toHaveBeenCalled();
+    });
+    const [, query] = scoreHistoryApi.getScoreHistory.mock.calls[0]!;
+    expect(query).toMatchObject({
+      from: expect.any(String),
+      to: expect.any(String),
+    });
+    expect(query).not.toHaveProperty("All");
+    expect(screen.getByTestId("line-chart").getAttribute("data-points")).toBe(
+      "3",
+    );
+  });
+
+  it.each([
+    ["3M", 2],
+    ["1Y", 11],
+    ["All", undefined],
+  ] as const)(
+    "range %s fetches the matching from/to (All leaves from out)",
+    async (label, _delta) => {
+      const user = userEvent.setup();
+      renderPanel("u1");
+      await screen.findByTestId("line-chart");
+      scoreHistoryApi.getScoreHistory.mockClear();
+      scoreHistoryApi.getScoreHistory.mockResolvedValue({
+        userId: "u1",
+        from: "2026-01",
+        to: "2026-11",
+        accountOpenedMonth: "2026-01",
+        points: [
+          { month: "2026-01", score: 600, tier: "Silver", recorded: true },
+          { month: "2026-02", score: 610, tier: "Silver", recorded: true },
+        ],
+      });
+
+      await user.click(screen.getByRole("radio", { name: label }));
+      await waitFor(() => {
+        expect(scoreHistoryApi.getScoreHistory).toHaveBeenCalled();
+      });
+      const [, query] = scoreHistoryApi.getScoreHistory.mock.calls.at(-1)!;
+      if (label === "All") {
+        expect(query).toEqual({});
+      } else {
+        expect(query).toEqual(
+          expect.objectContaining({
+            from: expect.stringMatching(/^\d{4}-\d{2}$/),
+            to: expect.stringMatching(/^\d{4}-\d{2}$/),
+          }),
+        );
+        expect(Object.keys(query as object).sort()).toEqual(["from", "to"]);
+      }
+    },
+  );
+
+  it("shows the API's words when the history request is refused", async () => {
+    scoreHistoryApi.getScoreHistory.mockRejectedValue({
+      message: "This record is outside your assigned markets.",
+    });
+    renderPanel("u1");
+    expect(
+      await screen.findByText("This record is outside your assigned markets."),
+    ).toBeInTheDocument();
+  });
+});
+
 describe("UserScoringPanel audit (#4070)", () => {
   beforeEach(() => {
     cleanup();
     vi.clearAllMocks();
-    adminModulesApi.getCreditScoreDetail.mockResolvedValue({
+    adminModulesApi.getCreditScoreDetail.mockResolvedValue(DETAIL);
+    scoreHistoryApi.getScoreHistory.mockResolvedValue({
       userId: "u1",
-      userName: "Somchai",
-      email: "",
-      currentScore: 700,
-      tier: "silver",
-      lastUpdated: "2026-08-02T07:10:00.000Z",
+      from: "2026-06",
+      to: "2026-11",
+      accountOpenedMonth: "2026-02",
+      points: [],
     });
   });
 

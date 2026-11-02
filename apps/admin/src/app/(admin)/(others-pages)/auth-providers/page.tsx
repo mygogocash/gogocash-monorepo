@@ -3,10 +3,12 @@ import { Suspense } from "react";
 
 import AuthProviderAvailabilityMatrix from "@/components/auth-provider-config/AuthProviderAvailabilityMatrix";
 import PageBreadcrumb from "@/components/common/PageBreadCrumb";
+import { isAdminDesignMixOn } from "@/config/adminDesignMix";
 import {
   awaitPageDynamicProps,
   type DefaultAppPageProps,
 } from "@/lib/nextAppPageProps";
+import SignInOptionsPage from "@/redesign/sign-in-options/SignInOptionsPage";
 
 export const metadata: Metadata = {
   title: "Social Login | GoGoCash Admin",
@@ -14,6 +16,8 @@ export const metadata: Metadata = {
 
 export default async function AuthProvidersPage(props: DefaultAppPageProps) {
   await awaitPageDynamicProps(props);
+  // Redesign tab 72 (#4264), behind NEXT_PUBLIC_ADMIN_DESIGN_MIX=sign-in-options.
+  if (isAdminDesignMixOn("sign-in-options")) return <SignInOptionsPage />;
   return (
     <div className="min-w-0">
       <PageBreadcrumb

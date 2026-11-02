@@ -1,4 +1,7 @@
 import { Types } from 'mongoose';
+
+import { ADMIN_V2_MEMBER_MERGE_PREVIEW_ACTION } from '@gogocash/contracts';
+
 import {
   ADMIN_READ_EVENT_RETENTION_DAYS,
   buildReadMetadata,
@@ -200,6 +203,12 @@ describe('admin-activity-read', () => {
     expect(isAdminReadAction('activity.exported')).toBe(true);
   });
 
+  it('isAdminReadAction > registers the conversion list export (#4364)', () => {
+    expect(isAdminReadAction('conversion.list_exported')).toBe(true);
+    // Reading the list itself is not logged; only the export is.
+    expect(isAdminReadAction('conversion.list_viewed')).toBe(false);
+  });
+
   it('isAdminReadAction > registers the member lookup (#4363)', () => {
     expect(isAdminReadAction('member.lookup_viewed')).toBe(true);
   });
@@ -210,6 +219,69 @@ describe('admin-activity-read', () => {
 
   it('isAdminReadAction > registers the MyCashback users summary (#4361)', () => {
     expect(isAdminReadAction('usermycashback.summary_viewed')).toBe(true);
+  });
+
+  it('isAdminReadAction > registers the viewer member lists (#4703)', () => {
+    for (const action of [
+      'credit_score.list_viewed',
+      'wallet.list_viewed',
+      'referral.list_viewed',
+      'product_access.grant_list_viewed',
+    ]) {
+      expect(isAdminReadAction(action)).toBe(true);
+    }
+  });
+
+  it('isAdminReadAction > registers the #5041 viewer reads', () => {
+    for (const action of [
+      'missing_order.list_viewed',
+      'missing_order.detail_viewed',
+      'credit_score.summary_viewed',
+    ]) {
+      expect(isAdminReadAction(action)).toBe(true);
+    }
+  });
+
+  // #5041 (#4703 delta review): an entry names at most 200 members. The cap
+  // is applied in two places; each is pinned, so removing or changing either
+  // turns a test red.
+  const IDS_250 = Array.from({ length: 250 }, (_, i) =>
+    String(i + 1).padStart(24, '0'),
+  );
+
+  it('subjectIdsFrom > given 250 rows > then keeps the first 200 ids, in order (#5041)', () => {
+    expect(subjectIdsFrom({ data: IDS_250.map((_id) => ({ _id })) })).toEqual(
+      IDS_250.slice(0, 200),
+    );
+  });
+
+  it('sanitizeReadMetadata > given 250 subject ids > then keeps the first 200, in order (#5041)', () => {
+    expect(sanitizeReadMetadata({ subject_ids: IDS_250 }).subject_ids).toEqual(
+      IDS_250.slice(0, 200),
+    );
+  });
+
+  it('buildReadMetadata > given a 250-row page > then the entry names the first 200 members (#5041)', () => {
+    expect(
+      buildReadMetadata({ result: { data: IDS_250.map((_id) => ({ _id })) } })
+        .subject_ids,
+    ).toEqual(IDS_250.slice(0, 200));
+  });
+
+  it('isAdminReadAction > registers the GoGoPass member reads (#4209)', () => {
+    expect(isAdminReadAction('gogopass.members_viewed')).toBe(true);
+    expect(isAdminReadAction('gogopass.member_viewed')).toBe(true);
+    // The summary is counts only and is never logged.
+    expect(isAdminReadAction('gogopass.summary_viewed')).toBe(false);
+  });
+
+  it('isAdminReadAction > registers the member merge compare read under the contract name (#4336)', () => {
+    expect(ADMIN_V2_MEMBER_MERGE_PREVIEW_ACTION).toBe(
+      'member.merge_preview_viewed',
+    );
+    expect(isAdminReadAction(ADMIN_V2_MEMBER_MERGE_PREVIEW_ACTION)).toBe(true);
+    // The merge itself is a write: one Platform activity entry, not a read row.
+    expect(isAdminReadAction('member.accounts_merged')).toBe(false);
   });
 
   it('readExpireAt > stamps a deadline ADMIN_READ_EVENT_RETENTION_DAYS from now', () => {

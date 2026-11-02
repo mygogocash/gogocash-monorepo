@@ -6,6 +6,7 @@ import {
   handleMockApiRequest,
   type MockApiResult,
 } from "@/lib/mockApiCore";
+import { ROLE_PERMISSIONS } from "@/lib/rbac/permissions";
 import { __resetRolesForTest } from "@/lib/rbac/roleStore";
 
 beforeEach(() => {
@@ -41,6 +42,42 @@ describe("admin self-profile", () => {
     expect(body.email).toBe("admin@gogocash.co");
     expect(body.username).toBeTruthy();
     expect(body.password).toBeUndefined();
+  });
+
+  // #5112: GET and PATCH /admin/profile answer every AdminProfileResponse
+  // field at the top level, as the API does, including the role's
+  // permissions. The API also sends session_version and __v, which the admin
+  // never reads.
+  const PROFILE_KEYS = [
+    "_id",
+    "countrySet",
+    "createdAt",
+    "email",
+    "permissions",
+    "role",
+    "scope",
+    "updatedAt",
+    "username",
+  ];
+
+  it("GET /admin/profile > then it answers every AdminProfileResponse key at the top level, with the role's permissions (#5112)", async () => {
+    const res = await call("GET", ["admin", "profile"], { role: "viewer" });
+    expect(res.status).toBe(200);
+    const body = res.body as Record<string, unknown>;
+    expect(Object.keys(body).sort()).toEqual(PROFILE_KEYS);
+    expect(body.role).toBe("super_admin");
+    expect(body.permissions).toEqual(ROLE_PERMISSIONS.super_admin);
+  });
+
+  it("PATCH /admin/profile > then it answers the same shape as GET (#5112)", async () => {
+    const res = await call("PATCH", ["admin", "profile"], {
+      role: "viewer",
+      body: { username: "admin" },
+    });
+    expect(res.status).toBe(200);
+    const body = res.body as Record<string, unknown>;
+    expect(Object.keys(body).sort()).toEqual(PROFILE_KEYS);
+    expect(body.permissions).toEqual(ROLE_PERMISSIONS.super_admin);
   });
 
   it("POST /admin/mycashback-claim/request > given an unknown email > then it 200s without a code", async () => {
@@ -324,6 +361,37 @@ describe("withdraw-fee team coupons", () => {
       body: { code: "NOPE", name: "x", discount_mode: "waive" },
     });
     expect(denied.status).toBe(403);
+  });
+});
+
+describe("withdraw-fee coupon partial edits (#5157)", () => {
+  it("a PATCH that carries only quantity changes a limited coupon's total uses, as the API does", async () => {
+    const created = await call("POST", ["admin", "withdraw-fee-coupons"], {
+      body: {
+        code: "LIMIT5",
+        name: "Limited perk",
+        discount_mode: "percent",
+        discount_value: 10,
+        unlimited_quantity: false,
+        quantity: 5,
+        usage_per_user: 1,
+        start_at: "2026-10-31T17:00:00.000Z",
+        end_at: "2026-11-30T16:59:59.999Z",
+      },
+    });
+    expect(created.status).toBe(200);
+    const id = (created.body as { _id: string })._id;
+    const patched = await call("PATCH", ["admin", "withdraw-fee-coupons", id], {
+      body: { quantity: 7 },
+    });
+    expect(patched.status).toBe(200);
+    expect(patched.body).toMatchObject({
+      quantity: 7,
+      unlimited_quantity: false,
+      name: "Limited perk",
+      start_at: "2026-10-31T17:00:00.000Z",
+      end_at: "2026-11-30T16:59:59.999Z",
+    });
   });
 });
 

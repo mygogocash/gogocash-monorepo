@@ -27,6 +27,7 @@ type Draft = Required<BrandPageInfoInput> & {
 function draftFrom(page: BrandPageView): Draft {
   return {
     name: page.info.name,
+    slug: page.brand.slug ?? "",
     top_brands: page.info.top_brands,
     platform: page.info.platform,
     offer_display_tags: { ...page.info.offer_display_tags },
@@ -37,11 +38,14 @@ function draftFrom(page: BrandPageView): Draft {
  * What a save sends. Brand info is copied to every link, so once anything
  * changed, name, platform and tags go together and every link ends up the
  * same. Top Brands only goes when it changed: re-sending it could give a
- * Top Brands slot to a link that never had one. Nothing changed: nothing.
+ * Top Brands slot to a link that never had one. Slug (#3980) is on the brand
+ * document, sent only when it changed. Nothing changed: nothing.
  */
 function changedInfo(draft: Draft, before: Draft): BrandPageInfoInput {
   const name = draft.name.trim();
+  const slug = draft.slug.trim();
   const topBrandsChanged = draft.top_brands !== before.top_brands;
+  const slugChanged = slug !== before.slug.trim();
   const infoChanged =
     name !== before.name.trim() ||
     draft.platform !== before.platform ||
@@ -55,6 +59,7 @@ function changedInfo(draft: Draft, before: Draft): BrandPageInfoInput {
           offer_display_tags: draft.offer_display_tags,
         }
       : {}),
+    ...(slugChanged ? { slug } : {}),
     ...(topBrandsChanged ? { top_brands: draft.top_brands } : {}),
   };
 }

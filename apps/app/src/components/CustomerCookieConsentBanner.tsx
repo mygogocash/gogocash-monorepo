@@ -110,7 +110,8 @@ function dispatchCookieDismissedEvent() {
 }
 
 export function CustomerCookieConsentBanner({ isDesktop }: { isDesktop: boolean }) {
-  // Native says nothing about cookies — there are none in the binary (App Review
+  // Native says nothing about cookies. The app's own code sets none, and the
+  // Learn Center guide runs in a private web view that keeps none (App Review
   // 5.1.2(i), 2026-08-13). See pdpa/consentBannerCopy.ts for the full reasoning.
   const copy = resolveConsentBannerCopy(Platform.OS);
   const ConsentIcon = Platform.OS === "web" ? CookieIcon : ShieldCheckIcon;

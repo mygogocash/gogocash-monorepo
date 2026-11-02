@@ -21,6 +21,7 @@ import { HQ_ACCESS } from '../scope/admin-geo-scope';
 import { AdminScopeService } from '../scope/admin-scope.service';
 import { BrandPagesService } from './brand-pages.service';
 import {
+  BrandListSummaryQueryDto,
   ListBrandPagesQueryDto,
   SetBrandMainLinkDto,
   UpdateBrandPageInfoDto,
@@ -54,6 +55,19 @@ export class BrandPagesController {
   @Get('/')
   async list(@Query() query: ListBrandPagesQueryDto, @Req() req?: Request) {
     return this.brandPages.list(query, await this.resolveAccess(req));
+  }
+
+  /**
+   * #3971: count frames and country-tab totals for the redesigned Brands list.
+   * Declared before `:brandId/:country` so `/summary` is never read as an id.
+   */
+  @Roles('viewer')
+  @Get('summary')
+  async summary(
+    @Query() query: BrandListSummaryQueryDto,
+    @Req() req?: Request,
+  ) {
+    return this.brandPages.summary(query, await this.resolveAccess(req));
   }
 
   @Roles('viewer')

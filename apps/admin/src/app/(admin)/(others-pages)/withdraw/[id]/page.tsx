@@ -49,7 +49,10 @@ export default async function WithdrawDetailPage({
   if (isAdminDesignMixOn("member")) {
     return (
       <Suspense fallback={null}>
-        <MemberRoute legacy={<LegacyMemberPage />} />
+        <MemberRoute
+          legacy={<LegacyMemberPage />}
+          merge={isAdminDesignMixOn("merge")}
+        />
       </Suspense>
     );
   }

@@ -84,6 +84,7 @@ export type MarketAvailabilityView = {
 type StoredRow = MarketAvailabilityRowLike & {
   updated_at?: unknown;
   updated_by?: unknown;
+  hold_reason?: unknown;
 };
 
 /**
@@ -194,32 +195,95 @@ export class MarketAvailabilityService {
     }
 
     // Read BEFORE the write so the audit row can name what it changed from.
-    const previous = resolveMarketAvailability(await this.readRows());
+    const rows = await this.readRows();
+    const previous = resolveMarketAvailability(rows);
+    const previousRecorded = rows.find(
+      (row) => String(row.market ?? '').toUpperCase() === dto.market,
+    );
+    const previousHoldReason =
+      typeof previousRecorded?.hold_reason === 'string'
+        ? previousRecorded.hold_reason
+        : '';
 
     await this.writeRow(dto, actor.id);
 
     // After the write, so an audit row never claims a change that failed to
     // persist. A dropped row is a gap in history; a fabricated one is worse.
+    const nextHoldReason = wantsHoldReason
+      ? dto.holdReason.trim().length > 0
+        ? dto.holdReason.trim()
+        : ''
+      : null;
+    const holdReasonChanged =
+      nextHoldReason !== null && previousHoldReason !== nextHoldReason;
+    // Close / pause rows carry the reason on the same event (#3960), so Platform
+    // activity shows why — not only a separate hold_reason_changed row.
+    const bundleHoldReason =
+      holdReasonChanged && (wantsLaunchChange || wantsBrakeChange);
+
+    type FieldChange = {
+      field: string;
+      from: boolean | string | null;
+      to: boolean | string | null;
+    };
     const events: {
       action: string;
       summary: string;
-      from: boolean | null;
-      to: boolean;
+      changes: FieldChange[];
     }[] = [];
     if (wantsLaunchChange) {
+      const changes: FieldChange[] = [
+        {
+          field: 'launched',
+          from: previous[dto.market]?.launched ?? null,
+          to: dto.launched as boolean,
+        },
+      ];
+      if (bundleHoldReason) {
+        changes.push({
+          field: 'hold_reason',
+          from: previousHoldReason || null,
+          to: nextHoldReason || null,
+        });
+      }
       events.push({
         action: 'market_availability.launch_changed',
         summary: `${dto.market} is now ${dto.launched ? 'open' : 'closed'} to account placement`,
-        from: previous[dto.market]?.launched ?? null,
-        to: dto.launched as boolean,
+        changes,
       });
     }
     if (wantsBrakeChange) {
+      const changes: FieldChange[] = [
+        {
+          field: 'withdrawals_enabled',
+          from: previous[dto.market]?.withdrawalsEnabled ?? null,
+          to: dto.withdrawalsEnabled as boolean,
+        },
+      ];
+      if (bundleHoldReason) {
+        changes.push({
+          field: 'hold_reason',
+          from: previousHoldReason || null,
+          to: nextHoldReason || null,
+        });
+      }
       events.push({
         action: 'market_availability.withdrawals_changed',
         summary: `${dto.market} withdrawal intake is now ${dto.withdrawalsEnabled ? 'running' : 'paused'}`,
-        from: previous[dto.market]?.withdrawalsEnabled ?? null,
-        to: dto.withdrawalsEnabled as boolean,
+        changes,
+      });
+    }
+    if (holdReasonChanged && !bundleHoldReason) {
+      events.push({
+        action: 'market_availability.hold_reason_changed',
+        summary: `${dto.market} hold reason updated`,
+        changes: [
+          {
+            field: 'hold_reason',
+            from: previousHoldReason || null,
+            to: nextHoldReason || null,
+          },
+        ],
       });
     }
     for (const event of events) {
@@ -231,7 +295,7 @@ export class MarketAvailabilityService {
         entity_type: 'market_availability',
         entity_id: dto.market,
         summary: event.summary,
-        metadata: { market: dto.market, from: event.from, to: event.to },
+        metadata: { market: dto.market, changes: event.changes },
       });
     }
 

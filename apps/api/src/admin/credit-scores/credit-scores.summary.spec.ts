@@ -144,7 +144,10 @@ function makeService(members: Row[] = MEMBERS) {
       sort: () => chain,
       skip: () => chain,
       limit: () => chain,
-      lean: () => chain,
+      maxTimeMS: () => chain,
+      // Awaitable as `await find().lean()` and also as `.lean().exec()`.
+      lean: () =>
+        Object.assign(Promise.resolve(rows), { exec: async () => rows }),
       exec: async () => rows,
     };
     return chain;
@@ -382,6 +385,27 @@ describe('CreditScoresService.summary (#4361)', () => {
         { maxTimeMS: 5_000 },
       ],
     ]);
+  });
+});
+
+describe('CreditScoresService.summaryMatchedIds (#5041)', () => {
+  it('reads nothing and names no member without a search, or with one blank after the trim', async () => {
+    const { service, userModel } = makeService();
+
+    await expect(service.summaryMatchedIds({}, HQ_ACCESS)).resolves.toEqual([]);
+    await expect(
+      service.summaryMatchedIds({ search: '   ' }, HQ_ACCESS),
+    ).resolves.toEqual([]);
+    expect(userModel.find).not.toHaveBeenCalled();
+  });
+
+  it('reads nothing and names no member for an empty country assignment', async () => {
+    const { service, userModel } = makeService();
+
+    await expect(
+      service.summaryMatchedIds({ search: 'ann' }, EMPTY_ASSIGNMENT),
+    ).resolves.toEqual([]);
+    expect(userModel.find).not.toHaveBeenCalled();
   });
 });
 

@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 
 import {
   looksLikeMerchantOrderId,
+  merchantOrderAdvSubFields,
   merchantOrderClaim,
   merchantOrderExistingOwnerFilter,
   resolveMerchantOrderIdentity,
@@ -297,6 +298,14 @@ describe('merchant-order claim (#3093)', () => {
 
       expect(numeric?.lineItemKey).toBe('product:12345678');
       expect(numeric?.claimId).toBe(text?.claimId);
+      // The durable (task-v2) path rebuilds the fence subject from these
+      // fields; a number must survive as the same product text (#4952).
+      expect(merchantOrderAdvSubFields({ adv_sub3: 12345678 })).toEqual({
+        adv_sub3: '12345678',
+      });
+      expect(merchantOrderAdvSubFields({ adv_sub3: '12345678' })).toEqual({
+        adv_sub3: '12345678',
+      });
     });
 
     it("given the same Lotus's line under a second provider identity > then it resolves to the same claim, so the second cannot pay", () => {

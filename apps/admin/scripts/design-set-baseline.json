@@ -1051,48 +1051,6 @@
       "count": 3
     },
     {
-      "file": "src/components/auth/SignUpForm.tsx",
-      "rule": "color",
-      "token": "text-brand-600",
-      "count": 1
-    },
-    {
-      "file": "src/components/auth/SignUpForm.tsx",
-      "rule": "color",
-      "token": "text-error-500",
-      "count": 4
-    },
-    {
-      "file": "src/components/auth/SignUpForm.tsx",
-      "rule": "color",
-      "token": "text-gray-500",
-      "count": 3
-    },
-    {
-      "file": "src/components/auth/SignUpForm.tsx",
-      "rule": "color",
-      "token": "text-gray-700",
-      "count": 4
-    },
-    {
-      "file": "src/components/auth/SignUpForm.tsx",
-      "rule": "size",
-      "token": "text-sm",
-      "count": 7
-    },
-    {
-      "file": "src/components/auth/SignUpForm.tsx",
-      "rule": "size",
-      "token": "text-title-md",
-      "count": 1
-    },
-    {
-      "file": "src/components/auth/SignUpForm.tsx",
-      "rule": "size",
-      "token": "text-title-sm",
-      "count": 1
-    },
-    {
       "file": "src/components/banner/AppOpenPopupLiveStrip.tsx",
       "rule": "color",
       "token": "text-brand-600",

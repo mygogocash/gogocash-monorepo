@@ -1,10 +1,12 @@
 import { z as z3 } from 'zod/v3';
 import { toolFieldDescriptions } from './toolSchemas.js';
 
-// The hoisted MCP SDK currently resolves Zod 3 while this workspace validates
-// handlers with Zod 4. Supplying the SDK a Zod 3 compatibility schema keeps its
-// JSON Schema converter on the same runtime instance, preserving descriptions
-// and object strictness. Every handler parses again with the Zod 4 schema.
+// Since #5161 the hoisted MCP SDK resolves the single root zod 4.6.7. These
+// advertised schemas still use its legacy zod/v3 API, which the SDK converts to
+// JSON Schema with zod-to-json-schema, keeping descriptions and object
+// strictness; it converts zod/v4 schemas with toJSONSchema instead. Moving them
+// to zod/v4 is a follow-up on #5161. Every handler parses again with the Zod 4
+// schema.
 export const advertisedSearchMerchantsSchema = z3.object({
   query: z3.string().optional().describe(toolFieldDescriptions.searchQuery),
 });

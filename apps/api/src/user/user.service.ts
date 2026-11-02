@@ -121,6 +121,7 @@ import { UserMyCashback } from './schemas/user-my-cashback.schema';
 import { UserIdentityService } from './user-identity.service';
 import { resolveLinkedMyCashbackIds } from './mycashback-link';
 import { escapeRegexLiteral } from 'src/common/escape-regex';
+import { adminListPaging } from 'src/common/admin-list-paging';
 import { toIso2Server } from 'src/utils/country';
 import { marketListFilterMatch, parseMarketListFilter } from 'src/utils/market';
 import {
@@ -1318,8 +1319,8 @@ export class UserService {
   }
 
   async findAll(
-    page: number = 1,
-    limit: number = 10,
+    requestedPage?: number,
+    requestedLimit?: number,
     search?: string,
     /**
      * #1890 — optional launch-market scope. An unsupported or absent value
@@ -1328,6 +1329,8 @@ export class UserService {
     market?: string,
     access: AdminGeoAccess = HQ_ACCESS,
   ) {
+    // #4703: every caller gets at most 100 rows from a real page.
+    const { page, limit } = adminListPaging(requestedPage, requestedLimit);
     const skip = (page - 1) * limit;
     const clamped = clampRequestedMarket(market, access.countrySet);
     if (clamped.kind === 'empty') {
@@ -1478,6 +1481,10 @@ export class UserService {
    * `oldPasswordLoginsOf`: `remove` joins `firebase_uids_pending_delete` for
    * the nightly run, `retire` joins `retired_password_uids`. Both land in this
    * same compare-and-set, so a refused change queues and retires nothing.
+   *
+   * `endSessionsAt` (#4430 item 2) ends every session of the account in the
+   * same write, as {@link incrementSessionVersion} does: session_version goes
+   * up by one and sessions_revoked_at is stamped. A refused change ends nothing.
    */
   async replaceVerifiedEmail(
     id: Types.ObjectId | string,
@@ -1485,6 +1492,7 @@ export class UserService {
     newEmail: string,
     passwordUid?: string,
     oldPasswordLogins: OldPasswordLogins = { remove: [], retire: [] },
+    endSessionsAt?: Date,
   ) {
     const normalized = newEmail.trim().toLowerCase();
     if (!normalized || !expectedEmail) {
@@ -1514,7 +1522,10 @@ export class UserService {
             email: normalized,
             email_verified: true,
             ...(passwordId ? { id_password: passwordId } : {}),
+            // #4430 item 2: the sign-out-everywhere stamp, in this same write.
+            ...(endSessionsAt ? { sessions_revoked_at: endSessionsAt } : {}),
           },
+          ...(endSessionsAt ? { $inc: { session_version: 1 } } : {}),
           ...(Object.keys(addToSet).length > 0 ? { $addToSet: addToSet } : {}),
         },
         { returnDocument: 'after', runValidators: true },

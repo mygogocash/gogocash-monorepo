@@ -14,6 +14,7 @@ import { EmailService } from 'src/email/email.service';
 import { NotificationService } from 'src/notification/notification.service';
 import { User } from 'src/user/schemas/user.schema';
 import { UserIdentity } from 'src/user/schemas/user-identity.schema';
+import { UserService } from 'src/user/user.service';
 import {
   hasAnySignInMethod,
   isCountedMobile,
@@ -194,6 +195,8 @@ export class UserContactOtpService {
     private readonly notifications: NotificationService,
     @InjectModel(UserIdentity.name)
     private readonly identityModel: Model<UserIdentity>,
+    // #4430 item 2: the sign-out-everywhere primitive for an email change.
+    private readonly userService: UserService,
   ) {}
 
   async sendOtp(
@@ -329,8 +332,13 @@ export class UserContactOtpService {
     // while it names the account, the old address and password still sign in,
     // and the nightly removal treats it as the account's own login.
     let oldPasswordLogins: OldPasswordLogins = { remove: [], retire: [] };
+    // #4430 item 2 (founder decision): a save that replaces or clears the
+    // member's email signs the member out on every device. Same condition as
+    // taking the old address's password logins away.
+    let endsSessions = false;
     const releaseOldPasswordLogins = () => {
       oldPasswordLogins = oldPasswordLoginsOf(user, undefined);
+      endsSessions = true;
       if (
         typeof user.id_password === 'string' &&
         user.id_password.trim() !== ''
@@ -427,6 +435,19 @@ export class UserContactOtpService {
       addToSet.retired_password_uids = { $each: oldPasswordLogins.retire };
     }
     const hasAddToSet = Object.keys(addToSet).length > 0;
+    // #4430 item 2: end every session BEFORE the write, once every check above
+    // has passed, so there is no moment where the email has changed and an old
+    // session still works. A failure here writes, spends and sends nothing; a
+    // save refused after this (409) has only signed the member out.
+    if (endsSessions) {
+      const nextVersion = await this.userService.incrementSessionVersion(
+        userId,
+        new Date(),
+      );
+      if (nextVersion === null) {
+        throw new NotFoundException('User not found');
+      }
+    }
     if (hasSet || hasUnset) {
       let saved: unknown = null;
       try {

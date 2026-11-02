@@ -476,14 +476,19 @@ describe('AdminController', () => {
             id: 'super_admin',
             label: 'Super Admin',
             system: true,
+            adminCount: 0,
           }),
           expect.objectContaining({
             id: 'viewer',
             label: 'Viewer',
             system: true,
+            adminCount: 0,
           }),
         ]),
       );
+      for (const role of result.data) {
+        expect(typeof role.adminCount).toBe('number');
+      }
     });
 
     it('getRoles > given built-in roles > then catalog/inventory/orders permissions are present', async () => {
@@ -1587,6 +1592,7 @@ describe('AdminController', () => {
           banner,
         },
         hqAccess,
+        undefined,
       );
     });
 
@@ -1600,6 +1606,7 @@ describe('AdminController', () => {
           banner: null,
         },
         hqAccess,
+        undefined,
       );
     });
 
@@ -1616,6 +1623,7 @@ describe('AdminController', () => {
           banner: null,
         },
         hqAccess,
+        undefined,
       );
     });
 
@@ -1734,6 +1742,7 @@ describe('AdminController', () => {
           enabled_1: true,
         }),
         expect.objectContaining({ countrySet: 'all' }),
+        undefined,
       );
     });
   });
@@ -1761,6 +1770,7 @@ describe('AdminController', () => {
           enabled_1: true,
         }),
         expect.objectContaining({ countrySet: 'all' }),
+        undefined,
         undefined,
       );
       const dto = adminService.updateSpecificPageBanner.mock.calls[0][1];

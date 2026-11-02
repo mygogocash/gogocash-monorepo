@@ -80,21 +80,15 @@ export class UserAdmin {
   @Prop({ type: Number, required: true, default: 0, min: 0 })
   session_version: number;
 
-  // Accept both the API role vocabulary (viewer/support/approver/superadmin)
-  // and the admin-UI vocabulary (super_admin/admin/editor/viewer) that invited
-  // accounts are created with. The admin UI maps either on login via fromApiRole.
+  // Accept both the API role vocabulary (viewer/support/approver/superadmin),
+  // the admin-UI vocabulary (super_admin/admin/editor/viewer/accountant) that
+  // invited accounts are created with, and custom role ids from admin_roles
+  // (#4262). No mongoose enum: a custom id must persist. Rank still fails
+  // closed for unknown ids via roleHasAccess; RolesGuard resolves permissions
+  // from AdminRoleService. The admin UI maps either vocab on login via
+  // fromApiRole.
   @Prop({
     type: String,
-    enum: [
-      'viewer',
-      'support',
-      'approver',
-      'superadmin',
-      'super_admin',
-      'admin',
-      'editor',
-      'accountant',
-    ],
     required: false,
     default: 'viewer',
   })

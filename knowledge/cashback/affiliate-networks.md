@@ -68,7 +68,7 @@ programme is brought in unanswered. A stored programme is refreshed as before
 either way; its status, switch and answer never change. See
 [kill-switches](../delivery/kill-switches.md).
 
-`PROGRAMME_AUTO_LIVE_ENABLED=dry-run` runs after each Involve sync and only logs which waiting programmes would go live by themselves; it writes nothing yet. Its row in the [kill-switches](../delivery/kill-switches.md) runbook says what it checks.
+`PROGRAMME_AUTO_LIVE_ENABLED=dry-run` runs after each Involve sync and only logs which waiting programmes would go live by themselves; it writes nothing. `PROGRAMME_AUTO_LIVE_ENABLED=1` takes those same waiting programmes live (compare-and-set to approved + on, at most 20 per run) and audits each one. Both modes ship off. The Involve provider stamps the Approved + Active sync filter onto a copy for the auto-live check only, because Involve list rows omit those fields. Its row in the [kill-switches](../delivery/kill-switches.md) runbook says what it checks. This step never sets a brand's main link (#3883).
 
 ## Env names only
 
