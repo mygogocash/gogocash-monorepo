@@ -49,6 +49,7 @@ YAML `description`. Prefer loading **one** matching skill, not the whole set.
 | --- | --- |
 | `gogocash-ship-pr` | `commit+pr`, `if ci pass merge it`, cleanup; money PRs stay Draft until a fresh review passes; done means verify-gogocash proof attached |
 | `gogocash-solve-issue` | Solve a ticket end to end, status comment, batch ticket updates; attach verify proof before ready-for-review |
+| `gogocash-card-delivery` | Many Project 17 cards in parallel: live check, claim, Draft PR, fresh review, fix rounds, merge on PASS plus a green gate, close-out, recovery; bundled scripts |
 | `gogocash-prod-ops-handoff` | Production reads and guarded writes that the founder runs |
 | `gogocash-catalog-ops` | Bulk catalog Offers and tracking links via the catalog-ops CLI |
 | `gogocash-founder-decisions` | Before asking the founder or acting on his behalf: what is already decided, what is always his, how to recommend and frame a Decision Brief, how to read his short replies |
