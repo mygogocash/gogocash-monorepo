@@ -2886,6 +2886,41 @@ describe('API route inventory', () => {
     });
   });
 
+  // #5301: the three settings that apply to every country stay Super Admin
+  // writes behind the admin guards. The country-team refusal is inside each
+  // handler (`requireGlobalSettingWrite`), not a guard, so no route, guard
+  // or count moves. The reads keep their roles.
+  it('classifies the global-setting writes as Super Admin, with their reads unchanged (#5301)', () => {
+    const superAdminWrite = {
+      classification: 'role-gated',
+      guards: ['AuthAdminGuard', 'RolesGuard'],
+      roles: ['superadmin'],
+    };
+    expect(
+      findRoute(inventory, 'PUT', '/admin/credit-scores/config'),
+    ).toMatchObject({ ...superAdminWrite, handler: 'updateConfig' });
+    expect(
+      findRoute(inventory, 'PATCH', '/admin/product-access/{product}'),
+    ).toMatchObject({ ...superAdminWrite, handler: 'setMode' });
+    expect(
+      findRoute(inventory, 'PATCH', '/point/admin-referral-programme'),
+    ).toMatchObject({ ...superAdminWrite, handler: 'saveReferralProgramme' });
+
+    expect(
+      findRoute(inventory, 'GET', '/admin/credit-scores/config'),
+    ).toMatchObject({
+      classification: 'role-gated',
+      guards: ['AuthAdminGuard', 'RolesGuard'],
+      roles: ['viewer'],
+    });
+    expect(
+      findRoute(inventory, 'GET', '/point/admin-referral-programme'),
+    ).toMatchObject(superAdminWrite);
+    expect(
+      findRoute(inventory, 'GET', '/point/referral-programme'),
+    ).toMatchObject({ classification: 'public', roles: [] });
+  });
+
   // #4703: the viewer member lists carry GET /user's guards, its rate limit
   // included (on the handler; their class guards are unchanged).
   it('classifies the viewer member lists exactly like GET /user (#4703)', () => {

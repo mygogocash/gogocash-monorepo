@@ -78,3 +78,25 @@ export function useLinkAccount() {
     mutationFn: adjudicateMyCashback,
   });
 }
+
+/** One search the admin pressed Search for: the text, and which press it was. */
+export type StrandedSearch = { q: string; press: number };
+
+/**
+ * GET .../mycashback/stranded?q=: the accounts the server matches exactly.
+ * The API logs every search it applies as a personal-data read
+ * (`mycashback.stranded_searched`), so this asks once per press of Search:
+ * never per keystroke, never again on its own (no retry, no refetch, nothing
+ * kept once the results are gone). The typed client throws
+ * STRANDED_SEARCH_NOT_APPLIED_MESSAGE when the server ignored the search.
+ */
+export function useStrandedSearch(search: StrandedSearch | null) {
+  return useQuery({
+    queryKey: [...ROOT, "search", search?.q ?? "", search?.press ?? 0],
+    queryFn: () => getStrandedMyCashbackAccounts({ q: search?.q ?? "" }),
+    enabled: search !== null,
+    retry: false,
+    staleTime: Infinity,
+    gcTime: 0,
+  });
+}

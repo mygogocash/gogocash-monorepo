@@ -1901,3 +1901,189 @@ describe('BE-08 inbox chat-state writes carry the reply guards (#4273)', () => {
     ).toBe('refused');
   });
 });
+
+/**
+ * #5301: founder decision of 2 Nov 2026. A setting that applies to every
+ * country is changed by a Super Admin with worldwide scope only: head office
+ * or a region lead. Each write keeps its role gate (the REAL RolesGuard on
+ * the REAL route metadata), and the handler then refuses a country scope
+ * before the service is reached. The reads keep their roles.
+ */
+describe('Global settings refuse a country-scoped Super Admin (#5301)', () => {
+  type Routed = { prototype: object };
+  const guard = new RolesGuard(new Reflector());
+  const handlerOf = (controller: Routed, method: string) =>
+    (controller.prototype as Record<string, object>)[method];
+  const run = (
+    controller: Routed,
+    method: string,
+    user: Record<string, unknown>,
+  ) =>
+    guard.canActivate({
+      switchToHttp: () => ({ getRequest: () => ({ user }) }),
+      getHandler: () => handlerOf(controller, method),
+      getClass: () => controller,
+    } as unknown as ExecutionContext);
+
+  const TH_ONLY = {
+    scope: { kind: 'country', countryCodes: ['TH'] },
+    countrySet: ['TH'],
+  };
+  const SEA_REGION = {
+    scope: { kind: 'region', regionIds: ['sea'] },
+    countrySet: ['TH', 'VN'],
+  };
+  const REFUSAL = {
+    code: 'GLOBAL_SETTING_COUNTRY_SCOPED',
+    message:
+      'This setting applies to every country, so a country team cannot change it. Nothing was saved.',
+  };
+  const req = { user: { sub: 'super-1', role: 'superadmin' } };
+  const scopeOf = (access: unknown) => ({
+    resolveFromRequest: async () => access,
+  });
+
+  /** Each write, the service call it guards, and how to call it. */
+  const writes: Array<{
+    route: string;
+    controller: Routed;
+    method: string;
+    call: (access: unknown) => { write: jest.Mock; result: Promise<unknown> };
+  }> = [
+    {
+      route: 'PUT /admin/credit-scores/config',
+      controller: CreditScoresController,
+      method: 'updateConfig',
+      call: (access) => {
+        const write = jest.fn(async () => ({ saved: true }));
+        const controller = new CreditScoresController(
+          { updateConfig: write } as never,
+          {} as never,
+          scopeOf(access) as never,
+        );
+        return {
+          write,
+          result: controller.updateConfig({ max_score: 900 }, req as never),
+        };
+      },
+    },
+    {
+      route: 'PATCH /admin/product-access/:product',
+      controller: AdminProductAccessController,
+      method: 'setMode',
+      call: (access) => {
+        const write = jest.fn(async () => ({ product: 'spend', mode: 'off' }));
+        const controller = new AdminProductAccessController(
+          { setMode: write } as never,
+          {} as never,
+          {} as never,
+          scopeOf(access) as never,
+        );
+        return {
+          write,
+          result: controller.setMode('spend', { mode: 'off' }, req as never),
+        };
+      },
+    },
+    {
+      route: 'PATCH /point/admin-referral-programme',
+      controller: PointController,
+      method: 'saveReferralProgramme',
+      call: (access) => {
+        const write = jest.fn(async () => ({ saved: true }));
+        const controller = new PointController(
+          {} as never,
+          {} as never,
+          {} as never,
+          {} as never,
+          {} as never,
+          { save: write } as never,
+          scopeOf(access) as never,
+        );
+        return {
+          write,
+          result: controller.saveReferralProgramme(
+            { cash_tag_en: 'Invite a friend' } as never,
+            req as never,
+          ),
+        };
+      },
+    },
+  ];
+
+  it.each(writes)(
+    '$route stays Super Admin only behind AuthAdminGuard and RolesGuard',
+    ({ controller, method }) => {
+      expect(handlerOf(controller, method)).toBeDefined();
+      expect(
+        Reflect.getMetadata(ROLES_KEY, handlerOf(controller, method)),
+      ).toEqual(['superadmin']);
+      const guards = [
+        ...((Reflect.getMetadata(GUARDS_METADATA, controller) as unknown[]) ??
+          []),
+        ...((Reflect.getMetadata(
+          GUARDS_METADATA,
+          handlerOf(controller, method),
+        ) as unknown[]) ?? []),
+      ];
+      expect(guards).toEqual(
+        expect.arrayContaining([AuthAdminGuard, RolesGuard]),
+      );
+      expect(
+        run(controller, method, { sub: 'super-1', role: 'superadmin' }),
+      ).toBe(true);
+      for (const role of ['viewer', 'support', 'approver', 'accountant']) {
+        expect(() =>
+          run(controller, method, { sub: `${role}-1`, role }),
+        ).toThrow(ForbiddenException);
+      }
+    },
+  );
+
+  it.each(writes)(
+    '$route refuses a Thailand-scoped Super Admin with the allowlisted code, before the write',
+    async ({ call }) => {
+      const { write, result } = call(TH_ONLY);
+
+      const error = await result.then(
+        () => undefined,
+        (caught: unknown) => caught,
+      );
+      expect(error).toBeInstanceOf(ForbiddenException);
+      expect((error as ForbiddenException).getResponse()).toEqual(REFUSAL);
+      expect(write).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(writes)(
+    '$route still lets head office and a region lead write',
+    async ({ call }) => {
+      for (const access of [HQ_ACCESS, SEA_REGION]) {
+        const { write, result } = call(access);
+        await expect(result).resolves.toBeDefined();
+        expect(write).toHaveBeenCalledTimes(1);
+      }
+    },
+  );
+
+  it('keeps the reads at their roles: the set-up and product list are viewer, the wording read is Super Admin', () => {
+    expect(
+      Reflect.getMetadata(
+        ROLES_KEY,
+        handlerOf(CreditScoresController, 'getConfig'),
+      ),
+    ).toEqual(['viewer']);
+    expect(
+      Reflect.getMetadata(
+        ROLES_KEY,
+        handlerOf(AdminProductAccessController, 'list'),
+      ),
+    ).toEqual(['viewer']);
+    expect(
+      Reflect.getMetadata(
+        ROLES_KEY,
+        handlerOf(PointController, 'getReferralProgrammeForAdmin'),
+      ),
+    ).toEqual(['superadmin']);
+  });
+});

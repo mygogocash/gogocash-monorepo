@@ -22,6 +22,7 @@ import { Roles } from '../admin/roles.decorator';
 import { RolesGuard } from '../admin/roles.guard';
 import type { AdminGeoAccess } from '../admin/scope/admin-geo-scope';
 import { AdminScopeService } from '../admin/scope/admin-scope.service';
+import { requireGlobalSettingWrite } from '../admin/scope/global-setting-write';
 import { AdminActivityService } from '../admin/activity/admin-activity.service';
 import { recordAdminRead } from '../admin/activity/admin-activity-read';
 import { RateLimit } from '../auth/rate-limit.decorator';
@@ -123,18 +124,20 @@ export class AdminProductAccessController {
     return result;
   }
 
+  /**
+   * #5301: the mode is one switch for every country, so a country-scoped
+   * Super Admin is refused (403, nothing stored). The reads are unchanged.
+   */
   @Patch(':product')
   @Roles('superadmin')
-  setMode(
+  async setMode(
     @Param('product') product: string,
     @Body(writePipe) body: UpdateProductAccessModeDto,
     @Req() req: Request,
   ) {
-    return this.productAccess.setMode(
-      product,
-      body.mode,
-      requireAdminActor(req),
-    );
+    const actor = requireAdminActor(req);
+    await requireGlobalSettingWrite(this.adminScope, req);
+    return this.productAccess.setMode(product, body.mode, actor);
   }
 
   @Post(':product/grants')
