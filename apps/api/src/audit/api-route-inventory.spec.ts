@@ -959,12 +959,18 @@ describe('API route inventory', () => {
       //   members, the sign-ups in 7 days and the withdrawals waiting for
       //   review, each admin its own countries only (403 for an assignment
       //   with no country). Read only, no read row.
-      total: 690,
+      // +1 path / +1 total / +1 role_gated 2026-11-01 (#4364 BE-23): GET
+      //   /admin/conversion-all/export on AdminController. `support` (a bulk
+      //   export, like the transactions and Platform activity exports), 10 a
+      //   minute, not MCP-allowlisted, country scoped like GET
+      //   /admin/conversion-all with no head-office fallback, and
+      //   access-logged as conversion.list_exported. Read only.
+      total: 691,
       controllers: 117,
-      paths: 598,
+      paths: 599,
       public: 97,
       authenticated: 149,
-      role_gated: 431,
+      role_gated: 432,
       partner_scoped: 1,
       internal: 12,
     });
@@ -1265,6 +1271,18 @@ describe('API route inventory', () => {
         roles: ['support'],
       },
     );
+  });
+
+  // #4364 (BE-23): the conversion list CSV export. `support` and up, like the
+  // Platform activity export, not MCP-allowlisted, rate limited.
+  it('classifies the conversion list export (#4364)', () => {
+    expect(
+      findRoute(inventory, 'GET', '/admin/conversion-all/export'),
+    ).toMatchObject({
+      classification: 'role-gated',
+      guards: ['AuthAdminGuard', 'RolesGuard', 'RateLimitGuard'],
+      roles: ['support'],
+    });
   });
 
   // #2835: the Xtra import preview and apply both write-gate at `superadmin`,

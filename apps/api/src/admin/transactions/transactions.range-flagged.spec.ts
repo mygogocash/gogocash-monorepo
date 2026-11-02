@@ -17,6 +17,7 @@ import {
 } from '@gogocash/contracts';
 import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
 import { RolesGuard } from 'src/admin/roles.guard';
+import { escapeRegexLiteral } from 'src/common/escape-regex';
 import { GLOBAL_VALIDATION_PIPE_OPTIONS } from 'src/common/validation-pipe.options';
 
 import { dashboardRange } from '../dashboard/dashboard-range';
@@ -376,6 +377,10 @@ const ROW_D04 = {
 function fieldMatches(value: unknown, condition: unknown): boolean {
   if (condition instanceof RegExp) {
     return typeof value === 'string' && condition.test(value);
+  }
+  // #4195 BE-31b: an id matches an id of the same value, never a string.
+  if (condition instanceof Types.ObjectId) {
+    return value instanceof Types.ObjectId && value.equals(condition);
   }
   if (condition === null || typeof condition !== 'object') {
     return value === condition;
@@ -1029,5 +1034,231 @@ describe('GET /admin/transactions and /export HTTP boundary (#4195 BE-31)', () =
       .expect(400);
     expect(res.body.message).toEqual(['property market should not exist']);
     expect(service.findAll).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * #4195 BE-31b (page 16): each row carries the admin's flag note, and the
+ * search also finds a member by a whole User ID. The note is
+ * `admin_flag_reason`, written only by `PUT /admin/transactions/:id/flag`
+ * (on Flag and on Remove flag), never the system's own `flag_reason`. The
+ * User ID matches `user_id` exactly on both lists; part of an id never finds
+ * a row by its member.
+ */
+describe('Transactions flag note and User ID search (#4195 BE-31b)', () => {
+  /** The seed with notes: c02 flagged with one, c01 cleared with one, d02 flagged with one. */
+  const NOTED_CONVERSIONS: Doc[] = CONVERSIONS.map((doc) =>
+    String(doc._id) === id('c02')
+      ? { ...doc, admin_flag_reason: 'Partner says this order was cancelled' }
+      : String(doc._id) === id('c01')
+        ? { ...doc, admin_flag_reason: 'Checked with Shopee: genuine' }
+        : doc,
+  );
+  const NOTED_WITHDRAWS: Doc[] = WITHDRAWS.map((doc) =>
+    String(doc._id) === id('d02')
+      ? { ...doc, admin_flag_reason: 'Bank name does not match the account' }
+      : doc,
+  );
+  /** A GoGoTrack purchase by member 003 with no aff_sub1: only its user_id names the member. */
+  const NO_SUB_CONVERSION: Doc = {
+    ...storedConversion('c07', daysAgo(2)),
+    user_id: oid('003'),
+  };
+  const noted = (
+    query: ListQuery,
+    access: AdminGeoAccess = HQ_ACCESS,
+    conversionDocs: readonly Doc[] = NOTED_CONVERSIONS,
+    withdrawDocs: readonly Doc[] = NOTED_WITHDRAWS,
+  ) =>
+    harness(conversionDocs, withdrawDocs).service.findAll(query, access, NOW);
+  const rowOf = <Row extends { _id: string }>(
+    answer: { data: Row[] },
+    rowId: string,
+  ): Row | undefined => answer.data.find((row) => row._id === rowId);
+
+  it('each row carries the stored admin note: on a flagged row why it was flagged, on a cleared one why the flag was removed', async () => {
+    const answer = await noted({});
+    expect(rowOf(answer, id('c02'))).toEqual({
+      ...ROW_C02,
+      admin_flag_reason: 'Partner says this order was cancelled',
+    });
+    expect(rowOf(answer, id('d02'))).toEqual({
+      ...ROW_D02,
+      admin_flag_reason: 'Bank name does not match the account',
+    });
+    expect(rowOf(answer, id('c01'))).toEqual({
+      ...ROW_C01,
+      admin_flag_reason: 'Checked with Shopee: genuine',
+    });
+  });
+
+  it('a row with no note has no admin_flag_reason key, as before', async () => {
+    const answer = await noted({});
+    for (const row of [ROW_D01, ROW_C03, ROW_C04, ROW_D03, ROW_C05, ROW_D04]) {
+      const listed = rowOf(answer, row._id);
+      expect(listed).toEqual(row);
+      expect(listed).not.toHaveProperty('admin_flag_reason');
+    }
+  });
+
+  it("never sends the system's own flag_reason as the note", async () => {
+    // c02 is stored with flag_reason 'missing_merchant_id' and no admin note.
+    const answer = await list({});
+    const row = rowOf(answer, id('c02'));
+    expect(row).toEqual(ROW_C02);
+    expect(JSON.stringify(answer)).not.toContain('missing_merchant_id');
+  });
+
+  it.each([
+    ['a blank note', ''],
+    ['a null note', null],
+    ['a note that is not text', 42],
+  ])('sends no note for %s', async (_label, stored) => {
+    const conversionDocs = CONVERSIONS.map((doc) =>
+      String(doc._id) === id('c02')
+        ? { ...doc, admin_flag_reason: stored }
+        : doc,
+    );
+    const answer = await noted({}, HQ_ACCESS, conversionDocs);
+    expect(rowOf(answer, id('c02'))).toEqual(ROW_C02);
+    expect(rowOf(answer, id('c02'))).not.toHaveProperty('admin_flag_reason');
+  });
+
+  it('the flagged-only list carries the notes', async () => {
+    const answer = await noted({ flagged: 'true' });
+    expect(
+      answer.data.map((row) => [
+        row._id,
+        (row as { admin_flag_reason?: string }).admin_flag_reason,
+      ]),
+    ).toEqual([
+      [id('c02'), 'Partner says this order was cancelled'],
+      [id('d02'), 'Bank name does not match the account'],
+      [id('c05'), undefined],
+    ]);
+  });
+
+  it('the export keeps its columns: no note column, and no note text', async () => {
+    const csv = await harness(
+      NOTED_CONVERSIONS,
+      NOTED_WITHDRAWS,
+    ).service.exportCsv({}, HQ_ACCESS, NOW);
+    expect(csv.split('\n')[0]).toBe(HEADER);
+    expect(csv).not.toContain('Partner says');
+    expect(csv).not.toContain('Bank name does not match');
+  });
+
+  it("a whole User ID finds that member's conversions and withdrawals, by user_id, and counts only them", async () => {
+    const answer = await noted({ search: member(3) }, HQ_ACCESS, [
+      ...NOTED_CONVERSIONS,
+      NO_SUB_CONVERSION,
+    ]);
+    expect(ids(answer)).toEqual([id('c07'), id('d01')]);
+    expect(answer.meta.total).toBe(2);
+  });
+
+  it('reads the User ID trimmed and in any case', async () => {
+    const answer = await noted(
+      { search: `  ${member(3).toUpperCase()}  ` },
+      HQ_ACCESS,
+      [...NOTED_CONVERSIONS, NO_SUB_CONVERSION],
+    );
+    expect(ids(answer)).toEqual([id('c07'), id('d01')]);
+  });
+
+  it.each([
+    ['part of the id', member(3).slice(0, 23)],
+    ['the id and one more character', `${member(3)}0`],
+    ['the id with a character changed', `${member(3).slice(0, 23)}4`],
+  ])('finds no row by its member for %s', async (_label, search) => {
+    const answer = await noted({ search, type: 'withdrawal' }, HQ_ACCESS, [
+      ...NOTED_CONVERSIONS,
+      NO_SUB_CONVERSION,
+    ]);
+    expect(ids(answer)).not.toContain(id('d01'));
+    const conversions = await noted({ search, type: 'conversion' }, HQ_ACCESS, [
+      ...NOTED_CONVERSIONS,
+      NO_SUB_CONVERSION,
+    ]);
+    expect(ids(conversions)).not.toContain(id('c07'));
+  });
+
+  it('sends Mongo the member clause beside the text clauses, never in place of them, and only for a whole id', async () => {
+    const { service, conversions, withdraws } = harness();
+    await service.findAll({ search: ` ${member(3)} ` }, HQ_ACCESS, NOW);
+    const text = escapeRegexLiteral(` ${member(3)} `);
+    expect(conversions.finds).toEqual([
+      {
+        $or: [
+          { offer_name: { $regex: text, $options: 'i' } },
+          { aff_sub1: { $regex: text, $options: 'i' } },
+          { user_id: oid('003') },
+        ],
+      },
+    ]);
+    expect(withdraws.finds).toEqual([
+      {
+        $or: [
+          { account_name: { $regex: text, $options: 'i' } },
+          { bank_name: { $regex: text, $options: 'i' } },
+          { user_id: oid('003') },
+        ],
+      },
+    ]);
+    expect(conversions.counts).toEqual(conversions.finds);
+    expect(withdraws.counts).toEqual(withdraws.finds);
+
+    const plain = harness();
+    await plain.service.findAll({ search: 'Kasikorn' }, HQ_ACCESS, NOW);
+    expect(plain.withdraws.finds).toEqual([
+      {
+        $or: [
+          { account_name: { $regex: 'Kasikorn', $options: 'i' } },
+          { bank_name: { $regex: 'Kasikorn', $options: 'i' } },
+        ],
+      },
+    ]);
+  });
+
+  it('a User ID search joins the type, status, range, flagged and market clauses', async () => {
+    const answer = await noted(
+      { search: member(5), type: 'withdrawal', range: '30d', flagged: 'true' },
+      TH_ACCESS,
+    );
+    expect(ids(answer)).toEqual([id('d02')]);
+    // Member 005's only withdrawal is 20 days old: 7D leaves it out.
+    const week = await noted(
+      { search: member(5), type: 'withdrawal', range: '7d' },
+      TH_ACCESS,
+    );
+    expect(week.data).toEqual([]);
+  });
+
+  it("a Thai admin never finds another market's member by User ID; head office does", async () => {
+    const withdrawDocs = [...NOTED_WITHDRAWS, VN_WITHDRAWAL];
+    const conversionDocs = [...NOTED_CONVERSIONS, VN_CONVERSION];
+    const thai = await noted(
+      { search: member(10) },
+      TH_ACCESS,
+      conversionDocs,
+      withdrawDocs,
+    );
+    expect(thai.data).toEqual([]);
+    expect(thai.meta.total).toBe(0);
+    const hq = await noted(
+      { search: member(10) },
+      HQ_ACCESS,
+      conversionDocs,
+      withdrawDocs,
+    );
+    expect(ids(hq)).toEqual([id('d05')]);
+  });
+
+  it('the export finds a member by User ID through the same read', async () => {
+    const csv = await harness(
+      [...NOTED_CONVERSIONS, NO_SUB_CONVERSION],
+      NOTED_WITHDRAWS,
+    ).service.exportCsv({ search: member(3) }, HQ_ACCESS, NOW);
+    expect(csvIds(csv)).toEqual([id('c07'), id('d01')]);
   });
 });

@@ -3,7 +3,9 @@
  * API takes it from (`feeCouponWriteAccess` and `feeCouponNeedsSuperadmin` in
  * feeCouponsModel.ts). This reads the API service and pins each rule those
  * two copy, at the method that applies it. If a test here fails, the API rule
- * moved: move the page rule with it.
+ * moved: move the page rule with it. #5216: `feeCouponRowControls` offers
+ * Switch off to every writer because the API skips the Super Admin rule for
+ * a write that only switches a coupon off (RT4).
  */
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -103,5 +105,33 @@ describe("fee coupon write rule, as the API applies it (#5158)", () => {
         write,
       ).toBe(1);
     }
+  });
+
+  // RT4
+  it("switch off: only a write whose one key is disabled: true skips the Super Admin rule, on update only (#5216)", () => {
+    expect(lines(member("private isSwitchOffOnly("))).toEqual([
+      "private isSwitchOffOnly(dto: UpdateWithdrawFeeCouponDto): boolean {",
+      "if (dto.disabled !== true) return false;",
+      "return Object.entries(dto).every(",
+      "([key, value]) => key === 'disabled' || value === undefined,",
+      ");",
+    ]);
+    expect(count(SERVICE, "isSwitchOffOnly(")).toBe(2);
+    expect(count(member("async create("), "isSwitchOffOnly(")).toBe(0);
+    const update = lines(member("async update("));
+    const gate = "if (!this.isSwitchOffOnly(dto)) {";
+    expect(update.filter((line) => line === gate)).toHaveLength(1);
+    const at = update.indexOf(gate);
+    expect(update.slice(at, at + 9)).toEqual([
+      gate,
+      "this.assertActorMayManagePrivilege(actor, {",
+      "discount_mode: discountMode,",
+      "discount_value:",
+      "discountMode === 'waive' ? 0 : Number(discountValue ?? 0),",
+      "unlimited_quantity: nextUnlimited,",
+      "});",
+      "}",
+      "if (dto.start_at || dto.end_at) {",
+    ]);
   });
 });

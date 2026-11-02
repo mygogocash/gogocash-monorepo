@@ -780,6 +780,22 @@ describe("adminModulesApi", () => {
     expect(result.data.map((row) => row.state)).toEqual(["pending", "pending"]);
   });
 
+  /* #4195 BE-30b: the frame's state filter goes to the API as `state`, beside the other keys. */
+  it("getReferralPayouts__given_a_state__then_sends_it_with_the_other_keys", async () => {
+    mockClient.get.mockResolvedValueOnce({ data: { data: [], meta: {} } });
+
+    await getReferralPayouts({ state: "not_paid", page: 2, search: "4419023" });
+
+    const [path, config] = mockClient.get.mock.calls[0] as [
+      string,
+      { params: URLSearchParams },
+    ];
+    expect(path).toBe("/admin/referral-payouts");
+    expect(config.params.toString()).toBe(
+      "state=not_paid&page=2&search=4419023",
+    );
+  });
+
   /* #4361: each row keeps the currency the API read; an unknown one stays unknown, never THB. */
   it("getReferralPayouts__given_bonus_currencies__then_keeps_each_and_never_reads_an_unknown_one_as_THB", async () => {
     mockClient.get.mockResolvedValueOnce({

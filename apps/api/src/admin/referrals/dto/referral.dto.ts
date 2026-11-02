@@ -7,7 +7,10 @@ import {
 } from 'class-validator';
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import {
+  ADMIN_V2_REFERRAL_PAYOUT_STATES,
   ADMIN_V2_REFERRAL_UNPAID_REASONS,
+  type AdminV2ReferralPayoutState,
+  type AdminV2ReferralPayoutsQuery,
   type AdminV2ReferralUnpaidQuery,
   type AdminV2ReferralUnpaidReason,
 } from '@gogocash/contracts';
@@ -116,11 +119,38 @@ export class ReferralPayoutQueryDto {
 }
 
 /**
+ * #4195 BE-30b: the payout ledger's query plus `state`, the split the Paid
+ * and "Waiting or voided" frames count, typed in
+ * `packages/contracts/src/admin-v2-money-home.ts`. `GET /admin/referral-payouts`
+ * takes it (its CSV export is that list), and so does its summary, which
+ * takes the list's own filters and ignores `state`: each frame counts its own
+ * state, so picking one never zeroes the other. `GET /admin/referral-unpaid`
+ * keeps `ReferralUnpaidQueryDto`, so the global pipe refuses `state` there.
+ * Another value is 400 in the IsIn words, which are
+ * `ADMIN_V2_REFERRAL_PAYOUT_STATE_MESSAGE`. The pipe reports this key before
+ * the inherited ones.
+ */
+export class ReferralPayoutListQueryDto
+  extends ReferralPayoutQueryDto
+  implements Pick<AdminV2ReferralPayoutsQuery, 'state'>
+{
+  @ApiPropertyOptional({
+    description:
+      'Only the paid bonuses (paid), or only the waiting and voided ones (not_paid)',
+    enum: ADMIN_V2_REFERRAL_PAYOUT_STATES,
+  })
+  @IsOptional()
+  @IsIn(ADMIN_V2_REFERRAL_PAYOUT_STATES)
+  state?: AdminV2ReferralPayoutState;
+}
+
+/**
  * #4195 BE-30: the unpaid list's query, the payout ledger's plus `reason`,
  * the "why not paid" filter typed in
  * `packages/contracts/src/admin-v2-money-home.ts`. Only
  * `GET /admin/referral-unpaid` takes it: `GET /admin/referral-payouts` keeps
- * `ReferralPayoutQueryDto`, so the global pipe still refuses `reason` there.
+ * `ReferralPayoutListQueryDto`, which has no `reason`, so the global pipe
+ * still refuses `reason` there. This DTO has no `state` (BE-30b).
  * Another value is 400 in the IsIn words, which are
  * `ADMIN_V2_REFERRAL_UNPAID_REASON_MESSAGE`. The pipe reports this key
  * before the inherited ones.

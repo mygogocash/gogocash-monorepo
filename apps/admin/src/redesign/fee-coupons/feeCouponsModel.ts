@@ -126,7 +126,8 @@ export function feeCouponWriteAccess({
 /**
  * True when only a Super Admin may save a coupon of this shape: the API's
  * `isElevatedCouponPrivilege`. The API checks the coupon as it will be after
- * the write, so this also covers switching such a coupon off or on.
+ * the write, so this also covers switching such a coupon on. A write that
+ * only switches one off skips that check (#5216, `feeCouponRowControls`).
  */
 export function feeCouponNeedsSuperadmin(shape: {
   discount_mode: FeeDiscountMode;
@@ -137,6 +138,26 @@ export function feeCouponNeedsSuperadmin(shape: {
   if (shape.discount_mode === "waive") return true;
   if (shape.discount_mode === "fixed") return true;
   return shape.discount_mode === "percent" && shape.discount_value >= 100;
+}
+
+/**
+ * The row controls the API takes from this admin. Edit, and Switch on for a
+ * coupon that is off, follow the write rule on the coupon's shape (#5158).
+ * Switch off sends `{ disabled: true }` alone, which the API takes from any
+ * admin who may write, whatever the coupon's kind (#5216, `isSwitchOffOnly`
+ * in withdraw-fee-coupons.service.ts).
+ */
+export function feeCouponRowControls(
+  access: { mayWrite: boolean; mayManageElevated: boolean },
+  row: Pick<
+    FeeCoupon,
+    "disabled" | "discount_mode" | "discount_value" | "unlimited_quantity"
+  >,
+): { mayEdit: boolean; maySwitch: boolean } {
+  const mayEdit =
+    access.mayWrite &&
+    (access.mayManageElevated || !feeCouponNeedsSuperadmin(row));
+  return { mayEdit, maySwitch: row.disabled ? mayEdit : access.mayWrite };
 }
 
 export function feeCouponToForm(row: FeeCoupon): FeeCouponForm {
