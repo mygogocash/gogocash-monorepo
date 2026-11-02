@@ -979,6 +979,64 @@ describe("1B One opened", () => {
     ).toBeNull();
   });
 
+  it("a read-back that lands while another conversion is open stays with its own conversion, even when the list reload fails", async () => {
+    const user = userEvent.setup();
+    const approvedA: ConversionRow = {
+      ...ROW_A,
+      conversion_status: "approved",
+      payout: "70.00",
+    };
+    let reread = false;
+    api.getConversion.mockImplementation(
+      async (query: Record<string, unknown>) => {
+        if (query.limit === 1) return listOf([approvedA]);
+        if (reread) throw apiError(504, "The list took too long.");
+        return listOf([ROW_A, ROW_B]);
+      },
+    );
+    let finish: () => void = () => undefined;
+    http.patch.mockReturnValue(
+      new Promise((resolve) => {
+        finish = () => {
+          reread = true;
+          resolve({ data: { message: "ok" } });
+        };
+      }),
+    );
+    renderPage();
+    await table();
+    await user.click(
+      screen.getByRole("button", { name: "View conversion 600100" }),
+    );
+    const first = await screen.findByRole("dialog");
+    await user.click(
+      within(first).getByRole("button", {
+        name: "Read again from the partner",
+      }),
+    );
+    await user.click(
+      screen.getByRole("button", { name: "View conversion 600101" }),
+    );
+    await screen.findByRole("dialog", { name: "Adidas VN - CPS" });
+
+    finish();
+
+    expect(
+      await screen.findByText(
+        "Conversion 600100 shows what the partner sends now.",
+      ),
+    ).toBeTruthy();
+    // The list reload failed, so the open panel keeps the list's older rows ...
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+    // ... and conversion 600100's read-back never lands on 600101's panel.
+    const panel = screen.getByRole("dialog", { name: "Adidas VN - CPS" });
+    expect(within(panel).getByText("Pending")).toBeTruthy();
+    expect(within(panel).getByText("600101")).toBeTruthy();
+    expect(
+      screen.queryByRole("dialog", { name: "Banana IT TH - CPS" }),
+    ).toBeNull();
+  });
+
   it("a refused read again on one conversion is not shown on the next one opened", async () => {
     const user = userEvent.setup();
     http.patch.mockRejectedValue(apiError(403, "Forbidden resource"));
@@ -1442,6 +1500,33 @@ describe("the address follows the filters", () => {
       name: "Search by",
     }) as HTMLSelectElement;
     expect(searchBy.value).toBe("conversion_id");
+  });
+
+  it("a link while open swaps the search at once, so the list is never asked for the typed search under the link's Search by", async () => {
+    const user = userEvent.setup();
+    const page = renderPage();
+    await table();
+    await user.type(
+      screen.getByRole("searchbox", { name: "Search conversions" }),
+      "SO-77812",
+    );
+    await waitFor(() => expect(lastListQuery().search).toBe("SO-77812"));
+
+    url.params = { key: "conversion_id", search: "600101" };
+    page.navigate();
+
+    await waitFor(() =>
+      expect(lastListQuery()).toEqual({
+        page: 1,
+        limit: 10,
+        search: "600101",
+        key: "conversion_id",
+      }),
+    );
+    // An order ID read as a conversion ID would be a wrong, wasted request.
+    expect(listCalls()).not.toContainEqual(
+      expect.objectContaining({ search: "SO-77812", key: "conversion_id" }),
+    );
   });
 });
 
