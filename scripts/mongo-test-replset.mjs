@@ -23,7 +23,8 @@
  *      `.cache/mongodb/<version>/<build>/` (gitignored), or under
  *      MONGO_TEST_CACHE_DIR. The cache folders must belong to this user and be
  *      writable by nobody else, and the cached binary's hash is checked again
- *      on every run, before it is started.
+ *      on every run, before it is started. A build folder without its
+ *      `mongod` is refused before any download, naming the folder to delete.
  *   4. Starts a single-node replica set `rs0` on a free 127.0.0.1 port, no
  *      auth (loopback only), with a temporary data folder and a 256 MB
  *      WiredTiger cache, and exports MONGO_TEST_URI.
@@ -102,9 +103,17 @@ export const PINNED_MONGOD_SHA256 = {
 /** The official archives are 80 to 130 MB; anything far larger is refused. */
 const MAX_DOWNLOAD_BYTES = 512 * 1024 * 1024;
 const DOWNLOAD_TIMEOUT_MS = 15 * 60_000;
-/** The one archive entry extracted: `<top folder>/bin/mongod`, no `..`. */
-const MONGOD_ENTRY = /^[A-Za-z0-9._-]+\/bin\/mongod$/;
+/**
+ * The one archive entry extracted: `<top folder>/bin/mongod`, where the top
+ * folder is one plain name, never `.` or `..`.
+ */
+const MONGOD_ENTRY = /^(?!\.\.?\/)[A-Za-z0-9._-]+\/bin\/mongod$/;
 const DOWNLOAD_PREFIX = ".download-";
+
+/** True for the one archive entry that is extracted: `<top folder>/bin/mongod`. */
+export function isMongodEntry(entry) {
+  return MONGOD_ENTRY.test(entry);
+}
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(SCRIPT_DIR, "..");
@@ -299,9 +308,16 @@ export async function ensureMongod(buildPath, deps = {}) {
   const finalDir = path.join(versionDir, archiveName.replace(/\.tgz$/, ""));
   const mongodPath = path.join(finalDir, "mongod");
 
-  if (existsSync(mongodPath)) {
-    assertPrivateDir(versionDir);
+  if (existsSync(versionDir)) assertPrivateDir(versionDir);
+  if (existsSync(finalDir)) {
     assertPrivateDir(finalDir);
+    // A build folder left without its binary (a deleted file, a copy cut
+    // short) would make every run download and then fail on the rename.
+    if (!existsSync(mongodPath)) {
+      throw new Error(
+        `refused: ${finalDir} holds no mongod. Delete ${finalDir} to download it again.`,
+      );
+    }
     await assertBinary(mongodPath, mongodPin, "the cached mongod");
     report(`using the cached mongod ${MONGODB_VERSION}, SHA-256 verified (${finalDir})`);
     return mongodPath;
@@ -331,7 +347,7 @@ export async function ensureMongod(buildPath, deps = {}) {
     const entries = String(runTar(["-tzf", archive]))
       .split("\n")
       .map((entry) => entry.trim())
-      .filter((entry) => MONGOD_ENTRY.test(entry));
+      .filter(isMongodEntry);
     if (entries.length !== 1) {
       throw new Error(`expected one <top>/bin/mongod entry, found ${entries.length}`);
     }
@@ -354,7 +370,12 @@ export async function ensureMongod(buildPath, deps = {}) {
       renameSync(staged, finalDir);
     } catch (error) {
       // Another run cached the same build first; it is verified below.
-      if (!existsSync(mongodPath)) throw error;
+      if (!existsSync(mongodPath)) {
+        throw new Error(
+          `could not cache mongod in ${finalDir} (${error?.code ?? error?.message}). ` +
+            `Delete ${finalDir} to download it again.`,
+        );
+      }
     }
     assertPrivateDir(finalDir);
     await assertBinary(mongodPath, mongodPin, "the cached mongod");
@@ -389,13 +410,38 @@ function tail(file, lines = 20) {
   }
 }
 
-/** Starts mongod and waits until the replica set has a writable primary. */
-async function startReplicaSet(mongodPath, dataDir) {
+function loadMongoDriver() {
+  return createRequire(path.join(API_DIR, "package.json"))("mongodb");
+}
+
+/**
+ * Starts mongod and waits until the replica set has a writable primary.
+ * `spawnImpl` and `loadDriver` are injectable for the unit test.
+ */
+export async function startReplicaSet(
+  mongodPath,
+  dataDir,
+  { spawnImpl = spawn, loadDriver = loadMongoDriver } = {},
+) {
+  // Everything that can fail before mongod runs is done first, so a failure
+  // here never leaves a mongod that nothing will stop.
+  let MongoClient;
+  try {
+    ({ MongoClient } = loadDriver());
+  } catch (error) {
+    throw new Error(
+      `the mongodb driver could not be loaded from apps/api (run npm ci at the repo root): ${error?.message ?? error}`,
+    );
+  }
   const port = await freePort();
+  const client = new MongoClient(
+    `mongodb://127.0.0.1:${port}/?directConnection=true`,
+    { serverSelectionTimeoutMS: START_TIMEOUT_MS },
+  );
   const logFile = path.join(dataDir, "mongod.log");
   const dbPath = path.join(dataDir, "db");
   mkdirSync(dbPath);
-  const child = spawn(
+  const child = spawnImpl(
     mongodPath,
     [
       "--replSet", REPLICA_SET,
@@ -415,13 +461,6 @@ async function startReplicaSet(mongodPath, dataDir) {
   });
   const server = { child, exited, port, logFile };
 
-  const { MongoClient } = createRequire(path.join(API_DIR, "package.json"))(
-    "mongodb",
-  );
-  const client = new MongoClient(
-    `mongodb://127.0.0.1:${port}/?directConnection=true`,
-    { serverSelectionTimeoutMS: START_TIMEOUT_MS },
-  );
   const died = exited.then(({ code, signal, error }) => {
     throw new Error(
       `mongod stopped while starting (${error?.message ?? `code ${code}, signal ${signal}`}). Log tail:\n${tail(logFile)}`,

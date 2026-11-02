@@ -41,11 +41,18 @@ Running tests: `gogocash-api-testing`. The page side: `gogocash-admin`.
   `viewer` for reads.
 - A custom role passes only through `@RequirePermission(...)`, and only on a
   route whose `@Roles` floor is `approver` or lower (#4262): a
-  `@Roles('superadmin')` route never admits one. A built-in rank never skips
-  `@Roles` with a permission.
+  `@Roles('superadmin')` route admits none, except a `@MoneyApproval()` route
+  while `WITHDRAW_APPROVAL_ACCOUNTANT_ONLY=1` (next point). A built-in rank
+  never skips `@Roles` with a permission.
 - Money approval routes carry `@MoneyApproval()` (`admin/money-approval.ts`).
-  With `WITHDRAW_APPROVAL_ACCOUNTANT_ONLY=1` only `withdraw:approve` holders
-  pass, a Super Admin included.
+  `RolesGuard.decideMoneyApproval` checks `withdraw:approve` before any rank.
+  With `WITHDRAW_APPROVAL_ACCOUNTANT_ONLY=1`, every holder passes, a custom
+  role included, even on a `@Roles('superadmin')` route; a non-holder is
+  refused, a Super Admin included (`@MoneyApproval('handler')` instead lets a
+  non-holder do the route's other work, and the handler calls
+  `assertMoneyApprover` for the money part). With the switch off, the built-in
+  Accountant holding it passes too, and everyone else keeps the rank rules.
+  Count holders of `withdraw:approve` as money approvers in the role matrix.
 - Rank is not scope: `@Roles('superadmin')` admits a country-scoped Super
   Admin. Sections 2 and 3 are separate checks.
 - `@AdminMcpRead()` / `@AdminMcpWrite()` only when the ticket asks. MCP writes
@@ -66,25 +73,45 @@ helpers in `admin/scope/admin-geo-scope.ts`:
 - Specs: a Thai admin does not find a Vietnamese member, an assignment with no
   country, and a market outside the set.
 
-## 3. Global settings are head office only
+## 3. Settings that apply to every country
 
-Founder, 2 Nov 2026 (#5301, #5287): a setting that applies to every country is
-changed only by head office. Country admins, Super Admins included, read it.
+Who may change which setting is the founder's call: rule 25 in
+`gogocash-founder-decisions` ("Decided invariants"; R130, R138). Cite it; do
+not restate or widen it in a PR. What main does (3 Nov 2026):
 
-- Server today: `assertCanMutateGlobal(access)` (the fee rate, categories,
-  banners, catalog, legal documents), 403 "Country teams cannot change
-  worldwide brand settings." Its `canMutateGlobalBrand` also passes a
-  `region` scope: wider than "head office only".
-- Not enforced yet: the #5301 writes (referral offer card, product access
-  mode, credit-score set-up) and the #5287 tier writes have no server check on
-  main; both issues are open, and whether region passes is for #5301 to settle.
-  Do not claim head-office-only enforcement in a PR until #5301 lands, and do
-  not change `canMutateGlobalBrand` in a feature PR.
-- Admin: the redesign hides the control with `usePermissions().canMutateGlobal`,
-  the same rule. The page is never the only guard.
+- **The three global settings** (the referral offer card
+  `PATCH /point/admin-referral-programme`, product access
+  `PATCH /admin/product-access/:product`, the credit-score set-up
+  `PUT /admin/credit-scores/config`): right after `requireAdminActor(req)`,
+  `await requireGlobalSettingWrite(this.adminScope, req)`
+  (`admin/scope/global-setting-write.ts`, #5321). A country scope gets 403
+  `GLOBAL_SETTING_COUNTRY_SCOPED` (allowlisted, section 5) and nothing is
+  stored. No scope service, or a scope read that throws, refuses too.
+- **Region leads still pass those three.** The helper reuses
+  `canMutateGlobalBrand`, which counts `region` as global. Rule 25 makes them
+  head office only; the region-lead refusal is #5326 (open). Until it merges,
+  never say in a PR or a page that region leads are refused.
+- **A new setting that applies to every country** uses
+  `requireGlobalSettingWrite`, not `assertCanMutateGlobal`: it carries an
+  allowlisted code and fails closed. If the founder has not said who may
+  change it, ask (`gogocash-founder-decisions`) before you pick a rule.
+- **The Fee structure page and brand-wide settings** keep
+  `assertCanMutateGlobal(access)` (the fee rate, categories, banners, catalog,
+  legal documents and the other sites a grep finds). There a region lead
+  counts as global, which rule 25 keeps for Fee structure. Its 403 has no
+  code ("Country teams cannot change worldwide brand settings."), so a client
+  cannot branch on it. Do not change it or `canMutateGlobalBrand` in a
+  feature PR.
+- **No check yet:** the membership tier writes (#5287, open, with its own open
+  founder question about Thailand-scoped admins and the THB tiers). Do not
+  claim they are guarded.
+- Admin: the redesign hides the control with `usePermissions().canMutateGlobal`
+  (head office or region). The page is never the only guard.
 - Minting quests, rewards or points: `assertMintingIsHq(access)`.
-- One spec per write: head office passes; a country-scoped Super Admin gets 403
-  and nothing is stored; reads are unchanged.
+- One HTTP spec per write, through the real filter, modelled on #5321's
+  `*.global-write.http.spec.ts`: head office passes; a country-scoped Super
+  Admin gets 403 with the code and nothing is stored; reads are unchanged.
+  The fail-closed cases live in `global-setting-write.spec.ts`.
 
 ## 4. RBAC and route-inventory pins
 
@@ -96,7 +123,7 @@ Pin every new or changed route in the same PR:
     `toMatchObject({ classification: 'role-gated', guards: [...], roles: [...] })`;
   - `expect(inventory.counts)`: +1 `total` per method and path, +1 `paths` per
     new path, +1 in its bucket (`role_gated`, `public`, `authenticated`,
-    `internal`), +1 `controllers` per new controller;
+    `partner_scoped`, `internal`), +1 `controllers` per new controller;
   - one dated comment line: route, tier, scope, MCP or not, read log.
 
 **Count conflict after another route merged (the #5282 case).** Merge

@@ -87,12 +87,21 @@ paid replay wins even over the merged refusal.
   so the client gets the message only. To branch on one, add it to
   `FEATURE_ERROR_CODES` in the same PR with a spec through the filter; a mock
   never sends a code the server strips.
-- The hash covers every field that changes what is paid, in a fixed key
-  order: amount, currency, credit or debit, reason, reward kind, reference,
-  the compensated order, and for a scheduled payout `pay_at`, `scheduled_id`
-  and `late` (#5197 round 2 L5), as `walletAdjustmentEffectHash` does; the
-  admin's twin is `apps/admin/src/lib/walletAdjustmentCommandStorage.ts`.
+- The hash covers what the client sends for the intent, and nothing the
+  server mints or a later step sets. `walletAdjustmentEffectHash` hashes
+  `JSON.stringify` of a canonical object: amount, currency, reason and
+  type; with a reward kind, also `reward_kind` and `reference`; with a
+  compensated order, also its three order fields. Copy the key order from that
+  function, never from a list: the string must match the admin's twin
+  (`apps/admin/src/lib/walletAdjustmentCommandStorage.ts`) byte for byte.
   Change both, and keep the old hash when a new field is absent.
+- A scheduled payout (#3504) adds only `pay_at` to the effect, as the instant
+  in UTC milliseconds (`adminV2RewardPayAtMs`), never the text: the same
+  instant written with another offset is the same `pay_at`
+  (`packages/contracts/src/admin-v2-rewards.ts`). `scheduled_id` (minted by
+  the server) and `late` (set when the payout runs) are stored on the record
+  and never hashed (#5197 round 2 L5), so the same list sent again replays,
+  even after its `pay_at` has passed.
 
 ## 4. Amounts: minor units, cut, per currency
 
@@ -147,10 +156,12 @@ for a final refusal; the 201 replay follows the commit. (Spend import's 409
 
 ## 9. Review lenses
 
-Two fresh reviews per money PR: money and concurrency (locks, keys, races,
-units, currency) and auth (who may call it, scope, what the answer leaks).
-Both start with live regression: for a member the change never touches, the
-same status, message, ledger and queries as main. Show it. List every writer
+The fresh-context review is the rule (`gogocash-ship-pr`). Recommended, not a
+recorded rule: for a money PR, give it two lenses, or run two reviews when the
+diff is large: money and concurrency (locks, keys, races, units, currency) and
+auth (who may call it, scope, what the answer leaks). Both start with live
+regression: for a member the change never touches, the same status, message,
+ledger and queries as main. Show it. List every writer
 of the same money in the PR from a grep, not only the one you changed (#5199
 round 2 found the quest rank prize). Probe races on real Mongo: one key twice
 at once, a write against a held lock, a refusal that leaves nothing.
@@ -178,9 +189,11 @@ npm run test:mongo -w gogocash-api -- src/admin/member-merge/member-merge-write.
 version) only from fastdl.mongodb.org, checks the archive's SHA-256 against
 MongoDB's published file and the script's pin before extracting only
 `bin/mongod`, whose own pinned hash is checked on every run. It caches it in
-`.cache/mongodb/` (gitignored; `MONGO_TEST_CACHE_DIR` shares one copy across
-worktrees, and a folder other users can write to is refused), starts a
-single-node replica set on a free 127.0.0.1 port, runs `npm test --
---no-watchman <args>` in apps/api with `MONGO_TEST_URI` set, and always stops
-mongod and deletes its data. Hosts: macOS, Ubuntu 24.04. Its unit test runs
-in CI's `test:delivery-scripts`.
+`.cache/mongodb/` (gitignored). `MONGO_TEST_CACHE_DIR` shares one copy across
+worktrees: give an absolute path, because `npm -w` runs the script from
+apps/api and a relative one resolves there. A folder other users can write
+to is refused, and so is a build folder without its `mongod` (delete the
+folder it names). The runner starts a single-node replica set on a free
+127.0.0.1 port, runs `npm test -- --no-watchman <args>` in apps/api with
+`MONGO_TEST_URI` set, and always stops mongod and deletes its data. Hosts:
+macOS, Ubuntu 24.04. Its unit test runs in CI's `test:delivery-scripts`.
