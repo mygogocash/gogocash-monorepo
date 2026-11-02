@@ -1,0 +1,394 @@
+"use client";
+
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useSearchParams } from "next/navigation";
+import { useEffect, useState, type ReactNode } from "react";
+
+import { usePermissions } from "@/hooks/usePermissions";
+import { getMyCashbackUsersSummary } from "@/lib/api/adminV2SharedApi";
+import { listMyCashbackUsers } from "@/lib/api/myCashbackUsersApi";
+import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
+import { isHqCountrySet } from "@/lib/rbac";
+import { formatPhoneDisplay } from "@/utils/helper";
+
+import PageHeader from "../PageHeader";
+import { EMPTY_VALUE } from "../format";
+import Button, { ButtonLink } from "../ui/Button";
+import DataTable, { TextCell, type DataTableColumn } from "../ui/DataTable";
+import DetailPanelDock from "../ui/DetailPanelDock";
+import FilterBar from "../ui/FilterBar";
+import StateBlock from "../ui/StateBlock";
+import SummaryFrames from "../ui/SummaryFrames";
+import Toast, { type ToastMessage } from "../ui/Toast";
+import MyCashbackAccountPanel, {
+  McbStatusPill,
+} from "./MyCashbackAccountPanel";
+import {
+  NO_FILTERS,
+  SORT_OPTIONS,
+  accountListBalance,
+  accountName,
+  emptyCopy,
+  frameTypes,
+  listQuery,
+  parseSort,
+  pressedFrame,
+  sortCaption,
+  summaryQuery,
+  type McbFilters,
+  type McbFrame,
+  type McbRow,
+} from "./myCashbackUsersModel";
+
+/** The react-query root for this page's reads. */
+const QUERY_ROOT = ["mycashback-users", "v2"] as const;
+const SEARCH_DEBOUNCE_MS = 300;
+const NO_ANSWER = "The server did not answer. Try again in a moment.";
+const CONTESTED_PATH = "/users/mycashback/contested";
+
+/**
+ * MyCashback users (redesign tab 24, #4210). Behind
+ * NEXT_PUBLIC_ADMIN_DESIGN_MIX=mycashback-users on `/users/mycashback`.
+ *
+ * Boards: 1A MyCashback users, 1B One account opened, 1C No match,
+ * 1D Loading, 1E Could not load. Support finds an old MyCashback account, sees
+ * its balance and whether a GoGoCash member is linked to it: pick linked, not
+ * linked or banned, search, open the account. Read only. The three counts are
+ * served (#4361); what the list read does not carry waits on the server.
+ *
+ * Accounts from the old app have no country, so the server shows them to head
+ * office only; any other admin is told why instead of an empty list.
+ */
+export default function MyCashbackUsersPage() {
+  const searchParams = useSearchParams();
+  const { countrySet = "all" } = usePermissions();
+  const canFetch = isHqCountrySet(countrySet);
+
+  // A link from the global search: `/users/mycashback?search=<text>`.
+  const searchFromUrl = (searchParams?.get("search") ?? "").trim();
+  const [searchInput, setSearchInput] = useState(searchFromUrl);
+  const [filters, setFilters] = useState<McbFilters>({
+    ...NO_FILTERS,
+    search: searchFromUrl,
+  });
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+  const [openedId, setOpenedId] = useState<string | null>(null);
+  const [toast, setToast] = useState<ToastMessage | null>(null);
+
+  // A new link to this page while it is open takes its search, from page 1.
+  const [seenSearch, setSeenSearch] = useState(searchFromUrl);
+  if (searchFromUrl !== seenSearch) {
+    setSeenSearch(searchFromUrl);
+    setSearchInput(searchFromUrl);
+    setFilters((was) => ({ ...was, search: searchFromUrl }));
+    setPage(1);
+  }
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      const next = searchInput.trim();
+      setFilters((was) =>
+        was.search === next ? was : { ...was, search: next },
+      );
+    }, SEARCH_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  }, [searchInput]);
+
+  // A new search starts at page 1.
+  const [searched, setSearched] = useState(filters.search);
+  if (searched !== filters.search) {
+    setSearched(filters.search);
+    setPage(1);
+  }
+
+  const params = listQuery(filters, page, pageSize);
+  const listQ = useQuery({
+    queryKey: [...QUERY_ROOT, "list", params],
+    queryFn: () => listMyCashbackUsers(params),
+    enabled: canFetch,
+    placeholderData: keepPreviousData,
+    retry: false,
+  });
+
+  const countsParams = summaryQuery(filters);
+  const countsQ = useQuery({
+    queryKey: [...QUERY_ROOT, "summary", countsParams],
+    queryFn: () => getMyCashbackUsersSummary(countsParams),
+    enabled: canFetch,
+    retry: false,
+  });
+
+  const rows: readonly McbRow[] = canFetch
+    ? ((listQ.data?.data ?? []) as McbRow[])
+    : [];
+  const total = canFetch ? (listQ.data?.pagination?.total ?? 0) : 0;
+  // The open account as the list sends it now; the panel closes when it
+  // leaves the page, rather than showing an older copy.
+  const opened = openedId
+    ? (rows.find((row) => row._id === openedId) ?? null)
+    : null;
+  // Once a new page or filter has loaded without it, forget it, so it does
+  // not open again on its own when the list comes back to it.
+  if (openedId && !opened && listQ.isSuccess && !listQ.isPlaceholderData) {
+    setOpenedId(null);
+  }
+
+  const pickFrame = (next: McbFrame | "") => {
+    setFilters((was) => ({ ...was, status: next }));
+    setPage(1);
+  };
+  const clearFilters = () => {
+    setSearchInput("");
+    setFilters((was) => ({ ...was, search: "", status: "" }));
+    setPage(1);
+  };
+  const copyId = async (id: string) => {
+    try {
+      if (!navigator.clipboard) throw new Error("Clipboard unavailable");
+      await navigator.clipboard.writeText(id);
+      setToast({ title: "MyCashback ID copied", text: id });
+    } catch {
+      setToast({ title: "Could not copy", text: `Copy it by hand: ${id}` });
+    }
+  };
+
+  const columns: readonly DataTableColumn<McbRow>[] = [
+    {
+      key: "member",
+      header: "Member",
+      width: "minmax(0, 1.4fr)",
+      cell: (row) => (
+        <TextCell
+          strong
+          id={{ value: row._id, copyLabel: `Copy MyCashback ID ${row._id}` }}
+        >
+          {accountName(row)}
+        </TextCell>
+      ),
+    },
+    {
+      key: "email",
+      header: "Email",
+      width: "minmax(0, 1.2fr)",
+      cell: (row) => <TextCell>{row.email?.trim() || EMPTY_VALUE}</TextCell>,
+    },
+    {
+      key: "phone",
+      header: "Phone",
+      width: "140px",
+      cell: (row) => (
+        <TextCell>
+          {formatPhoneDisplay(row.phoneNumber) || EMPTY_VALUE}
+        </TextCell>
+      ),
+    },
+    {
+      key: "balance",
+      header: "Balance",
+      width: "140px",
+      cell: (row) => {
+        const [first, ...more] = accountListBalance(row);
+        return (
+          <TextCell strong sub={more.length > 0 ? more.join(" · ") : undefined}>
+            {first}
+          </TextCell>
+        );
+      },
+    },
+    {
+      key: "status",
+      header: "Status",
+      width: "120px",
+      cell: (row) => <McbStatusPill row={row} />,
+    },
+    {
+      key: "action",
+      header: "Action",
+      hideHeader: true,
+      width: "72px",
+      cell: (row) => (
+        <Button
+          size="sm"
+          variant="secondary"
+          aria-label={`View MyCashback account of ${accountName(row)}`}
+          onClick={() => setOpenedId(row._id)}
+        >
+          View
+        </Button>
+      ),
+    },
+  ];
+
+  let frames: ReactNode = null;
+  if (canFetch) {
+    let counts: ReactNode;
+    if (countsQ.isError) {
+      counts = (
+        <StateBlock
+          variant="error"
+          what="the account counts"
+          reason={getApiErrorMessage(countsQ.error, NO_ANSWER)}
+          onRetry={() => void countsQ.refetch()}
+        />
+      );
+    } else if (!countsQ.data) {
+      counts = (
+        <StateBlock
+          variant="loading"
+          shape="frames"
+          count={3}
+          label="Loading the account counts"
+        />
+      );
+    } else {
+      counts = (
+        <SummaryFrames
+          totals={[]}
+          types={frameTypes(countsQ.data.summary?.counts ?? null)}
+          pressedKey={pressedFrame(filters.status)}
+          onToggle={(key) =>
+            pickFrame(filters.status === key ? "" : (key as McbFrame))
+          }
+        />
+      );
+    }
+    frames = (
+      <div className="flex flex-col gap-2">
+        {counts}
+        {/* Board 1A draws "37 still hold money" on Not linked. No count
+            carries it yet (#4209): greyed, never a number. The pointer to
+            MyCashback contested works today. */}
+        <div className="flex flex-wrap items-start gap-x-3 gap-y-1">
+          <div
+            role="group"
+            aria-label="Not linked accounts that still hold money"
+          >
+            <StateBlock variant="waiting">
+              <span className="text-ggc-caption text-ggc-ink-faint">
+                {`${EMPTY_VALUE} not linked accounts still hold money`}
+              </span>
+            </StateBlock>
+          </div>
+          <ButtonLink variant="text" href={CONTESTED_PATH}>
+            See MyCashback contested
+          </ButtonLink>
+        </div>
+      </div>
+    );
+  }
+
+  let body: ReactNode;
+  if (!canFetch) {
+    body = (
+      <StateBlock
+        variant="empty"
+        title="MyCashback accounts are for head office"
+        text="Accounts from the old MyCashback app have no country, so only a head office admin sees them."
+      />
+    );
+  } else if (listQ.isPending) {
+    body = (
+      <StateBlock
+        variant="loading"
+        shape="rows"
+        count={6}
+        label="Loading MyCashback accounts"
+      />
+    );
+  } else if (listQ.isError) {
+    body = (
+      <StateBlock
+        variant="error"
+        what="the MyCashback accounts"
+        reason={getApiErrorMessage(listQ.error, NO_ANSWER)}
+        onRetry={() => void listQ.refetch()}
+      />
+    );
+  } else if (rows.length === 0) {
+    const copy = emptyCopy(filters);
+    body = (
+      <StateBlock
+        variant="empty"
+        title={copy.title}
+        text={copy.text}
+        onClearFilters={copy.filtered ? clearFilters : undefined}
+      />
+    );
+  } else {
+    body = (
+      <DataTable
+        title="MyCashback users"
+        columns={columns}
+        rows={rows}
+        rowKey={(row) => row._id}
+        selectedKey={opened?._id ?? null}
+        pager={{
+          page,
+          pageSize,
+          total,
+          onPageChange: setPage,
+          onPageSizeChange: (size) => {
+            setPageSize(size);
+            setPage(1);
+          },
+        }}
+      />
+    );
+  }
+
+  return (
+    <div className="relative flex min-h-[calc(100dvh-10rem)] flex-col gap-5">
+      <PageHeader
+        title="MyCashback users"
+        icon="users"
+        subtitle="Members from the old MyCashback app and their balances. A balance is withdrawn in GoGoCash once the account is linked to a member."
+      />
+
+      {frames}
+
+      <section
+        aria-label="MyCashback accounts"
+        aria-busy={canFetch && listQ.isFetching}
+        className="flex min-w-0 flex-col gap-3"
+      >
+        <div className="flex flex-col gap-0.5">
+          <h2 className="text-ggc-section-title m-0 font-bold">
+            MyCashback users
+          </h2>
+          <span className="text-ggc-body text-ggc-ink-muted">
+            {sortCaption(filters.sort)}
+          </span>
+        </div>
+        <FilterBar
+          searchLabel="Search MyCashback accounts"
+          searchPlaceholder="Name, email, phone or MyCashback ID"
+          searchValue={searchInput}
+          onSearchChange={setSearchInput}
+          filters={[
+            {
+              label: "Sort",
+              value: filters.sort,
+              options: SORT_OPTIONS,
+              onChange: (value) => {
+                setFilters((was) => ({ ...was, sort: parseSort(value) }));
+                setPage(1);
+              },
+            },
+          ]}
+        />
+        {body}
+      </section>
+
+      <DetailPanelDock>
+        <MyCashbackAccountPanel
+          row={opened}
+          onClose={() => setOpenedId(null)}
+          onCopyId={(id) => void copyId(id)}
+        />
+      </DetailPanelDock>
+
+      <Toast message={toast} onClose={() => setToast(null)} />
+    </div>
+  );
+}
