@@ -1,6 +1,6 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, type UseQueryResult } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
@@ -47,22 +47,39 @@ function Waiting({ name, children }: { name: string; children: ReactNode }) {
   );
 }
 
+type MemberDetail = Awaited<
+  ReturnType<ReturnType<typeof memberDetailQuery>["queryFn"]>
+>;
+
 /**
- * The linked member card. It reads what today's View info page reads,
- * `POST /withdraw/list-check-admin/<mcbId>`, under the member page's own key:
- * the server resolves the member from the stored link. The member's name
- * opens the member profile.
+ * The linked member: what today's View info page reads,
+ * `POST /withdraw/list-check-admin/<mcbId>`, under the member page's own key;
+ * the server resolves the member from the stored link. That read is heavy (the
+ * member's withdrawals, payout methods and conversions) and writes a "Viewed
+ * customer withdrawal summary" row each time, for a card that shows two
+ * fields. So an answer in the shared cache is used as it is: opening the
+ * account again, or after the member page read it, reads nothing until the
+ * cache lets it go (5 minutes unused). Try again reads again; the member page
+ * itself always reads again. Only a linked account reads at all.
  */
-function LinkedMember({ mcbId, href }: { mcbId: string; href: string }) {
-  const detailQ = useQuery({
+function useLinkedMember(mcbId: string, linked: boolean) {
+  return useQuery({
     ...memberDetailQuery(mcbId),
-    // Opening the panel again within a minute reuses the answer; the member
-    // page itself always reads again.
+    enabled: linked && Boolean(mcbId),
     refetchOnMount: true,
-    staleTime: 60_000,
+    staleTime: Infinity,
     retry: false,
   });
+}
 
+/** The linked member card. The member's name opens the member profile. */
+function LinkedMember({
+  detailQ,
+  href,
+}: {
+  detailQ: UseQueryResult<MemberDetail>;
+  href: string;
+}) {
   let body: ReactNode;
   if (detailQ.isError) {
     body = (
@@ -149,6 +166,8 @@ export default function MyCashbackAccountPanel({
   onClose,
   onCopyId,
 }: Props) {
+  const linked = row?.hasLinkedGoGoCashUser === true;
+  const detailQ = useLinkedMember(row?._id ?? "", linked);
   if (!row) {
     return (
       <DetailPanel open={false} title="" onClose={onClose}>
@@ -158,8 +177,12 @@ export default function MyCashbackAccountPanel({
   }
   const id = row._id;
   const name = accountName(row);
-  const linked = row.hasLinkedGoGoCashUser === true;
   const href = accountPageHref(id);
+  // The list's link flag says Linked, but the read is the authority on who it
+  // finds now: when it finds no member, the card says so and the footer opens
+  // the account, never a member that is not there.
+  const opensMember =
+    linked && (!detailQ.data || linkedMemberOf(detailQ.data) !== null);
   const phone = formatPhoneDisplay(row.phoneNumber) || EMPTY_VALUE;
   const email = typeof row.email === "string" && row.email.trim();
 
@@ -188,7 +211,7 @@ export default function MyCashbackAccountPanel({
   const balances = accountBalanceLines(row);
   const balanceItems: KeyValueItem[] =
     balances.length > 0
-      ? balances.map((line) => ({ label: line.currency, value: line.text }))
+      ? balances.map((line) => ({ label: line.currency, value: line.amount }))
       : [{ label: "Balance", value: EMPTY_VALUE, tone: "muted" }];
   balanceItems.push({
     label: "Can be withdrawn in GoGoCash",
@@ -200,7 +223,6 @@ export default function MyCashbackAccountPanel({
       open
       density="roomy"
       title={name}
-      status={<McbStatusPills row={row} />}
       meta={
         <span className="text-ggc-caption text-ggc-ink-faint">
           {accountSubtitle(row)}
@@ -215,7 +237,7 @@ export default function MyCashbackAccountPanel({
             Copy MyCashback ID
           </Button>
           <ButtonLink variant="secondary" icon="user" href={href}>
-            {linked ? "Open member" : "Open account"}
+            {opensMember ? "Open member" : "Open account"}
           </ButtonLink>
         </div>
       }
@@ -224,7 +246,7 @@ export default function MyCashbackAccountPanel({
       <KeyValueList title="Balance" parts={[{ items: balanceItems }]} />
       <DetailPanelSection title="Linked member">
         {linked ? (
-          <LinkedMember mcbId={id} href={href} />
+          <LinkedMember detailQ={detailQ} href={href} />
         ) : (
           <p className="text-ggc-body text-ggc-ink-muted m-0">
             No GoGoCash member is linked to this account.

@@ -3,8 +3,13 @@
  * MyCashback users (tab 24, #4210): one render test per drawn board 1A to 1E,
  * the permission rules, and the parts that wait on the server.
  */
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
+  QueryClient,
+  QueryClientProvider,
+  focusManager,
+} from "@tanstack/react-query";
+import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -124,25 +129,34 @@ const SUMMARY = {
   },
 };
 
-/** `POST /withdraw/list-check-admin/<mcbId>` for Somsak's account. */
+/**
+ * `POST /withdraw/list-check-admin/<mcbId>` for Somsak's account, with the
+ * member as the server builds it (`buildWithdrawUserSummary`): no first or
+ * last name for a member, only `_id`, `username`, `email` and `mobile`.
+ */
 const SOMSAK_MEMBER = {
   user: {
     _id: "64b0c0ffee0000000000a001",
-    firstName: "Somsak",
-    lastName: "T.",
     username: "somsak88",
+    email: "somsak88@gmail.com",
+    mobile: "+66895521043",
   },
   withdrawList: [],
+  withdrawMethods: [],
 };
+
+/** The member detail's react-query key, shared with the member page. */
+const MEMBER_KEY = ["getWithdrawDetail", SOMSAK._id];
 
 function apiError(status: number, message: string) {
   return { response: { status, data: { statusCode: status, message } } };
 }
 
-function renderPage() {
+function renderPage(seed?: (client: QueryClient) => void) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
+  seed?.(client);
   const tree = () => (
     <QueryClientProvider client={client}>
       <MyCashbackUsersPage />
@@ -150,6 +164,11 @@ function renderPage() {
   );
   const result = render(tree());
   return { ...result, rerenderPage: () => result.rerender(tree()) };
+}
+
+/** Wait this long on the real clock. */
+function pause(ms: number) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 async function table() {
@@ -187,6 +206,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.unstubAllEnvs();
+  focusManager.setFocused(undefined);
 });
 
 describe("1A MyCashback users", () => {
@@ -245,11 +265,21 @@ describe("1A MyCashback users", () => {
     expect(screen.getByText("Newest first.")).toBeTruthy();
 
     const list = await table();
+    const headers = within(list).getAllByRole("columnheader");
+    expect(headers.map((cell) => cell.textContent?.trim())).toEqual([
+      "Member",
+      "Email",
+      "Phone",
+      "Balance",
+      "Status",
+      "Action",
+    ]);
+    // Board 1A puts Balance and Action at the right.
     expect(
-      within(list)
-        .getAllByRole("columnheader")
+      headers
+        .filter((cell) => cell.className.includes("text-right"))
         .map((cell) => cell.textContent?.trim()),
-    ).toEqual(["Member", "Email", "Phone", "Balance", "Status", "Action"]);
+    ).toEqual(["Balance", "Action"]);
     const rows = within(list).getAllByRole("row");
     expect(rows).toHaveLength(4);
 
@@ -322,6 +352,45 @@ describe("1A MyCashback users", () => {
     ).toBeNull();
   });
 
+  it("a custom role sees the MyCashback contested link only when it holds withdraw:approve", async () => {
+    // A custom role without withdraw:approve (the mock grants only :view).
+    perms.role = "viewer";
+    perms.apiRole = "mcb_support_custom";
+    renderPage();
+    await table();
+    expect(
+      screen.queryByRole("link", { name: "See MyCashback contested" }),
+    ).toBeNull();
+    cleanup();
+
+    // The same custom role holding withdraw:approve.
+    perms.role = "super_admin";
+    renderPage();
+    await table();
+    expect(
+      screen.getByRole("link", { name: "See MyCashback contested" }),
+    ).toBeTruthy();
+  });
+
+  it("a list cell shows every currency that holds money", async () => {
+    api.listMyCashbackUsers.mockReset().mockResolvedValue(
+      listOf([
+        {
+          ...SOMSAK,
+          balance: [
+            { amount: 980, currency: "THB", lastUpdated: "", _id: "b1" },
+            { amount: 12.345, currency: "USD", lastUpdated: "", _id: "b2" },
+          ],
+        },
+      ]),
+    );
+    renderPage();
+    const list = await table();
+    const row = within(list).getAllByRole("row")[1];
+    expect(within(row).getByText("980.00 THB")).toBeTruthy();
+    expect(within(row).getByText("12.34 USD")).toBeTruthy();
+  });
+
   it("each frame filters the list, and a second press shows every account", async () => {
     const user = userEvent.setup();
     renderPage();
@@ -386,6 +455,63 @@ describe("1A MyCashback users", () => {
     );
   });
 
+  it("reads nothing while the admin is still typing", async () => {
+    renderPage();
+    await table();
+    const listReads = api.listMyCashbackUsers.mock.calls.length;
+    const countReads = api.getMyCashbackUsersSummary.mock.calls.length;
+    const box = screen.getByRole("searchbox", {
+      name: "Search MyCashback accounts",
+    });
+    // Keys 60ms apart, under the 300ms pause: each read writes an access row
+    // against a 60-a-minute limit, so a keystroke must never read.
+    for (const text of ["s", "so", "som"]) {
+      fireEvent.change(box, { target: { value: text } });
+      await pause(60);
+    }
+    expect(api.listMyCashbackUsers.mock.calls.length).toBe(listReads);
+    expect(api.getMyCashbackUsersSummary.mock.calls.length).toBe(countReads);
+    await waitFor(() =>
+      expect(lastListQuery()).toMatchObject({ search: "som" }),
+    );
+    expect(
+      api.listMyCashbackUsers.mock.calls
+        .slice(listReads)
+        .map((call) => (call[0] as { search: string }).search),
+    ).toEqual(["som"]);
+  });
+
+  it("cuts a search to the server's 100 characters, typed or from a link", async () => {
+    renderPage();
+    await table();
+    const box = screen.getByRole("searchbox", {
+      name: "Search MyCashback accounts",
+    }) as HTMLInputElement;
+    fireEvent.change(box, { target: { value: "a".repeat(120) } });
+    expect(box.value).toBe("a".repeat(100));
+    await waitFor(() =>
+      expect(lastListQuery()).toMatchObject({ search: "a".repeat(100) }),
+    );
+    await waitFor(() =>
+      expect(api.getMyCashbackUsersSummary).toHaveBeenLastCalledWith({
+        search: "a".repeat(100),
+      }),
+    );
+    cleanup();
+
+    url.params = { search: `  ${"b".repeat(150)}` };
+    renderPage();
+    await table();
+    expect(lastListQuery()).toMatchObject({ search: "b".repeat(100) });
+    expect(
+      (
+        screen.getByRole("searchbox", {
+          name: "Search MyCashback accounts",
+        }) as HTMLInputElement
+      ).value,
+    ).toBe("b".repeat(100));
+  });
+
   it("opens with the search a link to this page carries", async () => {
     url.params = { search: "somsak.t@hotmail.com" };
     renderPage();
@@ -410,6 +536,143 @@ describe("1A MyCashback users", () => {
     expect(alert).toBeTruthy();
     expect(screen.getByText("Counting timed out")).toBeTruthy();
   });
+
+  it("counts that fail keep the frames, with a dash, still pressable", async () => {
+    api.getMyCashbackUsersSummary
+      .mockReset()
+      .mockRejectedValue(apiError(500, "Counting timed out"));
+    const user = userEvent.setup();
+    renderPage();
+    await table();
+    await screen.findByText("Could not load the account counts");
+    const banned = screen.getByRole("button", {
+      name: /Banned\s*—\s*accounts/,
+    });
+    expect(banned.getAttribute("aria-pressed")).toBe("false");
+    // Never a 0 the server did not send.
+    expect(screen.queryByRole("button", { name: /\b0\s*accounts/ })).toBeNull();
+    await user.click(banned);
+    await waitFor(() =>
+      expect(lastListQuery()).toMatchObject({ status: "banned" }),
+    );
+    expect(banned.getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("a pressed frame stays pressed when the counts for a new search fail, and a press still clears it", async () => {
+    // The counts time out at 5s over 1.41M accounts; the list has no cap.
+    api.getMyCashbackUsersSummary
+      .mockReset()
+      .mockImplementation((query: { search?: string }) =>
+        query.search
+          ? Promise.reject(apiError(500, "Counting timed out"))
+          : Promise.resolve(SUMMARY),
+      );
+    const user = userEvent.setup();
+    renderPage();
+    await table();
+    await user.click(
+      await screen.findByRole("button", { name: /Banned\s*118/ }),
+    );
+    await waitFor(() =>
+      expect(lastListQuery()).toMatchObject({ status: "banned" }),
+    );
+
+    await user.type(
+      screen.getByRole("searchbox", { name: "Search MyCashback accounts" }),
+      "gmail",
+    );
+    await waitFor(() =>
+      expect(lastListQuery()).toMatchObject({
+        search: "gmail",
+        status: "banned",
+      }),
+    );
+    expect(
+      await screen.findByText("Could not load the account counts"),
+    ).toBeTruthy();
+    // The list is still filtered, and the page says so.
+    const banned = screen.getByRole("button", { name: /^Banned/ });
+    expect(banned.getAttribute("aria-pressed")).toBe("true");
+    expect(banned.getAttribute("title")).toBe("Show every account");
+
+    await user.click(banned);
+    await waitFor(() => expect(lastListQuery().status).toBeUndefined());
+    expect(lastListQuery()).toMatchObject({ search: "gmail" });
+    expect(banned.getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("a pressed frame stays pressed while the counts for a new search load", async () => {
+    api.getMyCashbackUsersSummary
+      .mockReset()
+      .mockImplementation((query: { search?: string }) =>
+        query.search ? new Promise(() => {}) : Promise.resolve(SUMMARY),
+      );
+    const user = userEvent.setup();
+    renderPage();
+    await table();
+    await user.click(
+      await screen.findByRole("button", { name: /Not linked\s*1,400,655/ }),
+    );
+    await user.type(
+      screen.getByRole("searchbox", { name: "Search MyCashback accounts" }),
+      "aom",
+    );
+    await waitFor(() =>
+      expect(lastListQuery()).toMatchObject({
+        search: "aom",
+        status: "unlinked",
+      }),
+    );
+    await waitFor(() =>
+      expect(api.getMyCashbackUsersSummary).toHaveBeenLastCalledWith({
+        search: "aom",
+      }),
+    );
+    const notLinked = screen.getByRole("button", { name: /^Not linked/ });
+    expect(notLinked.getAttribute("aria-pressed")).toBe("true");
+    // A dash while the new counts load, never the last search's numbers.
+    expect(notLinked.textContent).not.toMatch(/1,400,655/);
+    expect(screen.getByText("Loading the account counts")).toBeTruthy();
+  });
+
+  it("the counts' Try again reads the counts again, not the list", async () => {
+    api.getMyCashbackUsersSummary
+      .mockReset()
+      .mockRejectedValueOnce(apiError(500, "Counting timed out"))
+      .mockResolvedValue(SUMMARY);
+    renderPage();
+    await table();
+    await screen.findByText("Could not load the account counts");
+    const listReads = api.listMyCashbackUsers.mock.calls.length;
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(
+      await screen.findByRole("button", { name: /Banned\s*118\s*accounts/ }),
+    ).toBeTruthy();
+    expect(api.getMyCashbackUsersSummary).toHaveBeenCalledTimes(2);
+    expect(api.listMyCashbackUsers.mock.calls.length).toBe(listReads);
+    expect(screen.queryByText("Could not load the account counts")).toBeNull();
+  });
+
+  it("counts that fail to refresh show a dash beside the error, never the numbers it could not confirm", async () => {
+    renderPage();
+    await table();
+    await screen.findByRole("button", { name: /Banned\s*118\s*accounts/ });
+    // Coming back to the tab reads the counts again; this time they fail.
+    api.getMyCashbackUsersSummary
+      .mockReset()
+      .mockRejectedValue(apiError(500, "Counting timed out"));
+    act(() => {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+    });
+    expect(
+      await screen.findByText("Could not load the account counts"),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: /Banned\s*—\s*accounts/ }),
+    ).toBeTruthy();
+    expect(screen.queryByText("118")).toBeNull();
+  });
 });
 
 describe("1B One account opened", () => {
@@ -426,6 +689,14 @@ describe("1B One account opened", () => {
       name: "Somsak Thongdee",
     });
     expect(panel.className).toContain("w-[440px]");
+    // Board 1B heads the panel with the name alone: the status shows in the
+    // subtitle and on the Status line, not as a pill beside the title.
+    const heading = within(panel).getByRole("heading", {
+      level: 2,
+      name: "Somsak Thongdee",
+    });
+    expect(heading.parentElement?.textContent).toBe("Somsak Thongdee");
+    expect(within(panel).getAllByText("Linked")).toHaveLength(1);
     expect(
       within(panel).getByText("MyCashback account · linked · 980.00 THB"),
     ).toBeTruthy();
@@ -442,9 +713,10 @@ describe("1B One account opened", () => {
     expect(valueOf(panel, "Status")).toBe("Linked");
     expect(valueOf(panel, "Registered")).toBe("11/06/2020 · 18:42");
 
-    // The balance per currency, cut to 2 decimals.
-    expect(valueOf(panel, "THB")).toBe("980.00 THB");
-    expect(valueOf(panel, "USD")).toBe("0.00 USD");
+    // The balance per currency, cut to 2 decimals; the label names the
+    // currency, so the value does not say it again (board 1B: "THB 980.00").
+    expect(valueOf(panel, "THB")).toBe("980.00");
+    expect(valueOf(panel, "USD")).toBe("0.00");
 
     // What this one account can withdraw and its own withdrawals have no
     // server read yet: greyed, never faked.
@@ -460,8 +732,9 @@ describe("1B One account opened", () => {
     // server resolves the member from the stored link.
     const href = `/withdraw/${SOMSAK._id}?from=mycashback`;
     const card = within(panel).getByRole("group", { name: "Linked member" });
+    // The server sends a member's username, never a first or last name.
     const member = await within(card).findByRole("link", {
-      name: "Somsak T.",
+      name: "somsak88",
     });
     expect(member.getAttribute("href")).toBe(href);
     expect(valueOf(card, "User ID")).toBe("64b0c0ffee0000000000a001");
@@ -542,8 +815,100 @@ describe("1B One account opened", () => {
     ).toBeTruthy();
     await user.click(within(card).getByRole("button", { name: "Try again" }));
     expect(
-      await within(card).findByRole("link", { name: "Somsak T." }),
+      await within(card).findByRole("link", { name: "somsak88" }),
     ).toBeTruthy();
+  });
+
+  it("the linked member shows grey lines while it loads, and Open member works meanwhile", async () => {
+    const user = userEvent.setup();
+    api.fetcherPost.mockReset().mockReturnValue(new Promise(() => {}));
+    renderPage();
+    const list = await table();
+    await user.click(
+      within(list).getByRole("button", {
+        name: "View MyCashback account of Somsak Thongdee",
+      }),
+    );
+    const panel = await screen.findByRole("dialog", {
+      name: "Somsak Thongdee",
+    });
+    const card = within(panel).getByRole("group", { name: "Linked member" });
+    expect(within(card).getByText("Loading the linked member")).toBeTruthy();
+    expect(
+      within(panel).getByRole("link", { name: "Open member" }),
+    ).toBeTruthy();
+  });
+
+  it("a member with no username is a link that says what it opens, never 'Member'", async () => {
+    const user = userEvent.setup();
+    api.fetcherPost.mockReset().mockResolvedValue({
+      ...SOMSAK_MEMBER,
+      user: { _id: "64b0c0ffee0000000000a001", email: "x@gmail.com" },
+    });
+    renderPage();
+    const list = await table();
+    await user.click(
+      within(list).getByRole("button", {
+        name: "View MyCashback account of Somsak Thongdee",
+      }),
+    );
+    const panel = await screen.findByRole("dialog", {
+      name: "Somsak Thongdee",
+    });
+    const card = within(panel).getByRole("group", { name: "Linked member" });
+    const link = await within(card).findByRole("link", {
+      name: "Open member profile",
+    });
+    expect(link.getAttribute("href")).toBe(
+      `/withdraw/${SOMSAK._id}?from=mycashback`,
+    );
+    expect(within(card).queryByRole("link", { name: "Member" })).toBeNull();
+  });
+
+  it("reuses the member another page read under the shared key, and a reopen reads nothing", async () => {
+    const user = userEvent.setup();
+    // The member page read this account two minutes ago, under the same key.
+    renderPage((client) =>
+      client.setQueryData(MEMBER_KEY, SOMSAK_MEMBER, {
+        updatedAt: Date.now() - 2 * 60_000,
+      }),
+    );
+    const list = await table();
+    const view = within(list).getByRole("button", {
+      name: "View MyCashback account of Somsak Thongdee",
+    });
+    await user.click(view);
+    const panel = await screen.findByRole("dialog", {
+      name: "Somsak Thongdee",
+    });
+    expect(
+      await within(panel).findByRole("link", { name: "somsak88" }),
+    ).toBeTruthy();
+    // Close and open again: still no read, so no second access row.
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await user.click(view);
+    await screen.findByRole("dialog", { name: "Somsak Thongdee" });
+    await pause(50);
+    expect(api.fetcherPost).not.toHaveBeenCalled();
+  });
+
+  it("opening the same account twice reads its member once", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const list = await table();
+    const view = within(list).getByRole("button", {
+      name: "View MyCashback account of Somsak Thongdee",
+    });
+    await user.click(view);
+    let panel = await screen.findByRole("dialog", { name: "Somsak Thongdee" });
+    await within(panel).findByRole("link", { name: "somsak88" });
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await user.click(view);
+    panel = await screen.findByRole("dialog", { name: "Somsak Thongdee" });
+    await within(panel).findByRole("link", { name: "somsak88" });
+    expect(api.fetcherPost).toHaveBeenCalledTimes(1);
   });
 
   it("a link the server no longer finds shows no member, never the account as one", async () => {
@@ -570,6 +935,15 @@ describe("1B One account opened", () => {
       ),
     ).toBeTruthy();
     expect(within(card).queryByRole("link")).toBeNull();
+    // The footer agrees with the card: the page opens the account alone.
+    expect(within(panel).queryByRole("link", { name: "Open member" })).toBe(
+      null,
+    );
+    expect(
+      within(panel)
+        .getByRole("link", { name: "Open account" })
+        .getAttribute("href"),
+    ).toBe(`/withdraw/${SOMSAK._id}?from=mycashback`);
   });
 
   it("shows a dash, never a made-up value, for an account with no email or registered date", async () => {
@@ -807,7 +1181,7 @@ describe("a new filter starts at page 1", () => {
 });
 
 describe("1C No match", () => {
-  it("a search that matches nothing names it, and Clear filters shows every account", async () => {
+  it("a search that matches nothing names it, and Clear search shows every account", async () => {
     const user = userEvent.setup();
     url.params = { search: "somchai.j@" };
     api.listMyCashbackUsers
@@ -826,7 +1200,9 @@ describe("1C No match", () => {
         'Nothing for "somchai.j@" in name, email, phone or MyCashback ID.',
       ),
     ).toBeTruthy();
-    await user.click(screen.getByRole("button", { name: "Clear filters" }));
+    // Board 1C's words.
+    expect(screen.queryByRole("button", { name: "Clear filters" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Clear search" }));
     await table();
     expect(lastListQuery()).toMatchObject({ search: "" });
     expect(
@@ -836,6 +1212,57 @@ describe("1C No match", () => {
         }) as HTMLInputElement
       ).value,
     ).toBe("");
+  });
+
+  it("Clear search keeps a pressed frame, which stays pressed on screen", async () => {
+    const user = userEvent.setup();
+    api.listMyCashbackUsers
+      .mockReset()
+      .mockImplementation((query) =>
+        Promise.resolve(
+          (query as { search: string }).search ? listOf([]) : listOf([CHANIDA]),
+        ),
+      );
+    renderPage();
+    await table();
+    const banned = await screen.findByRole("button", { name: /Banned\s*118/ });
+    await user.click(banned);
+    await user.type(
+      screen.getByRole("searchbox", { name: "Search MyCashback accounts" }),
+      "nobody",
+    );
+    await user.click(
+      await screen.findByRole("button", { name: "Clear search" }),
+    );
+    await table();
+    expect(lastListQuery()).toMatchObject({ search: "", status: "banned" });
+    expect(banned.getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("a frame with no accounts offers Clear filters, which lets go of the frame", async () => {
+    const user = userEvent.setup();
+    api.listMyCashbackUsers
+      .mockReset()
+      .mockImplementation((query) =>
+        Promise.resolve(
+          (query as { status?: string }).status === "banned"
+            ? listOf([])
+            : listOf([JIRAPA, SOMSAK]),
+        ),
+      );
+    renderPage();
+    await table();
+    const banned = await screen.findByRole("button", { name: /Banned\s*118/ });
+    await user.click(banned);
+    expect(
+      await screen.findByText(
+        "No account is banned. Clear the filters to see every account.",
+      ),
+    ).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Clear filters" }));
+    await table();
+    expect(lastListQuery().status).toBeUndefined();
+    expect(banned.getAttribute("aria-pressed")).toBe("false");
   });
 
   it("no accounts at all is not a no-match", async () => {
@@ -944,5 +1371,13 @@ describe("permissions", () => {
     ).toBeTruthy();
     expect(api.listMyCashbackUsers).not.toHaveBeenCalled();
     expect(api.getMyCashbackUsersSummary).not.toHaveBeenCalled();
+    // No control that reads nothing: no frames, no grey frames that never
+    // finish, no Search, no Sort, no sort caption.
+    expect(screen.queryByRole("button", { name: /Banned/ })).toBeNull();
+    expect(screen.queryByText("Loading the account counts")).toBeNull();
+    expect(screen.queryByRole("search")).toBeNull();
+    expect(screen.queryByRole("searchbox")).toBeNull();
+    expect(screen.queryByRole("combobox", { name: "Sort" })).toBeNull();
+    expect(screen.queryByText("Newest first.")).toBeNull();
   });
 });

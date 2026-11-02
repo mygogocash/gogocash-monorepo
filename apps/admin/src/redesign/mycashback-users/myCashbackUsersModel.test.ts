@@ -7,11 +7,13 @@ import {
   accountPageHref,
   accountStatuses,
   accountSubtitle,
+  capSearch,
   emptyCopy,
   frameTypes,
   linkedMemberOf,
   listQuery,
   pressedFrame,
+  SEARCH_MAX_LENGTH,
   sortCaption,
   summaryQuery,
   type McbFilters,
@@ -97,22 +99,30 @@ describe("accountPageHref", () => {
 });
 
 describe("linkedMemberOf", () => {
-  it("names the member the server resolved from the link, as the member page heads it", () => {
+  it("names the member by the username the server sends (it sends no first or last name for a member)", () => {
+    // `buildWithdrawUserSummary`'s fields: `_id`, `username`, `email`, `mobile`.
     expect(
       linkedMemberOf({
         user: {
           _id: "64b0c0ffee0000000000a001",
-          firstName: "Somsak",
-          lastName: "T.",
           username: "somsak88",
+          email: "somsak88@gmail.com",
+          mobile: "+66895521043",
         },
       }),
-    ).toEqual({ id: "64b0c0ffee0000000000a001", name: "Somsak T." });
+    ).toEqual({ id: "64b0c0ffee0000000000a001", name: "somsak88" });
+  });
+
+  it("with no username, the link says what it opens, never the bare word 'Member'", () => {
     expect(
       linkedMemberOf({
-        user: { _id: "64b0c0ffee0000000000a001", username: "somsak88" },
+        user: {
+          _id: "64b0c0ffee0000000000a001",
+          username: " ",
+          email: "somsak88@gmail.com",
+        },
       }),
-    ).toEqual({ id: "64b0c0ffee0000000000a001", name: "somsak88" });
+    ).toEqual({ id: "64b0c0ffee0000000000a001", name: "Open member profile" });
   });
 
   it("is no member when the server answers with the MyCashback account alone", () => {
@@ -136,9 +146,11 @@ describe("balances", () => {
         { amount: 1240.5, currency: "USD", lastUpdated: "", _id: "y" },
       ],
     });
+    // `amount` is the panel's value next to the currency label (board 1B:
+    // "THB 980.00"), so the code is never shown twice.
     expect(lines).toEqual([
-      { currency: "THB", text: "24.95 THB" },
-      { currency: "USD", text: "1,240.50 USD" },
+      { currency: "THB", text: "24.95 THB", amount: "24.95" },
+      { currency: "USD", text: "1,240.50 USD", amount: "1,240.50" },
     ]);
   });
 
@@ -154,7 +166,7 @@ describe("balances", () => {
         },
       ],
     });
-    expect(lines).toEqual([{ currency: "THB", text: "—" }]);
+    expect(lines).toEqual([{ currency: "THB", text: "—", amount: "—" }]);
   });
 
   it("lists only the currencies that hold money, or the first when none do", () => {
@@ -189,7 +201,25 @@ describe("balances", () => {
         ...ROW,
         balance: [{ amount: 10, currency: " ", lastUpdated: "", _id: "a" }],
       }),
-    ).toEqual([{ currency: "THB", text: "10.00 THB" }]);
+    ).toEqual([{ currency: "THB", text: "10.00 THB", amount: "10.00" }]);
+  });
+});
+
+describe("capSearch", () => {
+  it("cuts a search to the server's 100 characters, so it never answers 400", () => {
+    expect(SEARCH_MAX_LENGTH).toBe(100);
+    expect(capSearch("a".repeat(150))).toBe("a".repeat(100));
+    expect(capSearch("somsak")).toBe("somsak");
+  });
+
+  it("counts characters as the server does, and never splits one in two", () => {
+    // 120 emoji are 240 UTF-16 units; the server counts each as one.
+    const cut = capSearch("😀".repeat(120));
+    expect(Array.from(cut)).toHaveLength(100);
+    expect(cut).toBe("😀".repeat(100));
+    // Thai with combining marks: each mark is a character of its own.
+    const thai = "สมศักดิ์".repeat(20);
+    expect(Array.from(capSearch(thai))).toHaveLength(100);
   });
 });
 
@@ -263,7 +293,8 @@ describe("emptyCopy", () => {
     expect(emptyCopy({ ...NO_FILTERS, search: "somchai.j@" })).toEqual({
       title: "No MyCashback account matches",
       text: 'Nothing for "somchai.j@" in name, email, phone or MyCashback ID.',
-      filtered: true,
+      // Board 1C's way out: "Clear search".
+      clear: "search",
     });
   });
 
@@ -271,7 +302,7 @@ describe("emptyCopy", () => {
     expect(emptyCopy({ ...NO_FILTERS, status: "banned" })).toEqual({
       title: "No MyCashback account matches",
       text: "No account is banned. Clear the filters to see every account.",
-      filtered: true,
+      clear: "filters",
     });
   });
 
@@ -279,7 +310,7 @@ describe("emptyCopy", () => {
     expect(emptyCopy(NO_FILTERS)).toEqual({
       title: "No MyCashback accounts yet",
       text: "Accounts from the old MyCashback app show here.",
-      filtered: false,
+      clear: null,
     });
   });
 });

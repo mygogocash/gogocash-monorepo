@@ -11,7 +11,7 @@ import type { MyCashbackResponse } from "@/types/user";
 
 import { EMPTY_VALUE, formatMoney } from "../format";
 import { memberLinks } from "../member/memberLinks";
-import { memberHeading, type MemberUser } from "../member/memberModel";
+import { memberFullName, type MemberUser } from "../member/memberModel";
 import type { SummaryType } from "../ui/SummaryFrames";
 import type { StatusTone } from "../ui/statusTones";
 
@@ -50,6 +50,22 @@ export const SORT_OPTIONS: readonly { value: McbSort; label: string }[] = [
 /** A sort value from a select; anything else is newest first. */
 export function parseSort(value: string): McbSort {
   return value === "balance" ? "balance" : "newest";
+}
+
+/** The longest search both reads take (the DTO's `@MaxLength(100)`). */
+export const SEARCH_MAX_LENGTH = 100;
+
+/**
+ * A search cut to {@link SEARCH_MAX_LENGTH} characters, so a long paste or
+ * link never turns into a 400 and the Could not load state. Cut by code point,
+ * which never splits an emoji in two and never counts more than the server
+ * does (it counts a surrogate pair as one character).
+ */
+export function capSearch(value: string): string {
+  const chars = Array.from(value);
+  return chars.length > SEARCH_MAX_LENGTH
+    ? chars.slice(0, SEARCH_MAX_LENGTH).join("")
+    : value;
 }
 
 /** The caption under the list title: "Newest first." */
@@ -97,7 +113,13 @@ export function accountStatuses(row: McbRow): McbStatus[] {
   return row.banned === true ? [BANNED, link] : [link];
 }
 
-export type McbBalanceLine = { currency: string; text: string };
+export type McbBalanceLine = {
+  currency: string;
+  /** `980.00 THB`, for a line that does not name the currency already. */
+  text: string;
+  /** `980.00`, beside a label that names the currency (board 1B). */
+  amount: string;
+};
 
 const DECIMAL = /^-?\d+(?:\.\d+)?$/;
 
@@ -118,12 +140,16 @@ export function accountBalanceLines(row: McbRow): McbBalanceLine[] {
   return lines.map((line) => {
     const currency = text(line?.currency).toUpperCase() || "THB";
     const amount = amountOf(line?.amount);
+    if (amount === null) {
+      return { currency, text: EMPTY_VALUE, amount: EMPTY_VALUE };
+    }
+    const cut = cutMoney2(amount);
     return {
       currency,
-      text:
-        amount === null
-          ? EMPTY_VALUE
-          : formatMoney(cutMoney2(amount), currency),
+      text: formatMoney(cut, currency),
+      // The guide's number with no code after it: `formatMoney` puts the code
+      // after one space, so an empty code leaves only that space to trim.
+      amount: formatMoney(cut, "").trim(),
     };
   });
 }
@@ -165,19 +191,26 @@ export function accountPageHref(mcbId: string): string {
 
 export type McbLinkedMember = { id: string; name: string };
 
+/** The member link's words when the server sends no name and no username. */
+const MEMBER_LINK_FALLBACK = "Open member profile";
+
 /**
  * The member `POST /withdraw/list-check-admin/<mcbId>` resolved from the
- * stored link, named as the member page heads it. Null when the server
- * answers with the MyCashback account alone (`myCashbackOnly`): no member
- * links to it now, and the account is never shown as one.
+ * stored link. The server sends a member's username, never a first or last
+ * name (`buildWithdrawUserSummary`), so the link reads the username; with
+ * none, it says what it opens rather than the bare word "Member". Null when
+ * the server answers with the MyCashback account alone (`myCashbackOnly`): no
+ * member links to it now, and the account is never shown as one.
  */
 export function linkedMemberOf(
   detail: { user?: MemberUser | null; myCashbackOnly?: boolean } | undefined,
 ): McbLinkedMember | null {
   if (!detail || detail.myCashbackOnly === true) return null;
-  const id = text(detail.user?._id);
+  const user = detail.user;
+  const id = text(user?._id);
   if (!id) return null;
-  return { id, name: memberHeading(detail.user) };
+  const name = memberFullName(user).trim() || text(user?.username);
+  return { id, name: name || MEMBER_LINK_FALLBACK };
 }
 
 /* ---------- The frames ---------- */
@@ -285,7 +318,16 @@ const FRAME_EMPTY: Record<McbFrame, string> = {
   banned: "No account is banned.",
 };
 
-export type McbEmptyCopy = { title: string; text: string; filtered: boolean };
+export type McbEmptyCopy = {
+  title: string;
+  text: string;
+  /**
+   * The way out: "search" is board 1C's Clear search (the search only; a
+   * pressed frame stays pressed on screen), "filters" the kit's Clear filters
+   * (the frame), null for a list with no accounts at all.
+   */
+  clear: "search" | "filters" | null;
+};
 
 /** Board 1C, or the list with no accounts at all. */
 export function emptyCopy(filters: McbFilters): McbEmptyCopy {
@@ -293,19 +335,19 @@ export function emptyCopy(filters: McbFilters): McbEmptyCopy {
     return {
       title: "No MyCashback account matches",
       text: `Nothing for "${filters.search}" in name, email, phone or MyCashback ID.`,
-      filtered: true,
+      clear: "search",
     };
   }
   if (filters.status) {
     return {
       title: "No MyCashback account matches",
       text: `${FRAME_EMPTY[filters.status]} Clear the filters to see every account.`,
-      filtered: true,
+      clear: "filters",
     };
   }
   return {
     title: "No MyCashback accounts yet",
     text: "Accounts from the old MyCashback app show here.",
-    filtered: false,
+    clear: null,
   };
 }

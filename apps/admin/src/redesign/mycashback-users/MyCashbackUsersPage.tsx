@@ -28,6 +28,7 @@ import {
   SORT_OPTIONS,
   accountListBalance,
   accountName,
+  capSearch,
   emptyCopy,
   frameTypes,
   listQuery,
@@ -70,8 +71,11 @@ export default function MyCashbackUsersPage() {
     can("withdraw:approve"),
   );
 
-  // A link from the global search: `/users/mycashback?search=<text>`.
-  const searchFromUrl = (searchParams?.get("search") ?? "").trim();
+  // A link from the global search: `/users/mycashback?search=<text>`, cut to
+  // what the server takes.
+  const searchFromUrl = capSearch(
+    (searchParams?.get("search") ?? "").trim(),
+  ).trim();
   const [searchInput, setSearchInput] = useState(searchFromUrl);
   const [filters, setFilters] = useState<McbFilters>({
     ...NO_FILTERS,
@@ -152,6 +156,12 @@ export default function MyCashbackUsersPage() {
     setFilters((was) => ({ ...was, search: "", status: "" }));
     setPage(1);
   };
+  // Board 1C: the search only. A pressed frame stays pressed, on screen.
+  const clearSearch = () => {
+    setSearchInput("");
+    setFilters((was) => ({ ...was, search: "" }));
+    setPage(1);
+  };
   const copyId = async (id: string) => {
     try {
       if (!navigator.clipboard) throw new Error("Clipboard unavailable");
@@ -196,6 +206,7 @@ export default function MyCashbackUsersPage() {
       key: "balance",
       header: "Balance",
       width: "140px",
+      align: "end",
       cell: (row) => {
         const [first, ...more] = accountListBalance(row);
         return (
@@ -216,6 +227,7 @@ export default function MyCashbackUsersPage() {
       header: "Action",
       hideHeader: true,
       width: "72px",
+      align: "end",
       cell: (row) => (
         <Button
           size="sm"
@@ -231,37 +243,40 @@ export default function MyCashbackUsersPage() {
 
   let frames: ReactNode = null;
   if (canFetch) {
-    let counts: ReactNode;
-    if (countsQ.isError) {
-      counts = (
-        <StateBlock
-          variant="error"
-          what="the account counts"
-          reason={getApiErrorMessage(countsQ.error, NO_ANSWER)}
-          onRetry={() => void countsQ.refetch()}
-        />
-      );
-    } else if (!countsQ.data) {
-      counts = (
+    const pressed = pressedFrame(filters.status);
+    const countsLoading = !countsQ.data && !countsQ.isError;
+    // The frames are the page's only status filter, so a pressed frame stays
+    // on screen, pressed and pressable, whatever the counts do: with a dash
+    // (never 0, never the last search's numbers) while they load or after
+    // they fail. Only a load with no frame pressed draws board 1D's grey
+    // frames, which hide no filter.
+    const counts =
+      countsLoading && !pressed ? (
         <StateBlock
           variant="loading"
           shape="frames"
           count={3}
           label="Loading the account counts"
         />
+      ) : (
+        <>
+          <SummaryFrames
+            totals={[]}
+            types={frameTypes(
+              countsQ.isError ? null : (countsQ.data?.summary?.counts ?? null),
+            )}
+            pressedKey={pressed}
+            onToggle={(key) =>
+              pickFrame(filters.status === key ? "" : (key as McbFrame))
+            }
+          />
+          {countsLoading ? (
+            <span role="status" className="sr-only">
+              Loading the account counts
+            </span>
+          ) : null}
+        </>
       );
-    } else {
-      counts = (
-        <SummaryFrames
-          totals={[]}
-          types={frameTypes(countsQ.data.summary?.counts ?? null)}
-          pressedKey={pressedFrame(filters.status)}
-          onToggle={(key) =>
-            pickFrame(filters.status === key ? "" : (key as McbFrame))
-          }
-        />
-      );
-    }
     frames = (
       <div className="flex flex-col gap-2">
         {counts}
@@ -287,6 +302,14 @@ export default function MyCashbackUsersPage() {
             </ButtonLink>
           ) : null}
         </div>
+        {countsQ.isError ? (
+          <StateBlock
+            variant="error"
+            what="the account counts"
+            reason={getApiErrorMessage(countsQ.error, NO_ANSWER)}
+            onRetry={() => void countsQ.refetch()}
+          />
+        ) : null}
       </div>
     );
   }
@@ -325,7 +348,16 @@ export default function MyCashbackUsersPage() {
         variant="empty"
         title={copy.title}
         text={copy.text}
-        onClearFilters={copy.filtered ? clearFilters : undefined}
+        onClearFilters={copy.clear === "filters" ? clearFilters : undefined}
+        // Board 1C says "Clear search"; the kit's own button says "Clear
+        // filters", so the drawn words go in its action slot.
+        action={
+          copy.clear === "search" ? (
+            <Button variant="secondary" onClick={clearSearch}>
+              Clear search
+            </Button>
+          ) : undefined
+        }
       />
     );
   } else {
@@ -369,27 +401,33 @@ export default function MyCashbackUsersPage() {
           <h2 className="text-ggc-section-title m-0 font-bold">
             MyCashback users
           </h2>
-          <span className="text-ggc-body text-ggc-ink-muted">
-            {sortCaption(filters.sort)}
-          </span>
+          {canFetch ? (
+            <span className="text-ggc-body text-ggc-ink-muted">
+              {sortCaption(filters.sort)}
+            </span>
+          ) : null}
         </div>
-        <FilterBar
-          searchLabel="Search MyCashback accounts"
-          searchPlaceholder="Name, email, phone or MyCashback ID"
-          searchValue={searchInput}
-          onSearchChange={setSearchInput}
-          filters={[
-            {
-              label: "Sort",
-              value: filters.sort,
-              options: SORT_OPTIONS,
-              onChange: (value) => {
-                setFilters((was) => ({ ...was, sort: parseSort(value) }));
-                setPage(1);
+        {/* Outside head office nothing is read, so no Search or Sort is
+            offered that would change nothing. */}
+        {canFetch ? (
+          <FilterBar
+            searchLabel="Search MyCashback accounts"
+            searchPlaceholder="Name, email, phone or MyCashback ID"
+            searchValue={searchInput}
+            onSearchChange={(value) => setSearchInput(capSearch(value))}
+            filters={[
+              {
+                label: "Sort",
+                value: filters.sort,
+                options: SORT_OPTIONS,
+                onChange: (value) => {
+                  setFilters((was) => ({ ...was, sort: parseSort(value) }));
+                  setPage(1);
+                },
               },
-            },
-          ]}
-        />
+            ]}
+          />
+        ) : null}
         {body}
       </section>
 
