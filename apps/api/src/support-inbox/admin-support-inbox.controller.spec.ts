@@ -1,10 +1,17 @@
 import {
   ForbiddenException,
   NotFoundException,
+  RequestMethod,
   ValidationPipe,
   type ExecutionContext,
 } from '@nestjs/common';
-import { GUARDS_METADATA, MODULE_METADATA } from '@nestjs/common/constants';
+import {
+  GUARDS_METADATA,
+  HTTP_CODE_METADATA,
+  METHOD_METADATA,
+  MODULE_METADATA,
+  PATH_METADATA,
+} from '@nestjs/common/constants';
 import { Reflector } from '@nestjs/core';
 
 import { AdminActivityModule } from '../admin/activity/admin-activity.module';
@@ -72,6 +79,28 @@ describe('AdminSupportInboxController (S4)', () => {
       expect(rolesOn('mute')).toEqual(['support']);
       expect(permissionsOn('mute')).toEqual(['inbox:manage']);
     });
+
+    // #4273: the v2 inbox's chat-state writes. Each answers 200, as mute does.
+    it.each([
+      ['markUnread', 'POST', ':threadId/unread'],
+      ['setFollowing', 'POST', ':threadId/following'],
+      ['setAlerts', 'POST', ':threadId/alerts'],
+      ['block', 'POST', ':threadId/block'],
+      ['unblock', 'DELETE', ':threadId/block'],
+    ])(
+      '%s is %s %s, support + inbox:manage, answering 200 (#4273)',
+      (method, verb, path) => {
+        expect(rolesOn(method)).toEqual(['support']);
+        expect(permissionsOn(method)).toEqual(['inbox:manage']);
+        expect(Reflect.getMetadata(PATH_METADATA, proto[method])).toBe(path);
+        expect(Reflect.getMetadata(METHOD_METADATA, proto[method])).toBe(
+          verb === 'POST' ? RequestMethod.POST : RequestMethod.DELETE,
+        );
+        expect(Reflect.getMetadata(HTTP_CODE_METADATA, proto[method])).toBe(
+          200,
+        );
+      },
+    );
 
     it('wires the role catalog and audit modules so custom roles resolve', () => {
       const imports =
@@ -179,6 +208,39 @@ describe('AdminSupportInboxController (S4)', () => {
           changed: true,
           gogocashUserId: memberA,
         })),
+        markThreadUnread: jest.fn(async (_id: string) => ({
+          changed: true,
+          gogocashUserId: memberA as string | null,
+        })),
+        setThreadFollowing: jest.fn(async (_id: string, _on: boolean) => ({
+          changed: true,
+          gogocashUserId: memberA as string | null,
+        })),
+        setThreadAlertsMuted: jest.fn(async (_id: string, _on: boolean) => ({
+          changed: true,
+          gogocashUserId: memberA as string | null,
+        })),
+        blockThread: jest.fn(
+          async (
+            _id: string,
+            reason: string,
+            actor: { id: string; label: string },
+          ) => ({
+            block: {
+              reason,
+              at: new Date('2026-10-30T03:00:00.000Z'),
+              byLabel: actor.label,
+            },
+            gogocashUserId: memberA as string | null,
+          }),
+        ),
+        unblockThread: jest.fn(async (_id: string) => ({
+          changed: true,
+          gogocashUserId: memberA as string | null,
+        })),
+        summarizeThreads: jest.fn(
+          async (_query: unknown, _access: unknown) => ({ summary: {} }),
+        ),
       };
       const activity = {
         append: jest.fn(async (_input: unknown) => undefined),
@@ -411,6 +473,27 @@ describe('AdminSupportInboxController (S4)', () => {
             ),
           'muteThread',
         ],
+        [
+          'markUnread',
+          (c) => c.markUnread(threadId, req as never),
+          'markThreadUnread',
+        ],
+        [
+          'setFollowing',
+          (c) => c.setFollowing(threadId, { following: true }, req as never),
+          'setThreadFollowing',
+        ],
+        [
+          'setAlerts',
+          (c) => c.setAlerts(threadId, { muted: true }, req as never),
+          'setThreadAlertsMuted',
+        ],
+        [
+          'block',
+          (c) => c.block(threadId, { reason: 'Spam' }, req as never),
+          'blockThread',
+        ],
+        ['unblock', (c) => c.unblock(threadId, req as never), 'unblockThread'],
       ];
 
       it.each(writes)(
@@ -444,6 +527,314 @@ describe('AdminSupportInboxController (S4)', () => {
           expect(activity.append).not.toHaveBeenCalled();
         },
       );
+    });
+
+    describe('chat-state writes (#4273)', () => {
+      // Answers by the request it is given, like the real service, so a
+      // handler that drops the request (or never asks) cannot pass.
+      function makeScopedController() {
+        const made = makeController();
+        made.scope.resolveFromRequest.mockImplementation(
+          async (asked: unknown) => (asked === req ? TH_ONLY : HQ_ACCESS),
+        );
+        return made;
+      }
+      const calls: Array<
+        [
+          string,
+          (c: AdminSupportInboxController, r: unknown) => Promise<unknown>,
+          keyof ReturnType<typeof makeController>['inbox'],
+        ]
+      > = [
+        [
+          'markUnread',
+          (c, r) => c.markUnread(threadId, r as never),
+          'markThreadUnread',
+        ],
+        [
+          'setFollowing',
+          (c, r) => c.setFollowing(threadId, { following: false }, r as never),
+          'setThreadFollowing',
+        ],
+        [
+          'setAlerts',
+          (c, r) => c.setAlerts(threadId, { muted: false }, r as never),
+          'setThreadAlertsMuted',
+        ],
+        [
+          'block',
+          (c, r) => c.block(threadId, { reason: 'Spam' }, r as never),
+          'blockThread',
+        ],
+        ['unblock', (c, r) => c.unblock(threadId, r as never), 'unblockThread'],
+      ];
+
+      it.each(calls)(
+        '%s resolves the scope from this request and checks the chat in it',
+        async (_name, call) => {
+          const { controller, inbox, scope } = makeScopedController();
+          await call(controller, req);
+          expect(scope.resolveFromRequest).toHaveBeenCalledWith(req);
+          expect(inbox.assertThreadInScope).toHaveBeenCalledWith(
+            threadId,
+            TH_ONLY,
+          );
+        },
+      );
+
+      it.each(calls)(
+        '%s refuses a request without an admin identity before any read',
+        async (_name, call, method) => {
+          const { controller, inbox, activity } = makeController();
+          await expect(call(controller, {})).rejects.toMatchObject({
+            status: 401,
+          });
+          expect(inbox.assertThreadInScope).not.toHaveBeenCalled();
+          expect(inbox[method]).not.toHaveBeenCalled();
+          expect(activity.append).not.toHaveBeenCalled();
+        },
+      );
+
+      it('mark as unread answers unread and audits ids only', async () => {
+        const { controller, inbox, activity } = makeController();
+        await expect(
+          controller.markUnread(threadId, req as never),
+        ).resolves.toEqual({ ok: true, unread: true });
+        expect(inbox.markThreadUnread).toHaveBeenCalledWith(threadId);
+        expect(activity.append).toHaveBeenCalledTimes(1);
+        expect(activity.append.mock.calls[0]?.[0]).toEqual({
+          actor_type: 'admin',
+          actor_id: 'admin-1',
+          actor_label: 'agent',
+          action: 'support_inbox.thread_marked_unread',
+          entity_type: 'support_thread',
+          entity_id: threadId,
+          summary: expect.any(String),
+          metadata: { subject_ids: [memberA] },
+        });
+      });
+
+      it('following and alerts answer the new state and audit each change as its own action', async () => {
+        const { controller, inbox, activity } = makeController();
+        await expect(
+          controller.setFollowing(threadId, { following: true }, req as never),
+        ).resolves.toEqual({ ok: true, following: true });
+        await expect(
+          controller.setFollowing(threadId, { following: false }, req as never),
+        ).resolves.toEqual({ ok: true, following: false });
+        await expect(
+          controller.setAlerts(threadId, { muted: true }, req as never),
+        ).resolves.toEqual({ ok: true, alertsMuted: true });
+        await expect(
+          controller.setAlerts(threadId, { muted: false }, req as never),
+        ).resolves.toEqual({ ok: true, alertsMuted: false });
+        expect(inbox.setThreadFollowing.mock.calls).toEqual([
+          [threadId, true],
+          [threadId, false],
+        ]);
+        expect(inbox.setThreadAlertsMuted.mock.calls).toEqual([
+          [threadId, true],
+          [threadId, false],
+        ]);
+        expect(
+          activity.append.mock.calls.map(
+            ([row]) => (row as { action: string }).action,
+          ),
+        ).toEqual([
+          'support_inbox.thread_followed',
+          'support_inbox.thread_unfollowed',
+          'support_inbox.thread_alerts_muted',
+          'support_inbox.thread_alerts_unmuted',
+        ]);
+        for (const [row] of activity.append.mock.calls) {
+          expect(row).toMatchObject({
+            entity_type: 'support_thread',
+            entity_id: threadId,
+            metadata: { subject_ids: [memberA] },
+          });
+        }
+      });
+
+      it('writes no activity event when nothing changed', async () => {
+        const { controller, inbox, activity } = makeController();
+        const same = { changed: false, gogocashUserId: memberA };
+        inbox.markThreadUnread.mockResolvedValueOnce(same);
+        inbox.setThreadFollowing.mockResolvedValueOnce(same);
+        inbox.setThreadAlertsMuted.mockResolvedValueOnce(same);
+        inbox.unblockThread.mockResolvedValueOnce(same);
+        await controller.markUnread(threadId, req as never);
+        await controller.setFollowing(
+          threadId,
+          { following: true },
+          req as never,
+        );
+        await controller.setAlerts(threadId, { muted: true }, req as never);
+        await expect(
+          controller.unblock(threadId, req as never),
+        ).resolves.toEqual({ ok: true, block: null });
+        expect(activity.append).not.toHaveBeenCalled();
+      });
+
+      it('block answers the block and audits the reason length only, never its words', async () => {
+        const { controller, inbox, activity } = makeController();
+        const reason = 'Sent threats to the team';
+        const result = await controller.block(
+          threadId,
+          { reason },
+          req as never,
+        );
+        expect(inbox.blockThread).toHaveBeenCalledWith(threadId, reason, {
+          id: 'admin-1',
+          label: 'agent',
+        });
+        expect(result).toEqual({
+          ok: true,
+          block: {
+            reason,
+            at: new Date('2026-10-30T03:00:00.000Z'),
+            byLabel: 'agent',
+          },
+        });
+        expect(activity.append).toHaveBeenCalledTimes(1);
+        expect(activity.append.mock.calls[0]?.[0]).toEqual({
+          actor_type: 'admin',
+          actor_id: 'admin-1',
+          actor_label: 'agent',
+          action: 'support_inbox.thread_blocked',
+          entity_type: 'support_thread',
+          entity_id: threadId,
+          summary: expect.any(String),
+          metadata: { reason_length: reason.length, subject_ids: [memberA] },
+        });
+        expect(JSON.stringify(activity.append.mock.calls)).not.toMatch(
+          /threats/i,
+        );
+      });
+
+      it('unblock answers a null block and audits ids only', async () => {
+        const { controller, activity } = makeController();
+        await expect(
+          controller.unblock(threadId, req as never),
+        ).resolves.toEqual({ ok: true, block: null });
+        expect(activity.append.mock.calls[0]?.[0]).toMatchObject({
+          action: 'support_inbox.thread_unblocked',
+          entity_id: threadId,
+          metadata: { subject_ids: [memberA] },
+        });
+      });
+
+      it('an unlinked chat audits an empty subject list', async () => {
+        const { controller, inbox, activity } = makeController();
+        inbox.setThreadFollowing.mockResolvedValueOnce({
+          changed: true,
+          gogocashUserId: null,
+        });
+        await controller.setFollowing(
+          threadId,
+          { following: true },
+          req as never,
+        );
+        expect(activity.append.mock.calls[0]?.[0]).toMatchObject({
+          metadata: { subject_ids: [] },
+        });
+      });
+
+      it('does not audit when the service refuses', async () => {
+        const { controller, inbox, activity } = makeController();
+        inbox.blockThread.mockRejectedValueOnce(new Error('409'));
+        await expect(
+          controller.block(threadId, { reason: 'Spam' }, req as never),
+        ).rejects.toThrow('409');
+        expect(activity.append).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('search (#4273)', () => {
+      it('passes the search to the paged list, inside the scope this request resolves to', async () => {
+        const { controller, inbox, scope } = makeController();
+        scope.resolveFromRequest.mockImplementation(async (asked: unknown) =>
+          asked === req ? TH_ONLY : HQ_ACCESS,
+        );
+        await controller.list({ paged: '1', search: 'ploy' }, req as never);
+        expect(inbox.listThreadsPaged).toHaveBeenCalledWith(
+          expect.objectContaining({ search: 'ploy' }),
+          TH_ONLY,
+        );
+      });
+
+      it('never writes the search into the access log', async () => {
+        const { controller, activity } = makeController();
+        await controller.list(
+          { paged: '1', search: 'secret-needle' },
+          req as never,
+        );
+        expect(activity.appendRead).toHaveBeenCalledTimes(1);
+        expect(JSON.stringify(activity.appendRead.mock.calls)).not.toContain(
+          'secret-needle',
+        );
+      });
+
+      it('records what kind of search it was and its length, so a targeted lookup is told from browsing', async () => {
+        const { controller, activity } = makeController();
+        // Not a member on the page, so only the search could carry it.
+        const userId = '65F0000000000000000000C3';
+        await controller.list({ paged: '1', search: userId }, req as never);
+        expect(activity.appendRead.mock.calls[0]?.[0]).toMatchObject({
+          action: 'support_inbox.thread_list_viewed',
+          metadata: { query_kind: 'objectid', query_len: 24 },
+        });
+        expect(JSON.stringify(activity.appendRead.mock.calls)).not.toMatch(
+          /65F0000000000000000000C3/i,
+        );
+
+        const words = makeController();
+        await words.controller.list(
+          { paged: '1', search: 'ploy' },
+          req as never,
+        );
+        expect(words.activity.appendRead.mock.calls[0]?.[0]).toMatchObject({
+          metadata: { query_kind: 'text', query_len: 4 },
+        });
+        const browsing = makeController();
+        await browsing.controller.list({ paged: '1' }, req as never);
+        expect(browsing.activity.appendRead.mock.calls[0]?.[0]).toMatchObject({
+          metadata: { query_kind: 'empty', query_len: 0 },
+        });
+      });
+
+      it('logs a search at once even when browsing just logged the same members', async () => {
+        const { controller, activity } = makeController();
+        await controller.list({ paged: '1' }, req as never);
+        await controller.list({ paged: '1', search: 'ploy' }, req as never);
+        await controller.list({ paged: '1', search: 'ploy' }, req as never);
+        expect(
+          activity.appendRead.mock.calls.map(
+            ([input]) =>
+              (input as { metadata: { query_kind: string } }).metadata
+                .query_kind,
+          ),
+        ).toEqual(['empty', 'text']);
+      });
+
+      it('passes the search to the side-menu counts, inside the scope this request resolves to', async () => {
+        const { controller, inbox, scope } = makeController();
+        scope.resolveFromRequest.mockImplementation(async (asked: unknown) =>
+          asked === req ? TH_ONLY : HQ_ACCESS,
+        );
+        await controller.summary(
+          { paged: '1', search: 'ploy', channel: 'in_app' },
+          req as never,
+        );
+        expect(inbox.summarizeThreads).toHaveBeenCalledWith(
+          {
+            channel: 'in_app',
+            status: undefined,
+            unanswered: false,
+            search: 'ploy',
+          },
+          TH_ONLY,
+        );
+      });
     });
 
     describe('mute (S14, T7)', () => {
