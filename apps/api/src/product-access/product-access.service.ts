@@ -9,6 +9,12 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 
 import type { AdminActor } from '../admin/activity/admin-activity.actor';
+import {
+  isEmptyCountryAssignment,
+  isHqCountrySet,
+  mergeMarketScope,
+  type AdminGeoAccess,
+} from '../admin/scope/admin-geo-scope';
 import { isCompareEnabled } from '../compare/compare-enabled';
 import { parseSpendAllowlist } from '../spend/spend-allowlist';
 import { User } from '../user/schemas/user.schema';
@@ -32,6 +38,8 @@ import {
 
 const PRODUCT_ACCESS_SEED_ACTOR = 'seed:product-access';
 const PRODUCT_ACCESS_ENV_MIGRATION_ACTOR = 'seed:spend-env-allowlist';
+/** The most members the admin grants list returns, newest first (#4703). */
+const GRANT_LIST_LIMIT = 200;
 
 @Injectable()
 export class ProductAccessService implements OnApplicationBootstrap {
@@ -84,7 +92,12 @@ export class ProductAccessService implements OnApplicationBootstrap {
     );
   }
 
-  async getAdminView(): Promise<{
+  /**
+   * #5302 (founder decision, 2 Nov 2026): the modes, with each product's
+   * listed-member count inside the admin's countries, so the count matches
+   * the members `listGrants` shows this admin. Head office counts every grant.
+   */
+  async getAdminView(access: AdminGeoAccess): Promise<{
     spend: { product: 'spend'; mode: ProductAccessMode; grant_count: number };
     compare: {
       product: 'compare';
@@ -96,8 +109,8 @@ export class ProductAccessService implements OnApplicationBootstrap {
     const [spend, compare, spendCount, compareCount] = await Promise.all([
       this.snapshot('spend'),
       this.snapshot('compare'),
-      this.grantModel.countDocuments({ product: 'spend' }),
-      this.grantModel.countDocuments({ product: 'compare' }),
+      this.countGrants('spend', access),
+      this.countGrants('compare', access),
     ]);
     return {
       spend: {
@@ -134,8 +147,15 @@ export class ProductAccessService implements OnApplicationBootstrap {
     return { product: named, mode };
   }
 
+  /**
+   * Up to 200 listed members, newest first. #5302: an admin with countries
+   * gets only the members in those countries (the newest 200 of them, not
+   * the newest 200 overall cut down); head office gets everyone. The search
+   * narrows inside that list.
+   */
   async listGrants(
     product: string,
+    access: AdminGeoAccess,
     query = '',
   ): Promise<{
     grants: Array<{
@@ -147,11 +167,8 @@ export class ProductAccessService implements OnApplicationBootstrap {
     }>;
   }> {
     const named = this.requireProduct(product);
-    const rows = await this.grantModel
-      .find({ product: named })
-      .sort({ createdAt: -1 })
-      .limit(200)
-      .lean();
+    const rows = await this.newestGrants(named, access);
+    if (rows.length === 0) return { grants: [] };
     const users = await this.userModel
       .find({ _id: { $in: rows.map((row) => row.user_id) } })
       .select({ email: 1, verified_phone_e164: 1 })
@@ -235,6 +252,73 @@ export class ProductAccessService implements OnApplicationBootstrap {
       this.canUse('compare', userId, { allowGuestWhenEveryone: true }),
     ]);
     return { spend, compare };
+  }
+
+  /**
+   * #5302: the newest grants of `product` the admin may see. Head office:
+   * every grant. An admin with countries: only grants to members in those
+   * countries, filtered before the limit. An assignment that resolved to no
+   * country reads no member.
+   */
+  private async newestGrants(
+    product: ProductAccessProduct,
+    access: AdminGeoAccess,
+  ) {
+    const newest = (filter: Record<string, unknown>) =>
+      this.grantModel
+        .find(filter)
+        .sort({ createdAt: -1 })
+        .limit(GRANT_LIST_LIMIT)
+        .lean();
+    if (isHqCountrySet(access.countrySet)) return newest({ product });
+    if (isEmptyCountryAssignment(access.countrySet)) return [];
+    const members = await this.userModel
+      .find(await this.listedMembersIn(product, access.countrySet))
+      .select({ _id: 1 })
+      .lean();
+    if (members.length === 0) return [];
+    return newest({
+      product,
+      user_id: { $in: members.map((member) => member._id) },
+    });
+  }
+
+  /**
+   * #5302: how many members are listed for `product` for this admin: the same
+   * members `newestGrants` reads (before its limit).
+   */
+  private async countGrants(
+    product: ProductAccessProduct,
+    access: AdminGeoAccess,
+  ): Promise<number> {
+    if (isHqCountrySet(access.countrySet)) {
+      return this.grantModel.countDocuments({ product });
+    }
+    if (isEmptyCountryAssignment(access.countrySet)) return 0;
+    return this.userModel.countDocuments(
+      await this.listedMembersIn(product, access.countrySet),
+    );
+  }
+
+  /**
+   * #5302: a users filter for the members listed for `product` whose market
+   * is in `countries`, the way the member lists scope members
+   * (`mergeMarketScope`: a member with no market is in the home market). A
+   * grant whose member record is gone has no market, so only head office
+   * sees it.
+   */
+  private async listedMembersIn(
+    product: ProductAccessProduct,
+    countries: readonly string[],
+  ) {
+    const grants = await this.grantModel
+      .find({ product })
+      .select({ user_id: 1 })
+      .lean();
+    return mergeMarketScope(
+      { _id: { $in: grants.map((grant) => grant.user_id) } },
+      countries,
+    );
   }
 
   private requireProduct(product: string): ProductAccessProduct {
