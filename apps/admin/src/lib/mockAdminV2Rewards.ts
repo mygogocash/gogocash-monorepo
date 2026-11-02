@@ -44,10 +44,13 @@
  * - 665f0c0ffee00000000000a2 nok.p: wallet frozen, so `wallet_frozen` now
  *   and later (decision A).
  * - Any other 24-hex ID: `member_not_found`.
- * - 665f0c0ffee00000000000c1 (anonymized, no name) and c2 leaving.b
- *   (scheduled for deletion): closed accounts, so `account_closed` now and
- *   later (founder, 1 Nov 2026, (b) A; #5124's closed-account rule, checked
- *   before the frozen wallet).
+ * - Closed accounts, so `account_closed` now and later (founder, 1 Nov 2026,
+ *   (b) A; the contract's `adminV2RewardAccountClosed`, checked before the
+ *   frozen wallet as #5124 does): 665f0c0ffee00000000000c1 (anonymized, no
+ *   name), c2 leaving.b (scheduled for deletion), c3 merged.m (merged into
+ *   somchai.k: only `merged_into_user_id` is set, #4336) and c4 closed.frozen
+ *   (scheduled for deletion and frozen: `account_closed`, not
+ *   `wallet_frozen`).
  * - One member's rows in one list add up to at most 10,000.00 THB or 300.00
  *   USD (founder, 1 Nov 2026, (a) A): 6,000.00 and 4,000.00 THB to somchai.k
  *   pay; 6,000.00 and 4,000.01 refuse the whole list, 400 REWARD_OVER_CAP
@@ -71,10 +74,16 @@
  *   at its time it is not given, `wallet_frozen`. ...000a (leaving.b, due in
  *   a day) was scheduled before the account's deletion was: at its time it
  *   is not given, `account_closed`; before then it can be cancelled.
+ *   ...000b (merged.m) was scheduled before the merge and ...000c
+ *   (closed.frozen) is due in a day: both are not given at their time,
+ *   `account_closed`. ...000d (twin.b, key "story-spent-key") lost its key to
+ *   a single give an hour ago (record ...f00000000004): at its time it is not
+ *   given, `key_conflict`, and writes no record.
  * - The worker: on every request here, unless `schedule-off`, a waiting
  *   payout whose time has come is settled as the API's worker would (paid,
- *   `late` when more than 5 minutes after its time; or not given, the member
- *   missing, the account closed or the wallet frozen; or failed).
+ *   `late` when more than 5 minutes after its time; or not given: its key
+ *   held by another record, then the member missing, the account closed or
+ *   the wallet frozen; or failed).
  *
  * Roles, as the API: the writes are superadmin with `@MoneyApproval()`. With
  * WITHDRAW_APPROVAL_ACCOUNTANT_ONLY unset, a Super Admin and the built-in
@@ -90,8 +99,9 @@
  *
  * Not modelled: the X-Expected-Admin-Id check (the mock sees no headers),
  * the idempotency-index 503 and the reward record switch (`schedule-off`
- * stands for any of the worker's three not being ready), a key held by an
- * old reward conversion, a commit whose result is unknown, today's
+ * stands for any of the worker's three not being ready), a list row whose
+ * key another writer's record already holds (only the worker reads records
+ * by key), a commit whose result is unknown, today's
  * `given_by`, `q`, `from` and `to` filters, and the refusals of a bad
  * `page`, `limit`, `user` or `kind`.
  * Given rows come only from this module: the classic Create Reward mock does
@@ -113,12 +123,14 @@ import {
   ADMIN_V2_REWARD_SCHEDULE_OFF_MESSAGE,
   ADMIN_V2_REWARD_SCHEDULED_NOT_FOUND_MESSAGE,
   ADMIN_V2_REWARD_STATUS_MESSAGE,
+  adminV2RewardAccountClosed,
   adminV2RewardAmountMinor,
   adminV2RewardListProblem,
   adminV2RewardPayAtMs,
   adminV2RewardPayAtWindowProblem,
   adminV2RewardRowMessage,
   fromMinorUnits,
+  type AdminV2RewardAccountState,
   type AdminV2RewardCurrency,
   type AdminV2RewardErrorBody,
   type AdminV2RewardErrorCode,
@@ -181,8 +193,8 @@ type Member = {
   /** "" once anonymized: the list shows no name. */
   username: string;
   frozen: boolean;
-  /** #5124's `isAccountClosed`: anonymized, or scheduled for deletion. */
-  closed: boolean;
+  /** The stored fields `adminV2RewardAccountClosed` reads. */
+  account: AdminV2RewardAccountState;
   /** The mock's stand-in for a write that never commits. */
   busy: boolean;
 };
@@ -193,18 +205,50 @@ const TWIN_A = "665f0c0ffee00000000000a4";
 const TWIN_B = "665f0c0ffee00000000000a5";
 const GONE = "665f0c0ffee00000000000c1";
 const LEAVING = "665f0c0ffee00000000000c2";
+const MERGED = "665f0c0ffee00000000000c3";
+const CLOSED_FROZEN = "665f0c0ffee00000000000c4";
 const PIM = "665f0c0ffee00000000000f1";
 
-const OPEN = { frozen: false, closed: false, busy: false };
+const OPEN = { frozen: false, account: {}, busy: false };
 const MEMBERS: ReadonlyMap<string, Member> = new Map([
   [SOMCHAI, { ...OPEN, username: "somchai.k" }],
   [NOK, { ...OPEN, username: "nok.p", frozen: true }],
   [TWIN_A, { ...OPEN, username: "twin.a" }],
   [TWIN_B, { ...OPEN, username: "twin.b" }],
-  // Anonymized.
-  [GONE, { ...OPEN, username: "", closed: true }],
-  // Scheduled for deletion.
-  [LEAVING, { ...OPEN, username: "leaving.b", closed: true }],
+  [
+    GONE,
+    {
+      ...OPEN,
+      username: "",
+      account: { anonymized_at: "2026-10-30T00:00:00.000Z" },
+    },
+  ],
+  [
+    LEAVING,
+    {
+      ...OPEN,
+      username: "leaving.b",
+      account: { deletion_scheduled_for: "2026-12-15T00:00:00.000Z" },
+    },
+  ],
+  // #4336: the merge sets only the pointer on the account it closes.
+  [
+    MERGED,
+    {
+      ...OPEN,
+      username: "merged.m",
+      account: { merged_into_user_id: SOMCHAI },
+    },
+  ],
+  [
+    CLOSED_FROZEN,
+    {
+      ...OPEN,
+      username: "closed.frozen",
+      frozen: true,
+      account: { deletion_scheduled_for: "2026-12-20T00:00:00.000Z" },
+    },
+  ],
   [PIM, { ...OPEN, username: "pim.r", busy: true }],
 ]);
 
@@ -216,7 +260,7 @@ function memberRefusal(
   member: Member | undefined,
 ): AdminV2RewardScheduleNotGivenCode | null {
   if (!member) return "member_not_found";
-  if (member.closed) return "account_closed";
+  if (adminV2RewardAccountClosed(member.account)) return "account_closed";
   if (member.frozen) return "wallet_frozen";
   return null;
 }
@@ -224,6 +268,8 @@ function memberRefusal(
 /** A reward record: what a given row reads. */
 type RewardRecord = {
   record_id: string;
+  /** The idempotency key it was written under, per member. */
+  key: string;
   user_id: string;
   reward_kind: AdminV2RewardListKind;
   reason: string;
@@ -298,6 +344,7 @@ function seed(now: number): void {
   nextId = 0x100;
   const paidStory: RewardRecord = {
     record_id: mockId("f", 1),
+    key: "story-paid-1",
     user_id: SOMCHAI,
     reward_kind: "prize",
     reason: "October quest, 2nd place",
@@ -313,6 +360,7 @@ function seed(now: number): void {
       Pick<Payout, "user_id" | "amount_minor" | "currency" | "pay_at">,
   ): Payout => ({
     scheduled_id: mockId("e", n),
+    key: `seed-payout-${n}`,
     reward_kind: "giveaway",
     reason: "November campaign",
     reference: null,
@@ -401,9 +449,32 @@ function seed(now: number): void {
       currency: "THB",
       pay_at: now + DAY_MS,
     }),
+    // Scheduled before merged.m was merged into somchai.k: never paid.
+    waiting(11, {
+      user_id: MERGED,
+      amount_minor: 2_500,
+      currency: "THB",
+      pay_at: now + DAY_MS,
+    }),
+    // Closed and frozen: account_closed at its time, closed checked first.
+    waiting(12, {
+      user_id: CLOSED_FROZEN,
+      amount_minor: 1_000,
+      currency: "THB",
+      pay_at: now + DAY_MS,
+    }),
+    // Its key was spent by a single give before the worker ran.
+    waiting(13, {
+      user_id: TWIN_B,
+      key: "story-spent-key",
+      amount_minor: 5_000,
+      currency: "THB",
+      pay_at: now + DAY_MS,
+    }),
   ];
   const paidFrom = (payout: Payout, givenAt: number): RewardRecord => ({
     record_id: payout.record_id ?? "",
+    key: payout.key,
     user_id: payout.user_id,
     reward_kind: payout.reward_kind,
     reason: payout.reason,
@@ -420,6 +491,19 @@ function seed(now: number): void {
     paidStory,
     paidFrom(payouts[5], now - DAY_MS + MINUTE_MS),
     paidFrom(payouts[6], now - 3 * DAY_MS + 2 * HOUR_MS),
+    // The single give that spent twin.b's key "story-spent-key" an hour ago.
+    {
+      record_id: mockId("f", 4),
+      key: "story-spent-key",
+      user_id: TWIN_B,
+      reward_kind: "giveaway",
+      reason: "Given by hand",
+      reference: null,
+      amount_minor: 1_000,
+      currency: "THB",
+      given_by: "krit.n",
+      given_at: now - HOUR_MS,
+    },
   ];
   keys = new Map([
     [
@@ -524,6 +608,17 @@ function settleDuePayouts(now: number): void {
   if (scheduleSwitchOff()) return;
   for (const payout of payouts) {
     if (payout.status !== "scheduled" || payout.pay_at > now) continue;
+    // The writer reads the key before it locks the member: a record another
+    // writer put under this payout's key is never replayed as this payout's.
+    const keySpent = records.some(
+      (record) =>
+        record.user_id === payout.user_id && record.key === payout.key,
+    );
+    if (keySpent) {
+      payout.status = "not_given";
+      payout.not_given_code = "key_conflict";
+      continue;
+    }
     const member = MEMBERS.get(payout.user_id);
     const refused = memberRefusal(member);
     if (!member || refused !== null) {
@@ -539,6 +634,7 @@ function settleDuePayouts(now: number): void {
     nextId += 1;
     const record: RewardRecord = {
       record_id: mockId("f", nextId),
+      key: payout.key,
       user_id: payout.user_id,
       reward_kind: payout.reward_kind,
       reason: payout.reason,
@@ -632,6 +728,7 @@ function giveRow(
     return notGiven(refused ?? "member_not_found");
   }
   const fields = {
+    key: row.key,
     user_id: user,
     reward_kind: row.reward_kind,
     reason: plan.reason,

@@ -1432,6 +1432,7 @@ export {
   ADMIN_V2_REWARD_SCHEDULE_STATUSES,
   ADMIN_V2_REWARD_SCHEDULE_SWITCH,
   ADMIN_V2_REWARD_STATUS_MESSAGE,
+  adminV2RewardAccountClosed,
   adminV2RewardAmountMinor,
   adminV2RewardCancelPath,
   adminV2RewardListProblem,
@@ -1442,6 +1443,7 @@ export {
   adminV2RewardRowsMessage,
 } from "./admin-v2-rewards.ts";
 export type {
+  AdminV2RewardAccountState,
   AdminV2RewardCancelRequest,
   AdminV2RewardCurrency,
   AdminV2RewardErrorBody,

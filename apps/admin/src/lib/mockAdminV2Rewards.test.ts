@@ -1035,3 +1035,103 @@ describe("a closed account is never paid (founder, 1 Nov 2026, (b) A)", () => {
     expect(cancel(SEED_CLOSED_LATER).status).toBe(200);
   });
 });
+
+/** Merged into somchai.k (#4336): only `merged_into_user_id` is set. */
+const MERGED = "665f0c0ffee00000000000c3";
+/** Scheduled for deletion and wallet frozen: closed wins, as #5124 checks it. */
+const CLOSED_FROZEN = "665f0c0ffee00000000000c4";
+/** Seeded: merged.m's payout, scheduled before the merge, due in a day. */
+const SEED_MERGED_LATER = "665f0c0ffee0e0000000000b";
+/** Seeded: closed.frozen's payout, due in a day. */
+const SEED_CLOSED_FROZEN_LATER = "665f0c0ffee0e0000000000c";
+/** Seeded: twin.b's payout whose key the single give spent first, due in a day. */
+const SEED_KEY_SPENT = "665f0c0ffee0e0000000000d";
+const SEED_PAID_LATE = "665f0c0ffee0e00000000007";
+
+describe("a member merged into another account is closed (round-2 review M1)", () => {
+  it("refuses a row paying now or later to a merged account: account_closed, nothing kept", () => {
+    const answer = results([
+      row({ user: MERGED }),
+      row({ user: MERGED, pay_at: offset(Date.now() + DAY) }),
+    ]);
+    expect(answer.results.map((result) => result.code)).toEqual([
+      "account_closed",
+      "account_closed",
+    ]);
+    expect(answer.counts).toEqual({ paid: 0, scheduled: 0, not_given: 2 });
+  });
+
+  it("a payout scheduled before the merge is refused at its time: not_given, account_closed", () => {
+    vi.useFakeTimers();
+    const now = Date.UTC(2026, 11, 1, 3, 0, 0);
+    vi.setSystemTime(now);
+    __resetMockAdminV2RewardsForTest();
+    expect(findIn("scheduled", SEED_MERGED_LATER)).toMatchObject({
+      user_id: MERGED,
+    });
+    vi.setSystemTime(now + 2 * DAY);
+    expect(findIn("not_given", SEED_MERGED_LATER)).toMatchObject({
+      not_given_code: "account_closed",
+      given_at: null,
+    });
+    expect(findIn("given", SEED_MERGED_LATER)).toBeUndefined();
+  });
+});
+
+describe("a closed account with a frozen wallet is account_closed, as #5124 checks closed first", () => {
+  it("now and at its time", () => {
+    vi.useFakeTimers();
+    const now = Date.UTC(2026, 11, 1, 3, 0, 0);
+    vi.setSystemTime(now);
+    __resetMockAdminV2RewardsForTest();
+    const [paidNow, later] = results([
+      row({ user: CLOSED_FROZEN }),
+      row({ user: CLOSED_FROZEN, pay_at: offset(now + DAY) }),
+    ]).results;
+    expect([paidNow.code, later.code]).toEqual([
+      "account_closed",
+      "account_closed",
+    ]);
+    vi.setSystemTime(now + 2 * DAY);
+    expect(findIn("not_given", SEED_CLOSED_FROZEN_LATER)).toMatchObject({
+      not_given_code: "account_closed",
+    });
+  });
+});
+
+describe("a payout whose key another reward record already holds (round-2 review L6)", () => {
+  it("is not given at its time, key_conflict, and writes no record", () => {
+    vi.useFakeTimers();
+    const now = Date.UTC(2026, 11, 1, 3, 0, 0);
+    vi.setSystemTime(now);
+    __resetMockAdminV2RewardsForTest();
+    expect(findIn("scheduled", SEED_KEY_SPENT)).toMatchObject({
+      user_id: TWIN_B,
+    });
+    const twinBGiven = () =>
+      rowsOf("given").filter((entry) => entry.user_id === TWIN_B).length;
+    const before = twinBGiven();
+    vi.setSystemTime(now + 2 * DAY);
+    expect(findIn("not_given", SEED_KEY_SPENT)).toMatchObject({
+      not_given_code: "key_conflict",
+      given_at: null,
+    });
+    expect(twinBGiven()).toBe(before);
+  });
+});
+
+describe("small rules, pinned (round-2 review L7)", () => {
+  it("a cancel reads the payout id with its case ignored", () => {
+    const answer = cancel(SEED_SCHEDULED.toUpperCase());
+    expect(answer.status).toBe(200);
+    expect(answer.body).toMatchObject({
+      status: "cancelled",
+      scheduled_id: SEED_SCHEDULED,
+    });
+  });
+
+  it("the seeded payouts are paid on time (late false) and late (late true)", () => {
+    expect(findIn("given", SEED_PAID)).toMatchObject({ late: false });
+    expect(findIn("given", SEED_PAID_LATE)).toMatchObject({ late: true });
+  });
+});

@@ -21,13 +21,28 @@
  * Founder decisions on #3504 after the #5197 review (1 Nov 2026):
  * - (a) A: besides the cap per reward, one member gets at most 10,000.00 THB
  *   or 300.00 USD in total across the rows of one list
- *   (`ADMIN_V2_REWARD_MEMBER_LIST_CAP_MINOR`). Refused as the cap per reward
- *   is: a 400 `REWARD_OVER_CAP` for the whole list, naming the member and the
- *   rows (`adminV2RewardListProblem`).
- * - (b) A: an account anonymized, or scheduled for deletion, before a later
- *   payout's time is not paid: the payout is `not_given` with
- *   `account_closed`, the row form of #5124's `MEMBER_ACCOUNT_CLOSED`. A row
- *   paying now, or scheduling, to such an account is refused the same way.
+ *   (`ADMIN_V2_REWARD_MEMBER_LIST_CAP_MINOR`). The cap is per currency:
+ *   10,000.00 THB and 300.00 USD are two separate totals, so one member can
+ *   get both in one list, and the two are never converted or added. Refused
+ *   as the cap per reward is: a 400 `REWARD_OVER_CAP` for the whole list,
+ *   naming the member and the rows (`adminV2RewardListProblem`).
+ * - (b) A: an account closed before a later payout's time is not paid: the
+ *   payout is `not_given` with `account_closed`, the row form of #5124's
+ *   `MEMBER_ACCOUNT_CLOSED`. Closed is `adminV2RewardAccountClosed`:
+ *   anonymized, scheduled for deletion, or merged into another account
+ *   (#4336 sets only `merged_into_user_id` on the closed one; read fail
+ *   closed, as #5199 reads it). A row paying now, or scheduling, to such an
+ *   account is refused the same way.
+ *
+ * What #3504's server must store, beyond today's reward record:
+ * - On a reward a later payout paid: `scheduled_id`, `pay_at` and `late`, so
+ *   its `given` row can show them.
+ * - `pay_at` in the key's effect (the idempotency comparison), next to kind,
+ *   reason, reference, amount and currency. Today's `commitWalletAdjustment`
+ *   effect hash (`wallet-adjustment-command.ts`) leaves `pay_at` out, so the
+ *   same key resent with another `pay_at` would replay instead of answering
+ *   `key_conflict`; keep it with the key (on the scheduled payout, and on a
+ *   reward a list row paid now as null) or add it to the hash for list rows.
  *
  * Routes, all NEW (#3504 builds them). Today's API answers 404 for the two
  * writes and 400 "property status should not exist" for `status`, so a
@@ -107,6 +122,37 @@ import type { MinorUnits } from "./money.ts";
 
 export const ADMIN_V2_REWARD_GIVE_PATH = "/admin/rewards/give";
 export const ADMIN_V2_REWARD_HISTORY_PATH = "/admin/rewards";
+
+/**
+ * The member-row fields that close an account for rewards, as stored. Read
+ * from the same locked member row as the frozen check.
+ */
+export interface AdminV2RewardAccountState {
+  /** #5124: set once the account is anonymized. */
+  anonymized_at?: unknown;
+  /** #5124: set while a deletion is scheduled. */
+  deletion_scheduled_for?: unknown;
+  /** #4336: set once the account was merged into another. */
+  merged_into_user_id?: unknown;
+}
+
+/**
+ * Closed, so never paid (founder, 1 Nov 2026, (b) A): any of the three
+ * fields holds a value other than null or absent. #5124's `isAccountClosed`
+ * (anonymized or scheduled for deletion) plus #4336's merge pointer, read
+ * fail closed as #5199 reads it: a value that is not an id ("", 0, an
+ * object) still reads as merged, so a wrong-typed write never reopens an
+ * account.
+ */
+export function adminV2RewardAccountClosed(
+  member: AdminV2RewardAccountState,
+): boolean {
+  return (
+    member.anonymized_at != null ||
+    member.deletion_scheduled_for != null ||
+    member.merged_into_user_id != null
+  );
+}
 
 /** `POST /admin/rewards/scheduled/:id/cancel`. */
 export function adminV2RewardCancelPath(scheduledId: string): string {
@@ -683,11 +729,12 @@ export type AdminV2RewardOutcome = (typeof ADMIN_V2_REWARD_OUTCOMES)[number];
  *   payout (decision A). The check runs inside the credit's transaction
  *   against the member row it locks, so a freeze that races it wins.
  * - `member_not_found`: no member has that ID.
- * - `account_closed`: the account was anonymized or is scheduled for
- *   deletion, now or for a later payout (founder, 1 Nov 2026, (b) A). The
- *   row form of #5124's 403 `MEMBER_ACCOUNT_CLOSED`, read as its
- *   `isAccountClosed` (`anonymized_at` or `deletion_scheduled_for` set), from
- *   the same locked member row as the frozen check.
+ * - `account_closed`: the account is closed, now or for a later payout
+ *   (founder, 1 Nov 2026, (b) A): anonymized, scheduled for deletion, or
+ *   merged into another account (`adminV2RewardAccountClosed`). The row form
+ *   of #5124's 403 `MEMBER_ACCOUNT_CLOSED`, read from the same locked member
+ *   row as the frozen check. A merged account is not paid to the kept one:
+ *   forwarding would need a founder decision.
  * The member checks run in #5124's order: `member_not_found`, then
  * `account_closed`, then `wallet_frozen`, so a closed account with a frozen
  * wallet is `account_closed`.
@@ -767,9 +814,10 @@ export interface AdminV2RewardGiveResponse {
 
 /**
  * A later payout's states. `scheduled` until its time; then `paid` (in the
- * credit's transaction), `not_given` (a missing member, a closed account or
- * a frozen wallet at its time, checked in that order on the locked member
- * row: one `notGiven` event, no money, no retry) or, after
+ * credit's transaction), `not_given` (at its time: its key already held by
+ * another reward record, then a missing member, a closed account or a
+ * frozen wallet, in that order on the locked member row; one `notGiven`
+ * event, no money, no retry) or, after
  * `ADMIN_V2_REWARD_SCHEDULE_MAX_ATTEMPTS` failed tries, `failed` (one `failed`
  * event; it never pays by itself). `cancelled` from `scheduled` only. A
  * payout that came due while the worker could not pay (the schedule switch,
@@ -789,14 +837,24 @@ export type AdminV2RewardScheduleStatus =
   (typeof ADMIN_V2_REWARD_SCHEDULE_STATUSES)[number];
 
 /**
- * Why a later payout was not given at its time. `account_closed` (founder, 1
- * Nov 2026, (b) A): the account was anonymized, or scheduled for deletion,
- * after the payout was scheduled; refused as #5124 refuses a closed account.
+ * Why a later payout was not given at its time.
+ * - `account_closed` (founder, 1 Nov 2026, (b) A): the account was
+ *   anonymized, scheduled for deletion or merged away after the payout was
+ *   scheduled (`adminV2RewardAccountClosed`); refused as #5124 refuses a
+ *   closed account.
+ * - `key_conflict`: another reward record already holds this payout's key
+ *   for this member, for example a single give that spent the same key
+ *   before the worker ran. The worker pays through the same writer and key,
+ *   so it reads the key first and never replays someone else's record as
+ *   this payout's, nor retries until `failed`: the payout is `not_given`,
+ *   with no money and no record. Checked before the member checks, as the
+ *   writer reads the key before it locks the member row.
  */
 export const ADMIN_V2_REWARD_SCHEDULE_NOT_GIVEN_CODES = [
   "wallet_frozen",
   "member_not_found",
   "account_closed",
+  "key_conflict",
 ] as const;
 export type AdminV2RewardScheduleNotGivenCode =
   (typeof ADMIN_V2_REWARD_SCHEDULE_NOT_GIVEN_CODES)[number];

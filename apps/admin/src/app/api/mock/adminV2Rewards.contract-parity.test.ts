@@ -37,6 +37,7 @@ import {
   ADMIN_V2_REWARD_SCHEDULE_NOT_GIVEN_CODES,
   ADMIN_V2_REWARD_SCHEDULE_STATUSES,
   ADMIN_V2_REWARD_SCHEDULE_SWITCH,
+  adminV2RewardAccountClosed,
   adminV2RewardAmountMinor,
   adminV2RewardCancelPath,
   adminV2RewardListProblem,
@@ -210,6 +211,7 @@ describe("Admin v2 rewards mock matches the contract (#4378 BE-12)", () => {
       "wallet_frozen",
       "member_not_found",
       "account_closed",
+      "key_conflict",
     ]);
     expect([...ADMIN_V2_REWARD_HISTORY_STATUSES]).toEqual([
       "given",
@@ -348,6 +350,63 @@ describe("Admin v2 rewards mock matches the contract (#4378 BE-12)", () => {
         row({ amount: "4000.01" }),
       ])?.row,
     ).toBe(1);
+  });
+
+  it("reads an account as closed when anonymized, scheduled for deletion or merged away, a malformed merge pointer included", () => {
+    expect(adminV2RewardAccountClosed({})).toBe(false);
+    expect(
+      adminV2RewardAccountClosed({
+        anonymized_at: null,
+        deletion_scheduled_for: null,
+        merged_into_user_id: null,
+      }),
+    ).toBe(false);
+    expect(
+      adminV2RewardAccountClosed({ anonymized_at: "2026-10-01T00:00:00Z" }),
+    ).toBe(true);
+    expect(
+      adminV2RewardAccountClosed({
+        deletion_scheduled_for: new Date("2026-12-01T00:00:00Z"),
+      }),
+    ).toBe(true);
+    expect(adminV2RewardAccountClosed({ merged_into_user_id: SOMCHAI })).toBe(
+      true,
+    );
+    // Fails closed, as #5199 reads the pointer: any stored value but null or
+    // absent is a merge, so a wrong-typed write never reopens an account.
+    for (const stored of ["", "kept-account", 0, 42, { id: "x" }, false]) {
+      expect(
+        adminV2RewardAccountClosed({ merged_into_user_id: stored }),
+        JSON.stringify(stored),
+      ).toBe(true);
+    }
+  });
+
+  it("measures the reason and the reference after trimming, at 500 and 200 characters", () => {
+    const one = (fields: Record<string, unknown>) =>
+      adminV2RewardListProblem([row(fields)]);
+    expect(one({ reason: "r".repeat(500) })).toBeNull();
+    expect(one({ reason: `  ${"r".repeat(500)}  ` })).toBeNull();
+    expect(one({ reason: "r".repeat(501) })?.message).toMatch(
+      /^Row 1: reason must be between 1 and 500 characters\./,
+    );
+    expect(one({ reference: `  ${"f".repeat(200)}  ` })).toBeNull();
+    expect(one({ reference: "f".repeat(201) })?.message).toMatch(
+      /^Row 1: reference must be text of at most 200 characters\./,
+    );
+  });
+
+  it("states the per-currency reading of (a) and what #3504's server must store", () => {
+    expect(CONTRACT).toContain(
+      "10,000.00 THB and 300.00 USD are two separate totals",
+    );
+    for (const stored of [
+      "merged_into_user_id",
+      "`pay_at` in the key's effect",
+      "commitWalletAdjustment",
+    ]) {
+      expect(CONTRACT, stored).toContain(stored);
+    }
   });
 
   it("reads a member ID with its case ignored", () => {
@@ -596,6 +655,8 @@ describe("Admin v2 rewards mock matches the contract (#4378 BE-12)", () => {
     // Minor units back to a list row's major-unit number through the money
     // layer's helper only.
     expect(MOCK).toContain("fromMinorUnits(");
+    // One closed-account rule for the server, the mock and the page.
+    expect(MOCK).toContain("adminV2RewardAccountClosed(");
     expect(MOCK).not.toMatch(/amount_minor\s*\/\s*100/);
   });
 });
