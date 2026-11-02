@@ -151,16 +151,43 @@ export function canSwitchMarket(
   return set === undefined || isHqCountrySet(set) || set.includes(code);
 }
 
+/** 1A's New sign-ups filter: every country, the open ones, or the closed ones. */
+export type SignupsFilter = "all" | "open" | "closed";
+
+export const SIGNUPS_FILTER_OPTIONS: readonly {
+  value: SignupsFilter;
+  label: string;
+}[] = [
+  { value: "all", label: "All" },
+  { value: "open", label: "Open" },
+  { value: "closed", label: "Closed" },
+];
+
+/** The select's value; anything else is All. */
+export function parseSignupsFilter(value: string): SignupsFilter {
+  return (
+    SIGNUPS_FILTER_OPTIONS.find((option) => option.value === value)?.value ??
+    "all"
+  );
+}
+
+/**
+ * Search by name, or by the exact two-letter code, and the New sign-ups
+ * filter. A country with no state is neither open nor closed, so only All
+ * shows it.
+ */
 export function filterMarketRows(
   rows: readonly MarketRow[],
   search: string,
+  signups: SignupsFilter = "all",
 ): MarketRow[] {
   const query = search.trim().toLowerCase();
-  if (!query) return [...rows];
   return rows.filter(
     (row) =>
-      row.name.toLowerCase().includes(query) ||
-      row.code.toLowerCase() === query,
+      (signups === "all" || row.state?.launched === (signups === "open")) &&
+      (!query ||
+        row.name.toLowerCase().includes(query) ||
+        row.code.toLowerCase() === query),
   );
 }
 

@@ -4,6 +4,7 @@ import type { CountryRecord } from "@gogocash/contracts";
 import type { AppChromeView, MarketAvailabilityView } from "@/lib/api";
 
 import {
+  SIGNUPS_FILTER_OPTIONS,
   appMenuWords,
   buildMarketRows,
   canSwitchMarket,
@@ -18,9 +19,11 @@ import {
   openCheck,
   openConsequence,
   parseCountryTab,
+  parseSignupsFilter,
   pauseConsequence,
   resumeConsequence,
   type MarketRow,
+  type SignupsFilter,
 } from "./marketsModel";
 
 const COUNTRIES: CountryRecord[] = [
@@ -220,6 +223,28 @@ describe("filterMarketRows", () => {
     expect(filterMarketRows(rows, " KH ").map((row) => row.code)).toEqual([
       "KH",
     ]);
+  });
+
+  it("New sign-ups: open, closed, or all; a country with no state shows only under All", () => {
+    const codes = (filter: SignupsFilter, search = "") =>
+      filterMarketRows(rows, search, filter).map((row) => row.code);
+    expect(codes("all")).toEqual(["TH", "VN", "LA", "AF", "KH"]);
+    expect(codes("open")).toEqual(["TH", "VN"]);
+    expect(codes("closed")).toEqual(["LA", "AF"]);
+    // Both narrow together.
+    expect(codes("closed", "laos")).toEqual(["LA"]);
+    expect(codes("open", "laos")).toEqual([]);
+  });
+
+  it("the filter's options read All, Open, Closed; any other value is All", () => {
+    expect(SIGNUPS_FILTER_OPTIONS.map((option) => option.label)).toEqual([
+      "All",
+      "Open",
+      "Closed",
+    ]);
+    expect(parseSignupsFilter("closed")).toBe("closed");
+    expect(parseSignupsFilter("open")).toBe("open");
+    expect(parseSignupsFilter("paused")).toBe("all");
   });
 });
 

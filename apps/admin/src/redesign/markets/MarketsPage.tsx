@@ -27,13 +27,16 @@ import {
   type SwitchAsk,
 } from "./MarketSwitches";
 import {
+  SIGNUPS_FILTER_OPTIONS,
   buildMarketRows,
   canSwitchMarket,
   countLine,
   filterMarketRows,
   keepRowOrder,
   legalWords,
+  parseSignupsFilter,
   type MarketRow,
+  type SignupsFilter,
 } from "./marketsModel";
 import { useMarketsOverview } from "./useMarketsOverview";
 
@@ -171,6 +174,7 @@ export default function MarketsPage() {
   const canAdd = superAdmin && isHqCountrySet(countrySet);
 
   const [search, setSearch] = useState("");
+  const [signups, setSignups] = useState<SignupsFilter>("all");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(PAGE_SIZE);
   const [adding, setAdding] = useState(false);
@@ -192,11 +196,17 @@ export default function MarketsPage() {
     [overview.data],
   );
   // A flip keeps the row where it is (and its switch keeps focus) until a
-  // country is added; the order is recorded the first time it is drawn.
+  // country is added; the order is recorded the first time it is drawn, from
+  // this visit's read, never from the cache a return visit starts with.
   const [order, setOrder] = useState<readonly string[]>([]);
   const rows = useMemo(() => keepRowOrder(ranked, order), [ranked, order]);
-  if (!sameOrder(rows, order)) setOrder(rows.map((row) => row.code));
-  const shown = useMemo(() => filterMarketRows(rows, search), [rows, search]);
+  if (current && !sameOrder(rows, order)) {
+    setOrder(rows.map((row) => row.code));
+  }
+  const shown = useMemo(
+    () => filterMarketRows(rows, search, signups),
+    [rows, search, signups],
+  );
   const openCount = rows.filter((row) => row.state?.launched).length;
   const tableColumns = columns(canEditRow, flow.ask);
 
@@ -253,6 +263,17 @@ export default function MarketsPage() {
             setSearch(value);
             setPage(1);
           }}
+          filters={[
+            {
+              label: "New sign-ups",
+              value: signups,
+              options: SIGNUPS_FILTER_OPTIONS,
+              onChange: (value) => {
+                setSignups(parseSignupsFilter(value));
+                setPage(1);
+              },
+            },
+          ]}
         />
         <p className="text-ggc-body text-ggc-ink-muted m-0 tabular-nums">
           {countLine(rows.length, openCount)}
@@ -270,9 +291,21 @@ export default function MarketsPage() {
         ) : shown.length === 0 ? (
           <StateBlock
             variant="empty"
-            title={`No country matches "${search.trim()}"`}
-            text="Check the spelling, or search by the two-letter code."
-            onClearFilters={() => setSearch("")}
+            title={
+              signups === "all"
+                ? `No country matches "${search.trim()}"`
+                : "No country matches these filters"
+            }
+            text={
+              signups === "all"
+                ? "Check the spelling, or search by the two-letter code."
+                : "Clear filters to see every country."
+            }
+            onClearFilters={() => {
+              setSearch("");
+              setSignups("all");
+              setPage(1);
+            }}
           />
         ) : (
           <DataTable

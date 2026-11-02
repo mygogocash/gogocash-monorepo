@@ -132,6 +132,20 @@ function mountFlow({
   };
 }
 
+/**
+ * Nothing was asked: no question waits on its read, and none opens once the
+ * reads it would start have had time to answer. A close or pause question
+ * waits for its counts, so the dialog alone would show nothing at first.
+ */
+async function expectNoQuestion() {
+  expect(screen.queryByText(/Checking the current state/)).toBeNull();
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  });
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(api.loadMarketsSummary).not.toHaveBeenCalled();
+}
+
 beforeEach(() => {
   api.loadMarketsSummary.mockReset().mockResolvedValue({
     summary: { counts: {}, totals: {}, items: {}, asOf: null },
@@ -148,7 +162,9 @@ describe("useMarketSwitchFlow ask guard", () => {
     const ask = mountFlow();
     await ask({ code: "VN", kind: "signups", next: false });
     expect(
-      screen.getByRole("dialog", { name: "Close new sign-ups in Vietnam?" }),
+      await screen.findByRole("dialog", {
+        name: "Close new sign-ups in Vietnam?",
+      }),
     ).toBeTruthy();
   });
 
@@ -156,13 +172,13 @@ describe("useMarketSwitchFlow ask guard", () => {
     const ask = mountFlow({ canEdit: (code) => code === "LA" });
     await ask({ code: "VN", kind: "signups", next: false });
     await ask({ code: "VN", kind: "withdrawals", next: false });
-    expect(screen.queryByRole("dialog")).toBeNull();
+    await expectNoQuestion();
   });
 
   it("never asks while the switches' state is unknown, and so has nothing to close", async () => {
     const ask = mountFlow({ stateKnown: false });
     await ask({ code: "VN", kind: "withdrawals", next: false });
-    expect(screen.queryByRole("dialog")).toBeNull();
+    await expectNoQuestion();
     expect(screen.queryByText("The question closed")).toBeNull();
   });
 
@@ -170,7 +186,7 @@ describe("useMarketSwitchFlow ask guard", () => {
     const ask = mountFlow({ vietnam: null });
     await ask({ code: "VN", kind: "signups", next: false });
     await ask({ code: "VN", kind: "withdrawals", next: true });
-    expect(screen.queryByRole("dialog")).toBeNull();
+    await expectNoQuestion();
     // Never opened, so there is no question to close either.
     expect(screen.queryByText("The question closed")).toBeNull();
   });
@@ -178,18 +194,20 @@ describe("useMarketSwitchFlow ask guard", () => {
   it("never asks for a country that is not in the list", async () => {
     const ask = mountFlow();
     await ask({ code: "ZZ", kind: "signups", next: true });
-    expect(screen.queryByRole("dialog")).toBeNull();
+    await expectNoQuestion();
     expect(screen.queryByText("The question closed")).toBeNull();
   });
 
   it("never asks to close the home country, but asks to pause its withdrawals", async () => {
     const ask = mountFlow();
     await ask({ code: "TH", kind: "signups", next: false });
-    expect(screen.queryByRole("dialog")).toBeNull();
+    await expectNoQuestion();
 
     await ask({ code: "TH", kind: "withdrawals", next: false });
     expect(
-      screen.getByRole("dialog", { name: "Pause withdrawals in Thailand?" }),
+      await screen.findByRole("dialog", {
+        name: "Pause withdrawals in Thailand?",
+      }),
     ).toBeTruthy();
   });
 });

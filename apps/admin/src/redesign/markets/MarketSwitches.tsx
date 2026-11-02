@@ -6,12 +6,20 @@ import {
   useQueryClient,
   type UseQueryResult,
 } from "@tanstack/react-query";
-import { useId, useMemo, useState, type ReactNode } from "react";
+import {
+  useId,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
+import { createPortal } from "react-dom";
 
 import type { MarketAvailabilityView } from "@/lib/api";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 
 import ProviderSwitch from "../sign-in-options/ProviderSwitch";
+import Button from "../ui/Button";
 import ConfirmDialog from "../ui/ConfirmDialog";
 import StatusPill from "../ui/StatusPill";
 import Toast, { type ToastMessage } from "../ui/Toast";
@@ -165,51 +173,51 @@ type DialogWords = {
   check?: string;
 };
 
-/**
- * The question in words, from the country as the list reads now. While a read
- * of the list is out (`checking`), it says no state at all, so nothing on
- * screen can be older than that read.
- */
+/** The question in words, from the country as the list reads now. */
 function dialogWords(
   ask: SwitchAsk,
   row: MarketRow,
   counts: MarketCounts,
-  checking: boolean,
 ): DialogWords {
   const name = row.name;
-  const words: DialogWords =
-    ask.kind === "signups"
-      ? ask.next
-        ? {
-            title: `Open new sign-ups in ${name}?`,
-            consequence: openConsequence(row),
-            confirmLabel: `Open new sign-ups in ${name}`,
-            tone: "primary",
-            check: openCheck(row),
-          }
-        : {
-            title: `Close new sign-ups in ${name}?`,
-            consequence: closeConsequence(name, counts),
-            confirmLabel: `Close new sign-ups in ${name}`,
-            tone: "danger",
-            reason: { required: true, label: "Why are new sign-ups closing?" },
-          }
-      : ask.next
-        ? {
-            title: `Resume withdrawals in ${name}?`,
-            consequence: resumeConsequence(row),
-            confirmLabel: `Resume withdrawals in ${name}`,
-            tone: "primary",
-            check: `I checked that ${name} has a fee rule and that a withdrawal there has gone through end to end.`,
-          }
-        : {
-            title: `Pause withdrawals in ${name}?`,
-            consequence: pauseConsequence(row, counts),
-            confirmLabel: `Pause withdrawals in ${name}`,
-            tone: "danger",
-            reason: { required: true, label: "Why are withdrawals pausing?" },
-          };
-  if (!checking) return words;
+  return ask.kind === "signups"
+    ? ask.next
+      ? {
+          title: `Open new sign-ups in ${name}?`,
+          consequence: openConsequence(row),
+          confirmLabel: `Open new sign-ups in ${name}`,
+          tone: "primary",
+          check: openCheck(row),
+        }
+      : {
+          title: `Close new sign-ups in ${name}?`,
+          consequence: closeConsequence(name, counts),
+          confirmLabel: `Close new sign-ups in ${name}`,
+          tone: "danger",
+          reason: { required: true, label: "Why are new sign-ups closing?" },
+        }
+    : ask.next
+      ? {
+          title: `Resume withdrawals in ${name}?`,
+          consequence: resumeConsequence(row),
+          confirmLabel: `Resume withdrawals in ${name}`,
+          tone: "primary",
+          check: `I checked that ${name} has a fee rule and that a withdrawal there has gone through end to end.`,
+        }
+      : {
+          title: `Pause withdrawals in ${name}?`,
+          consequence: pauseConsequence(row, counts),
+          confirmLabel: `Pause withdrawals in ${name}`,
+          tone: "danger",
+          reason: { required: true, label: "Why are withdrawals pausing?" },
+        };
+}
+
+/**
+ * A drawn question while the list is read again: it says no state at all, so
+ * nothing on screen can be older than that read.
+ */
+function checkingWords(words: DialogWords, name: string): DialogWords {
   return {
     ...words,
     consequence: `Checking the current state of ${name}…`,
@@ -307,20 +315,96 @@ type MarketsRead = Pick<
 >;
 
 /**
- * One flow per page: `ask` opens the question, `ui` draws it and the toast.
+ * An admin waiting on a read of the drawn question: after a refusal, or after
+ * a press while it was checking (`early`). `key` is the question as it was
+ * drawn then.
+ */
+type Waiting = { key: string; early: boolean };
+
+// Client-only, as the kit's Toast and ConfirmDialog are: the line is drawn at
+// the body on the first client render, so it is in the page before any
+// question needs it.
+const subscribeNoop = () => () => {};
+const clientSnapshot = () => true;
+const serverSnapshot = () => false;
+
+/**
+ * What a question says before it opens, while its read is out: a polite live
+ * region that is always in the page, so a screen reader hears it, with Cancel
+ * for a read that waits for the network. Focus stays on the switch meanwhile.
+ * It is drawn at the body, so a transformed page column cannot move it.
+ */
+function QuestionWaiting({
+  text,
+  onCancel,
+}: {
+  text: string | null;
+  onCancel: () => void;
+}) {
+  const mounted = useSyncExternalStore(
+    subscribeNoop,
+    clientSnapshot,
+    serverSnapshot,
+  );
+  if (!mounted) return null;
+  return createPortal(
+    <div className="pointer-events-none fixed inset-x-0 bottom-6 z-50 flex justify-center px-4">
+      <div
+        className={
+          text
+            ? "rounded-ggc-xl border-ggc-line bg-ggc-surface shadow-ggc-dialog font-ggc pointer-events-auto flex max-w-[520px] items-center gap-3 border py-2.5 pr-2.5 pl-4"
+            : undefined
+        }
+      >
+        <p role="status" className="text-ggc-body text-ggc-ink m-0">
+          {text}
+        </p>
+        {text ? (
+          <Button variant="secondary" size="sm" onClick={onCancel}>
+            Cancel
+          </Button>
+        ) : null}
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
+/**
+ * One flow per page: `ask` asks the question, `ui` draws it and the toast.
  *
  * The page does not read the list again on its own while it stays open, so
- * every question reads it again when it opens, and every refusal reads it
- * again too. The question is worded from the list each time it is drawn.
- * While any read of the list is out (or waits for the network), the question
- * says it is checking and shows no state, and a press sends nothing. Once
- * read, a question the list no longer supports (the country already reads as
- * asked, it can no longer resume, or it has no state) closes without sending.
+ * every question reads it again when it is asked (close and pause read the
+ * counts again too), and every refusal reads the list again. The question is
+ * worded from the list each time it is drawn.
+ *
+ * No question is drawn until its own read answers (and, for close and pause,
+ * its counts): meanwhile a polite line says it is checking, and focus stays on
+ * the switch. It then opens with what it does as its description, so a screen
+ * reader hears that as focus moves in. A question the read no longer supports
+ * (the country already reads as asked, it can no longer resume, or it has no
+ * state) closes without sending, and the toast says why.
+ *
+ * Once drawn, a later read (after a refusal, or any other) turns the question
+ * to "Checking the current state of …" with no state, and a press sends
+ * nothing. The dialog is keyed by its words, so a read that answers with a
+ * different question draws it anew: focus moves in again, a screen reader
+ * reads it as it is now, and the reason and the tick start empty, since they
+ * were given for the question as it read before. A read that answers with the
+ * same question keeps the reason and the tick, and an admin waiting on it (a
+ * refusal or an early press) is told in the dialog's alert that it has not
+ * changed.
  *
  * Each draw sees the query as it is at that moment (`useQuery` builds its
  * result from the cache on every render), so a read started in a click
  * handler already reads as out on the draw that click causes, and a read
- * that has answered is never drawn with the data from before it.
+ * that has answered is never drawn with the data from before it. So once a
+ * question is asked, the first draw with no read out comes after its read.
+ *
+ * React can apply a click's update after a draw that set state, and drop what
+ * that draw set. So the question being drawn is set only while drawing, never
+ * by a handler; a closing is found again on the next draw; and the read-again
+ * note is worked out on each draw rather than kept.
  *
  * A refusal stays in the dialog in the server's words. If a read fails
  * (`isError`, the page shows 1F), the question closes, so nothing can be sent
@@ -339,8 +423,12 @@ export function useMarketSwitchFlow(
   const [pending, setPending] = useState<SwitchAsk | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<ToastMessage | null>(null);
-  // A press while the question was still checking: it sent nothing, and says so.
-  const [pressedEarly, setPressedEarly] = useState(false);
+  // The question whose read has answered, so it is drawn. Written only while
+  // drawing; each question is a new object, so a new one starts undrawn.
+  const [drawnFor, setDrawnFor] = useState<SwitchAsk | null>(null);
+  // An admin waiting on a read. Set only by handlers; the note it leads to is
+  // worked out on each draw.
+  const [waiting, setWaiting] = useState<Waiting | null>(null);
 
   const stateKnown = !overview.isError;
   const { data } = overview;
@@ -353,9 +441,23 @@ export function useMarketSwitchFlow(
   // A read of the list is out, or paused until the network is back.
   const checking = overview.fetchStatus !== "idle";
 
-  /** Reads the list again; the read starts before the next draw. */
-  function readAgain() {
+  /**
+   * Reads the list again, and the counts for a close or pause; each read
+   * starts before the next draw. A counts read is skipped while its query is
+   * off: turning it on for the question reads it.
+   */
+  function readAgain(withCounts = false) {
     void queryClient.refetchQueries({ queryKey: MARKETS_OVERVIEW_KEY });
+    if (withCounts) {
+      void queryClient.refetchQueries({ queryKey: MARKETS_SUMMARY_KEY });
+    }
+  }
+
+  /** Closes the question and forgets all it showed. */
+  function endQuestion() {
+    setPending(null);
+    setError(null);
+    setWaiting(null);
   }
 
   // The counts only matter to close and pause, so they are read when one asks:
@@ -377,6 +479,8 @@ export function useMarketSwitchFlow(
       ask: SwitchAsk;
       row: MarketRow;
       reason: string;
+      /** The question as drawn when it was sent. */
+      key: string;
     }) =>
       setMarketSwitch({
         market: ask.code,
@@ -396,13 +500,13 @@ export function useMarketSwitchFlow(
       if (queryClient.isFetching({ queryKey: MARKETS_OVERVIEW_KEY }) > 0) {
         void queryClient.invalidateQueries({ queryKey: MARKETS_OVERVIEW_KEY });
       }
-      setPending(null);
-      setError(null);
+      endQuestion();
       setToast(doneToast(ask, row, view));
     },
-    onError: (failure) => {
+    onError: (failure, { key }) => {
       setError(getApiErrorMessage(failure, "The change was not saved."));
       // So each switch, and the question, show what is stored.
+      setWaiting({ key, early: false });
       readAgain();
     },
   });
@@ -411,13 +515,13 @@ export function useMarketSwitchFlow(
 
   // Both closings below run during this render, before the dialog can draw
   // again. A write still out keeps the question open until the server answers.
+  let open = pending;
   if (pending && !save.isPending) {
     if (!stateKnown) {
       // 1F under an open question: keep the refusal in view.
       const unknown =
         "The switches could not be read again, so their state is unknown.";
-      setPending(null);
-      setError(null);
+      endQuestion();
       // `save` is reset on every question, so an error here is this question's refusal.
       setToast(
         save.isError
@@ -430,23 +534,49 @@ export function useMarketSwitchFlow(
               text: `${unknown} Nothing was sent.`,
             },
       );
+      open = null;
     } else if (!checking) {
       const gone = questionGone(pending, live, save.isError);
       if (gone) {
-        setPending(null);
-        setError(null);
+        endQuestion();
         setToast(gone);
+        open = null;
       }
     }
   }
-  if (pressedEarly && !checking) setPressedEarly(false);
+
+  // Close and pause are worded with the counts, so their read counts too.
+  const countsNeeded = open !== null && !open.next;
+  // Anything the question is worded from is being read (or waits for the network).
+  const reading = checking || (countsNeeded && summary.fetchStatus !== "idle");
+
+  // The question is drawn from the first draw with nothing out: its read has
+  // answered by then. Later reads keep it drawn, with no state while out.
+  const drawn = open !== null && (drawnFor === open || !reading);
+  if (open && drawn && drawnFor !== open) setDrawnFor(open);
+
+  // The counts as last read. They are shown only when no read is out, and by
+  // then this question's own counts read has answered.
+  const counts = countsForCountry(
+    summary.isError
+      ? { status: "error", error: summary.error }
+      : summary.data
+        ? { status: "success", data: summary.data }
+        : { status: "pending" },
+    open?.code ?? "",
+  );
+  const words = open && live ? dialogWords(open, live, counts) : null;
+  // The dialog's key: the question as last read. While a read is out it stays
+  // the one drawn, so only a read that changes the question draws it anew.
+  const wordsKey = words ? JSON.stringify(words) : "";
 
   function confirm(current: SwitchAsk, row: MarketRow, reason: string) {
-    // The question has not shown the state yet, so the press confirmed nothing.
-    if (checking) {
-      setPressedEarly(true);
+    // The question does not show the state yet, so the press confirmed nothing.
+    if (reading) {
+      setWaiting({ key: wordsKey, early: true });
       return;
     }
+    setWaiting(null);
     // The server refuses a longer reason; say so before sending it.
     if (!current.next && reason.length > HOLD_REASON_MAX) {
       setError(
@@ -454,7 +584,7 @@ export function useMarketSwitchFlow(
       );
       return;
     }
-    save.mutate({ ask: current, row, reason });
+    save.mutate({ ask: current, row, reason, key: wordsKey });
   }
 
   function ask(next: SwitchAsk) {
@@ -463,50 +593,48 @@ export function useMarketSwitchFlow(
     // The home country is never closed: every account that cannot be placed falls back to it.
     if (next.kind === "signups" && row.isHome) return;
     save.reset();
-    setError(null);
-    setPressedEarly(false);
+    endQuestion();
     setPending(next);
-    readAgain();
+    readAgain(!next.next);
   }
 
-  // While this question's read is out, the last question's numbers are not shown.
-  const counts = countsForCountry(
-    summary.isFetching
-      ? { status: "pending" }
-      : summary.isError
-        ? { status: "error", error: summary.error }
-        : summary.data
-          ? { status: "success", data: summary.data }
-          : { status: "pending" },
-    pending?.code ?? "",
-  );
-  const words =
-    pending && live ? dialogWords(pending, live, counts, checking) : null;
+  const shown =
+    words && live ? (reading ? checkingWords(words, live.name) : words) : null;
+  // A read the admin waited on has answered, and the question is as it was.
+  const unchanged = waiting !== null && !reading && waiting.key === wordsKey;
   const shownError =
-    pressedEarly && checking && live
+    live && waiting?.early && reading
       ? `Still checking the current state of ${live.name}. Nothing was sent: confirm again once the question shows it.`
-      : error;
+      : live && unchanged
+        ? `${error ? `${asSentence(error)} ` : ""}${live.name} was read again, and the question has not changed.`
+        : error;
+  const paused =
+    overview.fetchStatus === "paused" ||
+    (countsNeeded && summary.fetchStatus === "paused");
+  const waitingLine =
+    open && !drawn
+      ? `Checking the current state of ${live?.name ?? open.code}…${paused ? " Waiting for the network to come back." : ""}`
+      : null;
 
   const ui = (
     <>
-      {pending && live && words ? (
+      {open && drawn && live && shown ? (
         <ConfirmDialog
+          key={wordsKey}
           open
-          title={words.title}
-          consequence={words.consequence}
-          confirmLabel={words.confirmLabel}
-          tone={words.tone}
-          reason={words.reason}
-          check={words.check}
+          title={shown.title}
+          consequence={shown.consequence}
+          confirmLabel={shown.confirmLabel}
+          tone={shown.tone}
+          reason={shown.reason}
+          check={shown.check}
           busy={save.isPending}
           error={shownError}
-          onConfirm={(reason) => confirm(pending, live, reason)}
-          onCancel={() => {
-            setPending(null);
-            setError(null);
-          }}
+          onConfirm={(reason) => confirm(open, live, reason)}
+          onCancel={endQuestion}
         />
       ) : null}
+      <QuestionWaiting text={waitingLine} onCancel={endQuestion} />
       <Toast message={toast} onClose={() => setToast(null)} />
     </>
   );

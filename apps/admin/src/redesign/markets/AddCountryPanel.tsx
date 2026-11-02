@@ -209,6 +209,11 @@ export default function AddCountryPanel({ existing, onClose, onAdded }: Props) {
           {OPEN_NOW_HELP[feeLane]}
         </p>
       </div>
+      {/* Always in the panel, so a screen reader hears the add start; the
+          button already says Adding… on screen. */}
+      <p role="status" className="sr-only">
+        {busy ? `Adding ${name.trim()}…` : ""}
+      </p>
       {error ? (
         <p role="alert" className="text-ggc-body text-ggc-danger m-0">
           {error}

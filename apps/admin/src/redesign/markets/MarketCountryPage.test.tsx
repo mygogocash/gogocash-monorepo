@@ -252,7 +252,7 @@ describe("MarketCountryPage (1B)", () => {
     await user.click(
       await screen.findByRole("switch", { name: "New sign-ups in Vietnam" }),
     );
-    const dialog = screen.getByRole("dialog", {
+    const dialog = await screen.findByRole("dialog", {
       name: "Close new sign-ups in Vietnam?",
     });
     await waitFor(() =>
@@ -518,7 +518,7 @@ describe("MarketCountryPage review round 4 cases", () => {
     };
     api.loadMarketsOverview.mockResolvedValue(closed);
     await user.click(toggle);
-    const dialog = screen.getByRole("dialog", {
+    const dialog = await screen.findByRole("dialog", {
       name: "Resume withdrawals in Vietnam?",
     });
     await waitFor(() =>
@@ -533,5 +533,50 @@ describe("MarketCountryPage review round 4 cases", () => {
         .getByRole("switch", { name: "New sign-ups in Vietnam" })
         .getAttribute("aria-checked"),
     ).toBe("false");
+  });
+});
+
+describe("MarketCountryPage review round 5 cases", () => {
+  it("1B > a country never set says the default state applies", async () => {
+    renderPage("TH");
+    expect(
+      await screen.findByText("Never set: the default state applies"),
+    ).toBeTruthy();
+  });
+
+  it("1B > the home country's subtitle says so, between its code and time zone", async () => {
+    renderPage("TH");
+    expect(
+      await screen.findByText("TH · Home country · Asia/Bangkok"),
+    ).toBeTruthy();
+  });
+
+  it("1B > a question opens only once its read answers, with what it does as its description", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const toggle = await screen.findByRole("switch", {
+      name: "Withdrawals in Vietnam",
+    });
+
+    const reread = deferred<MarketsOverview>();
+    api.loadMarketsOverview.mockReturnValueOnce(reread.promise);
+    await user.click(toggle);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(
+      screen
+        .getByText("Checking the current state of Vietnam…")
+        .getAttribute("role"),
+    ).toBe("status");
+
+    await act(async () => {
+      reread.resolve(overview());
+    });
+    const dialog = await screen.findByRole("dialog", {
+      name: "Resume withdrawals in Vietnam?",
+    });
+    expect(dialog).toHaveAccessibleDescription(
+      "Members in Vietnam can ask for a withdrawal again from now on.",
+    );
+    expect(dialog.contains(document.activeElement)).toBe(true);
   });
 });
