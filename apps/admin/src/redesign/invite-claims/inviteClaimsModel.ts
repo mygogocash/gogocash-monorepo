@@ -33,6 +33,10 @@ export const REJECT_EFFECT =
 export const VIEWER_NOTE =
   "Approving or rejecting a claim needs the Admin role.";
 
+/** The lookup's line after "Wallet frozen": a frozen account cannot gain an inviter here. */
+export const APPROVE_FROZEN_NOTE =
+  "Approve is off until the wallet is unfrozen.";
+
 export const APPROVED_DONE =
   "Approved. The inviter earns from this friend's next approved purchase.";
 

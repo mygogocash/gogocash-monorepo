@@ -91,6 +91,16 @@ export default function InviteClaimsPage() {
       previousQuery?.queryKey[4] === tab ? previous : undefined,
   });
 
+  // A decision can leave the page past the last page with claims: move back to
+  // the last page that has any. Set during render, guarded, and never on
+  // placeholder data, as MissingConversionsPage does.
+  const lastPage = listQ.data
+    ? Math.max(1, Math.ceil(listQ.data.total / pageSize))
+    : page;
+  if (listQ.data && !listQ.isPlaceholderData && page > lastPage) {
+    setPage(lastPage);
+  }
+
   function pickTab(next: ClaimTab) {
     if (next === tab) return;
     setTab(next);
@@ -135,7 +145,7 @@ export default function InviteClaimsPage() {
         label="Loading invite claims"
       />
     );
-  } else if (listQ.data.items.length === 0) {
+  } else if (listQ.data.total === 0) {
     body = (
       <StateBlock
         variant="empty"

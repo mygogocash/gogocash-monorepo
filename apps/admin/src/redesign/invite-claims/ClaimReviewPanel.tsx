@@ -1,7 +1,11 @@
 "use client";
 
 import type { AdminV2MemberLookupHit } from "@gogocash/contracts";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import {
+  useIsMutating,
+  useMutation,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { useEffect, useId, useState, type ChangeEvent } from "react";
 
 import { decideReferralClaim } from "@/lib/api/adminModulesApi";
@@ -20,6 +24,7 @@ import StateBlock from "../ui/StateBlock";
 import StatusPill from "../ui/StatusPill";
 import {
   APPROVE_EFFECT,
+  APPROVE_FROZEN_NOTE,
   CLAIMS_QUERY_ROOT,
   REASON_MAX_LENGTH,
   REJECT_EFFECT,
@@ -140,13 +145,17 @@ function ClaimBody({
   const [member, setMember] = useState<AdminV2MemberLookupHit | null>(null);
   const [outcome, setOutcome] = useState<string | null>(null);
 
+  // The key names the claim, so a panel reopened while its decision runs sees it.
+  const decisionKey = [...CLAIMS_QUERY_ROOT, "decide", claim.id];
   const decide = useMutation({
+    mutationKey: decisionKey,
     mutationFn: (body: DecisionBody) => decideReferralClaim(claim.id, body),
     // Any answer can move a claim between tabs, a refusal too.
     onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: CLAIMS_QUERY_ROOT });
     },
   });
+  const deciding = useIsMutating({ mutationKey: decisionKey }) > 0;
 
   // A step change moves focus to the Why box, so focus never falls to the page
   // when the pressed button leaves. Not on open: DetailPanel moves focus in.
@@ -156,7 +165,10 @@ function ClaimBody({
 
   const waiting = isWaiting(claim);
   const foundByHand = claim.status === "unmatched";
-  const canApprove = !foundByHand || member !== null;
+  // A frozen wallet or a disabled account found by the lookup cannot gain an inviter.
+  const canApprove =
+    !foundByHand ||
+    (member !== null && !member.walletFrozen && member.status !== "disabled");
 
   function goTo(next: Step) {
     setStep(next);
@@ -252,6 +264,7 @@ function ClaimBody({
             value={lookup}
             onValueChange={setLookup}
             onMemberChange={setMember}
+            frozenNote={APPROVE_FROZEN_NOTE}
             hint="An email, a phone number or a member ID. Approving needs the account."
             disabled={decide.isPending}
           />
@@ -273,7 +286,7 @@ function ClaimBody({
               help={step === "reject" ? "Needed to reject." : undefined}
               value={reason}
               maxLength={REASON_MAX_LENGTH}
-              disabled={decide.isPending}
+              disabled={decide.isPending || deciding}
               onChange={(event: ChangeEvent<HTMLTextAreaElement>) =>
                 setReason(event.target.value)
               }
@@ -296,14 +309,14 @@ function ClaimBody({
             {step === "review" ? (
               <div className="flex flex-wrap gap-2">
                 <Button
-                  disabled={decide.isPending || !canApprove}
+                  disabled={decide.isPending || deciding || !canApprove}
                   onClick={() => send(true)}
                 >
                   Approve
                 </Button>
                 <Button
                   variant="dangerOutline"
-                  disabled={decide.isPending}
+                  disabled={decide.isPending || deciding}
                   onClick={() => goTo("reject")}
                 >
                   Reject
