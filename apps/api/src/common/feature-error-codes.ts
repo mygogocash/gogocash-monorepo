@@ -44,8 +44,8 @@ export const FEATURE_ERROR_CODES = [
   // (src/admin/wallets/frozen-wallet-refusal.ts).
   'MEMBER_WALLET_FROZEN',
   'MEMBER_ACCOUNT_CLOSED',
-  // The same three refused on an account merged into another one (#4336
-  // review round 1 money L7, frozen-wallet-refusal.ts).
+  // A money write to an account merged into another one: the per-member
+  // lock's 409 (#4336, src/user/merged-account-lock.ts).
   'MEMBER_ACCOUNT_MERGED',
   // Admin save that raises a member rate above the partner limit (#4939,
   // member-rate-refusal.ts): FormOffer and the v2 Cashback section show the

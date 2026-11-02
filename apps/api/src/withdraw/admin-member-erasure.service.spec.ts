@@ -544,6 +544,13 @@ describe('AdminMemberErasureService (#4066, D20)', () => {
           merged_into_user_id: 'Somchai',
           merged_account_ids: [new Types.ObjectId(CLOSED_OF_CLOSED)],
         },
+        // Review round 3 MR3-7: a real account behind the listed id, pointing
+        // back, so treating the malformed pointer as "kept" would schedule it.
+        {
+          ...untouched,
+          _id: new Types.ObjectId(CLOSED_OF_CLOSED),
+          merged_into_user_id: new Types.ObjectId(CLOSED),
+        },
       ]);
 
       const result = await service.scheduleErasure(
@@ -612,6 +619,72 @@ describe('AdminMemberErasureService (#4066, D20)', () => {
       });
       expect(userModel.findOneAndUpdate).not.toHaveBeenCalled();
       expect(userModel.updateMany).not.toHaveBeenCalled();
+    });
+
+    // Review round 3 MR3-3: the admin's delete of a closed account whose
+    // deletion only followed its kept account's becomes that account's own,
+    // so a cancel on the kept account can no longer take it back.
+    it('given a closed account whose deletion follows its kept account > then the follow mark is cleared in one transaction with the activity entry, and it answers scheduled', async () => {
+      const due = new Date('2026-11-27T10:00:00.000Z');
+      accounts([
+        { ...untouched, _id: new Types.ObjectId(KEPT) },
+        {
+          ...untouched,
+          _id: new Types.ObjectId(CLOSED),
+          merged_into_user_id: new Types.ObjectId(KEPT),
+          deletion_requested_at: NOW,
+          deletion_scheduled_for: due,
+          deletion_follows_user_id: new Types.ObjectId(KEPT),
+        },
+      ]);
+
+      await expect(
+        service.scheduleErasure(CLOSED, ACTOR, HQ_ACCESS, NOW),
+      ).resolves.toEqual({
+        status: 'scheduled',
+        deletionScheduledFor: due.toISOString(),
+        anonymizedAt: null,
+        mergedAccountIds: [],
+      });
+      expect(userModel.findOneAndUpdate).toHaveBeenCalledTimes(1);
+      const [filter, update, options] =
+        userModel.findOneAndUpdate.mock.calls[0];
+      expect(filter).toEqual({
+        _id: new Types.ObjectId(CLOSED),
+        anonymized_at: null,
+        deletion_follows_user_id: new Types.ObjectId(KEPT),
+      });
+      expect(update).toEqual({ $unset: { deletion_follows_user_id: '' } });
+      expect(options).toEqual({ returnDocument: 'after', session });
+      expect(adminActivity.appendRequired).toHaveBeenCalledWith(
+        expect.objectContaining({
+          entity_id: CLOSED,
+          action: 'user.erasure_scheduled',
+          metadata: expect.objectContaining({
+            no_longer_follows_user_id: KEPT,
+          }),
+        }),
+        session,
+      );
+    });
+
+    it('control: a closed account with its own deletion (no follow mark) > then already_scheduled, nothing written', async () => {
+      accounts([
+        { ...untouched, _id: new Types.ObjectId(KEPT) },
+        {
+          ...untouched,
+          _id: new Types.ObjectId(CLOSED),
+          merged_into_user_id: new Types.ObjectId(KEPT),
+          deletion_requested_at: NOW,
+          deletion_scheduled_for: new Date(IN_30_DAYS),
+        },
+      ]);
+
+      await expect(
+        service.scheduleErasure(CLOSED, ACTOR, HQ_ACCESS, NOW),
+      ).resolves.toMatchObject({ status: 'already_scheduled' });
+      expect(userModel.findOneAndUpdate).not.toHaveBeenCalled();
+      expect(connection.startSession).not.toHaveBeenCalled();
     });
 
     it('given the closed-account read fails > then the call fails and nothing is scheduled', async () => {

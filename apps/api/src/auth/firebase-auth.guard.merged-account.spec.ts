@@ -368,6 +368,137 @@ describe('FirebaseAuthGuard and a merged account (#4336 slice C)', () => {
     });
   });
 
+  /**
+   * #4336 review round 3 (R3-1): the guard resolves a token by its own uid
+   * first. A closed (merged) account found ONLY by its verified email is
+   * refused, never forwarded: a new login that proves the closed account's
+   * inbox is no way into the kept account (founder answer 1 A).
+   */
+  describe('the verified-email fallback and a merged account (review round 3 R3-1)', () => {
+    const kept = () =>
+      member({
+        id_firebase: 'uid-kept',
+        verified_phone_e164: '+66822222222',
+      });
+    const closedOf = (keptRow: Row) =>
+      member({
+        id_firebase: 'uid-closed',
+        email: 'closed@example.com',
+        email_verified: true,
+        merged_into_user_id: keptRow._id,
+      });
+    const emailToken = (provider: string) => ({
+      uid: 'uid-brand-new',
+      email: 'closed@example.com',
+      email_verified: true,
+      firebase: { sign_in_provider: provider },
+    });
+
+    it.each([
+      ['E1: a Google login', 'google.com'],
+      ['E4: an Apple login', 'apple.com'],
+    ])(
+      'given %s from a new uid carrying the closed account verified email > then refused',
+      async (_label, provider) => {
+        const k = kept();
+        const c = closedOf(k);
+        await refused(firebaseGuard([c, k], emailToken(provider)));
+      },
+    );
+
+    it('E2: given a password login from a new uid carrying the closed account email, and the kept account is a LINE account > then refused', async () => {
+      const k = member({ id_firebase: 'line_U-kept', id_line: 'U-kept' });
+      const c = closedOf(k);
+      await refused(firebaseGuard([c, k], emailToken('password')));
+    });
+
+    it('E5: given the same refused token twice (the cached path) > then refused both times, never cached as the kept account', async () => {
+      const k = kept();
+      const c = closedOf(k);
+      const guard = firebaseGuard([c, k], emailToken('google.com'));
+      tokenSeq += 1;
+      const token = `firebase-token-${tokenSeq}`;
+
+      await expect(
+        guard.canActivate(contextFor(token).context),
+      ).rejects.toBeInstanceOf(UnauthorizedException);
+      await expect(
+        guard.canActivate(contextFor(token).context),
+      ).rejects.toBeInstanceOf(UnauthorizedException);
+    });
+
+    it('C1 control: a new uid carrying a never-merged account verified email > then that account, as before', async () => {
+      const live = member({
+        id_firebase: 'uid-live',
+        email: 'live@example.com',
+        email_verified: true,
+      });
+      const guard = firebaseGuard([live], {
+        uid: 'uid-brand-new',
+        email: 'live@example.com',
+        email_verified: true,
+      });
+
+      await expect(subjectOf(guard)).resolves.toBe(live._id.toHexString());
+    });
+
+    it('control: the closed account own uid, with its email > then still the kept account', async () => {
+      const k = kept();
+      const c = closedOf(k);
+      const guard = firebaseGuard([c, k], {
+        uid: 'uid-closed',
+        email: 'closed@example.com',
+        email_verified: true,
+      });
+
+      await expect(subjectOf(guard)).resolves.toBe(k._id.toHexString());
+    });
+
+    it('control: a row holding the token uid wins over another row holding its email (uid first)', async () => {
+      const own = member({ id_firebase: 'uid-own' });
+      const other = member({
+        id_firebase: 'uid-other',
+        email: 'shared@example.com',
+        email_verified: true,
+      });
+      const guard = firebaseGuard([other, own], {
+        uid: 'uid-own',
+        email: 'shared@example.com',
+        email_verified: true,
+      });
+
+      await expect(subjectOf(guard)).resolves.toBe(own._id.toHexString());
+    });
+  });
+
+  // Review round 3 R3-2: the guard reads the kept account's linked logins.
+  describe('the kept account own logins (review round 3 R3-2)', () => {
+    it.each([
+      ['a linked password login', { id_password: 'uid-kept-password' }],
+      ['a linked Google login', { id_google: 'uid-kept-google' }],
+    ])(
+      'given a LINE kept account with %s > then the closed account password is refused',
+      async (_label, linked) => {
+        const k = member({
+          id_firebase: 'line_U-kept',
+          id_line: 'U-kept',
+          ...linked,
+        });
+        const c = member({
+          id_firebase: 'uid-closed-password',
+          provider: 'password',
+          merged_into_user_id: k._id,
+        });
+        await refused(
+          firebaseGuard([c, k], {
+            uid: 'uid-closed-password',
+            firebase: { sign_in_provider: 'password' },
+          }),
+        );
+      },
+    );
+  });
+
   describe('a backend session', () => {
     function jwtGuard(rows: Row[], subject: Types.ObjectId) {
       const jwtService = {

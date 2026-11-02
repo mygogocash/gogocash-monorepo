@@ -2677,12 +2677,19 @@ export class UserService {
     queue: UserDocument[];
     /** Merged account id → the kept account id it must wait for tonight. */
     waitsFor: Map<string, string>;
-    /** Merged account ids whose pointer is malformed. */
+    /** Account ids not erased tonight: a malformed pointer, or a read that failed. */
     refused: Set<string>;
+    /**
+     * Review round 3 MR3-1: kept accounts kept out of tonight's run because
+     * their closed accounts could not be read or stamped. Counted in the
+     * nightly alert; the next run retries each with its list.
+     */
+    deferred: Set<string>;
   }> {
     const waitsFor = new Map<string, string>();
     const refused = new Set<string>();
-    if (due.length === 0) return { queue: [], waitsFor, refused };
+    const deferred = new Set<string>();
+    if (due.length === 0) return { queue: [], waitsFor, refused, deferred };
 
     const links = (await this.userModel
       .find(
@@ -2759,8 +2766,13 @@ export class UserService {
           .exec()) as UserDocument[];
         withRoot.set(rootHex, accounts);
       } catch (error) {
+        // Review round 3 MR3-1: erasing the kept account now would leave a
+        // closed account nothing ever looks at again (the kept account is no
+        // longer due once erased). So the kept account waits too.
+        deferred.add(rootHex);
+        withRoot.delete(rootHex);
         this.deletionLogger.error(
-          `Merged-account lookup failed for account ${rootHex}; it is still erased, its merged accounts next run (#4336)`,
+          `Merged-account lookup failed for account ${rootHex}; it is not erased tonight, and is retried with its merged accounts next run (#4336)`,
           error instanceof Error ? error.stack : String(error),
         );
       }
@@ -2770,18 +2782,30 @@ export class UserService {
     // the stamps written for it are taken back, and neither is erased.
     const cancelled = new Set<string>();
     for (const rootHex of withRoot.keys()) {
-      if (!(await this.deletionStillPending(rootHex))) {
-        cancelled.add(rootHex);
-        await this.takeBackFollowerStamps(stamped.get(rootHex) ?? [], rootHex);
-        this.deletionLogger.warn(
-          `Deletion of account ${rootHex} was cancelled during the run; it and its merged accounts are not erased (#4336)`,
+      try {
+        if (!(await this.deletionStillPending(rootHex))) {
+          cancelled.add(rootHex);
+          await this.takeBackFollowerStamps(
+            stamped.get(rootHex) ?? [],
+            rootHex,
+          );
+          this.deletionLogger.warn(
+            `Deletion of account ${rootHex} was cancelled during the run; it and its merged accounts are not erased (#4336)`,
+          );
+        }
+      } catch (error) {
+        // Review round 3 MR3-2: fail closed for this kept account only.
+        deferred.add(rootHex);
+        this.deletionLogger.error(
+          `Re-checking the deletion of account ${rootHex} failed; it and its merged accounts are retried next run (#4336)`,
+          error instanceof Error ? error.stack : String(error),
         );
       }
     }
 
     const downTheLink: UserDocument[] = [];
     for (const [rootHex, accounts] of withRoot) {
-      if (cancelled.has(rootHex)) continue;
+      if (cancelled.has(rootHex) || deferred.has(rootHex)) continue;
       for (const account of accounts) {
         waitsFor.set(String(account._id), rootHex);
         this.deletionLogger.log(
@@ -2811,43 +2835,64 @@ export class UserService {
         continue;
       }
       const followsHex = follows.toHexString();
+      if (deferred.has(followsHex)) {
+        // Its kept account waits for next run; so does it.
+        waitsFor.set(userIdHex, followsHex);
+        mergedQueue.push(user);
+        continue;
+      }
       if (rootIds.has(followsHex) && !cancelled.has(followsHex)) {
         waitsFor.set(userIdHex, followsHex);
         mergedQueue.push(user);
         continue;
       }
-      const kept = (await this.userModel.findById(
-        follows,
-        { deletion_scheduled_for: 1, anonymized_at: 1 },
-        { lean: true },
-      )) as {
-        deletion_scheduled_for?: unknown;
-        anonymized_at?: unknown;
-      } | null;
-      if (kept?.anonymized_at) {
-        mergedQueue.push(user);
-        continue;
-      }
-      if (kept?.deletion_scheduled_for && !cancelled.has(followsHex)) {
-        this.deletionLogger.log(
-          `Merged account ${userIdHex} waits for account ${followsHex}, whose deletion is not due yet (#4336)`,
+      // Review round 3 MR3-2: each follower's own reads and writes fail
+      // only that follower, which is refused tonight and counted.
+      try {
+        const kept = (await this.userModel.findById(
+          follows,
+          { deletion_scheduled_for: 1, anonymized_at: 1 },
+          { lean: true },
+        )) as {
+          deletion_scheduled_for?: unknown;
+          anonymized_at?: unknown;
+        } | null;
+        if (kept?.anonymized_at) {
+          mergedQueue.push(user);
+          continue;
+        }
+        if (kept?.deletion_scheduled_for && !cancelled.has(followsHex)) {
+          this.deletionLogger.log(
+            `Merged account ${userIdHex} waits for account ${followsHex}, whose deletion is not due yet (#4336)`,
+          );
+          continue;
+        }
+        await this.takeBackFollowerStamps([user._id], followsHex);
+        this.deletionLogger.warn(
+          `Merged account ${userIdHex} is not erased: the deletion of account ${followsHex}, which it follows, was cancelled (#4336)`,
         );
-        continue;
+      } catch (error) {
+        refused.add(userIdHex);
+        mergedQueue.push(user);
+        this.deletionLogger.error(
+          `Merged account ${userIdHex} is not erased tonight: reading the account it follows failed — retrying next run (#4336)`,
+          error instanceof Error ? error.stack : String(error),
+        );
       }
-      await this.takeBackFollowerStamps([user._id], followsHex);
-      this.deletionLogger.warn(
-        `Merged account ${userIdHex} is not erased: the deletion of account ${followsHex}, which it follows, was cancelled (#4336)`,
-      );
     }
 
     return {
       queue: [
-        ...roots.filter((user) => !cancelled.has(String(user._id))),
+        ...roots.filter(
+          (user) =>
+            !cancelled.has(String(user._id)) && !deferred.has(String(user._id)),
+        ),
         ...downTheLink,
         ...mergedQueue,
       ],
       waitsFor,
       refused,
+      deferred,
     };
   }
 
@@ -2923,8 +2968,11 @@ export class UserService {
     // #4336 slice C: the accounts merged into a due account are erased in
     // this run AFTER it, and a merged account due on its own alone (founder
     // answer 3 B). See mergedErasurePlan.
+    // Review round 3 MR3-2: counted before the plan, so a plan that fails
+    // still reaches the nightly alert.
+    tally.due = due.length;
     const plan = await this.mergedErasurePlan(due, now);
-    tally.due = plan.queue.length;
+    tally.due = plan.queue.length + plan.deferred.size;
     const erasedThisRun = new Set<string>();
 
     for (const user of plan.queue) {

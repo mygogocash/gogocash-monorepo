@@ -20,8 +20,9 @@ import { isSyntheticFirebaseId } from './social-link-policy';
  *   account has none. Any other number gets the answer a number the account
  *   moved off gets.
  * - Email and password (#3664): a forwarded password sign-in opens the kept
- *   account only when it is one of the kept account's own Firebase logins,
- *   or the kept account has none (a LINE, Telegram or MiniPay account).
+ *   account only when it is one of the kept account's own Firebase logins
+ *   (not retired), or the kept account has none at all (a LINE, Telegram,
+ *   MiniPay or email-code account with no linked login).
  *   Review round 2 R2-3: read from stable fields only, `id_password` and the
  *   main login `id_firebase` unless retired, never from `provider`, which
  *   every sign-in rewrites (a password sign-up whose last sign-in was Google
@@ -37,32 +38,42 @@ function text(value: unknown): string {
   return typeof value === 'string' ? value.trim() : '';
 }
 
-/** The kept account's own Firebase logins a password could sign in with. */
+/**
+ * The kept account's own Firebase logins (review round 3 R3-2). `has` is
+ * whether it has any at all: its main login unless that is a stand-in (LINE,
+ * Telegram, MiniPay, email code, erased), a linked password, Google or
+ * Facebook login, retired or not. `accepted` is the ones a password sign-in
+ * may still use: the same, minus the logins an email change retired (#3664).
+ */
 function keptFirebaseLogins(kept: {
   id_firebase?: unknown;
   id_password?: unknown;
+  id_google?: unknown;
+  id_facebook?: unknown;
   retired_password_uids?: unknown;
-}): Set<string> {
+}): { has: boolean; accepted: Set<string> } {
   const retired = new Set(
     (Array.isArray(kept.retired_password_uids)
       ? kept.retired_password_uids
       : []
     ).map(text),
   );
-  const logins = new Set<string>();
-  const linked = text(kept.id_password);
-  if (linked) logins.add(linked);
   const main = text(kept.id_firebase);
-  if (
+  const logins = [
     main &&
     !isSyntheticFirebaseId(main) &&
     !main.startsWith('email_') &&
-    !main.startsWith('deleted:') &&
-    !retired.has(main)
-  ) {
-    logins.add(main);
-  }
-  return logins;
+    !main.startsWith('deleted:')
+      ? main
+      : '',
+    text(kept.id_password),
+    text(kept.id_google),
+    text(kept.id_facebook),
+  ].filter(Boolean);
+  return {
+    has: logins.length > 0,
+    accepted: new Set(logins.filter((uid) => !retired.has(uid))),
+  };
 }
 
 export function forwardedLoginRefusal(
@@ -70,6 +81,8 @@ export function forwardedLoginRefusal(
     verified_phone_e164?: unknown;
     id_firebase?: unknown;
     id_password?: unknown;
+    id_google?: unknown;
+    id_facebook?: unknown;
     retired_password_uids?: unknown;
   },
   login: { uid?: unknown; provider?: unknown; phoneNumber?: unknown },
@@ -77,9 +90,24 @@ export function forwardedLoginRefusal(
   if (phoneSignInNumberReplaced(kept, login.provider, login.phoneNumber)) {
     return 'phone_not_linked';
   }
+  // Review round 3 R3-5: a non-phone login that carries a phone number is
+  // a phone login someone added another method to (the app never makes one).
+  // Forwarded, it opens the kept account only for the kept account's own
+  // verified phone.
+  const carried = text(login.phoneNumber);
+  if (
+    carried &&
+    login.provider !== 'phone' &&
+    login.provider !== 'custom' &&
+    carried !== text(kept.verified_phone_e164)
+  ) {
+    return 'phone_not_linked';
+  }
   if (login.provider === 'password') {
     const own = keptFirebaseLogins(kept);
-    if (own.size > 0 && !own.has(text(login.uid))) return 'email_not_linked';
+    if (own.has && !own.accepted.has(text(login.uid))) {
+      return 'email_not_linked';
+    }
   }
   return null;
 }

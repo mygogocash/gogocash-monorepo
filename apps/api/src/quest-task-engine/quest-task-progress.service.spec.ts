@@ -2222,6 +2222,64 @@ describe("an inviter's word alone earns no quest points (#2819 C2, D1)", () => {
 
     expect(engine.ledger().map((row) => row.point)).toEqual([50]);
   });
+
+  /**
+   * #4336 review round 3 (MR3-4): on a purchase a merge moved to the kept
+   * account K, pinned to the closed account C, the inviter's word is read
+   * from C's claims (the friend), never from K's (the order's owner).
+   */
+  describe('a purchase a merge moved to the kept account (review round 3 MR3-4)', () => {
+    const movedPurchase = (
+      owner: Types.ObjectId,
+      pinned: Types.ObjectId,
+      conversionId: string,
+    ) => {
+      const outbox = purchaseOutbox(owner, conversionId);
+      (outbox.payload.current as Record<string, unknown>).merged_from_user_id =
+        pinned.toHexString();
+      return outbox;
+    };
+    const keptAndClosed = () => {
+      const kept = { _id: new Types.ObjectId(), createdAt: IN_WINDOW_2819 };
+      const closed = { ...friendOf(), merged_into_user_id: kept._id };
+      return { kept, closed };
+    };
+
+    it('given C was credited on the inviter word > the moved purchase pays no half', async () => {
+      const { kept, closed } = keptAndClosed();
+      const engine = memoryEngine(purchaseQuest(), [closed, kept], {
+        claims: [claim(closed, inviterReported)],
+      });
+
+      await engine.apply(movedPurchase(kept._id, closed._id, 'C-moved-word'));
+
+      expect(engine.ledger()).toEqual([]);
+    });
+
+    it('given only K holds an inviter-word claim and C joined by link > the moved purchase pays the half', async () => {
+      const { kept, closed } = keptAndClosed();
+      const engine = memoryEngine(purchaseQuest(), [closed, kept], {
+        claims: [claim(kept, inviterReported)],
+      });
+
+      await engine.apply(movedPurchase(kept._id, closed._id, 'C-moved-link'));
+
+      expect(
+        engine.ledger().map((row) => [String(row.referral_id), row.point]),
+      ).toEqual([[closed._id.toHexString(), 50]]);
+    });
+
+    it('control: C credited by an operator > the moved purchase pays the half', async () => {
+      const { kept, closed } = keptAndClosed();
+      const engine = memoryEngine(purchaseQuest(), [closed, kept], {
+        claims: [claim(closed, { decided_by: 'admin-1' })],
+      });
+
+      await engine.apply(movedPurchase(kept._id, closed._id, 'C-moved-op'));
+
+      expect(engine.ledger().map((row) => row.point)).toEqual([50]);
+    });
+  });
 });
 
 describe('one referral task per quest produces referral effects (#2819 C3)', () => {

@@ -3586,13 +3586,16 @@ describe('UserService account deletion', () => {
       errors.mockRestore();
     });
 
-    it('given the closed-account read fails > then the kept account is still erased, its closed accounts next run', async () => {
+    // Review round 3 MR3-1: a kept account whose closed accounts cannot be
+    // read is not erased tonight (erasing it would leave them unreachable),
+    // is counted in the alert, and next night both are erased.
+    it('given the closed-account read fails > then the kept account is NOT erased tonight, the alert counts it, and next night both are erased', async () => {
       const errors = silence('error');
-      const { kept } = keptWithClosed(dueFields);
+      const { kept, closed } = keptWithClosed(dueFields);
       const table = find.getMockImplementation()!;
       find.mockImplementation((filter: Record<string, unknown>) =>
         (filter._id as { $in?: unknown[] } | undefined)?.$in?.some(
-          (id) => String(id) !== kept._id.toHexString(),
+          (id) => String(id) === closed._id.toHexString(),
         )
           ? { exec: jest.fn().mockRejectedValue(new Error('mongo down')) }
           : table(filter),
@@ -3600,8 +3603,122 @@ describe('UserService account deletion', () => {
 
       const purged = await service.purgeDueAccountDeletions(NOW);
 
+      expect(purged).toBe(0);
+      expect(anonymized()).toEqual([]);
+      expect(kept.anonymized_at).toBeNull();
+      expect(opsAlerts.dispatch).toHaveBeenCalledTimes(1);
+      expect(opsAlerts.dispatch.mock.calls[0][0].vars.count).toBe('1');
+
+      find.mockImplementation(table);
+      updateOne.mockClear();
+      opsAlerts.dispatch.mockClear();
+      NOW_OF_RUN = NEXT_NIGHT;
+      const next = await service.purgeDueAccountDeletions(NEXT_NIGHT);
+
+      expect(next).toBe(2);
+      expect(anonymized()).toEqual([
+        kept._id.toHexString(),
+        closed._id.toHexString(),
+      ]);
+      errors.mockRestore();
+    });
+
+    it('given one of two closed accounts cannot be stamped > then the kept account waits with both, and next night all three are erased', async () => {
+      const errors = silence('error');
+      const kept = due();
+      const c1 = account({ merged_into_user_id: kept._id });
+      const c2 = account({ merged_into_user_id: kept._id });
+      kept.merged_account_ids = [c1._id, c2._id];
+      const write = updateOne.getMockImplementation()!;
+      updateOne.mockImplementation(
+        async (filter: Record<string, unknown>, update: never) => {
+          if (
+            String(filter._id) === c2._id.toHexString() &&
+            filter.deletion_requested_at === null
+          ) {
+            throw new Error('write conflict');
+          }
+          return write(filter, update);
+        },
+      );
+
+      expect(await service.purgeDueAccountDeletions(NOW)).toBe(0);
+      expect(kept.anonymized_at).toBeNull();
+
+      updateOne.mockImplementation(write);
+      updateOne.mockClear();
+      NOW_OF_RUN = NEXT_NIGHT;
+      const next = await service.purgeDueAccountDeletions(NEXT_NIGHT);
+
+      expect(next).toBe(3);
+      expect(anonymized()[0]).toBe(kept._id.toHexString());
+      expect(anonymized().slice(1).sort()).toEqual(
+        [c1, c2].map((row) => row._id.toHexString()).sort(),
+      );
+      errors.mockRestore();
+    });
+
+    // Review round 3 MR3-2: a failed read in the plan never ends the night
+    // silently.
+    it('given the raw read of the due accounts links fails > then nobody is erased tonight, and the alert counts every due account', async () => {
+      const errors = silence('error');
+      due();
+      due();
+      const table = find.getMockImplementation()!;
+      find.mockImplementation((filter: Record<string, unknown>) =>
+        filter._id
+          ? { exec: jest.fn().mockRejectedValue(new Error('mongo down')) }
+          : table(filter),
+      );
+
+      await expect(service.purgeDueAccountDeletions(NOW)).rejects.toThrow(
+        'mongo down',
+      );
+
+      expect(anonymized()).toEqual([]);
+      expect(opsAlerts.dispatch).toHaveBeenCalledTimes(1);
+      expect(opsAlerts.dispatch.mock.calls[0][0].vars.count).toBe('2');
+      errors.mockRestore();
+    });
+
+    it('given reading the kept account a follower follows fails > then only that follower waits; a never-merged due member is still erased', async () => {
+      const errors = silence('error');
+      const keptId = new Types.ObjectId();
+      const follower = due({
+        merged_into_user_id: keptId,
+        deletion_follows_user_id: keptId,
+      });
+      const member1 = due();
+      findById.mockImplementation(async (id: unknown) => {
+        if (String(id) === keptId.toHexString()) throw new Error('mongo down');
+        const row = byId(id);
+        return row ? { ...row } : null;
+      });
+
+      const purged = await service.purgeDueAccountDeletions(NOW);
+
       expect(purged).toBe(1);
-      expect(anonymized()).toEqual([kept._id.toHexString()]);
+      expect(anonymized()).toEqual([member1._id.toHexString()]);
+      expect(follower.anonymized_at).toBeNull();
+      expect(opsAlerts.dispatch.mock.calls[0][0].vars.count).toBe('1');
+      errors.mockRestore();
+    });
+
+    it('given the mid-run re-check of the kept account fails > then it and its closed accounts are retried next run, and counted', async () => {
+      const errors = silence('error');
+      const { kept } = keptWithClosed(dueFields);
+      findById.mockImplementation(async (id: unknown) => {
+        if (String(id) === kept._id.toHexString())
+          throw new Error('mongo down');
+        const row = byId(id);
+        return row ? { ...row } : null;
+      });
+
+      const purged = await service.purgeDueAccountDeletions(NOW);
+
+      expect(purged).toBe(0);
+      expect(anonymized()).toEqual([]);
+      expect(opsAlerts.dispatch.mock.calls[0][0].vars.count).toBe('1');
       errors.mockRestore();
     });
 

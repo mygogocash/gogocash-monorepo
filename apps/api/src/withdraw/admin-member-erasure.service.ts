@@ -26,6 +26,7 @@ import {
   MERGED_LIST_PROJECTION,
   closedAccountsOf,
   readMergedPointer,
+  storedObjectId,
   type MergedListRow,
 } from 'src/user/merged-account';
 import { User } from 'src/user/schemas/user.schema';
@@ -55,6 +56,7 @@ type ErasureStateRow = {
   anonymized_at?: Date | null;
   merged_into_user_id?: unknown;
   merged_account_ids?: unknown;
+  deletion_follows_user_id?: unknown;
 };
 
 function isoOrNull(value: Date | null | undefined): string | null {
@@ -105,6 +107,14 @@ export class AdminMemberErasureService {
     if (before.anonymized_at) return this.existingResult(before, []);
     const mergedAccountIds = await this.mergedInto(before);
     if (before.deletion_requested_at) {
+      // Review round 3 MR3-3: a closed account whose deletion only follows
+      // its kept account's (`deletion_follows_user_id`) becomes its own
+      // deletion here, so a cancel on the kept account can no longer take
+      // back the deletion an admin asked for (answer 3 B).
+      const follows = storedObjectId(before.deletion_follows_user_id);
+      if (follows) {
+        return this.adoptFollowedDeletion(userId, before, follows, actor);
+      }
       return this.existingResult(before, mergedAccountIds);
     }
 
@@ -220,10 +230,75 @@ export class AdminMemberErasureService {
     return this.userModel
       .findById(userId)
       .select(
-        '_id market deletion_requested_at deletion_scheduled_for anonymized_at merged_into_user_id merged_account_ids',
+        '_id market deletion_requested_at deletion_scheduled_for anonymized_at merged_into_user_id merged_account_ids deletion_follows_user_id',
       )
       .lean<ErasureStateRow>()
       .exec();
+  }
+
+  /**
+   * Review round 3 MR3-3: an admin "Delete personal data" on a closed account
+   * whose deletion was stamped only because its kept account is being
+   * deleted. The stamp's dates stay; the follow mark goes, in one
+   * transaction with the activity entry, so the deletion is this account's
+   * own from now on. If the mark is gone by then (the purge took the stamp
+   * back), the current state is answered.
+   */
+  private async adoptFollowedDeletion(
+    userId: Types.ObjectId,
+    before: ErasureStateRow,
+    follows: Types.ObjectId,
+    actor: AdminActor,
+  ): Promise<AdminErasureResult> {
+    const adopted = { done: false };
+    const session = await this.connection.startSession();
+    try {
+      await session.withTransaction(async () => {
+        adopted.done = false;
+        const updated = await this.userModel.findOneAndUpdate(
+          {
+            _id: userId,
+            anonymized_at: null,
+            deletion_follows_user_id: follows,
+          },
+          { $unset: { deletion_follows_user_id: '' } },
+          { returnDocument: 'after', session },
+        );
+        if (!updated) return;
+        await this.adminActivity.appendRequired(
+          {
+            actor_type: 'admin',
+            actor_id: actor.id,
+            actor_label: actor.label,
+            action: 'user.erasure_scheduled',
+            entity_type: 'user',
+            entity_id: userId.toHexString(),
+            summary:
+              'Made the scheduled personal data deletion this account’s own',
+            metadata: {
+              deletion_scheduled_for: isoOrNull(before.deletion_scheduled_for),
+              no_longer_follows_user_id: follows.toHexString(),
+            },
+          },
+          session,
+        );
+        adopted.done = true;
+      });
+    } finally {
+      await session.endSession();
+    }
+    if (adopted.done) {
+      this.captureDeletionRequested(userId.toHexString());
+      return {
+        status: 'scheduled',
+        deletionScheduledFor: isoOrNull(before.deletion_scheduled_for),
+        anonymizedAt: null,
+        mergedAccountIds: [],
+      };
+    }
+    const after = await this.readState(userId);
+    if (!after) throw new NotFoundException('User not found');
+    return this.existingResult(after, []);
   }
 
   /**

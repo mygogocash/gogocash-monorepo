@@ -211,6 +211,8 @@ export class FirebaseAuthGuard implements CanActivate {
       verified_phone_e164?: unknown;
       id_firebase?: unknown;
       id_password?: unknown;
+      id_google?: unknown;
+      id_facebook?: unknown;
       provider?: unknown;
       retired_password_uids?: unknown;
     }>(user, async (id) =>
@@ -226,15 +228,14 @@ export class FirebaseAuthGuard implements CanActivate {
             verified_phone_e164: 1,
             id_firebase: 1,
             id_password: 1,
+            id_google: 1,
+            id_facebook: 1,
             provider: 1,
             retired_password_uids: 1,
           },
         )
         .lean(),
     );
-    if (kept.disabled === true || kept.anonymized_at) {
-      throw new UnauthorizedException('Account is disabled');
-    }
     if (
       forwardedLoginRefusal(kept, {
         uid: decoded.uid,
@@ -243,6 +244,9 @@ export class FirebaseAuthGuard implements CanActivate {
       })
     ) {
       throw new UnauthorizedException('Login is not one of the kept account');
+    }
+    if (kept.disabled === true || kept.anonymized_at) {
+      throw new UnauthorizedException('Account is disabled');
     }
     if (
       firebaseLoginPredatesRevocation(
@@ -384,30 +388,36 @@ export class FirebaseAuthGuard implements CanActivate {
       const linkedSocialFallback = linkedSocialField
         ? [{ [linkedSocialField]: decoded.uid }]
         : [];
-      const user = await this.userModel
+      const projection = {
+        _id: 1,
+        id_firebase: 1,
+        id_google: 1,
+        id_facebook: 1,
+        id_password: 1,
+        retired_password_uids: 1,
+        disabled: 1,
+        sessions_revoked_at: 1,
+        verified_phone_e164: 1,
+        provider: 1,
+        merged_into_user_id: 1,
+      };
+      // #4336 review round 3 (R3-1): the token's own uid first (its main or
+      // linked login). The verified-email fallback is asked only when no row
+      // holds the uid, so one `$or` can never answer an email row while
+      // another row holds the token's own login.
+      let user = await this.userModel
         .findOne(
-          {
-            $or: [
-              { id_firebase: decoded.uid },
-              ...linkedSocialFallback,
-              ...emailFallback,
-            ],
-          },
-          {
-            _id: 1,
-            id_firebase: 1,
-            id_google: 1,
-            id_facebook: 1,
-            id_password: 1,
-            retired_password_uids: 1,
-            disabled: 1,
-            sessions_revoked_at: 1,
-            verified_phone_e164: 1,
-            provider: 1,
-            merged_into_user_id: 1,
-          },
+          { $or: [{ id_firebase: decoded.uid }, ...linkedSocialFallback] },
+          projection,
         )
         .lean();
+      let foundByEmail = false;
+      if (!user && emailFallback.length > 0) {
+        user = await this.userModel
+          .findOne(emailFallback[0], projection)
+          .lean();
+        foundByEmail = Boolean(user);
+      }
 
       if (!user) {
         if (viaSecondary) {
@@ -421,6 +431,20 @@ export class FirebaseAuthGuard implements CanActivate {
           );
         }
         throw new UnauthorizedException('User not found');
+      }
+      // #4336 review round 3 (R3-1): an account merged into another one and
+      // found ONLY by its verified email is refused, never forwarded. The
+      // token's uid is none of its logins; it proves the closed account's
+      // inbox, which is no way into the kept account (founder answer 1 A; the
+      // same rule as LINE by email, round 2 R2-1). Read raw (`lean`), so a
+      // broken pointer refuses too. Found by its own uid, it still forwards.
+      if (
+        foundByEmail &&
+        readMergedPointer(
+          (user as { merged_into_user_id?: unknown }).merged_into_user_id,
+        ).state !== 'none'
+      ) {
+        throw new UnauthorizedException('Merged account found by email');
       }
       // Same account-state rule as Path 1 (`resolveSessionVersion`): a disabled
       // account is refused. Erasure sets `disabled` in the same write as

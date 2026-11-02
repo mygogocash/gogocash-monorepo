@@ -4317,9 +4317,9 @@ export class AuthService {
       );
       throw new UnauthorizedException(MERGED_ACCOUNT_SIGN_IN_REFUSED_MESSAGE);
     }
-    if (kept.disabled || (kept as { anonymized_at?: unknown }).anonymized_at) {
-      throw refusal.disabled();
-    }
+    // Review round 3 R3-3: the login check first, so a login that is not
+    // the kept account's learns nothing about it (not even that it is
+    // disabled or erased).
     const loginRefusal = refusal.login
       ? forwardedLoginRefusal(kept, refusal.login)
       : null;
@@ -4328,6 +4328,9 @@ export class AuthService {
         `Sign-in refused for merged user=${closedId}: the login is not one of kept user=${kept._id.toString()} (${loginRefusal}, #4336)`,
       );
       throw mergedSignInRefused(loginRefusal);
+    }
+    if (kept.disabled || (kept as { anonymized_at?: unknown }).anonymized_at) {
+      throw refusal.disabled();
     }
     if (
       refusal.authTime !== undefined &&

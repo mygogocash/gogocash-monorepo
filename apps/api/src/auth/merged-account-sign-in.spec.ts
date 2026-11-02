@@ -1526,3 +1526,185 @@ describe('review round 2: email, password and the forwarded refusals', () => {
     warns.mockRestore();
   });
 });
+
+/**
+ * Review round 3: R3-2 (the kept account's own logins), R3-3 (the login check
+ * before the kept account's state), R3-5 (a non-phone login carrying a phone
+ * number) and R3-6 (a malformed pointer on the email code path).
+ */
+describe('review round 3: the kept account own checks', () => {
+  const passwordToken = (uid: string) =>
+    firebaseToken({ uid, firebase: { sign_in_provider: 'password' } });
+
+  async function closedPasswordSignIn(keptFields: Record<string, unknown>) {
+    const kept = member(keptFields);
+    const closed = member({
+      id_firebase: 'uid-closed-pw',
+      provider: 'password',
+      merged_into_user_id: kept._id,
+    });
+    const h = makeHarness([closed, kept]);
+    const outcome = await h.service
+      .signInFirebase(passwordToken('uid-closed-pw'), {} as never)
+      .then(
+        (result) => ({ user: String(result.user._id) }),
+        (error: unknown) => ({ error: error as HttpException }),
+      );
+    return { kept, h, outcome };
+  }
+
+  it.each([
+    [
+      'K1: a LINE account with a linked Google login',
+      {
+        id_firebase: 'line_U-kept',
+        id_line: 'U-kept',
+        id_google: 'uid-kept-google',
+      },
+    ],
+    [
+      'K2: a Google main login whose password an email change retired',
+      {
+        id_firebase: 'uid-kept-main',
+        provider: 'google.com',
+        retired_password_uids: ['uid-kept-main'],
+      },
+    ],
+    [
+      'a LINE account with a linked password login',
+      {
+        id_firebase: 'line_U-kept',
+        id_line: 'U-kept',
+        id_password: 'uid-kept-password',
+      },
+    ],
+    [
+      'a LINE account with a linked Facebook login',
+      {
+        id_firebase: 'line_U-kept',
+        id_line: 'U-kept',
+        id_facebook: 'uid-kept-facebook',
+      },
+    ],
+  ])(
+    'R3-2: given the kept account is %s > then the closed account password is refused',
+    async (_label, keptFields) => {
+      const { h, outcome } = await closedPasswordSignIn(keptFields);
+
+      expect('error' in outcome).toBe(true);
+      expect(
+        (outcome as { error: HttpException }).error.getResponse(),
+      ).toMatchObject({ code: 'MERGED_SIGN_IN_REFUSED' });
+      expect(h.jwtService.sign).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    ['an email-code account', { id_firebase: 'email_kept@example.com' }],
+    ['a Telegram account', { id_firebase: 'telegram_99', id_telegram: '99' }],
+  ])(
+    'R3-2: given the kept account is %s with no Firebase login > then the closed account password still opens it',
+    async (_label, keptFields) => {
+      const { kept, outcome } = await closedPasswordSignIn(keptFields);
+
+      expect(outcome).toEqual({ user: kept._id.toHexString() });
+    },
+  );
+
+  it('R3-3: given a disabled kept account and a recycled number of the closed account > then the login refusal, never the account state', async () => {
+    const kept = member({
+      id_firebase: 'uid-kept',
+      verified_phone_e164: '+66822222222',
+      disabled: true,
+    });
+    const closed = member({
+      id_firebase: 'uid-old-phone',
+      provider: 'phone',
+      verified_phone_e164: '+66811111111',
+      merged_into_user_id: kept._id,
+    });
+    const h = makeHarness([closed, kept]);
+
+    const error = await refusal(
+      h.service.signInFirebase(
+        firebaseToken({
+          uid: 'uid-old-phone',
+          phone_number: '+66811111111',
+          firebase: { sign_in_provider: 'phone' },
+        }),
+        {} as never,
+      ),
+    );
+
+    expect(error.getStatus()).toBe(401);
+    expect(error.getResponse()).toMatchObject({
+      code: 'MERGED_SIGN_IN_REFUSED',
+    });
+    expect(error.message).not.toMatch(/disabled/i);
+  });
+
+  it('R3-5: given a Google login of the closed account that carries a phone number other than the kept account verified phone > then refused', async () => {
+    const kept = member({
+      id_firebase: 'uid-kept',
+      verified_phone_e164: '+66822222222',
+    });
+    const closed = member({
+      id_firebase: 'uid-closed-phone-login',
+      provider: 'google.com',
+      merged_into_user_id: kept._id,
+    });
+    const h = makeHarness([closed, kept]);
+
+    const error = await refusal(
+      h.service.signInFirebase(
+        firebaseToken({
+          uid: 'uid-closed-phone-login',
+          phone_number: '+66811111111',
+          firebase: { sign_in_provider: 'google.com' },
+        }),
+        {} as never,
+      ),
+    );
+
+    expect(error.getResponse()).toMatchObject({
+      code: 'MERGED_SIGN_IN_REFUSED',
+    });
+    expect(h.jwtService.sign).not.toHaveBeenCalled();
+  });
+
+  it('R3-5 control: the same Google login with no phone number > then the kept account', async () => {
+    const kept = member({
+      id_firebase: 'uid-kept',
+      verified_phone_e164: '+66822222222',
+    });
+    const closed = member({
+      id_firebase: 'uid-closed-google',
+      provider: 'google.com',
+      merged_into_user_id: kept._id,
+    });
+    const h = makeHarness([closed, kept]);
+
+    const result = await h.service.signInFirebase(
+      firebaseToken({ uid: 'uid-closed-google' }),
+      {} as never,
+    );
+
+    expect(String(result.user._id)).toBe(kept._id.toHexString());
+  });
+
+  it('R3-6: given the email code finds a closed account whose pointer is malformed (a full Mongoose document) > then refused, no write, no session', async () => {
+    const closed = member({
+      email: 'broken@example.com',
+      merged_into_user_id: 'Somchai',
+    });
+    const h = makeHarness([closed], { hydrated: true });
+
+    const error = await refusal(
+      h.service.signInWithEmailOtp('broken@example.com'),
+    );
+
+    expect(error.getStatus()).toBe(401);
+    expect(h.update).not.toHaveBeenCalled();
+    expect(h.jwtService.sign).not.toHaveBeenCalled();
+  });
+});

@@ -541,6 +541,18 @@ async function mergedIntoFacts(
  * Step f: the closed account now forwards to the kept one. Written only where
  * no pointer is stored, so a pointer that appeared after the re-check (it
  * cannot, under the lock) still fails closed.
+ *
+ * #4336 slice C review round 3 (MR3-6): in the same transaction the kept
+ * account lists the closed one in `merged_account_ids`. Erasure finds a kept
+ * account's closed accounts only through that list, by `_id`
+ * (`closedAccountsOf`); nothing searches for who points at an account. The
+ * list's rules:
+ * - it holds DIRECT merges only (an account merged into one of these is on
+ *   that account's own list);
+ * - every listed account points back at the account that lists it (a row
+ *   that does not is skipped, never erased with it);
+ * - a write that re-points a chain (A into C, C into K, then A pointed at K)
+ *   must move A from C's list to K's list in the same transaction.
  */
 async function pointClosedAtKept(
   deps: MemberMergeWriteDeps,
@@ -558,6 +570,20 @@ async function pointClosedAtKept(
   if (pointed.matchedCount !== 1) {
     throw new ConflictException(
       adminV2MemberMergeAlreadyMessage(ADMIN_V2_MEMBER_MERGE_UNKNOWN_KEPT_NAME),
+    );
+  }
+  const listed = await deps.userModel
+    .updateOne(
+      { _id: keptId },
+      { $addToSet: { merged_account_ids: closedId } },
+      { session },
+    )
+    .exec();
+  if (listed.matchedCount !== 1) {
+    // The kept row is locked by this transaction, so it is there; if not,
+    // abort rather than leave a closed account erasure could never find.
+    throw new Error(
+      'member merge: the kept account could not list the closed one',
     );
   }
 }
