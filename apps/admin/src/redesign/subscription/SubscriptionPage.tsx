@@ -6,7 +6,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { usePermissions } from "@/hooks/usePermissions";
 import { isAdminApiConfigured } from "@/lib/adminApiMode";
@@ -45,8 +45,10 @@ import {
   SUBSCRIPTION_QUERY_ROOT,
   memberWords,
   newPlanBody,
+  panelRowOf,
   parseStatusFilter,
   planChanges,
+  planCurrency,
   planDraftChanged,
   planDraftFrom,
   planDraftProblems,
@@ -148,13 +150,28 @@ export default function SubscriptionPage() {
 
   const [openRow, setOpenRow] = useState<Subscription | null>(null);
   const rows = listQ.data?.data ?? [];
-  // The panel follows the list: after a cancel, the row read again. A row
-  // with no ID (a shape the typed client does not describe) stays itself,
-  // never the first other row that has no ID either.
-  const panelRow = openRow?.id
-    ? (rows.find((row) => row.id === openRow.id) ?? openRow)
-    : openRow;
+  const panelRow = panelRowOf(openRow, rows);
   const rowKey = (row: Subscription) => row.id || `row-${rows.indexOf(row)}`;
+
+  // Board 1D: no plans, no subscribers and no filter.
+  const nothingYet =
+    plansQ.isSuccess &&
+    plansQ.data.length === 0 &&
+    !filtered &&
+    listQ.isSuccess &&
+    listQ.data.total === 0;
+  // 1D's Add a plan goes away with the first plan. Focus, back on it once the
+  // pop-up closed, would fall to the page: move it to the Plans heading.
+  const plansHeadingRef = useRef<HTMLHeadingElement>(null);
+  const wasNothingYet = useRef(nothingYet);
+  useEffect(() => {
+    const leftBoard = wasNothingYet.current && !nothingYet;
+    wasNothingYet.current = nothingYet;
+    if (!leftBoard) return;
+    const active = document.activeElement;
+    if (active && active !== document.body) return;
+    plansHeadingRef.current?.focus();
+  }, [nothingYet]);
 
   const [editor, setEditor] = useState<Editor>({ kind: "closed" });
   const [showProblems, setShowProblems] = useState(false);
@@ -183,6 +200,13 @@ export default function SubscriptionPage() {
     mutationFn: (row: Subscription) => putSubscriptionAction(row.id, "cancel"),
     onSuccess: (_data, row) => {
       setConfirming(false);
+      // The server cancelled it: the panel says so now, even when the list
+      // read again no longer holds the row (a Status filter) or fails.
+      setOpenRow((open) =>
+        open?.id && open.id === row.id
+          ? { ...row, status: "cancelled", autoRenew: false }
+          : open,
+      );
       setToast({
         title: "Subscription cancelled",
         text: `${planNameWords(row)} · ${memberWords(row)}`,
@@ -207,6 +231,10 @@ export default function SubscriptionPage() {
     setSaveError(null);
     setEditor({ kind: "edit", plan: target, draft, original: draft });
   }
+
+  // A new plan is THB, the server's default; an edit keeps the plan's own.
+  const editorCurrency =
+    editor.kind === "edit" ? planCurrency(editor.plan) : "THB";
 
   function closeEditor() {
     if (savePlan.isPending) return;
@@ -265,11 +293,6 @@ export default function SubscriptionPage() {
     );
   } else {
     const plans = plansQ.data;
-    const nothingYet =
-      plans.length === 0 &&
-      !filtered &&
-      listQ.isSuccess &&
-      listQ.data.total === 0;
 
     let list: ReactNode;
     if (listQ.isPending) {
@@ -343,6 +366,7 @@ export default function SubscriptionPage() {
               mayEdit={mayEdit}
               onAdd={openAdd}
               onEdit={openEdit}
+              headingRef={plansHeadingRef}
             />
             <SubscriptionsSection>
               <FilterBar
@@ -413,8 +437,11 @@ export default function SubscriptionPage() {
               : undefined
           }
           draft={editor.draft}
+          currency={editorCurrency}
           onDraftChange={(draft) => setEditor({ ...editor, draft })}
-          problems={showProblems ? planDraftProblems(editor.draft) : {}}
+          problems={
+            showProblems ? planDraftProblems(editor.draft, editorCurrency) : {}
+          }
           changed={planDraftChanged(editor.draft, editor.original)}
           busy={savePlan.isPending}
           error={saveError}
@@ -436,7 +463,7 @@ export default function SubscriptionPage() {
         busy={cancelSubscription.isPending}
         error={cancelError}
         onConfirm={() => {
-          if (panelRow) cancelSubscription.mutate(panelRow);
+          if (panelRow?.id) cancelSubscription.mutate(panelRow);
         }}
         onCancel={() => setConfirming(false)}
       />

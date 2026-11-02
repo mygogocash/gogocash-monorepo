@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 
+import type { Subscription, SubscriptionPlan } from "@/types/adminModules";
+
 import {
   API_PLAN_PRO,
   API_ROW_ACTIVE,
@@ -23,13 +25,18 @@ import {
   PLAN_STATUS_OPTIONS,
   STATUS_FILTER_OPTIONS,
   addDays,
+  billingOptionsFor,
+  canCancelSubscription,
   cycleWords,
   daysWords,
   failedNotice,
   failedPayment,
   memberWords,
   nextPaymentItem,
+  panelRowOf,
   panelSubLine,
+  paymentHistory,
+  planCurrency,
   planLine,
   subscribersLine,
   parseStatusFilter,
@@ -564,5 +571,125 @@ describe("the shapes the Nest API serves (review H1)", () => {
     expect(planChanges(draft, draft)).toEqual({});
     // No subscriber count in the read: no line, never "NaN".
     expect(subscribersLine(undefined as unknown as number)).toBeNull();
+  });
+});
+
+describe("review round 2", () => {
+  const cancelledNow: Subscription = {
+    ...SUB_FAILED,
+    status: "cancelled",
+    autoRenew: false,
+  };
+
+  it("keeps a cancel the server confirmed over a list read from before it (M1)", () => {
+    // The list read again still holds the row as it was: the cancel wins.
+    expect(panelRowOf(cancelledNow, [SUB_ACTIVE, SUB_FAILED])).toBe(
+      cancelledNow,
+    );
+    // A filter hides the row now: the panel keeps it, cancelled.
+    expect(panelRowOf(cancelledNow, [SUB_ACTIVE])).toBe(cancelledNow);
+    // The list read after the cancel: the panel follows it.
+    const listed = { ...cancelledNow, nextBillingDate: "2026-11-24" };
+    expect(panelRowOf(cancelledNow, [listed])).toBe(listed);
+    // Otherwise the panel follows the list.
+    const renamed = { ...SUB_FAILED, userName: "somchai.k" };
+    expect(panelRowOf(SUB_FAILED, [renamed])).toBe(renamed);
+    expect(panelRowOf(null, [SUB_FAILED])).toBeNull();
+  });
+
+  it("keeps a row with no ID itself, never another row with no ID", () => {
+    expect(panelRowOf(API_ROW_PAUSED, [API_ROW_ACTIVE, API_ROW_PAUSED])).toBe(
+      API_ROW_PAUSED,
+    );
+  });
+
+  it("reads the payments only when the read carries them (M2)", () => {
+    expect(paymentHistory(DETAIL_FAILED)).toBe(DETAIL_FAILED.billingHistory);
+    expect(paymentHistory({ ...SUB_FAILED, billingHistory: [] })).toEqual([]);
+    // The Nest API serves no billingHistory: no history, never "none".
+    expect(paymentHistory({ ...SUB_FAILED })).toBeNull();
+    expect(paymentHistory({ billingHistory: "none" })).toBeNull();
+    expect(paymentHistory(undefined)).toBeNull();
+    expect(paymentHistory(null)).toBeNull();
+  });
+
+  it("offers Cancel only for a live subscription with an ID (L1, L2)", () => {
+    expect(canCancelSubscription(SUB_ACTIVE)).toBe(true);
+    expect(canCancelSubscription(SUB_TRIAL)).toBe(true);
+    expect(canCancelSubscription(SUB_FAILED)).toBe(true);
+    expect(canCancelSubscription(SUB_PAUSED)).toBe(true);
+    expect(canCancelSubscription(SUB_CANCELLED)).toBe(false);
+    // The API's expired status, and any status the page does not know.
+    expect(
+      canCancelSubscription({
+        ...SUB_ACTIVE,
+        status: "expired",
+      } as unknown as Subscription),
+    ).toBe(false);
+    // No ID: the action would go to /subscriptions/undefined.
+    expect(canCancelSubscription({ ...SUB_ACTIVE, id: "" })).toBe(false);
+    expect(canCancelSubscription(API_ROW_ACTIVE)).toBe(false);
+  });
+
+  it("claims no next payment for a status it does not know (L2)", () => {
+    expect(
+      nextPaymentItem({
+        ...SUB_ACTIVE,
+        status: "expired",
+      } as unknown as Subscription),
+    ).toEqual({ label: "Ends", value: "02/03/2027" });
+    expect(
+      nextPaymentItem({
+        ...SUB_ACTIVE,
+        status: undefined,
+      } as unknown as Subscription),
+    ).toEqual({ label: "Ends", value: "02/03/2027" });
+  });
+
+  it("opens Billing on Pick a cycle for a cycle it does not know (L3)", () => {
+    expect(billingOptionsFor("")).toEqual([
+      { value: "", label: "Pick a cycle", disabled: true },
+      ...BILLING_OPTIONS,
+    ]);
+    expect(billingOptionsFor("monthly")).toBe(BILLING_OPTIONS);
+  });
+
+  it("prints each amount in the plan's own currency (L5)", () => {
+    const vnd = {
+      ...PLAN_MONTHLY,
+      price: 99000,
+      currency: "VND",
+    } as SubscriptionPlan;
+    expect(planCurrency(vnd)).toBe("VND");
+    expect(planCurrency(PLAN_MONTHLY)).toBe("THB");
+    expect(planCurrency(undefined)).toBe("THB");
+    expect(
+      planCurrency({ ...PLAN_MONTHLY, currency: "vnd!" } as SubscriptionPlan),
+    ).toBe("THB");
+    expect(priceWords(vnd)).toBe("99,000.00 VND a month");
+    expect(nextPaymentItem({ ...SUB_FAILED, amount: 99000 }, [vnd])).toEqual({
+      label: "Next payment",
+      value: "24/10/2026 · 99,000.00 VND",
+    });
+    expect(
+      paymentLine({ date: "2026-10-24", amount: 99000, status: "paid" }, "VND"),
+    ).toBe("99,000.00 VND · paid");
+    expect(
+      planDraftProblems({ ...planDraftFrom(vnd), price: "1,290" }, "VND").price,
+    ).toBe("A price in VND, 0 or more, up to 2 decimals, no commas.");
+  });
+
+  it("drops the grace when the plan has no grace days, and never throws (L7 AP)", () => {
+    const noGrace = {
+      ...PLAN_MONTHLY,
+      gracePeriodDays: undefined,
+    } as unknown as SubscriptionPlan;
+    // SUB_FAILED is due on the date-only 2026-10-24.
+    expect(startedSubLine(SUB_FAILED, [noGrace])).toBe(
+      "Payment due 24/10/2026",
+    );
+    expect(failedNotice(SUB_FAILED, null, [noGrace])).toBe(
+      "The payment on 24/10/2026 failed.",
+    );
   });
 });

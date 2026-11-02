@@ -19,6 +19,7 @@ import type { Subscription, SubscriptionPlan } from "@/types/adminModules";
 
 import { EMPTY_VALUE, formatDateTimeParts, formatMoney } from "../format";
 import type { FilterBarOption } from "../ui/FilterBar";
+import type { FormFieldOption } from "../ui/FormField";
 import type { StatusName, StatusTone } from "../ui/statusTones";
 import type { SummaryTotal } from "../ui/SummaryFrames";
 
@@ -169,9 +170,38 @@ export function cycleWords(cycle: string): string {
   return isCycle(cycle) ? CYCLES[cycle].running : sentenceCase(cycle);
 }
 
+/**
+ * Pick a cycle: a plan read with a cycle the page does not know (the API's
+ * "yearly") opens on this, never on a cycle the plan does not have.
+ */
+const NO_CYCLE_OPTION: FormFieldOption = {
+  value: "",
+  label: "Pick a cycle",
+  disabled: true,
+};
+
+/** The pop-up's Billing choices for the draft's cycle. */
+export function billingOptionsFor(
+  cycle: BillingCycle | "",
+): readonly FormFieldOption[] {
+  return cycle === "" ? [NO_CYCLE_OPTION, ...BILLING_OPTIONS] : BILLING_OPTIONS;
+}
+
+const CURRENCY_CODE = /^[A-Z]{3}$/;
+
+/**
+ * The plan's currency. The Nest plan carries `currency` (THB by default),
+ * which the typed client does not describe yet (#5286); a plan with no
+ * readable code is THB, the server's default.
+ */
+export function planCurrency(plan: SubscriptionPlan | undefined): string {
+  const code = (plan as { currency?: unknown } | undefined)?.currency;
+  return typeof code === "string" && CURRENCY_CODE.test(code) ? code : "THB";
+}
+
 /** "79.00 THB a month"; "—" alone when the price cannot be read. */
 export function priceWords(plan: SubscriptionPlan): string {
-  const money = moneyWords(plan.price);
+  const money = moneyWords(plan.price, planCurrency(plan));
   if (money === EMPTY_VALUE) return EMPTY_VALUE;
   return isCycle(plan.billingCycle)
     ? `${money} ${CYCLES[plan.billingCycle].price}`
@@ -371,12 +401,58 @@ export function failedPayment(history: readonly Payment[]): Payment | null {
   return latest;
 }
 
-/** "79.00 THB · declined". */
-export function paymentLine(payment: Payment): string {
+/** "79.00 THB · declined", in the plan's currency. */
+export function paymentLine(payment: Payment, currency = "THB"): string {
   const words = Object.hasOwn(PAYMENT_WORDS, payment.status)
     ? PAYMENT_WORDS[payment.status]
     : sentenceCase(payment.status).toLowerCase();
-  return `${moneyWords(payment.amount)} · ${words}`;
+  return `${moneyWords(payment.amount, currency)} · ${words}`;
+}
+
+/**
+ * The payments in one subscription's read, or null when the read carries
+ * none. The Nest API serves no `billingHistory` (only the mock does), so a
+ * read without it is a part with no server yet, never "no payment".
+ */
+export function paymentHistory(detail: unknown): Payment[] | null {
+  if (typeof detail !== "object" || detail === null) return null;
+  const history = (detail as { billingHistory?: unknown }).billingHistory;
+  return Array.isArray(history) ? (history as Payment[]) : null;
+}
+
+/**
+ * The row the panel draws: the open row as the list reads it now, so a
+ * change shows once the list is read again. A row the list no longer holds
+ * (a Status filter hides it after a cancel) stays as it was opened, and a
+ * cancel the server confirmed is never undone by a list read from before it
+ * (or one that failed). A row with no ID stays itself, never the first other
+ * row that has no ID either.
+ */
+export function panelRowOf(
+  open: Subscription | null,
+  rows: readonly Subscription[],
+): Subscription | null {
+  if (!open?.id) return open;
+  const listed = rows.find((row) => row.id === open.id);
+  if (!listed) return open;
+  if (open.status === "cancelled" && listed.status !== "cancelled") return open;
+  return listed;
+}
+
+const CANCELLABLE: ReadonlySet<string> = new Set([
+  "active",
+  "trialing",
+  "past_due",
+  "paused",
+]);
+
+/**
+ * Cancel subscription is offered for a live subscription with an ID. Never
+ * for a cancelled one, one the page does not know (the API's `expired`), or
+ * a row with no ID, whose action would go to `/subscriptions/undefined`.
+ */
+export function canCancelSubscription(row: Subscription): boolean {
+  return Boolean(row.id) && CANCELLABLE.has(row.status);
 }
 
 /** Under the panel's name: "Cashback Pro · payment failed". */
@@ -395,8 +471,15 @@ export function planLine(
     : planNameWords(row);
 }
 
-/** The panel's Next payment row, or Ends for a plan that will not renew. */
-export function nextPaymentItem(row: Subscription): {
+/**
+ * The panel's Next payment row, in the plan's currency. Ends for a plan
+ * that will not renew, and for a status the page does not know (the API's
+ * `expired`): no payment is claimed that may never come.
+ */
+export function nextPaymentItem(
+  row: Subscription,
+  plans: readonly SubscriptionPlan[] = [],
+): {
   label: string;
   value: string;
 } {
@@ -404,16 +487,23 @@ export function nextPaymentItem(row: Subscription): {
   if (row.status === "paused") {
     return { label: "Next payment", value: "Not while paused" };
   }
-  if (
-    row.status === "cancelled" ||
-    (row.status === "active" && !row.autoRenew)
-  ) {
-    return { label: "Ends", value: date };
-  }
+  const renews =
+    (row.status === "active" && row.autoRenew) ||
+    row.status === "trialing" ||
+    row.status === "past_due";
+  if (!renews) return { label: "Ends", value: date };
   return {
     label: "Next payment",
-    value: `${date} · ${moneyWords(row.amount)}`,
+    value: `${date} · ${moneyWords(row.amount, rowCurrency(row, plans))}`,
   };
+}
+
+/** A subscription's currency: its plan's, else THB. */
+export function rowCurrency(
+  row: Pick<Subscription, "planId">,
+  plans: readonly SubscriptionPlan[],
+): string {
+  return planCurrency(planOf(row, plans));
 }
 
 /**
@@ -470,7 +560,9 @@ export type PlanDraftProblems = Partial<Record<PlanDraftField, string>>;
 const PRICE_TEXT = /^\d{1,9}(?:\.\d{1,2})?$/;
 const DAYS_TEXT = /^\d{1,4}$/;
 
-const PRICE_RULE = "A price in THB, 0 or more, up to 2 decimals, no commas.";
+function priceRule(currency: string): string {
+  return `A price in ${currency}, 0 or more, up to 2 decimals, no commas.`;
+}
 const DAYS_RULE = "Whole days, 0 or more.";
 
 function isPlanStatus(value: unknown): value is SubscriptionPlan["status"] {
@@ -556,10 +648,16 @@ export function planDraftChanged(draft: PlanDraft, original: PlanDraft) {
   return Object.keys(planChanges(draft, original)).length > 0;
 }
 
-export function planDraftProblems(draft: PlanDraft): PlanDraftProblems {
+/** The form's problems; the price is in the plan's currency (THB for a new plan). */
+export function planDraftProblems(
+  draft: PlanDraft,
+  currency = "THB",
+): PlanDraftProblems {
   const problems: PlanDraftProblems = {};
   if (!draft.name.trim()) problems.name = "Give the plan a name.";
-  if (!PRICE_TEXT.test(draft.price.trim())) problems.price = PRICE_RULE;
+  if (!PRICE_TEXT.test(draft.price.trim())) {
+    problems.price = priceRule(currency);
+  }
   if (!DAYS_TEXT.test(draft.trialDays.trim())) problems.trialDays = DAYS_RULE;
   if (!DAYS_TEXT.test(draft.graceDays.trim())) problems.graceDays = DAYS_RULE;
   return problems;

@@ -12,8 +12,8 @@ import { createPortal } from "react-dom";
 import Button, { IconButton } from "../ui/Button";
 import FormField from "../ui/FormField";
 import {
-  BILLING_OPTIONS,
   PLAN_STATUS_OPTIONS,
+  billingOptionsFor,
   type PlanDraft,
   type PlanDraftProblems,
 } from "./subscriptionModel";
@@ -24,6 +24,8 @@ export type PlanDialogProps = {
   /** "842 active subscribers." under an edit's title. */
   subtitle?: string;
   draft: PlanDraft;
+  /** The plan's currency, named under Price. A new plan is THB. */
+  currency?: string;
   onDraftChange: (next: PlanDraft) => void;
   /** Shown once Save plan was pressed with a problem; empty otherwise. */
   problems: PlanDraftProblems;
@@ -68,6 +70,7 @@ function OpenPlanDialog({
   title,
   subtitle,
   draft,
+  currency = "THB",
   onDraftChange,
   problems,
   changed,
@@ -221,7 +224,7 @@ function OpenPlanDialog({
           <FormField
             as="select"
             label="Billing"
-            options={BILLING_OPTIONS}
+            options={billingOptionsFor(draft.billingCycle)}
             value={draft.billingCycle}
             disabled={busy}
             onChange={(event) =>
@@ -237,7 +240,7 @@ function OpenPlanDialog({
             value={draft.price}
             disabled={busy}
             state={problems.price ? "invalid" : "default"}
-            help={problems.price ?? "THB"}
+            help={problems.price ?? currency}
             onChange={(event) => set("price", event.target.value)}
           />
           <FormField

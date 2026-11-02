@@ -34,10 +34,12 @@ import {
   PLAN_MONTHLY,
   PLAN_YEARLY,
   SERVER_FORBIDDEN_MESSAGE,
+  SUB_ACTIVE,
   SUB_FAILED,
   apiFailure,
   subscriptionsPage,
 } from "./subscriptionFixtures";
+import type { Subscription, SubscriptionPlan } from "@/types/adminModules";
 
 const api = vi.hoisted(() => ({
   getSubscriptionStats: vi.fn(),
@@ -1094,5 +1096,335 @@ describe("SubscriptionPage: the toast", () => {
       vi.advanceTimersByTime(6500);
     });
     expect(screen.queryByText("Plan saved")).toBeNull();
+  });
+});
+
+/** View the row, then press Cancel subscription in its panel. */
+async function askToCancel(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(
+    await screen.findByRole("button", { name: "View somchai.j" }),
+  );
+  await user.click(
+    within(screen.getByRole("dialog", { name: "somchai.j" })).getByRole(
+      "button",
+      { name: "Cancel subscription" },
+    ),
+  );
+  return screen.getByRole("dialog", { name: "Cancel this subscription?" });
+}
+
+function expectPanelCancelled() {
+  const panel = screen.getByRole("dialog", { name: "somchai.j" });
+  expect(within(panel).getByText("Monthly plan · cancelled")).toBeTruthy();
+  expect(within(panel).queryByText("Monthly plan · payment failed")).toBeNull();
+  expect(
+    within(panel).queryByRole("button", { name: "Cancel subscription" }),
+  ).toBeNull();
+}
+
+describe("SubscriptionPage: a cancel the list cannot show (review r2 M1)", () => {
+  it("under the Payment failed filter, the panel shows the row cancelled", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await tableRows();
+    api.getSubscriptions.mockResolvedValue(subscriptionsPage([SUB_FAILED], 1));
+    await user.selectOptions(screen.getByLabelText("Status"), "past_due");
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: "View nattaya.s" }),
+      ).toBeNull(),
+    );
+
+    const confirm = await askToCancel(user);
+    // Read again with status=past_due, the cancelled row is gone.
+    api.getSubscriptions.mockResolvedValue(subscriptionsPage([], 0));
+    await user.click(
+      within(confirm).getByRole("button", { name: "Cancel subscription" }),
+    );
+
+    expect(
+      await screen.findByText("No subscriptions match these filters"),
+    ).toBeTruthy();
+    expectPanelCancelled();
+    // The toast names the plan and the member, never the email (L7 AG).
+    expect(screen.getByText("Subscription cancelled")).toBeTruthy();
+    expect(screen.getByText("Monthly plan · somchai.j")).toBeTruthy();
+    expect(document.body.textContent).not.toContain("somchai@example.com");
+    expect(api.putSubscriptionAction).toHaveBeenCalledTimes(1);
+  });
+
+  it("when the list read after the cancel fails, the panel still shows it cancelled", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await tableRows();
+    const confirm = await askToCancel(user);
+    api.getSubscriptions.mockRejectedValue(apiFailure(500, "List timed out"));
+    await user.click(
+      within(confirm).getByRole("button", { name: "Cancel subscription" }),
+    );
+
+    expect(await screen.findByText("List timed out")).toBeTruthy();
+    expectPanelCancelled();
+  });
+});
+
+describe("SubscriptionPage: payments with no server (review r2 M2, L1)", () => {
+  it("a read with no payment history draws Payments as waiting, never as none", async () => {
+    api.getSubscriptionDetail.mockResolvedValue({ ...SUB_ACTIVE });
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(
+      await screen.findByRole("button", { name: "View nattaya.s" }),
+    );
+    const panel = screen.getByRole("dialog", { name: "nattaya.s" });
+    expect(
+      await within(panel).findByText("Waiting on the server"),
+    ).toBeTruthy();
+    expect(
+      within(panel).getByRole("heading", { name: "Payments" }),
+    ).toBeTruthy();
+    expect(within(panel).queryByText("No payment recorded.")).toBeNull();
+  });
+
+  it("a read with an empty payment history says none yet", async () => {
+    api.getSubscriptionDetail.mockResolvedValue({
+      ...SUB_ACTIVE,
+      billingHistory: [],
+    });
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(
+      await screen.findByRole("button", { name: "View nattaya.s" }),
+    );
+    const panel = screen.getByRole("dialog", { name: "nattaya.s" });
+    expect(await within(panel).findByText("No payment recorded.")).toBeTruthy();
+    expect(within(panel).queryByText("Waiting on the server")).toBeNull();
+  });
+
+  it("a row with no ID makes no read and offers no Cancel subscription", async () => {
+    api.getSubscriptionPlans.mockResolvedValue([API_PLAN_PRO, API_PLAN_PLUS]);
+    api.getSubscriptions.mockResolvedValue(
+      subscriptionsPage([API_ROW_ACTIVE, API_ROW_PAUSED], 2),
+    );
+    const user = userEvent.setup();
+    renderPage();
+    const views = await screen.findAllByRole("button", {
+      name: "View Unknown member",
+    });
+    await user.click(views[0]);
+    const panel = screen.getByRole("dialog", { name: "Unknown member" });
+    expect(within(panel).getByText("Waiting on the server")).toBeTruthy();
+    expect(
+      within(panel).queryByRole("button", { name: "Cancel subscription" }),
+    ).toBeNull();
+    expect(within(panel).queryByText("Could not load payments")).toBeNull();
+    expect(api.getSubscriptionDetail).not.toHaveBeenCalled();
+  });
+});
+
+describe("SubscriptionPage: review round 2 lows", () => {
+  it("an expired row claims no next payment and offers no cancel (L2)", async () => {
+    const expired = {
+      ...SUB_ACTIVE,
+      status: "expired",
+    } as unknown as Subscription;
+    api.getSubscriptions.mockResolvedValue(subscriptionsPage([expired], 1));
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(
+      await screen.findByRole("button", { name: "View nattaya.s" }),
+    );
+    const panel = screen.getByRole("dialog", { name: "nattaya.s" });
+    expect(within(panel).getByText("Ends")).toBeTruthy();
+    expect(within(panel).getByText("02/03/2027")).toBeTruthy();
+    expect(within(panel).queryByText("Next payment")).toBeNull();
+    expect(
+      within(panel).queryByRole("button", { name: "Cancel subscription" }),
+    ).toBeNull();
+  });
+
+  it("a plan with a cycle the page does not know opens on Pick a cycle (L3)", async () => {
+    // "yearly" is the API's word; the page knows "annual".
+    api.getSubscriptionPlans.mockResolvedValue([
+      {
+        ...PLAN_MONTHLY,
+        billingCycle: "yearly",
+      } as unknown as SubscriptionPlan,
+    ]);
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(
+      await screen.findByRole("button", { name: "Edit Monthly plan" }),
+    );
+    const dialog = screen.getByRole("dialog", {
+      name: "Edit plan: Monthly plan",
+    });
+    const billing = within(dialog).getByLabelText(
+      "Billing",
+    ) as HTMLSelectElement;
+    expect(billing.selectedOptions[0]?.text).toBe("Pick a cycle");
+    await user.selectOptions(billing, "monthly");
+    await user.click(within(dialog).getByRole("button", { name: "Save plan" }));
+    await waitFor(() =>
+      expect(api.putSubscriptionPlan).toHaveBeenCalledWith(PLAN_MONTHLY.id, {
+        billingCycle: "monthly",
+      }),
+    );
+  });
+
+  it("grace days and subscribers with no server are drawn waiting (L4)", async () => {
+    api.getSubscriptionPlans.mockResolvedValue([API_PLAN_PRO]);
+    renderPage();
+    const plans = await screen.findByRole("region", { name: "Plans" });
+    const pro = within(plans).getByRole("listitem", { name: "Pro" });
+    expect(within(pro).getAllByText("Waiting on the server")).toHaveLength(2);
+  });
+
+  it("a plan's amounts print in its own currency (L5)", async () => {
+    const vnd = {
+      ...PLAN_MONTHLY,
+      price: 99000,
+      currency: "VND",
+    } as SubscriptionPlan;
+    api.getSubscriptionPlans.mockResolvedValue([vnd, PLAN_YEARLY]);
+    const user = userEvent.setup();
+    renderPage();
+    const plans = await screen.findByRole("region", { name: "Plans" });
+    expect(
+      within(
+        within(plans).getByRole("listitem", { name: "Monthly plan" }),
+      ).getByText("99,000.00 VND a month"),
+    ).toBeTruthy();
+
+    await user.click(screen.getByRole("button", { name: "View somchai.j" }));
+    const panel = screen.getByRole("dialog", { name: "somchai.j" });
+    expect(within(panel).getByText("24/10/2026 · 79.00 VND")).toBeTruthy();
+    expect(await within(panel).findByText("79.00 VND · declined")).toBeTruthy();
+    await user.keyboard("{Escape}");
+
+    await user.click(screen.getByRole("button", { name: "Edit Monthly plan" }));
+    const dialog = screen.getByRole("dialog", {
+      name: "Edit plan: Monthly plan",
+    });
+    expect(within(dialog).getByText("VND")).toBeTruthy();
+  });
+
+  it("after Add a plan from board 1D, focus moves to Plans (L6)", async () => {
+    api.getSubscriptionStats.mockResolvedValue(FIXTURE_STATS_EMPTY);
+    api.getSubscriptionPlans.mockResolvedValue([]);
+    api.getSubscriptions.mockResolvedValue(subscriptionsPage([], 0));
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: "Add a plan" }));
+    const dialog = screen.getByRole("dialog", { name: "Add a plan" });
+    await user.type(within(dialog).getByLabelText("Plan name"), "Pro");
+    await user.type(within(dialog).getByLabelText("Price"), "79");
+    api.getSubscriptionPlans.mockResolvedValue([PLAN_MONTHLY]);
+    await user.click(within(dialog).getByRole("button", { name: "Save plan" }));
+
+    const plans = await screen.findByRole("region", { name: "Plans" });
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        within(plans).getByRole("heading", { name: "Plans" }),
+      ),
+    );
+  });
+
+  it("a refused save's words do not follow to the next plan opened (L7 E)", async () => {
+    api.putSubscriptionPlan.mockRejectedValue(
+      apiFailure(400, "Plan name is taken"),
+    );
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(
+      await screen.findByRole("button", { name: "Edit Monthly plan" }),
+    );
+    let dialog = screen.getByRole("dialog", {
+      name: "Edit plan: Monthly plan",
+    });
+    await user.type(within(dialog).getByLabelText("Plan name"), " Plus");
+    await user.click(within(dialog).getByRole("button", { name: "Save plan" }));
+    expect(await within(dialog).findByText("Plan name is taken")).toBeTruthy();
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+
+    await user.click(screen.getByRole("button", { name: "Edit Yearly plan" }));
+    dialog = screen.getByRole("dialog", { name: "Edit plan: Yearly plan" });
+    expect(within(dialog).queryByRole("alert")).toBeNull();
+  });
+
+  it("a form's problems do not follow to the next plan opened (L7 D)", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: "Add a plan" }));
+    let dialog = screen.getByRole("dialog", { name: "Add a plan" });
+    await user.type(within(dialog).getByLabelText("Plan name"), "x");
+    await user.click(within(dialog).getByRole("button", { name: "Save plan" }));
+    expect(within(dialog).getByText(/A price in THB/)).toBeTruthy();
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+
+    await user.click(screen.getByRole("button", { name: "Edit Monthly plan" }));
+    dialog = screen.getByRole("dialog", { name: "Edit plan: Monthly plan" });
+    await user.clear(within(dialog).getByLabelText("Plan name"));
+    // Problems show only once Save plan is pressed on this plan.
+    expect(within(dialog).queryByText("Give the plan a name.")).toBeNull();
+  });
+
+  it("a refused cancel's words do not follow to the next question (L7 F)", async () => {
+    api.putSubscriptionAction.mockRejectedValue(
+      apiFailure(400, "Subscription is already cancelled"),
+    );
+    const user = userEvent.setup();
+    renderPage();
+    let confirm = await askToCancel(user);
+    await user.click(
+      within(confirm).getByRole("button", { name: "Cancel subscription" }),
+    );
+    expect(
+      await within(confirm).findByText("Subscription is already cancelled"),
+    ).toBeTruthy();
+    await user.click(within(confirm).getByRole("button", { name: "Cancel" }));
+
+    await user.click(
+      within(screen.getByRole("dialog", { name: "somchai.j" })).getByRole(
+        "button",
+        { name: "Cancel subscription" },
+      ),
+    );
+    confirm = screen.getByRole("dialog", { name: "Cancel this subscription?" });
+    expect(
+      within(confirm).queryByText("Subscription is already cancelled"),
+    ).toBeNull();
+  });
+
+  it("Try again reads a failed list again too (L7 AU)", async () => {
+    api.getSubscriptionPlans.mockRejectedValue(
+      apiFailure(503, "The subscription service is restarting"),
+    );
+    api.getSubscriptions.mockRejectedValue(apiFailure(500, "List timed out"));
+    const user = userEvent.setup();
+    renderPage();
+    expect(
+      await screen.findByText("Could not load the plans and subscriptions"),
+    ).toBeTruthy();
+    api.getSubscriptionPlans.mockResolvedValue(FIXTURE_PLANS);
+    api.getSubscriptions.mockResolvedValue(
+      subscriptionsPage(FIXTURE_SUBSCRIPTIONS, 1052),
+    );
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await tableRows()).toHaveLength(5);
+  });
+
+  it("shows the Sample data badge only without a real API (L7 AM)", () => {
+    try {
+      vi.stubEnv("NEXT_PUBLIC_API_URL", "");
+      renderPage();
+      expect(screen.getByText("Sample data")).toBeTruthy();
+      cleanup();
+      vi.stubEnv("NEXT_PUBLIC_API_URL", "https://api.example.com");
+      renderPage();
+      expect(screen.queryByText("Sample data")).toBeNull();
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });

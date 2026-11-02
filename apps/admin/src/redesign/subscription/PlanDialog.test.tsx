@@ -71,6 +71,22 @@ describe("PlanDialog: keyboard", () => {
     expect(document.activeElement).toBe(save);
   });
 
+  it("Tab from Cancel, with Save plan off, wraps inside (review r2 L7 Z)", async () => {
+    const user = userEvent.setup();
+    renderDialog({ changed: false });
+    const dialog = screen.getByRole("dialog", {
+      name: "Edit plan: Monthly plan",
+    });
+    expect(
+      within(dialog).getByRole("button", { name: "Save plan" }),
+    ).toHaveProperty("disabled", true);
+    within(dialog).getByRole("button", { name: "Cancel" }).focus();
+    await user.tab();
+    expect(document.activeElement).toBe(
+      within(dialog).getByRole("button", { name: "Close" }),
+    );
+  });
+
   it("Tab from the pop-up itself, while saving, stays inside", async () => {
     const user = userEvent.setup();
     renderDialog({ busy: true });
@@ -84,5 +100,30 @@ describe("PlanDialog: keyboard", () => {
     expect(document.activeElement).not.toBe(
       screen.getByRole("button", { name: "Behind the pop-up" }),
     );
+  });
+});
+
+describe("PlanDialog: fields (review round 2)", () => {
+  it("caps the plan name at 80 characters (L7 AV)", () => {
+    renderDialog();
+    expect(screen.getByLabelText("Plan name").getAttribute("maxlength")).toBe(
+      "80",
+    );
+  });
+
+  it("opens Billing on Pick a cycle for a cycle it does not know (L3)", () => {
+    renderDialog({
+      draft: { ...planDraftFrom(PLAN_MONTHLY), billingCycle: "" },
+    });
+    const billing = screen.getByLabelText("Billing") as HTMLSelectElement;
+    expect(billing.value).toBe("");
+    expect(billing.selectedOptions[0]?.text).toBe("Pick a cycle");
+    expect(billing.options[0]?.disabled).toBe(true);
+  });
+
+  it("names the plan's own currency under Price (L5)", () => {
+    renderDialog({ currency: "VND" });
+    expect(screen.getByText("VND")).toBeTruthy();
+    expect(screen.queryByText("THB")).toBeNull();
   });
 });

@@ -1,11 +1,12 @@
 "use client";
 
-import { useId } from "react";
+import { useId, type ReactNode, type Ref } from "react";
 
 import type { SubscriptionPlan } from "@/types/adminModules";
 
 import { EMPTY_VALUE } from "../format";
 import Button from "../ui/Button";
+import StateBlock from "../ui/StateBlock";
 import StatusPill from "../ui/StatusPill";
 import { daysWords, planStatusPill, priceWords } from "./subscriptionModel";
 
@@ -15,6 +16,8 @@ type Props = {
   mayEdit: boolean;
   onAdd: () => void;
   onEdit: (plan: SubscriptionPlan) => void;
+  /** The Plans heading, so the page can move focus to it. */
+  headingRef?: Ref<HTMLHeadingElement>;
 };
 
 const COUNT = new Intl.NumberFormat("en-US");
@@ -24,7 +27,13 @@ const COUNT = new Intl.NumberFormat("en-US");
  * Archived, the price, free trial, grace after a failed payment, the
  * subscribers and Edit; Add a plan in the head.
  */
-export default function PlansSection({ plans, mayEdit, onAdd, onEdit }: Props) {
+export default function PlansSection({
+  plans,
+  mayEdit,
+  onAdd,
+  onEdit,
+  headingRef,
+}: Props) {
   const headingId = useId();
   return (
     <section
@@ -34,7 +43,9 @@ export default function PlansSection({ plans, mayEdit, onAdd, onEdit }: Props) {
       <div className="flex flex-wrap items-center gap-3 pb-3">
         <div className="flex min-w-0 flex-[1_1_280px] flex-col gap-0.5">
           <h2
+            ref={headingRef}
             id={headingId}
+            tabIndex={-1}
             className="text-ggc-card-title text-ggc-ink m-0 font-bold"
           >
             Plans
@@ -98,16 +109,21 @@ function PlanRow({
       </span>
       <Fact label="Price" value={priceWords(plan)} />
       <Fact label="Free trial" value={daysWords(plan.trialDays)} />
+      {/* The Nest plan has no grace days and no subscriber count yet (#5286). */}
       <Fact
         label="Grace after a failed payment"
-        value={daysWords(plan.gracePeriodDays)}
+        value={
+          Number.isFinite(plan.gracePeriodDays)
+            ? daysWords(plan.gracePeriodDays)
+            : null
+        }
       />
       <Fact
         label="Subscribers"
         value={
           Number.isFinite(plan.subscriberCount)
             ? COUNT.format(plan.subscriberCount)
-            : EMPTY_VALUE
+            : null
         }
       />
       <span className="flex justify-end">
@@ -126,13 +142,21 @@ function PlanRow({
   );
 }
 
-function Fact({ label, value }: { label: string; value: string }) {
-  return (
-    <span className="flex min-w-0 flex-col gap-0.5">
-      <span className="text-ggc-caption text-ggc-ink-faint">{label}</span>
-      <span className="text-ggc-body text-ggc-ink font-medium tabular-nums">
-        {value}
-      </span>
+/** One fact of a plan; null is a fact with no server yet, drawn waiting. */
+function Fact({ label, value }: { label: string; value: string | null }) {
+  const figure = (text: ReactNode) => (
+    <span className="text-ggc-body text-ggc-ink font-medium tabular-nums">
+      {text}
     </span>
+  );
+  return (
+    <div className="flex min-w-0 flex-col gap-0.5">
+      <span className="text-ggc-caption text-ggc-ink-faint">{label}</span>
+      {value === null ? (
+        <StateBlock variant="waiting">{figure(EMPTY_VALUE)}</StateBlock>
+      ) : (
+        figure(value)
+      )}
+    </div>
   );
 }

@@ -6,7 +6,11 @@ import { useEffect, useRef } from "react";
 import { getSubscriptionDetail } from "@/lib/api/adminModulesApi";
 import type { Subscription, SubscriptionPlan } from "@/types/adminModules";
 
-import { formatDateTimeLine, formatDateTimeParts } from "../format";
+import {
+  EMPTY_VALUE,
+  formatDateTimeLine,
+  formatDateTimeParts,
+} from "../format";
 import { memberLinks } from "../member/memberLinks";
 import Button, { ButtonLink } from "../ui/Button";
 import DetailPanel from "../ui/DetailPanel";
@@ -18,17 +22,28 @@ import StatusPill from "../ui/StatusPill";
 import ReadProblem from "./ReadProblem";
 import {
   SUBSCRIPTION_QUERY_ROOT,
+  canCancelSubscription,
   failedNotice,
   memberWords,
   nextPaymentItem,
   panelSubLine,
+  paymentHistory,
   paymentLine,
   planLine,
   readRefused,
+  rowCurrency,
   subscriptionStatusPill,
 } from "./subscriptionModel";
 
 type Payment = { date: string; amount: number; status: string };
+
+/** What the Payments part draws. */
+type PaymentsState =
+  | { kind: "loading" }
+  | { kind: "error"; error: unknown }
+  /** No server for them yet: no ID to read by, or a read without them. */
+  | { kind: "waiting" }
+  | { kind: "list"; payments: Payment[] };
 
 type Props = {
   /** The row whose View was pressed; null keeps the panel closed. */
@@ -53,10 +68,10 @@ export default function SubscriberPanel({
   onClose,
 }: Props) {
   const name = row ? memberWords(row) : "Subscriber";
-  const canCancel = Boolean(row) && mayCancel && row?.status !== "cancelled";
+  const canCancel = row !== null && mayCancel && canCancelSubscription(row);
   const metaRef = useRef<HTMLParagraphElement>(null);
 
-  // After a cancel the row is read again and Cancel subscription goes away.
+  // After a cancel, Cancel subscription goes away.
   // Focus was on it (the question hands focus back to its opener), so it
   // would fall to the page: keep it in the panel instead.
   const couldCancel = useRef(canCancel);
@@ -117,16 +132,23 @@ function SubscriberFacts({
   row: Subscription;
   plans: readonly SubscriptionPlan[];
 }) {
+  // A row with no ID has nothing to read by: no request to /undefined.
+  const hasId = Boolean(row.id);
   const detailQ = useQuery({
     queryKey: [...SUBSCRIPTION_QUERY_ROOT, "detail", row.id],
     queryFn: () => getSubscriptionDetail(row.id),
+    enabled: hasId,
   });
-  const history: Payment[] | null = detailQ.isSuccess
-    ? Array.isArray(detailQ.data?.billingHistory)
-      ? detailQ.data.billingHistory
-      : []
-    : null;
-  const next = nextPaymentItem(row);
+  let payments: PaymentsState;
+  if (!hasId) payments = { kind: "waiting" };
+  else if (detailQ.isPending) payments = { kind: "loading" };
+  else if (detailQ.isError) payments = { kind: "error", error: detailQ.error };
+  else {
+    const read = paymentHistory(detailQ.data);
+    payments = read ? { kind: "list", payments: read } : { kind: "waiting" };
+  }
+  const history = payments.kind === "list" ? payments.payments : null;
+  const next = nextPaymentItem(row, plans);
 
   return (
     <>
@@ -160,9 +182,8 @@ function SubscriberFacts({
       ) : null}
 
       <Payments
-        history={history}
-        pending={detailQ.isPending}
-        error={detailQ.isError ? detailQ.error : null}
+        state={payments}
+        currency={rowCurrency(row, plans)}
         onRetry={() => void detailQ.refetch()}
       />
     </>
@@ -170,17 +191,15 @@ function SubscriberFacts({
 }
 
 function Payments({
-  history,
-  pending,
-  error,
+  state,
+  currency,
   onRetry,
 }: {
-  history: Payment[] | null;
-  pending: boolean;
-  error: unknown;
+  state: PaymentsState;
+  currency: string;
   onRetry: () => void;
 }) {
-  if (pending) {
+  if (state.kind === "loading") {
     return (
       <StateBlock
         variant="loading"
@@ -190,15 +209,32 @@ function Payments({
       />
     );
   }
-  if (error || !history) {
+  if (state.kind === "error") {
     return (
       <ReadProblem
         what="payments"
-        error={error}
-        onRetry={readRefused(error) ? null : onRetry}
+        error={state.error}
+        onRetry={readRefused(state.error) ? null : onRetry}
       />
     );
   }
+  if (state.kind === "waiting") {
+    // Drawn greyed, never "No payment recorded.": the server cannot say yet.
+    return (
+      <section className="flex min-w-0 flex-col gap-2.5">
+        <h3 className="text-ggc-card-title text-ggc-ink m-0 font-bold">
+          Payments
+        </h3>
+        <StateBlock variant="waiting">
+          <KeyValueList
+            labelWidth={140}
+            parts={[{ items: [{ label: "Last payment", value: EMPTY_VALUE }] }]}
+          />
+        </StateBlock>
+      </section>
+    );
+  }
+  const history = state.payments;
   if (history.length === 0) {
     return (
       <KeyValueList
@@ -227,7 +263,7 @@ function Payments({
         items: [
           {
             label: formatDateTimeParts(payment.date).date,
-            value: paymentLine(payment),
+            value: paymentLine(payment, currency),
           },
         ],
       }))}
