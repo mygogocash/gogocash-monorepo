@@ -969,10 +969,10 @@ export class AdminController {
   @AdminMcpRead()
   @Get('conversion-all/summary')
   async getConversionAllSummary(
-    @Query('search') search: string | undefined,
-    @Query('key') key: string | undefined,
-    @Query('market') market: string | undefined,
-    @Req() req: Request,
+    @Query('search') search?: string,
+    @Query('key') key?: string,
+    @Query('market') market?: string,
+    @Req() req?: Request,
   ) {
     requireAdminActor(req);
     if (!this.adminScope) {
@@ -980,7 +980,7 @@ export class AdminController {
         'The conversion counts are unavailable right now.',
       );
     }
-    const access = await this.adminScope.resolveFromRequest(req);
+    const access = await this.adminScope.resolveFromRequest(req ?? {});
     return this.adminService.conversionListSummary(
       { search, key, market },
       access,

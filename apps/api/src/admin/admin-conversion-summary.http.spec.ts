@@ -294,6 +294,34 @@ describe('GET /admin/conversion-all/summary over HTTP (#4361)', () => {
     expect(conversionModel.aggregate).not.toHaveBeenCalled();
   });
 
+  it('reads a repeated market as the list does: one joined value that names no country, so zeros and no read', async () => {
+    const res = await request(app.getHttpServer())
+      .get(`${PATH}?market=TH&market=VN`)
+      .expect(200);
+
+    expect(summarySpy).toHaveBeenCalledWith(
+      { search: undefined, key: undefined, market: 'TH,VN' },
+      TH_ONLY,
+    );
+    expect(res.body.summary.counts).toEqual({
+      pending: 0,
+      approved: 0,
+      rejected: 0,
+    });
+    expect(conversionModel.aggregate).not.toHaveBeenCalled();
+  });
+
+  it('reads a repeated search as the list does: one joined value', async () => {
+    await request(app.getHttpServer())
+      .get(`${PATH}?search=a&search=b&key=adv_sub1`)
+      .expect(200);
+
+    expect(summarySpy).toHaveBeenCalledWith(
+      { search: 'a,b', key: 'adv_sub1', market: undefined },
+      TH_ONLY,
+    );
+  });
+
   it("refuses a search field the list does not have with the API's 400, and reads nothing", async () => {
     const res = await request(app.getHttpServer())
       .get(PATH)
@@ -366,6 +394,20 @@ describe('AdminController.getConversionAllSummary before any count (#4361)', () 
       ),
     ).rejects.toBeInstanceOf(UnauthorizedException);
     expect(resolveFromRequest).not.toHaveBeenCalled();
+    expect(adminService.conversionListSummary).not.toHaveBeenCalled();
+  });
+
+  it('refuses a session with no admin identity first, even without the scope service', async () => {
+    const { controller, adminService } = build(undefined);
+
+    await expect(
+      controller.getConversionAllSummary(
+        undefined,
+        undefined,
+        undefined,
+        {} as never,
+      ),
+    ).rejects.toBeInstanceOf(UnauthorizedException);
     expect(adminService.conversionListSummary).not.toHaveBeenCalled();
   });
 
