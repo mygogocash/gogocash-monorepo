@@ -312,7 +312,12 @@ function makeHarness() {
   const unused = {} as never;
   const service = new AuthService(
     { get: jest.fn(() => undefined) } as never,
-    { findOne, update } as never,
+    {
+      findOne,
+      update,
+      // #4336 review round 1 F2: the raw merge-link read. Never merged.
+      findMergeLink: jest.fn(async (id: unknown) => ({ _id: id })),
+    } as never,
     { sign: jest.fn(() => 'signed.token') } as never,
     unused,
     nonceModel as never,

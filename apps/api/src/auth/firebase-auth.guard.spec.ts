@@ -51,7 +51,13 @@ describe('FirebaseAuthGuard (Firebase ID token path)', () => {
                 ...storedState,
               }
             : null;
-          const clauses = (query?.$or ?? []) as Record<string, unknown>[];
+          // #4336 review round 3 (R3-1): the guard asks by uid (an `$or` of
+          // its logins) first, and only then by verified email (a plain
+          // filter), so both shapes are answered.
+          const clauses = (query?.$or ?? (query ? [query] : [])) as Record<
+            string,
+            unknown
+          >[];
           const matches =
             row !== null &&
             clauses.some((clause) =>

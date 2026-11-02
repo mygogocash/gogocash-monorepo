@@ -1,5 +1,11 @@
 import { Model, Types } from 'mongoose';
 import type { User } from 'src/user/schemas/user.schema';
+import {
+  readMergedPointer,
+  resolveMergedUserId,
+  storedObjectId,
+  type MergeLinkRow,
+} from 'src/user/merged-account';
 import type { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
 import type { ReferralPayout } from './schemas/referral-payout.schema';
 import { REFERRAL_BONUS_DEFAULT_PERCENT } from './referral-bonus';
@@ -46,6 +52,21 @@ import {
  * Referral bonus switch as it stood the day they created their account. Only
  * the two booleans are answers; anything else, most of all a missing stamp on
  * an account created before stamps existed, is `null`: unknown, not "off".
+ *
+ * #4336 slice C: the referrer follows the merge pointer (AC 10). An inviter
+ * merged into another account is paid as that account, never as the closed
+ * one, and a kept account invited by its own closed account names ITSELF as
+ * its referrer, so the writer's `self_referral` refusal stops a bonus on the
+ * member's own purchases. A link that cannot be followed throws: the purchase
+ * stays "inviter bonus owed" and the nightly sweep retries it.
+ *
+ * Review round 1 money M3: the friend is the account whose tag or click made
+ * the order (the caller passes `referralFriendOf(row, owner)`), so a purchase
+ * made on a closed account pays that account's inviter as with no merge. The
+ * same read carries the friend's own merge pointer: `refereeKeptId` is the
+ * kept account the friend was merged into (the friend's id when never
+ * merged), so an inviter that is the friend's own kept account is a
+ * self-referral too.
  */
 export async function resolveReferee(
   userModel: Pick<Model<User>, 'findById'>,
@@ -54,25 +75,55 @@ export async function resolveReferee(
   referrerId: string | null;
   joinedAt: Date | null;
   bonusStamp: boolean | null;
+  refereeKeptId: string;
 }> {
   const row = (await userModel
     .findById(
       new Types.ObjectId(refereeUserId),
-      'referred_by createdAt referral_bonus_eligible',
+      'referred_by createdAt referral_bonus_eligible merged_into_user_id',
     )
     .lean()) as {
     referred_by?: unknown;
     createdAt?: unknown;
     referral_bonus_eligible?: unknown;
+    merged_into_user_id?: unknown;
   } | null;
   const referrer = row?.referred_by;
   const trimmed = typeof referrer === 'string' ? referrer.trim() : '';
   const stamp = row?.referral_bonus_eligible;
   return {
-    referrerId: trimmed ? trimmed : null,
+    referrerId: trimmed
+      ? await forwardMergedReferrer(userModel, trimmed)
+      : null,
     joinedAt: readStoredDate(row?.createdAt),
     bonusStamp: typeof stamp === 'boolean' ? stamp : null,
+    refereeKeptId:
+      readMergedPointer(row?.merged_into_user_id).state === 'none'
+        ? refereeUserId
+        : await forwardMergedReferrer(userModel, refereeUserId),
   };
+}
+
+/**
+ * #4336 slice C: the account a stored referrer id ends on after merges. A
+ * value that is not an id is returned as it is (there is no pointer to
+ * follow, and the writer's own checks apply); so is an id with no account.
+ */
+async function forwardMergedReferrer(
+  userModel: Pick<Model<User>, 'findById'>,
+  referrerId: string,
+): Promise<string> {
+  if (!storedObjectId(referrerId)) return referrerId;
+  const kept = await resolveMergedUserId(
+    referrerId,
+    async (id) =>
+      (await userModel
+        .findById(id, '_id merged_into_user_id')
+        .lean()) as MergeLinkRow | null,
+  );
+  return kept.toHexString() === referrerId.toLowerCase()
+    ? referrerId
+    : kept.toHexString();
 }
 
 /**
@@ -443,6 +494,9 @@ export function buildReferralBonusHook(deps: {
     const result = await awardReferralBonusForConversion(
       {
         ...input,
+        // #4336 review round 1 money M3: the friend's kept account and the
+        // order's current owner are the friend too.
+        refereeSameAs: [...(input.refereeSameAs ?? []), referee.refereeKeptId],
         sourceNetCashback,
         friendJoinedAt: input.friendJoinedAt ?? referee.joinedAt ?? null,
       },

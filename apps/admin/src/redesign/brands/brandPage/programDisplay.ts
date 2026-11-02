@@ -83,9 +83,7 @@ const RANK: Record<ProgrammeState, number> = {
 };
 
 /** The main link first, then by status, then the highest rate, then A to Z. */
-export function sortPrograms(
-  programs: readonly BrandProgramme[],
-): BrandProgramme[] {
+function sortPrograms(programs: readonly BrandProgramme[]): BrandProgramme[] {
   return [...programs].sort(
     (a, b) =>
       Number(b.is_main) - Number(a.is_main) ||
@@ -93,6 +91,36 @@ export function sortPrograms(
       (b.highest_rate ?? -1) - (a.highest_rate ?? -1) ||
       a.name.localeCompare(b.name),
   );
+}
+
+/**
+ * #4537: a place in a country's order, as the drawing says it: Primary, 2nd,
+ * 3rd, 4th … 11th, 21st (the API's `placeWord`).
+ */
+export function placeWord(place: number): string {
+  if (place === 0) return "Primary";
+  const n = place + 1;
+  const lastTwo = n % 100;
+  if (lastTwo >= 11 && lastTwo <= 13) return `${n}th`;
+  const suffix = ({ 1: "st", 2: "nd", 3: "rd" } as Record<number, string>)[
+    n % 10
+  ];
+  return `${n}${suffix ?? "th"}`;
+}
+
+/**
+ * #4537: a country tab's programs in their order (Primary first) when the API
+ * sent each place; otherwise the board's order above.
+ */
+export function programsInOrder(
+  programs: readonly BrandProgramme[],
+): BrandProgramme[] {
+  if (programs.length && programs.every((p) => typeof p.place === "number")) {
+    return [...programs].sort(
+      (a, b) => (a.place as number) - (b.place as number),
+    );
+  }
+  return sortPrograms(programs);
 }
 
 export type ProgramCounts = {

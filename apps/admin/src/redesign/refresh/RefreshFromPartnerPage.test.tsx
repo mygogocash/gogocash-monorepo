@@ -154,6 +154,18 @@ async function previewOctober(user: ReturnType<typeof userEvent.setup>) {
   await user.click(screen.getByRole("button", { name: "Preview changes" }));
 }
 
+/**
+ * Text in the numbered steps (Apply's step), not in the IDs box below them,
+ * which names the same switch when it is off.
+ */
+function findInSteps(text: string) {
+  return waitFor(() =>
+    within(
+      screen.getByRole("list", { name: "Refresh from partner, steps" }),
+    ).getByText(text),
+  );
+}
+
 async function openConfirm(user: ReturnType<typeof userEvent.setup>) {
   await previewOctober(user);
   await user.click(
@@ -834,7 +846,7 @@ describe("RefreshFromPartnerPage: Involve reconciliation off (#4207)", () => {
     await previewOctober(user);
 
     expect(
-      await screen.findByText("Switched off: Nightly partner re-read"),
+      await findInSteps("Switched off: Nightly partner re-read"),
     ).toBeTruthy();
     expect(
       screen.getByText(
@@ -857,7 +869,7 @@ describe("RefreshFromPartnerPage: Involve reconciliation off (#4207)", () => {
     renderPage();
     await previewOctober(user);
     expect(
-      await screen.findByText("Switched off: Nightly partner re-read"),
+      await findInSteps("Switched off: Nightly partner re-read"),
     ).toBeTruthy();
     expect(
       screen.getByText(
@@ -883,7 +895,7 @@ describe("RefreshFromPartnerPage: Involve reconciliation off (#4207)", () => {
     renderPage();
     await previewOctober(user);
     expect(
-      await screen.findByText("Switched off: Nightly partner re-read"),
+      await findInSteps("Switched off: Nightly partner re-read"),
     ).toBeTruthy();
     expect(
       screen.getByText(
@@ -903,9 +915,136 @@ describe("RefreshFromPartnerPage: Involve reconciliation off (#4207)", () => {
     renderPage();
     await previewOctober(user);
     expect(
-      await screen.findByText("Switched off: Involve reconciliation"),
+      await findInSteps("Switched off: Involve reconciliation"),
     ).toBeTruthy();
     expect(screen.queryByRole("button", { name: /Apply refresh/ })).toBeNull();
+  });
+});
+
+describe("RefreshFromPartnerPage: one switch stops every partner re-read (founder, 2 Nov)", () => {
+  /** The IDs box, its field and its button. */
+  function idsBox() {
+    const section = screen.getByRole("region", {
+      name: "Refresh these conversion IDs",
+    });
+    return {
+      section,
+      field: within(section).getByRole("textbox", {
+        name: "Conversion IDs, one or many",
+      }) as HTMLInputElement,
+      button: within(section).getByRole("button", {
+        name: "Read these again",
+      }) as HTMLButtonElement,
+    };
+  }
+
+  it("given the switch read says off > then the IDs box is greyed with the reason Apply shows, and reads nothing", async () => {
+    feature.data = [
+      {
+        key: "partner_reread",
+        label: "Nightly partner re-read",
+        enabled: false,
+        whenOff:
+          "Partner changes are not read again at night until it is back on.",
+      },
+    ];
+    const user = userEvent.setup();
+    renderPage();
+    const { section, field, button } = idsBox();
+    expect(field.disabled).toBe(true);
+    expect(button.disabled).toBe(true);
+    expect(
+      within(section).getByText("Switched off: Nightly partner re-read"),
+    ).toBeTruthy();
+    expect(
+      within(section).getByText(
+        "Partner changes are not read again at night until it is back on. Reading these IDs again waits until it is back on.",
+      ),
+    ).toBeTruthy();
+    await user.click(button);
+    expect(http.patch).not.toHaveBeenCalled();
+  });
+
+  it("given the switch read says off with no words > then the page's own reason, as Apply says it", () => {
+    feature.data = [
+      {
+        key: "partner_reread",
+        label: "Nightly partner re-read",
+        enabled: false,
+        whenOff: "",
+      },
+    ];
+    renderPage();
+    const { section } = idsBox();
+    expect(
+      within(section).getByText(
+        "Involve reconciliation is switched off on this server. Reading these IDs again waits until it is back on.",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("given only the preview says off > then the IDs box greys as Apply hides", async () => {
+    feature.data = undefined;
+    api.previewPartnerRefresh.mockResolvedValue({
+      ...FIXTURE_PREVIEW,
+      summary: { ...FIXTURE_SUMMARY, enabled: false },
+    });
+    const user = userEvent.setup();
+    renderPage();
+    expect(idsBox().field.disabled).toBe(false);
+    await previewOctober(user);
+    // Apply's step and the IDs box both say it.
+    await waitFor(() =>
+      expect(
+        screen.getAllByText("Switched off: Involve reconciliation"),
+      ).toHaveLength(2),
+    );
+    const { section, field, button } = idsBox();
+    expect(field.disabled).toBe(true);
+    expect(button.disabled).toBe(true);
+    expect(
+      within(section).getByText("Switched off: Involve reconciliation"),
+    ).toBeTruthy();
+  });
+
+  it("given the switch is on > then the IDs box is not greyed and says nothing about a switch", () => {
+    renderPage();
+    const { section, field, button } = idsBox();
+    expect(field.disabled).toBe(false);
+    expect(button.disabled).toBe(false);
+    expect(within(section).queryByText(/Switched off/)).toBeNull();
+  });
+
+  it("given the switch goes off while IDs are being read > then the batch stops before the next ID", async () => {
+    feature.data = undefined;
+    let release: (value: unknown) => void = () => {};
+    http.patch.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          release = resolve;
+        }),
+    );
+    api.previewPartnerRefresh.mockResolvedValue({
+      ...FIXTURE_PREVIEW,
+      summary: { ...FIXTURE_SUMMARY, enabled: false },
+    });
+    const user = userEvent.setup();
+    renderPage();
+    const { field, button } = idsBox();
+    await user.type(field, "670041412 | 671101377 | 672000001");
+    await user.click(button);
+    await previewOctober(user);
+    await waitFor(() => expect(idsBox().field.disabled).toBe(true));
+    release({ data: { fetched: 1 } });
+    const { section } = idsBox();
+    expect(
+      await within(section).findByText(
+        "Stopped: Involve reconciliation is switched off. 1 of 3 IDs read again; the rest were not read.",
+      ),
+    ).toBeTruthy();
+    expect(http.patch.mock.calls.map(([url]) => url)).toEqual([
+      "/admin/update-conversion/670041412",
+    ]);
   });
 });
 

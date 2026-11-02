@@ -766,6 +766,21 @@ describe("Admin v2 Phase 5 mock (#4379)", () => {
       expect(answer(grant({ point_name: "Ang Pao" })).status).toBe(201);
     });
 
+    // #4253 review round 2, L5: the Give points page names the member the
+    // lookup found by ID, so a mock or static review build can show board 1D.
+    it("gives to a member the member lookup finds, by its ID", () => {
+      const result = answer(grant({ user: "665F0C0FFEE00000000000A1" }));
+      expect(result.status).toBe(201);
+      expect((result.body as AdminV2PointGrantResponse).user_id).toBe(
+        "665f0c0ffee00000000000a1",
+      );
+      expectRefusal(
+        grant({ user: "665f0c0ffee00000000000a1" }),
+        409,
+        ADMIN_V2_POINT_GRANT_DUPLICATE_MESSAGE,
+      );
+    });
+
     it("finds the member by a Thai phone number or by a mock mobile", () => {
       const byThai = answer(grant({ user: "081-000-0000", point_amount: 7 }));
       expect((byThai.body as AdminV2PointGrantResponse).user_id).toBe("u1");
@@ -921,6 +936,7 @@ describe("Admin v2 Phase 5 slice 2 mock (#4379)", () => {
         status: "scheduled",
         deletionScheduledFor: "2026-11-29T05:00:00.000Z",
         anonymizedAt: null,
+        mergedAccountIds: [],
       });
       expect(mockAdminV2MemberDeletion("u5")).toEqual({
         deletionRequestedAt: "2026-10-30T05:00:00.000Z",
@@ -934,6 +950,7 @@ describe("Admin v2 Phase 5 slice 2 mock (#4379)", () => {
         status: "already_scheduled",
         deletionScheduledFor: "2026-11-29T05:00:00.000Z",
         anonymizedAt: null,
+        mergedAccountIds: [],
       });
       expect(mockAdminV2MemberDeletion("u5").deletionRequestedAt).toBe(
         "2026-10-30T05:00:00.000Z",
@@ -945,11 +962,13 @@ describe("Admin v2 Phase 5 slice 2 mock (#4379)", () => {
         status: "already_scheduled",
         deletionScheduledFor: "2026-11-27T05:00:00.000Z",
         anonymizedAt: null,
+        mergedAccountIds: [],
       });
       expect(answer(deletion("u82")).body).toEqual({
         status: "already_deleted",
         deletionScheduledFor: "2026-10-01T05:00:00.000Z",
         anonymizedAt: "2026-10-02T03:00:00.000Z",
+        mergedAccountIds: [],
       });
       expect(mockAdminV2MemberDeletion("u82")).toEqual({
         deletionRequestedAt: "2026-09-01T05:00:00.000Z",

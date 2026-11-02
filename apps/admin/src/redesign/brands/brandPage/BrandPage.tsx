@@ -42,7 +42,12 @@ import StateBox from "../StateBox";
 import AddProgramPanel from "./AddProgramPanel";
 import BrandInfoSection from "./BrandInfoSection";
 import LogoCoverSection from "./LogoCoverSection";
-import { countryNames, joinNames, programCounts } from "./programDisplay";
+import {
+  countryNames,
+  joinNames,
+  placeWord,
+  programCounts,
+} from "./programDisplay";
 import ProgramsSection from "./ProgramsSection";
 import SwitchOffSection from "./SwitchOffSection";
 
@@ -56,7 +61,7 @@ function brandHref(brandId: string, code: string) {
 
 /**
  * The brand page (redesign Page 6, #3513): one brand, one country tab at a
- * time, with what its customers see, its programs and main link, brand info,
+ * time, with what its customers see, its programs and their order (#4537), brand info,
  * logo and cover, switching it off and on again (#3981), and its change
  * history. Same data and saves as today's brand page
  * (`/admin/brand-pages/:brand/:country`); the switch is
@@ -74,6 +79,8 @@ export default function BrandPage({
   const { can, apiRole } = usePermissions();
   const canManage = can("brands:manage");
   const canAddProgram = isSuperadminApiRole(apiRole);
+  // #4537: the order and main-link saves are superadmin on the server.
+  const canPickPrimary = isSuperadminApiRole(apiRole);
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const [addProgramOpen, setAddProgramOpen] = useState(false);
   const closeToast = useCallback(() => setToast(null), []);
@@ -190,8 +197,10 @@ export default function BrandPage({
           ...(maxCapLine ? [maxCapLine] : []),
         ].join(" · ")
       : mainProgram
-        ? `From the main link, ${mainProgram.name}`
-        : "No main link yet";
+        ? `From ${mainProgram.name}`
+        : page.program_order?.saved
+          ? "No live program in the order"
+          : "No Primary yet";
   const customersFrame: SummaryTotal = {
     label: `${countryLabel(page.view)} customers see`,
     value: formatRate(page.customer_rate),
@@ -222,13 +231,78 @@ export default function BrandPage({
         ? ` Recorded as ${next.main_link.set_by} · ${formatDateTimeLine(next.main_link.set_at)}.`
         : "";
     setToast({
-      title: `${program.name} is the main link`,
+      title: `${program.name} is the Primary`,
       text: `${
         next.view === ALL_TAB
           ? "Members in every country it works in"
           : `${countryLabel(next.view)} customers`
       } now see ${formatRate(next.customer_rate)}.${recorded}`,
     });
+  };
+
+  // #4537: move a program to a place in this country's order (0 = Primary).
+  const moveProgram = async (program: BrandProgramme, place: number) => {
+    const next = await apiClient.setBrandProgramOrder(
+      brandId,
+      country,
+      program.offer_id,
+      place,
+    );
+    settle(next);
+    // The toast says what the server saved, never only what was asked.
+    const where = countryLabel(next.view);
+    const saved = next.program_order;
+    const recorded =
+      saved?.set_by && saved.set_at
+        ? ` Recorded as ${saved.set_by} · ${formatDateTimeLine(saved.set_at)}.`
+        : "";
+    const now = next.programmes.find((p) => p.offer_id === program.offer_id);
+    if (saved?.primary_offer_id === program.offer_id) {
+      setToast({
+        title: `${program.name} is primary in ${where}`,
+        text: `${where} customers now see ${formatRate(next.customer_rate)}.${recorded}`,
+      });
+    } else if (typeof now?.place === "number" && now.place > 0) {
+      setToast({
+        title: `${program.name} is ${placeWord(now.place)} in ${where}`,
+        text: `Customers get it only when every live program above it stops working.${recorded}`,
+      });
+    } else {
+      setToast({
+        title: `The order in ${where} did not change`,
+        text: "Open the brand page again to see the order as it is now.",
+      });
+    }
+  };
+
+  // #4537: save an order the page shows but no admin saved, as it is.
+  const saveShownOrder = async () => {
+    const primaryId = page.program_order?.primary_offer_id;
+    if (!primaryId) return;
+    const next = await apiClient.setBrandProgramOrder(
+      brandId,
+      country,
+      primaryId,
+      0,
+    );
+    settle(next);
+    const where = countryLabel(next.view);
+    const saved = next.program_order;
+    setToast(
+      saved?.saved
+        ? {
+            title: `The order in ${where} is saved`,
+            text: `When the Primary stops working, the next live program in the order takes over.${
+              saved.set_by && saved.set_at
+                ? ` Recorded as ${saved.set_by} · ${formatDateTimeLine(saved.set_at)}.`
+                : ""
+            }`,
+          }
+        : {
+            title: `The order in ${where} was not saved`,
+            text: "Open the brand page again to see the order as it is now.",
+          },
+    );
   };
 
   const saveInfo = async (input: BrandPageInfoInput) => {
@@ -307,7 +381,10 @@ export default function BrandPage({
       </div>
       <ProgramsSection
         page={page}
+        canEdit={canPickPrimary}
         onMakeMain={makeMain}
+        onMove={moveProgram}
+        onSaveOrder={saveShownOrder}
         onAddProgram={canAddProgram ? () => setAddProgramOpen(true) : undefined}
       />
       <BrandInfoSection

@@ -110,6 +110,7 @@ import { CountriesModule } from 'src/countries/countries.module';
 import { TrackingLivenessController } from './tracking-liveness/tracking-liveness.controller';
 import { BrandPagesController } from './brand-pages/brand-pages.controller';
 import { BrandPagesService } from './brand-pages/brand-pages.service';
+import { ProgramTakeoverService } from './brand-pages/program-takeover';
 import { FindCampaignController } from './find-campaign/find-campaign.controller';
 import { FindCampaignService } from './find-campaign/find-campaign.service';
 import { CategoryOrderController } from './category-order/category-order.controller';
@@ -540,6 +541,8 @@ import {
   providers: [
     AdminService,
     BrandPagesService,
+    // #4537: writes the system's line when a takeover happens.
+    ProgramTakeoverService,
     FindCampaignService,
     CategoryOrderService,
     ShopLinksService,

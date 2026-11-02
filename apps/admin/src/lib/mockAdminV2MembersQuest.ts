@@ -183,6 +183,7 @@ import {
 import { mockMyCashback, mockUsers } from "@/app/api/mock/data";
 import { tierFromScore } from "@/lib/creditTier";
 import { tryMockAdminFeaturesRequest } from "@/lib/mockAdminFeatures";
+import { isMockLookupMemberId } from "@/lib/mockAdminV2Shared";
 import { meetsApiRoleFloor } from "@/lib/rbac/roles";
 
 // Structural copies of mockApiCore's MockApiInput and MockApiResult. A type
@@ -838,7 +839,9 @@ function resolveRecipient(
 ): string | MockApiResult {
   if (OBJECT_ID_HEX.test(recipient)) {
     const id = recipient.toLowerCase();
-    return mockUsers.some((user) => user._id === id)
+    // The member lookup's own fixture too: Give points names the member the
+    // lookup found by ID (#4253).
+    return mockUsers.some((user) => user._id === id) || isMockLookupMemberId(id)
       ? id
       : apiError(400, ADMIN_V2_POINT_GRANT_NO_MEMBER_MESSAGE, path);
   }
@@ -927,7 +930,10 @@ function deleteMemberData(body: unknown, path: string): MockApiResult {
   return deletionAnswer("scheduled", scheduled);
 }
 
-/** The answer's three keys from the member's state; 201, as the API. */
+/**
+ * The answer's keys from the member's state; 201, as the API. No mock member
+ * has an account merged into it (#4336), so `mergedAccountIds` is empty.
+ */
 function deletionAnswer(
   status: AdminV2MemberDeletionResponse["status"],
   state: AdminV2MemberDeletionState,
@@ -936,6 +942,7 @@ function deletionAnswer(
     status,
     deletionScheduledFor: state.deletionScheduledFor,
     anonymizedAt: state.anonymizedAt,
+    mergedAccountIds: [],
   };
   return { status: 201, body: answer };
 }

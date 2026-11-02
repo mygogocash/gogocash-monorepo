@@ -135,6 +135,9 @@ function makeService(
 ) {
   const userService = {
     findOne: jest.fn(),
+    // #4336 review round 1 F2: the raw merge-link read every sign-in,
+    // refresh and hand-off makes. Default: never merged.
+    findMergeLink: jest.fn(async (id: unknown) => ({ _id: id })),
     update: jest.fn(),
     claimVerifiedPhone: jest.fn(),
     claimVerifiedEmail: jest.fn(),

@@ -838,6 +838,14 @@ const MEMBER_ROWS: MemberRow[] = [
 ];
 
 /**
+ * True for a member ID (lower case) the lookup fixture holds, so another mock
+ * can act on the member the lookup found: the points grant takes these IDs.
+ */
+export function isMockLookupMemberId(id: string): boolean {
+  return MEMBER_ROWS.some((row) => row.userId === id);
+}
+
+/**
  * A typed phone in the forms the API reads: compact, and a Thai mobile also
  * as +66 or 0. None unless it is an optional + and 8 to 15 digits once
  * compacted, so a blank or short stored phone is never found.

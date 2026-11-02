@@ -9,6 +9,8 @@ import {
 } from "@/lib/nextAppPageProps";
 import { notFound } from "next/navigation";
 import { isGoGoPassEnabled } from "@/config/featureFlags";
+import { isAdminDesignMixOn } from "@/config/adminDesignMix";
+import SubscriptionRedesignPage from "@/redesign/subscription/SubscriptionPage";
 
 export const metadata: Metadata = {
   title: "Subscription | GoGoCash Admin",
@@ -17,6 +19,8 @@ export const metadata: Metadata = {
 export default async function SubscriptionPage(props: DefaultAppPageProps) {
   if (!isGoGoPassEnabled()) notFound();
   await awaitPageDynamicProps(props);
+  // Redesign tab 27 (#4213), behind NEXT_PUBLIC_ADMIN_DESIGN_MIX=subscription.
+  if (isAdminDesignMixOn("subscription")) return <SubscriptionRedesignPage />;
   return (
     <div className="min-w-0">
       <PageBreadcrumb

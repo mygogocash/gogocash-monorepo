@@ -1655,6 +1655,155 @@ describe('referral points are capped per inviter per quest (#2819)', () => {
     expect(engine.ledger().map((row) => row.point)).toEqual([50, 50]);
   });
 
+  // #4336 review round 1 money L3: the purchased half follows the inviter's
+  // merge pointer before the self check.
+  it('given account+purchase > control: a friend whose inviter was never merged > the purchased half pays the inviter', async () => {
+    const inviter = new Types.ObjectId();
+    const buyer = friend(inviter);
+    const engine = memoryEngine(
+      referralQuest2819({ completionRule: 'first_earning_conversion' }),
+      [buyer, { _id: inviter }],
+    );
+
+    await engine.apply(purchaseOutbox(buyer._id, 'C-control-4336'));
+
+    expect(engine.ledger().map((row) => String(row.user_id))).toEqual([
+      inviter.toHexString(),
+    ]);
+  });
+
+  it('given account+purchase > a kept account invited by its own closed account > its own purchase pays no half (self-referral across the merge)', async () => {
+    const closedId = new Types.ObjectId();
+    const kept = friend(closedId);
+    const closed = { _id: closedId, merged_into_user_id: kept._id };
+    const engine = memoryEngine(
+      referralQuest2819({ completionRule: 'first_earning_conversion' }),
+      [kept, closed],
+    );
+
+    await engine.apply(purchaseOutbox(kept._id, 'C-self-4336'));
+
+    expect(engine.ledger()).toEqual([]);
+  });
+
+  it('given account+purchase > a friend whose inviter was merged into another account > the purchased half pays the kept account, never the closed one', async () => {
+    const keptInviter = new Types.ObjectId();
+    const closedInviter = {
+      _id: new Types.ObjectId(),
+      merged_into_user_id: keptInviter.toHexString(),
+    };
+    const buyer = friend(closedInviter._id);
+    const engine = memoryEngine(
+      referralQuest2819({ completionRule: 'first_earning_conversion' }),
+      [buyer, closedInviter, { _id: keptInviter }],
+    );
+
+    await engine.apply(purchaseOutbox(buyer._id, 'C-forward-4336'));
+
+    expect(engine.ledger().map((row) => String(row.user_id))).toEqual([
+      keptInviter.toHexString(),
+    ]);
+  });
+
+  /**
+   * #4336 review round 2 (MR2-2), probe Q1: C was invited by X, K by Y, and
+   * C was merged into K. A purchase made on C (its click) is stored on K,
+   * pinned to C (`merged_from_user_id`). The purchased half must pay X, as
+   * with no merge, and never Y.
+   */
+  describe('a purchase a merge moved to the kept account (review round 2 MR2-2)', () => {
+    /** The purchase as the lifecycle snapshots it: owner K, pinned to C. */
+    function movedPurchase(
+      owner: Types.ObjectId,
+      pinned: Types.ObjectId,
+      conversionId: string,
+    ) {
+      const outbox = purchaseOutbox(owner, conversionId);
+      (outbox.payload.current as Record<string, unknown>).merged_from_user_id =
+        pinned.toHexString();
+      return outbox;
+    }
+
+    it('control, no merge: the purchase on C pays X', async () => {
+      const x = new Types.ObjectId();
+      const c = friend(x);
+      const engine = memoryEngine(
+        referralQuest2819({ completionRule: 'first_earning_conversion' }),
+        [c, { _id: x }],
+      );
+
+      await engine.apply(purchaseOutbox(c._id, 'C-q1-control'));
+
+      expect(engine.ledger().map((row) => String(row.user_id))).toEqual([
+        x.toHexString(),
+      ]);
+    });
+
+    it('merged: the moved purchase pays X, the closed account inviter, and Y gets nothing', async () => {
+      const x = new Types.ObjectId();
+      const y = new Types.ObjectId();
+      const k = friend(y);
+      const c = { ...friend(x), merged_into_user_id: k._id };
+      const engine = memoryEngine(
+        referralQuest2819({ completionRule: 'first_earning_conversion' }),
+        [c, k, { _id: x }, { _id: y }],
+      );
+
+      await engine.apply(movedPurchase(k._id, c._id, 'C-q1-merged'));
+
+      expect(engine.ledger().map((row) => String(row.user_id))).toEqual([
+        x.toHexString(),
+      ]);
+      expect(String(engine.ledger()[0].referral_id)).toBe(c._id.toHexString());
+    });
+
+    it('merged: C was invited by K (the member own account) > no half (self-referral across the merge)', async () => {
+      const y = new Types.ObjectId();
+      const k = friend(y);
+      const c = { ...friend(k._id), merged_into_user_id: k._id };
+      const engine = memoryEngine(
+        referralQuest2819({ completionRule: 'first_earning_conversion' }),
+        [c, k, { _id: y }],
+      );
+
+      await engine.apply(movedPurchase(k._id, c._id, 'C-q1-self'));
+
+      expect(engine.ledger()).toEqual([]);
+    });
+
+    it('merged: a pin that is not an account id > no half (fail closed)', async () => {
+      const y = new Types.ObjectId();
+      const k = friend(y);
+      const engine = memoryEngine(
+        referralQuest2819({ completionRule: 'first_earning_conversion' }),
+        [k, { _id: y }],
+      );
+      const outbox = purchaseOutbox(k._id, 'C-q1-bad-pin');
+      (outbox.payload.current as Record<string, unknown>).merged_from_user_id =
+        'Somchai';
+
+      await engine.apply(outbox);
+
+      expect(engine.ledger()).toEqual([]);
+    });
+  });
+
+  it('given account+purchase > the inviter merge link is broken > no half is paid (fail closed)', async () => {
+    const closedInviter = {
+      _id: new Types.ObjectId(),
+      merged_into_user_id: 'Somchai',
+    };
+    const buyer = friend(closedInviter._id);
+    const engine = memoryEngine(
+      referralQuest2819({ completionRule: 'first_earning_conversion' }),
+      [buyer, closedInviter],
+    );
+
+    await engine.apply(purchaseOutbox(buyer._id, 'C-broken-4336'));
+
+    expect(engine.ledger()).toEqual([]);
+  });
+
   it('given account+purchase > a friend skipped at sign-up earns no purchased half either', async () => {
     const inviter = new Types.ObjectId();
     const counted = friend(inviter);
@@ -2072,6 +2221,64 @@ describe("an inviter's word alone earns no quest points (#2819 C2, D1)", () => {
     await engine.apply(purchaseOutbox(linked._id, 'C-linked'));
 
     expect(engine.ledger().map((row) => row.point)).toEqual([50]);
+  });
+
+  /**
+   * #4336 review round 3 (MR3-4): on a purchase a merge moved to the kept
+   * account K, pinned to the closed account C, the inviter's word is read
+   * from C's claims (the friend), never from K's (the order's owner).
+   */
+  describe('a purchase a merge moved to the kept account (review round 3 MR3-4)', () => {
+    const movedPurchase = (
+      owner: Types.ObjectId,
+      pinned: Types.ObjectId,
+      conversionId: string,
+    ) => {
+      const outbox = purchaseOutbox(owner, conversionId);
+      (outbox.payload.current as Record<string, unknown>).merged_from_user_id =
+        pinned.toHexString();
+      return outbox;
+    };
+    const keptAndClosed = () => {
+      const kept = { _id: new Types.ObjectId(), createdAt: IN_WINDOW_2819 };
+      const closed = { ...friendOf(), merged_into_user_id: kept._id };
+      return { kept, closed };
+    };
+
+    it('given C was credited on the inviter word > the moved purchase pays no half', async () => {
+      const { kept, closed } = keptAndClosed();
+      const engine = memoryEngine(purchaseQuest(), [closed, kept], {
+        claims: [claim(closed, inviterReported)],
+      });
+
+      await engine.apply(movedPurchase(kept._id, closed._id, 'C-moved-word'));
+
+      expect(engine.ledger()).toEqual([]);
+    });
+
+    it('given only K holds an inviter-word claim and C joined by link > the moved purchase pays the half', async () => {
+      const { kept, closed } = keptAndClosed();
+      const engine = memoryEngine(purchaseQuest(), [closed, kept], {
+        claims: [claim(kept, inviterReported)],
+      });
+
+      await engine.apply(movedPurchase(kept._id, closed._id, 'C-moved-link'));
+
+      expect(
+        engine.ledger().map((row) => [String(row.referral_id), row.point]),
+      ).toEqual([[closed._id.toHexString(), 50]]);
+    });
+
+    it('control: C credited by an operator > the moved purchase pays the half', async () => {
+      const { kept, closed } = keptAndClosed();
+      const engine = memoryEngine(purchaseQuest(), [closed, kept], {
+        claims: [claim(closed, { decided_by: 'admin-1' })],
+      });
+
+      await engine.apply(movedPurchase(kept._id, closed._id, 'C-moved-op'));
+
+      expect(engine.ledger().map((row) => row.point)).toEqual([50]);
+    });
   });
 });
 

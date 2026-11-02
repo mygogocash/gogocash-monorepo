@@ -1181,6 +1181,51 @@ describe('Brands list summary carries the list viewer bar (#3971)', () => {
 });
 
 /**
+ * #4537: the program order save takes the main-link save's roles (superadmin
+ * only, no permission). Checked with the REAL RolesGuard on the REAL route
+ * metadata, so widening it to another role fails here.
+ */
+describe('Brand program order save is superadmin like the main-link save (#4537)', () => {
+  const brandPagesProto = BrandPagesController.prototype as unknown as Record<
+    string,
+    object
+  >;
+  const orderHandler = brandPagesProto.setOrder;
+  const mainLinkHandler = brandPagesProto.setMainLink;
+  const guard = new RolesGuard(new Reflector());
+  const runOrder = (user: Record<string, unknown>) =>
+    guard.canActivate({
+      switchToHttp: () => ({ getRequest: () => ({ user }) }),
+      getHandler: () => orderHandler,
+      getClass: () => BrandPagesController,
+    } as unknown as ExecutionContext);
+
+  it('PUT /admin/brand-pages/:brandId/:country/order declares superadmin like PUT .../main-link', () => {
+    expect(orderHandler).toBeDefined();
+    expect(Reflect.getMetadata(ROLES_KEY, orderHandler)).toEqual(
+      Reflect.getMetadata(ROLES_KEY, mainLinkHandler),
+    );
+    expect(Reflect.getMetadata(ROLES_KEY, orderHandler)).toEqual([
+      'superadmin',
+    ]);
+    expect(Reflect.getMetadata(PERMISSIONS_KEY, orderHandler)).toBeUndefined();
+  });
+
+  it('lets a Super Admin through', () => {
+    expect(runOrder({ sub: 'super-1', role: 'superadmin' })).toBe(true);
+  });
+
+  it.each(['approver', 'support', 'viewer', 'accountant'])(
+    'refuses %s',
+    (role) => {
+      expect(() => runOrder({ sub: `${role}-1`, role })).toThrow(
+        ForbiddenException,
+      );
+    },
+  );
+});
+
+/**
  * #4246 BE-14: GET /point/admin-quest/:id/live-scoring is every admin role
  * (`viewer`). Checked with the REAL RolesGuard on the REAL route metadata so
  * dropping `@Roles('viewer')` (or narrowing it) fails here. `score-status`
@@ -1675,6 +1720,87 @@ describe('the membership summary carries its list guards (#4361)', () => {
         }),
       ).toThrow(ForbiddenException);
     }
+  });
+});
+
+/**
+ * #4273 (BE-08, page 12): the v2 inbox's chat-state writes carry exactly the
+ * guards of today's reply route: `support` + `inbox:manage` on the inbox
+ * class guards, no admin MCP key. Checked with the REAL RolesGuard.
+ */
+describe('BE-08 inbox chat-state writes carry the reply guards (#4273)', () => {
+  const methods = [
+    'markUnread',
+    'setFollowing',
+    'setAlerts',
+    'block',
+    'unblock',
+  ] as const;
+  const guard = new RolesGuard(new Reflector());
+  const handlerOf = (method: string) =>
+    (
+      AdminSupportInboxController.prototype as unknown as Record<string, object>
+    )[method];
+  const run = (method: string, user: Record<string, unknown>) => {
+    try {
+      return guard.canActivate({
+        switchToHttp: () => ({ getRequest: () => ({ user }) }),
+        getHandler: () => handlerOf(method),
+        getClass: () => AdminSupportInboxController,
+      } as unknown as ExecutionContext);
+    } catch (error) {
+      if (error instanceof ForbiddenException) return 'refused';
+      throw error;
+    }
+  };
+
+  it.each(methods)(
+    '%s declares support + inbox:manage and no MCP key, like send',
+    (method) => {
+      expect(handlerOf(method)).toBeDefined();
+      expect(Reflect.getMetadata(ROLES_KEY, handlerOf(method))).toEqual([
+        'support',
+      ]);
+      expect(Reflect.getMetadata(PERMISSIONS_KEY, handlerOf(method))).toEqual([
+        'inbox:manage',
+      ]);
+      for (const key of [
+        ROLES_KEY,
+        PERMISSIONS_KEY,
+        GUARDS_METADATA,
+        ADMIN_MCP_READ_KEY,
+        ADMIN_MCP_WRITE_KEY,
+        RATE_LIMIT_KEY,
+      ]) {
+        expect(Reflect.getMetadata(key, handlerOf(method))).toEqual(
+          Reflect.getMetadata(key, handlerOf('send')),
+        );
+      }
+    },
+  );
+
+  it.each(methods)('%s admits and refuses exactly whom send does', (method) => {
+    const users: Array<Record<string, unknown>> = [
+      { sub: 'viewer-1', role: 'viewer' },
+      { sub: 'support-1', role: 'support' },
+      { sub: 'approver-1', role: 'approver' },
+      { sub: 'superadmin-1', role: 'superadmin' },
+      { sub: 'accountant-1', role: 'accountant' },
+      { sub: 'c-1', role: 'inbox_agent', permissions: ['inbox:manage'] },
+      { sub: 'c-2', role: 'inbox_reader', permissions: ['inbox:view'] },
+    ];
+    for (const user of users) {
+      expect(run(method, user)).toEqual(run('send', user));
+    }
+    expect(run(method, { sub: 'viewer-1', role: 'viewer' })).toBe('refused');
+    expect(run(method, { sub: 'support-1', role: 'support' })).toBe(true);
+    expect(
+      run(method, {
+        sub: 'c-2',
+        role: 'inbox_reader',
+        permissions: ['inbox:view'],
+      }),
+    ).toBe('refused');
   });
 });
 
