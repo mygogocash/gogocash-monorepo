@@ -16,7 +16,7 @@
  *          Every campaign that can still send needs a second admin (D5,
  *          #4232); the sent and the cancelled push-only ones left draft
  *          before D5, so they answer the earlier rule, as the API does.
- *   off   board, with sending switched off on the environment (board 1D).
+ *   off    board, with sending switched off on the environment (board 1D).
  *   empty  no campaigns and no member emails, sending on.
  *   error  500 on the campaign list and on Member emails.
  * "*" applies empty and error; an exact key wins over "*". Example:
