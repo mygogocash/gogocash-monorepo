@@ -765,9 +765,9 @@ export interface AdminV2InboxListQuery {
    * NEW. 1 to 100 characters after trimming (else 400
    * `ADMIN_V2_INBOX_SEARCH_MESSAGE`), matched without case against the
    * member's name, the User ID, the LINE or Messenger ID and the last
-   * message's words; applied before paging. Never logged. Today's API
-   * refuses the whole list with 400 when `search` is sent (its query pipe
-   * forbids unknown keys), so pages must not send it before #4273 lands.
+   * message's words; applied before paging and inside the admin's markets.
+   * Never logged. An API from before #4273 refuses the whole list with 400
+   * when `search` is sent (its query pipe forbids unknown keys).
    */
   search?: string;
 }

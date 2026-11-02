@@ -1,3 +1,7 @@
+import {
+  ADMIN_V2_INBOX_BLOCK_FORBIDDEN_MESSAGE,
+  ADMIN_V2_INBOX_THREAD_NOT_FOUND_MESSAGE,
+} from '@gogocash/contracts';
 import { NotFoundException } from '@nestjs/common';
 import { Types } from 'mongoose';
 
@@ -13,6 +17,8 @@ import {
 /**
  * S14 (plan 2026-09-27 §5.5, §13 T3/T5/T7, §14): admin market scope on the
  * Customer Inbox, the staff mute, and the PDPA export/erasure of support chat.
+ * #4273: the v2 inbox's chat state (last message, topic, the team flags and
+ * the block) and its search, inside the same market scope.
  *
  * In-memory fakes stand in for Mongo (including the `$lookup` the scoped list
  * uses), so every rule runs through the real services.
@@ -844,6 +850,541 @@ describe('SupportInboxService PDPA export and erasure (S14, T5)', () => {
   });
 });
 
+/**
+ * #4273 (BE-08, page 12): what each chat carries for the v2 inbox (the newest
+ * message, the last topic, unread, following, alerts off, block), the team
+ * flags and the block behind them, and the list's search, all through the
+ * real services on the fakes below.
+ */
+describe('SupportInboxService chat state for the v2 inbox (#4273)', () => {
+  const T = (minute: number) => new Date(Date.UTC(2026, 9, 30, 3, minute));
+  const ADMIN = { id: 'admin-1', label: 'agent' };
+  const SEND = {
+    client_message_id: '5d2c1b0a-9f8e-4d7c-8b6a-5f4e3d2c1b0a',
+    kind: 'text',
+    body: 'are you there?',
+  };
+
+  function inAppChat(fake: ReturnType<typeof makeFakes>, over: Row = {}) {
+    const member = fake.seedUser({ market: 'TH', username: 'ploy.s' });
+    const thread = fake.seedThread({
+      channel: 'in_app',
+      channel_user_id: String(member._id),
+      gogocash_user_id: member._id,
+      status: 'open',
+      last_inbound_at: T(2),
+      last_message_at: T(3),
+      ...over,
+    });
+    return { member, thread };
+  }
+
+  async function listed(
+    fake: ReturnType<typeof makeFakes>,
+    query: SupportThreadListQuery = {},
+    access: AdminGeoAccess = HQ_ACCESS,
+  ) {
+    return (await fake.inbox.listThreadsPaged({ limit: 50, ...query }, access))
+      .items;
+  }
+
+  it('each chat carries its newest delivered message and the last topic the member picked, on the list and the view', async () => {
+    const fake = makeFakes();
+    const { thread } = inAppChat(fake);
+    const line = fake.seedThread({
+      channel: 'line_oa',
+      channel_user_id: 'U-line-1',
+      last_inbound_at: T(5),
+      last_message_at: T(5),
+    });
+    const quiet = fake.seedThread({
+      channel: 'messenger',
+      channel_user_id: 'PSID-1',
+      last_inbound_at: T(0),
+      last_message_at: null,
+    });
+    fake.seedMessage({
+      thread_id: thread._id,
+      channel: 'in_app',
+      direction: 'inbound',
+      kind: 'topic',
+      topic: 'withdrawal',
+      body: 'Topic: Withdrawal',
+      createdAt: T(0),
+    });
+    fake.seedMessage({
+      thread_id: thread._id,
+      channel: 'in_app',
+      direction: 'inbound',
+      kind: 'topic',
+      topic: 'missing_cashback',
+      body: 'Topic: Missing cashback',
+      createdAt: T(1),
+    });
+    fake.seedMessage({
+      thread_id: thread._id,
+      channel: 'in_app',
+      direction: 'inbound',
+      kind: 'text',
+      body: 'Where is my cashback?',
+      createdAt: T(2),
+    });
+    fake.seedMessage({
+      thread_id: thread._id,
+      channel: 'in_app',
+      direction: 'outbound',
+      kind: 'text',
+      body: 'Checking now',
+      delivery_state: 'sent',
+      createdAt: T(3),
+    });
+    // Undelivered staff claims are not the chat's last message.
+    for (const [minute, state] of [
+      [4, 'pending'],
+      [5, 'failed'],
+    ] as const) {
+      fake.seedMessage({
+        thread_id: thread._id,
+        channel: 'in_app',
+        direction: 'outbound',
+        kind: 'text',
+        body: `not delivered (${state})`,
+        delivery_state: state,
+        createdAt: T(minute),
+      });
+    }
+    fake.seedMessage({
+      thread_id: line._id,
+      channel: 'line_oa',
+      direction: 'inbound',
+      body: '',
+      attachment_ids: ['att-1'],
+      createdAt: T(5),
+    });
+
+    const rows = await listed(fake);
+    const byId = new Map(rows.map((row) => [row.id, row]));
+    expect(byId.get(String(thread._id))).toMatchObject({
+      lastMessage: {
+        direction: 'outbound',
+        kind: 'text',
+        preview: 'Checking now',
+        hasPhotos: false,
+        at: T(3),
+      },
+      topic: 'missing_cashback',
+    });
+    expect(byId.get(String(line._id))).toMatchObject({
+      lastMessage: {
+        direction: 'inbound',
+        kind: 'text',
+        preview: '',
+        hasPhotos: true,
+        at: T(5),
+      },
+      topic: null,
+    });
+    expect(byId.get(String(quiet._id))).toMatchObject({
+      lastMessage: null,
+      topic: null,
+    });
+
+    const view = await fake.inbox.getThreadPaged(String(thread._id));
+    expect(view.thread).toMatchObject({
+      lastMessage: { preview: 'Checking now', at: T(3) },
+      topic: 'missing_cashback',
+    });
+    const legacy = await fake.inbox.getThread(String(thread._id));
+    expect(legacy.thread.topic).toBe('missing_cashback');
+  });
+
+  it('cuts the preview to 120 characters and never splits a character in two', async () => {
+    const fake = makeFakes();
+    const { thread } = inAppChat(fake);
+    const long = `${'a'.repeat(119)}😀 and more words`;
+    fake.seedMessage({
+      thread_id: thread._id,
+      channel: 'in_app',
+      direction: 'inbound',
+      kind: 'text',
+      body: long,
+      createdAt: T(2),
+    });
+    const [row] = await listed(fake);
+    expect(row.lastMessage?.preview).toBe('a'.repeat(119));
+    fake.messages[0].body = 'b'.repeat(500);
+    const [again] = await listed(fake);
+    expect(again.lastMessage?.preview).toBe('b'.repeat(120));
+  });
+
+  it('starts every flag off: unread until an admin opens the chat, not following, alerts on, not blocked', async () => {
+    const fake = makeFakes();
+    inAppChat(fake);
+    const [row] = await listed(fake);
+    expect(row).toMatchObject({
+      unread: true,
+      following: false,
+      alertsMuted: false,
+      block: null,
+    });
+  });
+
+  it('unread: a member message no admin has opened, or Mark as unread until the chat is opened again', async () => {
+    const fake = makeFakes();
+    const { thread } = inAppChat(fake);
+    const id = String(thread._id);
+
+    await fake.inbox.markThreadRead(id, { now: T(10) });
+    expect((await listed(fake))[0].unread).toBe(false);
+
+    // The member writes again after the admin read the chat.
+    thread.last_inbound_at = T(11);
+    expect((await listed(fake))[0].unread).toBe(true);
+
+    await fake.inbox.markThreadRead(id, { now: T(12) });
+    expect((await listed(fake))[0].unread).toBe(false);
+
+    await expect(fake.inbox.markThreadUnread(id)).resolves.toEqual({
+      changed: true,
+      gogocashUserId: String(thread.gogocash_user_id),
+    });
+    expect((await listed(fake))[0].unread).toBe(true);
+    expect((await fake.inbox.getThreadPaged(id)).thread.unread).toBe(true);
+    await expect(fake.inbox.markThreadUnread(id)).resolves.toMatchObject({
+      changed: false,
+    });
+
+    // Opening the chat (today's read) clears it.
+    await fake.inbox.markThreadRead(id, { now: T(13) });
+    expect((await listed(fake))[0].unread).toBe(false);
+  });
+
+  it('following and alerts off are shared by the team and report whether anything changed', async () => {
+    const fake = makeFakes();
+    const { thread } = inAppChat(fake);
+    const id = String(thread._id);
+    const member = String(thread.gogocash_user_id);
+
+    // Absent reads as off: turning off what was never on changes nothing.
+    await expect(fake.inbox.setThreadFollowing(id, false)).resolves.toEqual({
+      changed: false,
+      gogocashUserId: member,
+    });
+    await expect(
+      fake.inbox.setThreadAlertsMuted(id, false),
+    ).resolves.toMatchObject({ changed: false });
+    await expect(fake.inbox.setThreadFollowing(id, true)).resolves.toEqual({
+      changed: true,
+      gogocashUserId: member,
+    });
+    await expect(fake.inbox.setThreadFollowing(id, true)).resolves.toEqual({
+      changed: false,
+      gogocashUserId: member,
+    });
+    await expect(fake.inbox.setThreadAlertsMuted(id, true)).resolves.toEqual({
+      changed: true,
+      gogocashUserId: member,
+    });
+    expect((await listed(fake))[0]).toMatchObject({
+      following: true,
+      alertsMuted: true,
+    });
+    // Alerts off never stops the member: the chat stays in Waiting.
+    expect((await listed(fake, { unanswered: true })).map((r) => r.id)).toEqual(
+      [id],
+    );
+
+    await expect(fake.inbox.setThreadFollowing(id, false)).resolves.toEqual({
+      changed: true,
+      gogocashUserId: member,
+    });
+    await expect(fake.inbox.setThreadAlertsMuted(id, false)).resolves.toEqual({
+      changed: true,
+      gogocashUserId: member,
+    });
+    await expect(
+      fake.inbox.setThreadAlertsMuted(id, false),
+    ).resolves.toMatchObject({ changed: false });
+    expect((await listed(fake))[0]).toMatchObject({
+      following: false,
+      alertsMuted: false,
+    });
+  });
+
+  it("blocks an in-app chat with a reason: the member's sends are refused (403 SUPPORT_CHAT_PAUSED) until it is lifted", async () => {
+    const fake = makeFakes();
+    const { member, thread } = inAppChat(fake);
+    const id = String(thread._id);
+
+    const blocked = await fake.inbox.blockThread(
+      id,
+      'Abusive language',
+      ADMIN,
+      {
+        now: T(20),
+      },
+    );
+    expect(blocked).toEqual({
+      block: { reason: 'Abusive language', at: T(20), byLabel: 'agent' },
+      gogocashUserId: String(member._id),
+    });
+    expect((await listed(fake))[0].block).toEqual({
+      reason: 'Abusive language',
+      at: T(20),
+      byLabel: 'agent',
+    });
+    expect((await fake.inbox.getThreadPaged(id)).thread.block).toEqual({
+      reason: 'Abusive language',
+      at: T(20),
+      byLabel: 'agent',
+    });
+
+    const refused = await fake.chat
+      .send(String(member._id), SEND as never)
+      .catch((error: unknown) => error);
+    expect(refused).toMatchObject({
+      status: 403,
+      response: { code: 'SUPPORT_CHAT_PAUSED' },
+    });
+    // No end date and never the reason: the member learns only that it is paused.
+    expect(
+      JSON.stringify((refused as { response: unknown }).response),
+    ).not.toMatch(/until|Abusive/);
+    expect(
+      fake.messages.filter((row) => row.direction === 'inbound'),
+    ).toHaveLength(0);
+
+    await expect(fake.inbox.unblockThread(id)).resolves.toEqual({
+      changed: true,
+      gogocashUserId: String(member._id),
+    });
+    await expect(fake.inbox.unblockThread(id)).resolves.toMatchObject({
+      changed: false,
+    });
+    expect((await listed(fake))[0].block).toBeNull();
+    const sent = await fake.chat.send(String(member._id), SEND as never);
+    expect(sent.created).toBe(true);
+  });
+
+  it('a second block replaces the reason, the time and the admin', async () => {
+    const fake = makeFakes();
+    const { thread } = inAppChat(fake);
+    const id = String(thread._id);
+    await fake.inbox.blockThread(id, 'Spam', ADMIN, { now: T(20) });
+    await fake.inbox.blockThread(
+      id,
+      'Threats',
+      { id: 'admin-2', label: 'lead' },
+      { now: T(21) },
+    );
+    expect((await listed(fake))[0].block).toEqual({
+      reason: 'Threats',
+      at: T(21),
+      byLabel: 'lead',
+    });
+  });
+
+  it('refuses to block or unblock a LINE or Messenger chat (409 THREAD_BLOCK_FORBIDDEN): their messages always reach the inbox', async () => {
+    const fake = makeFakes();
+    for (const channel of ['line_oa', 'messenger']) {
+      const thread = fake.seedThread({ channel });
+      for (const attempt of [
+        () => fake.inbox.blockThread(String(thread._id), 'Spam', ADMIN),
+        () => fake.inbox.unblockThread(String(thread._id)),
+      ]) {
+        const error = await attempt().catch((caught: unknown) => caught);
+        expect(error).toMatchObject({
+          status: 409,
+          response: {
+            statusCode: 409,
+            code: 'THREAD_BLOCK_FORBIDDEN',
+            message: ADMIN_V2_INBOX_BLOCK_FORBIDDEN_MESSAGE,
+          },
+        });
+      }
+      expect(thread.support_block).toBeUndefined();
+    }
+  });
+
+  it('every new write answers an unknown chat with 404 Support thread not found.', async () => {
+    const fake = makeFakes();
+    const missing = String(oid());
+    for (const attempt of [
+      () => fake.inbox.markThreadUnread(missing),
+      () => fake.inbox.setThreadFollowing(missing, true),
+      () => fake.inbox.setThreadAlertsMuted(missing, true),
+      () => fake.inbox.blockThread(missing, 'Spam', ADMIN),
+      () => fake.inbox.unblockThread(missing),
+      () => fake.inbox.markThreadUnread('not-an-id'),
+    ]) {
+      const error = await attempt().catch((caught: unknown) => caught);
+      expect(error).toBeInstanceOf(NotFoundException);
+      expect((error as NotFoundException).message).toBe(
+        ADMIN_V2_INBOX_THREAD_NOT_FOUND_MESSAGE,
+      );
+    }
+  });
+
+  it("joins the block to the member's data export (the reason and when), never the admin", async () => {
+    const fake = makeFakes();
+    const { member, thread } = inAppChat(fake);
+    await fake.inbox.blockThread(
+      String(thread._id),
+      'Abusive language',
+      ADMIN,
+      {
+        now: T(20),
+      },
+    );
+    const bundle = await fake.inbox.gatherForUser(String(member._id));
+    expect(bundle.supportThreads).toEqual([
+      expect.objectContaining({
+        block: { reason: 'Abusive language', at: T(20) },
+      }),
+    ]);
+    expect(JSON.stringify(bundle)).not.toMatch(/admin-1|agent|by_?label/);
+  });
+
+  describe('search', () => {
+    function seedSearchWorld() {
+      const fake = makeFakes();
+      const ploy = fake.seedUser({ market: 'TH', username: 'Ploy.S' });
+      const minh = fake.seedUser({ market: 'VN', username: 'minh' });
+      const somchai = fake.seedUser({ market: 'TH', username: 'somchai' });
+      const ployChat = fake.seedThread({
+        channel: 'in_app',
+        channel_user_id: String(ploy._id),
+        gogocash_user_id: ploy._id,
+        last_message_at: T(9),
+      });
+      const minhChat = fake.seedThread({
+        channel: 'in_app',
+        channel_user_id: String(minh._id),
+        gogocash_user_id: minh._id,
+        last_message_at: T(8),
+      });
+      const lineLinked = fake.seedThread({
+        channel: 'line_oa',
+        channel_user_id: 'U-line-abc',
+        gogocash_user_id: somchai._id,
+        last_message_at: T(7),
+      });
+      const messengerUnlinked = fake.seedThread({
+        channel: 'messenger',
+        channel_user_id: 'PSID-77x',
+        gogocash_user_id: null,
+        last_message_at: null,
+        last_inbound_at: T(6),
+      });
+      fake.seedMessage({
+        thread_id: ployChat._id,
+        channel: 'in_app',
+        direction: 'inbound',
+        body: 'old words: refund please',
+        createdAt: T(1),
+      });
+      fake.seedMessage({
+        thread_id: ployChat._id,
+        channel: 'in_app',
+        direction: 'inbound',
+        body: 'Where is my CASHBACK (order #12)?',
+        createdAt: T(2),
+      });
+      fake.seedMessage({
+        thread_id: minhChat._id,
+        channel: 'in_app',
+        direction: 'inbound',
+        body: 'cashback from Shopee',
+        createdAt: T(3),
+      });
+      fake.seedMessage({
+        thread_id: messengerUnlinked._id,
+        channel: 'messenger',
+        direction: 'outbound',
+        body: 'a staff draft about cashback',
+        delivery_state: 'failed',
+        createdAt: T(4),
+      });
+      return {
+        fake,
+        ploy,
+        somchai,
+        ployChat,
+        minhChat,
+        lineLinked,
+        messengerUnlinked,
+      };
+    }
+    const ids = (rows: Array<{ id: string }>) => rows.map((row) => row.id);
+
+    it('matches the name, the User ID, the LINE or Messenger ID and the last message, without case', async () => {
+      const w = seedSearchWorld();
+      expect(ids(await listed(w.fake, { search: 'ploy' }))).toEqual([
+        String(w.ployChat._id),
+      ]);
+      // Part of the User ID, in upper case. Ids made in one process share
+      // their middle bytes, so the counter at the end tells them apart.
+      const partOfId = String(w.somchai._id).slice(-8).toUpperCase();
+      expect(ids(await listed(w.fake, { search: partOfId }))).toEqual([
+        String(w.lineLinked._id),
+      ]);
+      expect(ids(await listed(w.fake, { search: 'u-LINE-a' }))).toEqual([
+        String(w.lineLinked._id),
+      ]);
+      expect(ids(await listed(w.fake, { search: 'psid-77' }))).toEqual([
+        String(w.messengerUnlinked._id),
+      ]);
+      // The last delivered message only: not older words, not a failed draft.
+      expect(ids(await listed(w.fake, { search: 'cashback' }))).toEqual([
+        String(w.ployChat._id),
+        String(w.minhChat._id),
+      ]);
+      expect(await listed(w.fake, { search: 'refund' })).toEqual([]);
+    });
+
+    it('treats regular-expression characters as plain text', async () => {
+      const w = seedSearchWorld();
+      expect(ids(await listed(w.fake, { search: '(order #12)?' }))).toEqual([
+        String(w.ployChat._id),
+      ]);
+      expect(await listed(w.fake, { search: '.*' })).toEqual([]);
+    });
+
+    it('applies before paging and keeps the filters', async () => {
+      const w = seedSearchWorld();
+      const first = await w.fake.inbox.listThreadsPaged({
+        search: 'cashback',
+        limit: 1,
+      });
+      expect(ids(first.items)).toEqual([String(w.ployChat._id)]);
+      expect(first.next_cursor).not.toBeNull();
+      const second = await w.fake.inbox.listThreadsPaged({
+        search: 'cashback',
+        limit: 1,
+        cursor: first.next_cursor ?? undefined,
+      });
+      expect(ids(second.items)).toEqual([String(w.minhChat._id)]);
+      expect(second.next_cursor).toBeNull();
+      expect(
+        await listed(w.fake, { search: 'cashback', channel: 'line_oa' }),
+      ).toEqual([]);
+    });
+
+    it("a TH admin's search returns no row outside Thailand and no unlinked chat", async () => {
+      const w = seedSearchWorld();
+      expect(
+        ids(await listed(w.fake, { search: 'cashback' }, TH_ONLY)),
+      ).toEqual([String(w.ployChat._id)]);
+      expect(await listed(w.fake, { search: 'minh' }, TH_ONLY)).toEqual([]);
+      expect(await listed(w.fake, { search: 'psid' }, TH_ONLY)).toEqual([]);
+      expect(await listed(w.fake, { search: 'minh' }, VN_ONLY)).toHaveLength(1);
+      expect(
+        await listed(w.fake, { search: 'cashback' }, EMPTY_ASSIGNMENT),
+      ).toEqual([]);
+    });
+  });
+});
+
 /* -------------------------------------------------------------------------- */
 /* In-memory Mongo fakes                                                       */
 /* -------------------------------------------------------------------------- */
@@ -904,8 +1445,13 @@ function matchesCondition(value: unknown, condition: unknown): boolean {
         return (value !== undefined) === Boolean(arg);
       case '$regex':
         return (
-          typeof value === 'string' && new RegExp(arg as string).test(value)
+          typeof value === 'string' &&
+          new RegExp(arg as string, (condition.$options as string) ?? '').test(
+            value,
+          )
         );
+      case '$options':
+        return true;
       case '$elemMatch':
         return (
           Array.isArray(value) &&
@@ -925,8 +1471,28 @@ function matches(row: Row, filter: Row): boolean {
     if (key === '$and') {
       return (condition as Row[]).every((branch) => matches(row, branch));
     }
-    return matchesCondition(getPath(row, key), condition);
+    // As MongoDB, a dotted path through an array matches any element.
+    const candidates = pathCandidates(row, key);
+    return candidates.length === 0
+      ? matchesCondition(undefined, condition)
+      : candidates.some((value) => matchesCondition(value, condition));
   });
+}
+
+function pathCandidates(row: Row, path: string): unknown[] {
+  const [head, ...rest] = path.split('.');
+  const value = row[head];
+  if (rest.length === 0) return [value];
+  if (Array.isArray(value)) {
+    return value.flatMap((item) =>
+      item && typeof item === 'object'
+        ? pathCandidates(item as Row, rest.join('.'))
+        : [],
+    );
+  }
+  return value && typeof value === 'object' && !(value instanceof Date)
+    ? pathCandidates(value as Row, rest.join('.'))
+    : [undefined];
 }
 
 function applyUpdate(row: Row, update: Row) {
@@ -958,6 +1524,10 @@ function sortRows(rows: Row[], sort: Record<string, 1 | -1>): Row[] {
 function evalExpr(row: Row, expr: unknown): unknown {
   if (typeof expr === 'string' && expr.startsWith('$')) {
     return getPath(row, expr.slice(1));
+  }
+  if (isOperatorObject(expr) && '$toString' in expr) {
+    const value = evalExpr(row, expr.$toString);
+    return value === null || value === undefined ? null : String(value);
   }
   if (isOperatorObject(expr) && '$ifNull' in expr) {
     for (const part of expr.$ifNull as unknown[]) {
@@ -1168,6 +1738,17 @@ function fakeModel(
                 joined = joined.map((other) =>
                   project(other, innerStage.$project as Row),
                 );
+              } else if (innerStage.$match) {
+                joined = joined.filter((other) =>
+                  matches(other, innerStage.$match as Row),
+                );
+              } else if (innerStage.$sort) {
+                joined = sortRows(
+                  joined,
+                  innerStage.$sort as Record<string, 1 | -1>,
+                );
+              } else if (innerStage.$limit !== undefined) {
+                joined = joined.slice(0, innerStage.$limit as number);
               } else {
                 throw new Error('fake: unsupported $lookup stage');
               }
@@ -1211,7 +1792,10 @@ function makeFakes() {
   const threads: Row[] = [];
   const messages: Row[] = [];
   const users: Row[] = [];
-  const collections: Record<string, Row[]> = { users };
+  const collections: Record<string, Row[]> = {
+    users,
+    support_messages: messages,
+  };
 
   const threadModel = fakeModel(threads, collections, {
     unique: [['channel', 'channel_user_id']],

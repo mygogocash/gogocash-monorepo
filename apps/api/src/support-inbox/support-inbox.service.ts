@@ -1,4 +1,6 @@
 import {
+  ADMIN_V2_INBOX_BLOCK_FORBIDDEN_MESSAGE,
+  ADMIN_V2_INBOX_PREVIEW_MAX_LENGTH,
   adminV2MemberName,
   isUserLocale,
   SUPPORT_CHAT_PAGE_DEFAULT,
@@ -39,6 +41,7 @@ import {
   adminV2SummaryBlock,
   noSummaryPart,
 } from '../admin/summary/admin-v2-summary';
+import { escapeRegexLiteral } from '../common/escape-regex';
 import { MissionOrder } from '../offer/schemas/missing-order.schema';
 import { User } from '../user/schemas/user.schema';
 import { Conversion } from '../withdraw/schemas/conversion.schema';
@@ -50,6 +53,7 @@ import {
 import {
   SupportThread,
   type SupportChannel,
+  type SupportThreadBlock,
   type SupportThreadDocument,
 } from './schemas/support-thread.schema';
 import { buildClosedLine } from './support-auto-reply';
@@ -153,6 +157,24 @@ const SUPPORT_MUTE_MAX_MS = 30 * 24 * 60 * 60 * 1000;
 /** Temporary join field for the scoped list; projected away before serializing. */
 const SCOPE_USER_FIELD = '_scope_user';
 
+/** `@Schema({ collection })` of SupportMessage; `$lookup` names it. */
+const SUPPORT_MESSAGES_COLLECTION = 'support_messages';
+
+/** #4273: temporary join fields of the list's search; projected away before paging. */
+const SEARCH_USER_FIELD = '_search_user';
+const SEARCH_LAST_FIELD = '_search_last';
+const SEARCH_USER_ID_FIELD = '_search_user_id';
+
+/** #4273: the join field of each chat's newest matching message. */
+const LATEST_FIELD = '_latest';
+
+/** A member's topic tap in the app (the v2 list's `topic`). */
+const MEMBER_TOPIC_TAP = {
+  direction: 'inbound',
+  kind: 'topic',
+  topic: { $ne: null },
+};
+
 /**
  * S14 (T3): pipeline stages that keep only threads linked to a member whose
  * launch market is in the admin's country set. Unlinked LINE/Messenger threads
@@ -178,6 +200,87 @@ function threadScopeStages(countrySet: AdminCountrySet): PipelineStage[] {
     { $match: { [SCOPE_USER_FIELD]: { $elemMatch: userScope } } },
     { $project: { [SCOPE_USER_FIELD]: 0 } },
   ];
+}
+
+/**
+ * #4273 (BE-08): the v2 list's search, run after the market scope and before
+ * paging. One case-insensitive, literal match (regex characters escaped)
+ * against the member's username, the User ID, the LINE or Messenger ID and
+ * the words of the chat's newest delivered message, as the admin mock does.
+ * Each chat costs two indexed joins (users by `_id`, messages by
+ * `(thread_id, createdAt, _id)`), read only until the page is full. The
+ * search text is never logged.
+ */
+function threadSearchStages(search: string): PipelineStage[] {
+  const words = { $regex: escapeRegexLiteral(search), $options: 'i' };
+  return [
+    {
+      $lookup: {
+        from: 'users',
+        localField: 'gogocash_user_id',
+        foreignField: '_id',
+        pipeline: [{ $project: { _id: 0, username: 1 } }],
+        as: SEARCH_USER_FIELD,
+      },
+    },
+    {
+      $lookup: {
+        from: SUPPORT_MESSAGES_COLLECTION,
+        localField: '_id',
+        foreignField: 'thread_id',
+        pipeline: [
+          { $match: DELIVERED_ONLY },
+          { $sort: { createdAt: -1, _id: -1 } },
+          { $limit: 1 },
+          { $project: { _id: 0, body: 1 } },
+        ],
+        as: SEARCH_LAST_FIELD,
+      },
+    },
+    {
+      $addFields: {
+        [SEARCH_USER_ID_FIELD]: { $toString: '$gogocash_user_id' },
+      },
+    },
+    {
+      $match: {
+        $or: [
+          { [`${SEARCH_USER_FIELD}.username`]: words },
+          { [SEARCH_USER_ID_FIELD]: words },
+          { channel_user_id: words },
+          { [`${SEARCH_LAST_FIELD}.body`]: words },
+        ],
+      },
+    },
+    {
+      $project: {
+        [SEARCH_USER_FIELD]: 0,
+        [SEARCH_LAST_FIELD]: 0,
+        [SEARCH_USER_ID_FIELD]: 0,
+      },
+    },
+  ];
+}
+
+/**
+ * #4273: a member message no admin has opened (newer than staff's read
+ * position, or never read), or "Mark as unread" until staff read it again.
+ */
+function isStaffUnread(row: ThreadRow): boolean {
+  if (row.staff_marked_unread === true) return true;
+  const readAt = row.staff_last_read_at;
+  if (!(readAt instanceof Date)) return true;
+  return (
+    row.last_inbound_at instanceof Date &&
+    row.last_inbound_at.getTime() > readAt.getTime()
+  );
+}
+
+/** The list row's words: at most 120 UTF-16 units, never half a character. */
+function messagePreview(body: unknown): string {
+  if (typeof body !== 'string') return '';
+  const cut = body.slice(0, ADMIN_V2_INBOX_PREVIEW_MAX_LENGTH);
+  return /[\uD800-\uDBFF]$/.test(cut) ? cut.slice(0, -1) : cut;
 }
 
 /**
@@ -211,6 +314,12 @@ function threadNotFound(): NotFoundException {
   return new NotFoundException('Support thread not found.');
 }
 
+function memberIdOf(thread: {
+  gogocash_user_id?: Types.ObjectId | null;
+}): string | null {
+  return thread.gogocash_user_id ? String(thread.gogocash_user_id) : null;
+}
+
 function invalidMuteUntil(): BadRequestException {
   return new BadRequestException({
     statusCode: 400,
@@ -227,6 +336,25 @@ function threadMuteForbidden(): ConflictException {
       'Only in-app threads can be muted; LINE and Messenger messages cannot be paused from here.',
   });
 }
+
+function threadBlockForbidden(): ConflictException {
+  return new ConflictException({
+    statusCode: 409,
+    code: 'THREAD_BLOCK_FORBIDDEN',
+    message: ADMIN_V2_INBOX_BLOCK_FORBIDDEN_MESSAGE,
+  });
+}
+
+/** #4273: a team flag or block write; `changed` false when it was already so. */
+export type SupportThreadFlagResult = {
+  changed: boolean;
+  gogocashUserId: string | null;
+};
+
+export type SupportBlockResult = {
+  block: { reason: string; at: Date; byLabel: string };
+  gogocashUserId: string | null;
+};
 
 export type SupportMuteResult = {
   ok: true;
@@ -251,6 +379,8 @@ export type SupportThreadListQuery = {
   unanswered?: boolean;
   cursor?: string;
   limit?: number;
+  /** #4273: trimmed, 1 to 100 characters (the DTO checks it). Paged list only. */
+  search?: string;
 };
 
 /** The list filters a side-menu count can apply (no paging). */
@@ -280,7 +410,29 @@ type ThreadRow = {
   resolved_via?: string | null;
   csat?: { score: string; reason?: string | null; at: Date } | null;
   support_blocked_until?: Date | null;
+  support_block?: SupportThreadBlock | null;
+  staff_marked_unread?: boolean | null;
+  staff_following?: boolean | null;
+  staff_alerts_muted?: boolean | null;
 };
+
+/** #4273: the fields of a chat's newest message the list row shows. */
+type LatestMessageRow = {
+  direction: string;
+  kind?: string | null;
+  body?: string | null;
+  topic?: string | null;
+  attachment_ids?: string[] | null;
+  createdAt?: Date;
+};
+
+/** #4273: a chat's newest delivered message and the member's last topic tap. */
+type ThreadLatest = {
+  message: LatestMessageRow | null;
+  topic: string | null;
+};
+
+const NO_THREAD_LATEST: ThreadLatest = { message: null, topic: null };
 
 type MessageRow = {
   _id: Types.ObjectId;
@@ -725,6 +877,7 @@ export class SupportInboxService {
     const scope = isHqCountrySet(access.countrySet)
       ? []
       : threadScopeStages(access.countrySet);
+    const search = query.search ? threadSearchStages(query.search) : [];
 
     // The list is polled every 15s per staff member. Sorting on the computed
     // `sort_at` cannot use an index (a collection scan and an in-memory sort
@@ -747,6 +900,7 @@ export class SupportInboxService {
       },
       { $sort: { [field]: -1, _id: -1 } },
       ...scope,
+      ...search,
       { $limit: limit + 1 },
     ];
     const pipeline: PipelineStage[] = [
@@ -1194,8 +1348,106 @@ export class SupportInboxService {
     const thread = await this.requireThread(threadId);
     await this.threads.updateOne(
       { _id: thread._id },
-      { $max: { staff_last_read_at: options?.now ?? new Date() } },
+      {
+        $max: { staff_last_read_at: options?.now ?? new Date() },
+        // #4273: opening the chat clears "Mark as unread".
+        $set: { staff_marked_unread: false },
+      },
     );
+  }
+
+  /**
+   * #4273 `POST /admin/customer-inbox/:threadId/unread`: "Mark as unread",
+   * shared by the team, until staff read the chat again (`markThreadRead`).
+   */
+  async markThreadUnread(threadId: string): Promise<SupportThreadFlagResult> {
+    return this.setTeamFlag(threadId, 'staff_marked_unread', true);
+  }
+
+  /** #4273 `POST /admin/customer-inbox/:threadId/following`, shared by the team. */
+  async setThreadFollowing(
+    threadId: string,
+    following: boolean,
+  ): Promise<SupportThreadFlagResult> {
+    return this.setTeamFlag(threadId, 'staff_following', following);
+  }
+
+  /**
+   * #4273 `POST /admin/customer-inbox/:threadId/alerts`: alerts off is a team
+   * flag the page reads to skip its new-message alert. The member can still
+   * write and the chat stays in Waiting.
+   */
+  async setThreadAlertsMuted(
+    threadId: string,
+    muted: boolean,
+  ): Promise<SupportThreadFlagResult> {
+    return this.setTeamFlag(threadId, 'staff_alerts_muted', muted);
+  }
+
+  /**
+   * #4273 `POST /admin/customer-inbox/:threadId/block`: refuse the member's
+   * new in-app messages, with no end date, until staff lift it. In-app chats
+   * only (409 `THREAD_BLOCK_FORBIDDEN`): LINE and Messenger messages cannot
+   * be stopped from here, so they always reach the inbox. A second block
+   * replaces the reason, the time and the admin. The reason is never logged.
+   */
+  async blockThread(
+    threadId: string,
+    reason: string,
+    actor: { id: string; label: string },
+    options?: { now?: Date },
+  ): Promise<SupportBlockResult> {
+    const thread = await this.requireThread(threadId);
+    if (thread.channel !== 'in_app') throw threadBlockForbidden();
+    const block: SupportThreadBlock = {
+      reason,
+      at: options?.now ?? new Date(),
+      by_admin_id: actor.id,
+      by_label: actor.label,
+    };
+    const result = await this.threads.updateOne(
+      { _id: thread._id, channel: 'in_app' },
+      { $set: { support_block: block } },
+    );
+    if (!result.matchedCount) throw threadNotFound();
+    this.logger.log('support.thread_blocked channel=in_app');
+    return {
+      block: { reason: block.reason, at: block.at, byLabel: block.by_label },
+      gogocashUserId: memberIdOf(thread),
+    };
+  }
+
+  /** #4273 `DELETE /admin/customer-inbox/:threadId/block`: lift a block. */
+  async unblockThread(threadId: string): Promise<SupportThreadFlagResult> {
+    const thread = await this.requireThread(threadId);
+    if (thread.channel !== 'in_app') throw threadBlockForbidden();
+    const result = await this.threads.updateOne(
+      { _id: thread._id, support_block: { $ne: null } },
+      { $set: { support_block: null } },
+    );
+    const changed = result.matchedCount > 0;
+    if (changed) this.logger.log('support.thread_unblocked channel=in_app');
+    return { changed, gogocashUserId: memberIdOf(thread) };
+  }
+
+  /**
+   * One team flag, set only when it differs, so `changed` (and the activity
+   * event it drives) is exact under concurrent writes. Absent reads as false.
+   */
+  private async setTeamFlag(
+    threadId: string,
+    field: 'staff_marked_unread' | 'staff_following' | 'staff_alerts_muted',
+    value: boolean,
+  ): Promise<SupportThreadFlagResult> {
+    const thread = await this.requireThread(threadId);
+    const result = await this.threads.updateOne(
+      { _id: thread._id, [field]: value ? { $ne: true } : true },
+      { $set: { [field]: value } },
+    );
+    return {
+      changed: result.matchedCount > 0,
+      gogocashUserId: memberIdOf(thread),
+    };
   }
 
   /**
@@ -1326,6 +1578,10 @@ export class SupportInboxService {
             }
           : null,
         supportBlockedUntil: row.support_blocked_until ?? null,
+        // #4273: staff's block of the in-app chat; the admin is not exported.
+        block: row.support_block
+          ? { reason: row.support_block.reason, at: row.support_block.at }
+          : null,
       })),
       supportMessages: messages.map((row) => ({
         channel: row.channel,
@@ -1441,14 +1697,95 @@ export class SupportInboxService {
    * username. Unlinked chats (and blank usernames) get a null name.
    */
   private async serializeThreads(rows: ThreadRow[]) {
-    const usernames = await this.usernamesByUserId(
-      rows
-        .map((row) =>
-          row.gogocash_user_id ? String(row.gogocash_user_id) : null,
-        )
-        .filter((id): id is string => id !== null),
+    const [usernames, latest] = await Promise.all([
+      this.usernamesByUserId(
+        rows
+          .map((row) =>
+            row.gogocash_user_id ? String(row.gogocash_user_id) : null,
+          )
+          .filter((id): id is string => id !== null),
+      ),
+      this.latestByThread(rows),
+    ]);
+    return rows.map((row) =>
+      this.serializeThread(row, usernames, latest.get(String(row._id))),
     );
-    return rows.map((row) => this.serializeThread(row, usernames));
+  }
+
+  /**
+   * #4273: each chat's newest delivered message (all chats) and the member's
+   * last topic tap (in-app chats only; LINE and Messenger have none), one
+   * aggregate each for the whole page.
+   */
+  private async latestByThread(
+    rows: ThreadRow[],
+  ): Promise<Map<string, ThreadLatest>> {
+    const inApp = rows.filter((row) => row.channel === 'in_app');
+    const [messages, topics] = await Promise.all([
+      this.newestMessagePerThread(
+        rows.map((row) => row._id),
+        DELIVERED_ONLY,
+      ),
+      this.newestMessagePerThread(
+        inApp.map((row) => row._id),
+        MEMBER_TOPIC_TAP,
+      ),
+    ]);
+    const latest = new Map<string, ThreadLatest>();
+    for (const row of rows) {
+      const id = String(row._id);
+      const topic = topics.get(id)?.topic;
+      latest.set(id, {
+        message: messages.get(id) ?? null,
+        topic: typeof topic === 'string' ? topic : null,
+      });
+    }
+    return latest;
+  }
+
+  /**
+   * The newest message matching `match` in each chat: one indexed join per
+   * chat on `(thread_id, createdAt, _id)`, read newest first, one row kept.
+   */
+  private async newestMessagePerThread(
+    threadIds: Types.ObjectId[],
+    match: Record<string, unknown>,
+  ): Promise<Map<string, LatestMessageRow>> {
+    const newest = new Map<string, LatestMessageRow>();
+    if (threadIds.length === 0) return newest;
+    const rows = (await this.threads.aggregate([
+      { $match: { _id: { $in: threadIds } } },
+      {
+        $lookup: {
+          from: SUPPORT_MESSAGES_COLLECTION,
+          localField: '_id',
+          foreignField: 'thread_id',
+          pipeline: [
+            { $match: match },
+            { $sort: { createdAt: -1, _id: -1 } },
+            { $limit: 1 },
+            {
+              $project: {
+                _id: 0,
+                direction: 1,
+                kind: 1,
+                body: 1,
+                topic: 1,
+                attachment_ids: 1,
+                createdAt: 1,
+              },
+            },
+          ],
+          as: LATEST_FIELD,
+        },
+      },
+      { $project: { [LATEST_FIELD]: 1 } },
+    ])) as Array<{ _id: unknown; [LATEST_FIELD]?: LatestMessageRow[] }>;
+    for (const row of rows ?? []) {
+      const [message] = row[LATEST_FIELD] ?? [];
+      if (message) newest.set(String(row._id), message);
+    }
+    return newest;
   }
 
   private async usernamesByUserId(
@@ -1473,6 +1810,7 @@ export class SupportInboxService {
   private serializeThread(
     row: ThreadRow,
     usernames: Map<string, string> = new Map(),
+    latest: ThreadLatest = NO_THREAD_LATEST,
   ) {
     const gogocashUserId = row.gogocash_user_id
       ? String(row.gogocash_user_id)
@@ -1504,6 +1842,35 @@ export class SupportInboxService {
       memberName: adminV2MemberName(
         gogocashUserId ? usernames.get(gogocashUserId) : undefined,
       ),
+      // #4273 (v2 inbox).
+      lastMessage: this.serializeLastMessage(latest.message),
+      topic: latest.topic,
+      unread: isStaffUnread(row),
+      following: row.staff_following === true,
+      alertsMuted: row.staff_alerts_muted === true,
+      block: this.serializeBlock(row.support_block),
+    };
+  }
+
+  /** #4273: the list row's newest message; text only, never an attachment key. */
+  private serializeLastMessage(row: LatestMessageRow | null) {
+    if (!row) return null;
+    return {
+      direction: row.direction,
+      kind: row.kind ?? 'text',
+      preview: messagePreview(row.body),
+      hasPhotos: (row.attachment_ids?.length ?? 0) > 0,
+      at: row.createdAt,
+    };
+  }
+
+  /** #4273: a block as admins see it: the reason, when, and which admin. */
+  private serializeBlock(block: SupportThreadBlock | null | undefined) {
+    if (!block) return null;
+    return {
+      reason: block.reason,
+      at: block.at,
+      byLabel: block.by_label,
     };
   }
 

@@ -1485,3 +1485,84 @@ describe('BE-09 member merge routes are Super Admin only, not MCP (#4336)', () =
     }
   });
 });
+
+/**
+ * #4273 (BE-08, page 12): the v2 inbox's chat-state writes carry exactly the
+ * guards of today's reply route: `support` + `inbox:manage` on the inbox
+ * class guards, no admin MCP key. Checked with the REAL RolesGuard.
+ */
+describe('BE-08 inbox chat-state writes carry the reply guards (#4273)', () => {
+  const methods = [
+    'markUnread',
+    'setFollowing',
+    'setAlerts',
+    'block',
+    'unblock',
+  ] as const;
+  const guard = new RolesGuard(new Reflector());
+  const handlerOf = (method: string) =>
+    (
+      AdminSupportInboxController.prototype as unknown as Record<string, object>
+    )[method];
+  const run = (method: string, user: Record<string, unknown>) => {
+    try {
+      return guard.canActivate({
+        switchToHttp: () => ({ getRequest: () => ({ user }) }),
+        getHandler: () => handlerOf(method),
+        getClass: () => AdminSupportInboxController,
+      } as unknown as ExecutionContext);
+    } catch (error) {
+      if (error instanceof ForbiddenException) return 'refused';
+      throw error;
+    }
+  };
+
+  it.each(methods)(
+    '%s declares support + inbox:manage and no MCP key, like send',
+    (method) => {
+      expect(handlerOf(method)).toBeDefined();
+      expect(Reflect.getMetadata(ROLES_KEY, handlerOf(method))).toEqual([
+        'support',
+      ]);
+      expect(Reflect.getMetadata(PERMISSIONS_KEY, handlerOf(method))).toEqual([
+        'inbox:manage',
+      ]);
+      for (const key of [
+        ROLES_KEY,
+        PERMISSIONS_KEY,
+        GUARDS_METADATA,
+        ADMIN_MCP_READ_KEY,
+        ADMIN_MCP_WRITE_KEY,
+        RATE_LIMIT_KEY,
+      ]) {
+        expect(Reflect.getMetadata(key, handlerOf(method))).toEqual(
+          Reflect.getMetadata(key, handlerOf('send')),
+        );
+      }
+    },
+  );
+
+  it.each(methods)('%s admits and refuses exactly whom send does', (method) => {
+    const users: Array<Record<string, unknown>> = [
+      { sub: 'viewer-1', role: 'viewer' },
+      { sub: 'support-1', role: 'support' },
+      { sub: 'approver-1', role: 'approver' },
+      { sub: 'superadmin-1', role: 'superadmin' },
+      { sub: 'accountant-1', role: 'accountant' },
+      { sub: 'c-1', role: 'inbox_agent', permissions: ['inbox:manage'] },
+      { sub: 'c-2', role: 'inbox_reader', permissions: ['inbox:view'] },
+    ];
+    for (const user of users) {
+      expect(run(method, user)).toEqual(run('send', user));
+    }
+    expect(run(method, { sub: 'viewer-1', role: 'viewer' })).toBe('refused');
+    expect(run(method, { sub: 'support-1', role: 'support' })).toBe(true);
+    expect(
+      run(method, {
+        sub: 'c-2',
+        role: 'inbox_reader',
+        permissions: ['inbox:view'],
+      }),
+    ).toBe('refused');
+  });
+});

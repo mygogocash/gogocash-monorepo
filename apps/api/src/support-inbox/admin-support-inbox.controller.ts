@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   HttpCode,
   Param,
@@ -32,7 +33,15 @@ import { LinkSupportThreadDto } from './dto/link-support-thread.dto';
 import { ListSupportThreadsQueryDto } from './dto/list-support-threads-query.dto';
 import { MuteSupportThreadDto } from './dto/mute-support-thread.dto';
 import { SendSupportReplyDto } from './dto/send-support-reply.dto';
-import { SupportInboxService } from './support-inbox.service';
+import {
+  BlockSupportThreadDto,
+  FollowSupportThreadDto,
+  SupportThreadAlertsDto,
+} from './dto/support-thread-flags.dto';
+import {
+  SupportInboxService,
+  type SupportThreadFlagResult,
+} from './support-inbox.service';
 import { SupportReadAuditWindow } from './support-inbox-read-audit';
 import { parseSupportPageLimit } from './support-paging';
 
@@ -93,6 +102,7 @@ export class AdminSupportInboxController {
           unanswered: query.unanswered === '1',
           cursor: query.cursor,
           limit,
+          search: query.search,
         },
         await this.access(req),
       );
@@ -315,8 +325,181 @@ export class AdminSupportInboxController {
     return { ok: true, supportBlockedUntil: result.supportBlockedUntil };
   }
 
+  /**
+   * #4273 (v2 inbox) "Mark as unread", shared by the team until staff read
+   * the chat again. Market-scoped like every write; one activity event when
+   * it changed, ids only.
+   */
+  @Post(':threadId/unread')
+  @HttpCode(200)
+  @Roles('support')
+  @RequirePermission('inbox:manage')
+  async markUnread(
+    @Param('threadId') threadId: string,
+    @Req() req: Request,
+  ): Promise<{ ok: true; unread: true }> {
+    const actor = requireAdminActor(req);
+    await this.inbox.assertThreadInScope(threadId, await this.access(req));
+    const result = await this.inbox.markThreadUnread(threadId);
+    await this.recordFlag(actor, threadId, result, {
+      action: 'support_inbox.thread_marked_unread',
+      summary: 'Marked a customer inbox chat as unread',
+    });
+    return { ok: true, unread: true };
+  }
+
+  /** #4273 "Mark as following", shared by the team. */
+  @Post(':threadId/following')
+  @HttpCode(200)
+  @Roles('support')
+  @RequirePermission('inbox:manage')
+  async setFollowing(
+    @Param('threadId') threadId: string,
+    @Body(writePipe) body: FollowSupportThreadDto,
+    @Req() req: Request,
+  ): Promise<{ ok: true; following: boolean }> {
+    const actor = requireAdminActor(req);
+    await this.inbox.assertThreadInScope(threadId, await this.access(req));
+    const result = await this.inbox.setThreadFollowing(
+      threadId,
+      body.following,
+    );
+    await this.recordFlag(
+      actor,
+      threadId,
+      result,
+      body.following
+        ? {
+            action: 'support_inbox.thread_followed',
+            summary: 'Followed a customer inbox chat',
+          }
+        : {
+            action: 'support_inbox.thread_unfollowed',
+            summary: 'Stopped following a customer inbox chat',
+          },
+    );
+    return { ok: true, following: body.following };
+  }
+
+  /**
+   * #4273 alerts off (`muted: true`) or back on: no new-message alert for the
+   * team; the member can still write and the chat stays in Waiting.
+   */
+  @Post(':threadId/alerts')
+  @HttpCode(200)
+  @Roles('support')
+  @RequirePermission('inbox:manage')
+  async setAlerts(
+    @Param('threadId') threadId: string,
+    @Body(writePipe) body: SupportThreadAlertsDto,
+    @Req() req: Request,
+  ): Promise<{ ok: true; alertsMuted: boolean }> {
+    const actor = requireAdminActor(req);
+    await this.inbox.assertThreadInScope(threadId, await this.access(req));
+    const result = await this.inbox.setThreadAlertsMuted(threadId, body.muted);
+    await this.recordFlag(
+      actor,
+      threadId,
+      result,
+      body.muted
+        ? {
+            action: 'support_inbox.thread_alerts_muted',
+            summary: "Turned off a customer inbox chat's alerts",
+          }
+        : {
+            action: 'support_inbox.thread_alerts_unmuted',
+            summary: "Turned on a customer inbox chat's alerts",
+          },
+    );
+    return { ok: true, alertsMuted: body.muted };
+  }
+
+  /**
+   * #4273 block with a reason: the member's new in-app messages are refused
+   * (403 `SUPPORT_CHAT_PAUSED`) with no end date. In-app chats only (409
+   * `THREAD_BLOCK_FORBIDDEN`). Replaces today's `mute` on the v2 page. The
+   * activity event keeps the reason's length, never its words.
+   */
+  @Post(':threadId/block')
+  @HttpCode(200)
+  @Roles('support')
+  @RequirePermission('inbox:manage')
+  async block(
+    @Param('threadId') threadId: string,
+    @Body(writePipe) body: BlockSupportThreadDto,
+    @Req() req: Request,
+  ): Promise<{
+    ok: true;
+    block: { reason: string; at: Date; byLabel: string };
+  }> {
+    const actor = requireAdminActor(req);
+    await this.inbox.assertThreadInScope(threadId, await this.access(req));
+    const result = await this.inbox.blockThread(threadId, body.reason, {
+      id: actor.id,
+      label: actor.label,
+    });
+    await this.activity.append({
+      actor_type: 'admin',
+      actor_id: actor.id,
+      actor_label: actor.label,
+      action: 'support_inbox.thread_blocked',
+      entity_type: 'support_thread',
+      entity_id: threadId,
+      summary: "Blocked a member's in-app support messages",
+      metadata: {
+        reason_length: body.reason.length,
+        subject_ids: result.gogocashUserId ? [result.gogocashUserId] : [],
+      },
+    });
+    return { ok: true, block: result.block };
+  }
+
+  /** #4273 lift a block. In-app chats only, like the block. */
+  @Delete(':threadId/block')
+  @HttpCode(200)
+  @Roles('support')
+  @RequirePermission('inbox:manage')
+  async unblock(
+    @Param('threadId') threadId: string,
+    @Req() req: Request,
+  ): Promise<{ ok: true; block: null }> {
+    const actor = requireAdminActor(req);
+    await this.inbox.assertThreadInScope(threadId, await this.access(req));
+    const result = await this.inbox.unblockThread(threadId);
+    await this.recordFlag(actor, threadId, result, {
+      action: 'support_inbox.thread_unblocked',
+      summary: "Unblocked a member's in-app support messages",
+    });
+    return { ok: true, block: null };
+  }
+
   private access(req: Request): Promise<AdminGeoAccess> {
     return this.adminScope.resolveFromRequest(req);
+  }
+
+  /**
+   * #4273: one Platform activity event for a chat-state write that changed
+   * something, with the chat id and its linked member only.
+   */
+  private async recordFlag(
+    actor: { id: string; label: string },
+    threadId: string,
+    result: SupportThreadFlagResult,
+    event: { action: string; summary: string },
+  ): Promise<void> {
+    if (!result.changed) return;
+    await this.activity.append({
+      actor_type: 'admin',
+      actor_id: actor.id,
+      actor_label: actor.label,
+      action: event.action,
+      entity_type: 'support_thread',
+      entity_id: threadId,
+      summary: event.summary,
+      metadata: {
+        subject_ids: result.gogocashUserId ? [result.gogocashUserId] : [],
+      },
+    });
   }
 
   /**

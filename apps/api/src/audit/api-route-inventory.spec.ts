@@ -959,12 +959,19 @@ describe('API route inventory', () => {
       //   members, the sign-ups in 7 days and the withdrawals waiting for
       //   review, each admin its own countries only (403 for an assignment
       //   with no country). Read only, no read row.
-      total: 690,
+      // +4 paths / +5 total / +5 role_gated 2026-11-02 (#4273 slice 1): POST
+      //   /admin/customer-inbox/{threadId}/unread, .../following and
+      //   .../alerts, and POST|DELETE .../block on AdminSupportInboxController.
+      //   `support` + inbox:manage like send beside them, market-scoped (404
+      //   outside the admin's markets), each answering 200. The v2 inbox's
+      //   team flags and the in-app block with a reason; activity events keep
+      //   ids and the reason's length only. Not MCP-allowlisted.
+      total: 695,
       controllers: 117,
-      paths: 598,
+      paths: 602,
       public: 97,
       authenticated: 149,
-      role_gated: 431,
+      role_gated: 436,
       partner_scoped: 1,
       internal: 12,
     });
@@ -1407,6 +1414,35 @@ describe('API route inventory', () => {
       '/admin/customer-inbox/{threadId}/mute',
     ]) {
       expect(findRoute(inventory, 'POST', path)).toMatchObject({
+        classification: 'role-gated',
+        guards: ['AuthAdminGuard', 'RolesGuard'],
+        roles: ['support'],
+      });
+    }
+  });
+
+  // #4273 (BE-08 slice 1): the v2 inbox's chat-state writes, counted above,
+  // carry the reply route's guards and role.
+  it('classifies the inbox chat-state writes exactly like send (#4273)', () => {
+    const send = findRoute(
+      inventory,
+      'POST',
+      '/admin/customer-inbox/{threadId}/send',
+    );
+    for (const [method, path, handler] of [
+      ['POST', '/admin/customer-inbox/{threadId}/unread', 'markUnread'],
+      ['POST', '/admin/customer-inbox/{threadId}/following', 'setFollowing'],
+      ['POST', '/admin/customer-inbox/{threadId}/alerts', 'setAlerts'],
+      ['POST', '/admin/customer-inbox/{threadId}/block', 'block'],
+      ['DELETE', '/admin/customer-inbox/{threadId}/block', 'unblock'],
+    ] as const) {
+      expect(findRoute(inventory, method, path)).toEqual({
+        ...send,
+        method,
+        path,
+        handler,
+      });
+      expect(findRoute(inventory, method, path)).toMatchObject({
         classification: 'role-gated',
         guards: ['AuthAdminGuard', 'RolesGuard'],
         roles: ['support'],
