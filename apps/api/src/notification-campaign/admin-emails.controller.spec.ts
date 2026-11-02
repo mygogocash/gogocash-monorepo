@@ -47,7 +47,17 @@ describe('AdminEmailsController wiring', () => {
     ).toEqual(expect.arrayContaining([AuthAdminGuard, RolesGuard]));
   });
 
-  it.each(['members', 'catalog', 'opsRouting'])(
+  // #4232 (page 50, decision 2): member emails are Super Admin only. A custom
+  // role cannot reach a superadmin route even with notification:view.
+  it('keeps members to Super Admin, as a GET', () => {
+    expect(rolesOf('members')).toEqual(['superadmin']);
+    expect(permissionsOf('members')).toEqual(['notification:view']);
+    expect(Reflect.getMetadata(METHOD_METADATA, proto.members as object)).toBe(
+      0,
+    );
+  });
+
+  it.each(['catalog', 'opsRouting'])(
     'leaves %s open to viewer with notification:view',
     (method) => {
       expect(rolesOf(method)).toEqual(['viewer']);

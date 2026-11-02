@@ -1,4 +1,5 @@
 import type {
+  AdminV2CampaignSendBackResponse,
   NotificationCampaignAudiencePreview,
   NotificationCampaignListResponse,
   NotificationCampaignResponse,
@@ -24,7 +25,10 @@ import {
 } from '@nestjs/swagger';
 import type { Request } from 'express';
 
-import { requireAdminActor } from 'src/admin/activity/admin-activity.actor';
+import {
+  requireAdminActor,
+  type AdminActor,
+} from 'src/admin/activity/admin-activity.actor';
 import { recordAdminRead } from 'src/admin/activity/admin-activity-read';
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
@@ -33,6 +37,7 @@ import { Roles } from 'src/admin/roles.decorator';
 import { RolesGuard } from 'src/admin/roles.guard';
 import type { AdminGeoAccess } from 'src/admin/scope/admin-geo-scope';
 import { AdminScopeService } from 'src/admin/scope/admin-scope.service';
+import { roleHasAccess } from 'src/admin/user-admin/schemas/user-admin.schema';
 import { RateLimit } from 'src/auth/rate-limit.decorator';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
 
@@ -41,9 +46,36 @@ import {
   PreviewNotificationCampaignAudienceDto,
   RetractNotificationCampaignDto,
   SaveNotificationCampaignDto,
+  SendBackNotificationCampaignDto,
   SendNotificationCampaignDto,
 } from './dto/notification-campaign.dto';
 import { NotificationCampaignService } from './notification-campaign.service';
+
+type AdminClaims = { role?: unknown; email?: unknown };
+
+function adminClaims(req?: Request): AdminClaims {
+  return ((req as { user?: AdminClaims } | undefined)?.user ??
+    {}) as AdminClaims;
+}
+
+/**
+ * Member emails are Super Admin only (#4232, page 50 decision 2). The role
+ * is the one AuthAdminGuard verified; a missing, unknown or custom role is
+ * never Super Admin (`roleHasAccess` fails closed).
+ */
+function canSeeMemberEmails(req?: Request): boolean {
+  const { role } = adminClaims(req);
+  return roleHasAccess(
+    typeof role === 'string' ? role : undefined,
+    'superadmin',
+  );
+}
+
+/** Who a send-back names to the writer: the admin's email, else their name. */
+function sendBackName(req: Request | undefined, actor: AdminActor): string {
+  const { email } = adminClaims(req);
+  return typeof email === 'string' && email.trim() ? email.trim() : actor.label;
+}
 
 /**
  * Admin surface for notification campaigns (push, email, and the in-app
@@ -131,7 +163,10 @@ export class NotificationCampaignAdminController {
     @Query('market') market?: string,
     @Req() req?: Request,
   ): Promise<NotificationCampaignAudiencePreview> {
-    const listEmails = dto.list_emails === true;
+    // #4232: only a Super Admin gets the email page. Every other role keeps
+    // the counts the composer needs before a send; for them no email is read
+    // and no access-log row is written.
+    const listEmails = dto.list_emails === true && canSeeMemberEmails(req);
     // Resolved before the service reads anything: the market is checked
     // against the admin's markets (403 outside them) ahead of any member query.
     const access = await this.resolveAccess(req);
@@ -140,7 +175,7 @@ export class NotificationCampaignAdminController {
       market,
       {
         listEmails,
-        emailsCursor: dto.emails_cursor,
+        emailsCursor: listEmails ? dto.emails_cursor : undefined,
         ...(dto.category ? { category: dto.category } : {}),
       },
       access,
@@ -227,18 +262,18 @@ export class NotificationCampaignAdminController {
   }
 
   /**
-   * Second-admin approval of the campaign's current copy. Needed before a
-   * promotional campaign, or in-app copy that makes a claim, can send. The
-   * author and the last editor get 403; any edit clears the approval. With
-   * `expected_updated_at`, a campaign changed since the approver loaded it
-   * gets 409 `CAMPAIGN_CHANGED` instead of an approval.
+   * Second-admin approval of the campaign's current copy. Needed before any
+   * campaign can send (D5, #4232). The author and the last editor get 403;
+   * any edit clears the approval. With `expected_updated_at`, a campaign
+   * changed since the approver loaded it gets 409 `CAMPAIGN_CHANGED` instead
+   * of an approval.
    */
   @Post(':id/approve')
   @Roles('approver')
   @RequirePermission('notification:approve')
   @ApiOperation({
     summary:
-      'Approve a campaign written by another admin. Required for promotional and claim copy.',
+      'Approve a campaign written by another admin. Every campaign needs one before it sends.',
   })
   @ApiBody({ type: ApproveNotificationCampaignDto, required: false })
   async approve(
@@ -269,6 +304,55 @@ export class NotificationCampaignAdminController {
       });
     }
     return { campaign: result.campaign };
+  }
+
+  /**
+   * Send a waiting campaign back to its writer with a note (#4232 BE-18, D5).
+   * Same access as approve, the writer and last editor included (403). The
+   * campaign returns to draft with the note, who and when; any approval
+   * clears. One Platform activity entry, with the note's length, never its
+   * text; a repeat by the same admin writes none.
+   */
+  @Post(':id/send-back')
+  @Roles('approver')
+  @RequirePermission('notification:approve')
+  @ApiOperation({
+    summary:
+      'Send a waiting campaign back to its writer with a note. Same access as approve.',
+  })
+  @ApiBody({ type: SendBackNotificationCampaignDto })
+  async sendBack(
+    @Param('id') id: string,
+    @Body() dto: SendBackNotificationCampaignDto,
+    @Query('market') market?: string,
+    @Req() req?: Request,
+  ): Promise<AdminV2CampaignSendBackResponse> {
+    const actor = requireAdminActor(req);
+    const access = await this.resolveAccess(req);
+    const result = await this.service.sendBack(
+      id,
+      dto.note,
+      { id: actor.id, by: sendBackName(req, actor) },
+      access,
+      market,
+      dto.expected_updated_at,
+    );
+    if (result.changed) {
+      await this.adminActivity?.append({
+        actor_type: 'admin',
+        actor_id: actor.id,
+        actor_label: actor.label,
+        action: 'notification_campaign.sent_back',
+        entity_type: 'notification_campaign',
+        entity_id: result.campaign.id,
+        summary: 'Sent a notification campaign back to its writer',
+        metadata: {
+          market: market ?? null,
+          note_length: [...String(dto.note ?? '').trim()].length,
+        },
+      });
+    }
+    return result;
   }
 
   /**

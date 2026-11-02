@@ -9,6 +9,23 @@ import { HydratedDocument, Schema as MongooseSchema } from 'mongoose';
 export type NotificationCampaignDocument =
   HydratedDocument<NotificationCampaignDoc>;
 
+/** A second admin's send-back note, kept on the draft for the writer (#4232). */
+@Schema({ _id: false })
+class NotificationCampaignSendBack {
+  @Prop({ type: String, required: true, trim: true })
+  note: string;
+
+  @Prop({ type: String, required: true })
+  by: string;
+
+  @Prop({ type: Date, required: true })
+  at: Date;
+}
+
+const NotificationCampaignSendBackSchema = SchemaFactory.createForClass(
+  NotificationCampaignSendBack,
+);
+
 /**
  * One admin-composed push campaign.
  *
@@ -182,6 +199,15 @@ export class NotificationCampaignDoc {
    */
   @Prop({ type: String, required: false })
   approved_content_hash?: string;
+
+  /**
+   * Set when a second admin sent the campaign back to draft (#4232 BE-18):
+   * the note for the writer (at most 200 characters, staff only), who sent it
+   * back (their email, else their username) and when. Cleared by the next
+   * edit or approval.
+   */
+  @Prop({ type: NotificationCampaignSendBackSchema, required: false })
+  send_back?: { note: string; by: string; at: Date } | null;
 
   /** `auditNotificationCampaignAudience` counts, stored when the send starts. */
   @Prop({ type: MongooseSchema.Types.Mixed, required: false })

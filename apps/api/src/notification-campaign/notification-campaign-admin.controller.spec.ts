@@ -13,7 +13,10 @@ import {
 import type { AdminScopeService } from 'src/admin/scope/admin-scope.service';
 import { GLOBAL_VALIDATION_PIPE_OPTIONS } from 'src/common/validation-pipe.options';
 
-import { ApproveNotificationCampaignDto } from './dto/notification-campaign.dto';
+import {
+  ApproveNotificationCampaignDto,
+  SendBackNotificationCampaignDto,
+} from './dto/notification-campaign.dto';
 import { NotificationCampaignAdminController } from './notification-campaign-admin.controller';
 import type { NotificationCampaignService } from './notification-campaign.service';
 
@@ -93,7 +96,7 @@ describe('NotificationCampaignAdminController wiring', () => {
         Reflect.getMetadata(PATH_METADATA, proto[name] as object) !== undefined,
     );
     expect(handlers.sort()).toEqual(
-      [...READS, ...WRITES, 'approve', 'retract'].sort(),
+      [...READS, ...WRITES, 'approve', 'retract', 'sendBack'].sort(),
     );
   });
 
@@ -101,6 +104,12 @@ describe('NotificationCampaignAdminController wiring', () => {
     expect(rolesOf('approve')).toEqual(['approver']);
     expect(permissionsOf('approve')).toEqual(['notification:approve']);
     expect(routeOf('approve')).toEqual({ path: ':id/approve', method: 1 });
+  });
+
+  it('gives Send back the same access as Approve, on its own POST route (#4232)', () => {
+    expect(rolesOf('sendBack')).toEqual(['approver']);
+    expect(permissionsOf('sendBack')).toEqual(['notification:approve']);
+    expect(routeOf('sendBack')).toEqual({ path: ':id/send-back', method: 1 });
   });
 
   it('lets campaign managers retract on its own POST route', () => {
@@ -185,7 +194,7 @@ describe('NotificationCampaignAdminController delegation', () => {
       await controllerWith({ previewAudience }, TH_ONLY).preview(
         { audience: {}, list_emails: true } as never,
         'VN',
-        req,
+        { user: { sub: 'admin-5', role: 'superadmin' } } as never,
       );
       expect(previewAudience).toHaveBeenCalledWith(
         {},
@@ -254,7 +263,9 @@ describe('NotificationCampaignAdminController delegation', () => {
         list_emails: true,
       } as never,
       'TH',
-      { user: { sub: 'admin-1', email: 'ops@gogocash.com' } } as never,
+      {
+        user: { sub: 'admin-1', email: 'ops@gogocash.com', role: 'superadmin' },
+      } as never,
     );
 
     expect(appendRead).toHaveBeenCalledWith(
@@ -447,6 +458,205 @@ describe('NotificationCampaignAdminController delegation', () => {
     expect(append).not.toHaveBeenCalled();
   });
 
+  /**
+   * Member emails are Super Admin only (#4232, page 50 decision 2). The
+   * preview stays a viewer read for its counts, which the composer needs
+   * before every send; only its email page is withheld from other roles,
+   * and nothing is read or logged for them.
+   */
+  describe('member emails in the preview are Super Admin only (#4232)', () => {
+    const PREVIEW = {
+      recipient_count: 1,
+      reachable_count: 0,
+      email_reachable_count: 1,
+    };
+
+    it.each([
+      ['viewer', 'viewer'],
+      ['support', 'support'],
+      ['approver', 'approver'],
+      ['UI admin', 'admin'],
+      ['Accountant', 'accountant'],
+      ['custom role', 'ops_custom'],
+      ['token with no role', undefined],
+    ])(
+      'counts without emails for a %s and writes no access-log row',
+      async (_name, role) => {
+        const previewAudience = jest.fn().mockResolvedValue(PREVIEW);
+        const appendRead = jest.fn();
+        const controller = new NotificationCampaignAdminController(
+          { previewAudience } as unknown as NotificationCampaignService,
+          scopeResolving(),
+          { appendRead } as never,
+        );
+
+        await expect(
+          controller.preview(
+            { audience: {}, list_emails: true, emails_cursor: 'abc' } as never,
+            'TH',
+            {
+              user: { sub: 'admin-1', ...(role ? { role } : {}) },
+            } as never,
+          ),
+        ).resolves.toEqual(PREVIEW);
+
+        expect(previewAudience).toHaveBeenCalledWith(
+          {},
+          'TH',
+          { listEmails: false, emailsCursor: undefined },
+          HQ_ACCESS,
+        );
+        expect(appendRead).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each(['superadmin', 'super_admin'])(
+      'lists emails for a %s and logs the opening',
+      async (role) => {
+        const previewAudience = jest.fn().mockResolvedValue({
+          ...PREVIEW,
+          emails: [{ id: 'aaaaaaaaaaaaaaaaaaaaaaaa', email: 'a@example.com' }],
+        });
+        const appendRead = jest.fn().mockResolvedValue(undefined);
+        const controller = new NotificationCampaignAdminController(
+          { previewAudience } as unknown as NotificationCampaignService,
+          scopeResolving(),
+          { appendRead } as never,
+        );
+
+        await controller.preview(
+          { audience: {}, list_emails: true, emails_cursor: 'abc' } as never,
+          'TH',
+          { user: { sub: 'owner-1', role } } as never,
+        );
+
+        expect(previewAudience).toHaveBeenCalledWith(
+          {},
+          'TH',
+          { listEmails: true, emailsCursor: 'abc' },
+          HQ_ACCESS,
+        );
+        expect(appendRead).toHaveBeenCalledTimes(1);
+        expect(appendRead).toHaveBeenCalledWith(
+          expect.objectContaining({ action: 'notification.email_list_viewed' }),
+        );
+      },
+    );
+  });
+
+  describe('send back (#4232)', () => {
+    const SENT_BACK = {
+      campaign: {
+        id: 'c1',
+        status: 'draft',
+        send_back: { note: 'n', by: 'b', at: '2026-10-30T09:00:00.000Z' },
+      },
+      changed: true,
+    };
+
+    function sendBackController(result: unknown = SENT_BACK) {
+      const sendBack = jest.fn().mockResolvedValue(result);
+      const append = jest.fn().mockResolvedValue(undefined);
+      const controller = new NotificationCampaignAdminController(
+        { sendBack } as unknown as NotificationCampaignService,
+        scopeResolving(),
+        { append } as never,
+      );
+      return { controller, sendBack, append };
+    }
+
+    it('sends back as the verified admin, recorded by their email', async () => {
+      const { controller, sendBack } = sendBackController();
+
+      await expect(
+        controller.sendBack(
+          'c1',
+          {
+            note: 'Fix the shop list',
+            expected_updated_at: '2026-10-30T09:00:00.000Z',
+          },
+          'TH',
+          {
+            user: {
+              sub: 'admin-3',
+              username: 'reviewer',
+              email: 'reviewer@gogocash.co',
+            },
+          } as never,
+        ),
+      ).resolves.toEqual(SENT_BACK);
+
+      expect(sendBack).toHaveBeenCalledWith(
+        'c1',
+        'Fix the shop list',
+        { id: 'admin-3', by: 'reviewer@gogocash.co' },
+        HQ_ACCESS,
+        'TH',
+        '2026-10-30T09:00:00.000Z',
+      );
+    });
+
+    it('records the username when the token carries no email', async () => {
+      const { controller, sendBack } = sendBackController();
+
+      await controller.sendBack('c1', { note: 'n' }, 'TH', {
+        user: { sub: 'admin-3', username: 'reviewer' },
+      } as never);
+
+      expect(sendBack.mock.calls[0][2]).toEqual({
+        id: 'admin-3',
+        by: 'reviewer',
+      });
+    });
+
+    it('refuses a session with no identity before anything is read', async () => {
+      const { controller, sendBack } = sendBackController();
+      await expect(
+        controller.sendBack('c1', { note: 'n' }, 'TH', {
+          user: {},
+        } as never),
+      ).rejects.toMatchObject({ status: 401 });
+      expect(sendBack).not.toHaveBeenCalled();
+    });
+
+    it('writes one Platform activity entry with the note length, never its text', async () => {
+      const { controller, append } = sendBackController();
+
+      await controller.sendBack(
+        'c1',
+        { note: 'Wrong shop list for member 0812345678' },
+        'TH',
+        { user: { sub: 'admin-3', email: 'reviewer@gogocash.co' } } as never,
+      );
+
+      expect(append).toHaveBeenCalledTimes(1);
+      expect(append).toHaveBeenCalledWith({
+        actor_type: 'admin',
+        actor_id: 'admin-3',
+        actor_label: 'reviewer@gogocash.co',
+        action: 'notification_campaign.sent_back',
+        entity_type: 'notification_campaign',
+        entity_id: 'c1',
+        summary: 'Sent a notification campaign back to its writer',
+        metadata: { market: 'TH', note_length: 37 },
+      });
+      expect(JSON.stringify(append.mock.calls)).not.toContain('0812345678');
+    });
+
+    it('writes no second entry for a repeated send back', async () => {
+      const { controller, append } = sendBackController({
+        ...SENT_BACK,
+        changed: false,
+      });
+
+      await controller.sendBack('c1', { note: 'n' }, 'TH', {
+        user: { sub: 'admin-3' },
+      } as never);
+
+      expect(append).not.toHaveBeenCalled();
+    });
+  });
+
   it('wraps a campaign in the single-campaign envelope', async () => {
     await expect(controllerWith({}).cancel('c1')).resolves.toEqual({
       campaign: { id: 'c1' },
@@ -487,6 +697,80 @@ describe('ApproveNotificationCampaignDto through the global pipe', () => {
     ['not a timestamp', { expected_updated_at: 'yesterday' }],
     ['not a string', { expected_updated_at: 1_790_000_000_000 }],
     ['an unknown field', { approved_by: 'admin-9' }],
+  ])('400s %s', async (_name, body) => {
+    await expect(pipe.transform(body, metadata)).rejects.toMatchObject({
+      status: 400,
+    });
+  });
+});
+
+/**
+ * The Send back body runs through the production pipe: the note is trimmed
+ * and required in the contract's words, at most 200 characters, the version
+ * pin is ISO-8601, and no other key rides along (#4232).
+ */
+describe('SendBackNotificationCampaignDto through the global pipe', () => {
+  const pipe = new ValidationPipe(GLOBAL_VALIDATION_PIPE_OPTIONS);
+  const metadata = {
+    type: 'body' as const,
+    metatype: SendBackNotificationCampaignDto,
+    data: '',
+  };
+  const messageOf = async (body: unknown) => {
+    try {
+      await pipe.transform(body, metadata);
+    } catch (error) {
+      return (error as { getResponse(): { message: unknown } }).getResponse()
+        .message;
+    }
+    throw new Error('expected a 400');
+  };
+
+  it('trims the note and keeps the version pin', async () => {
+    const dto = (await pipe.transform(
+      {
+        note: '  Fix the shop list  ',
+        expected_updated_at: '2026-10-30T09:00:00.000Z',
+      },
+      metadata,
+    )) as SendBackNotificationCampaignDto;
+    expect({ ...dto }).toEqual({
+      note: 'Fix the shop list',
+      expected_updated_at: '2026-10-30T09:00:00.000Z',
+    });
+  });
+
+  it('keeps a note of exactly 200 characters after the trim', async () => {
+    const dto = (await pipe.transform(
+      { note: ` ${'a'.repeat(200)} ` },
+      metadata,
+    )) as SendBackNotificationCampaignDto;
+    expect(dto.note).toHaveLength(200);
+  });
+
+  it.each([
+    ['missing', {}],
+    ['empty', { note: '' }],
+    ['blank', { note: '   ' }],
+    ['not a string', { note: 42 }],
+  ])('400s a %s note with the contract words alone', async (_name, body) => {
+    await expect(messageOf(body)).resolves.toEqual([
+      'Say why the campaign is sent back.',
+    ]);
+  });
+
+  it('400s a note of 201 characters with the pipe words', async () => {
+    await expect(messageOf({ note: 'a'.repeat(201) })).resolves.toEqual([
+      'note must be shorter than or equal to 200 characters',
+    ]);
+  });
+
+  it.each([
+    [
+      'a version that is not a timestamp',
+      { note: 'n', expected_updated_at: 'yesterday' },
+    ],
+    ['an unknown field', { note: 'n', status: 'draft' }],
   ])('400s %s', async (_name, body) => {
     await expect(pipe.transform(body, metadata)).rejects.toMatchObject({
       status: 400,

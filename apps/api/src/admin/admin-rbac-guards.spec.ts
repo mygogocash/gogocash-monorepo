@@ -32,6 +32,8 @@ import { AdminCatalogController } from 'src/catalog/catalog.controller';
 import { AdminGoGoPassController } from './gogopass/admin-gogopass.controller';
 import { MemberMergeController } from './member-merge/member-merge.controller';
 import { MemberMergeSwitchGuard } from './member-merge/member-merge-switch';
+import { AdminEmailsController } from 'src/notification-campaign/admin-emails.controller';
+import { NotificationCampaignAdminController } from 'src/notification-campaign/notification-campaign-admin.controller';
 
 /**
  * Pins the admin-controller authorization contract so a future edit that drops
@@ -1648,6 +1650,102 @@ describe('the membership summary carries its list guards (#4361)', () => {
           permissions: ['inbox:view'],
         }),
       ).toThrow(ForbiddenException);
+    }
+  });
+});
+
+/**
+ * #4232 BE-18, checked with the REAL RolesGuard:
+ * - Send back (POST /admin/notification-campaigns/:id/send-back) has the same
+ *   access as Approve: Admin (approver) and above, or a custom role holding
+ *   notification:approve. Viewer, Editor (support) and the Accountant are
+ *   refused, and so is a custom role that can only manage campaigns.
+ * - Member emails (GET /admin/emails/members) are Super Admin only (page 50,
+ *   decision 2): every lower built-in rank and any custom role is refused,
+ *   whatever it holds.
+ */
+describe('BE-18 campaign Send back and member emails (#4232)', () => {
+  type Routed = { prototype: object };
+  const guard = new RolesGuard(new Reflector());
+  const run = (
+    controller: Routed,
+    method: string,
+    user: Record<string, unknown>,
+  ) =>
+    guard.canActivate({
+      switchToHttp: () => ({ getRequest: () => ({ user }) }),
+      getHandler: () =>
+        (controller.prototype as Record<string, object>)[method],
+      getClass: () => controller,
+    } as unknown as ExecutionContext);
+
+  it('lets Admin and Super Admin send a campaign back, and refuses lower ranks', () => {
+    for (const role of ['approver', 'admin', 'superadmin', 'super_admin']) {
+      expect(
+        run(NotificationCampaignAdminController, 'sendBack', {
+          sub: `${role}-1`,
+          role,
+        }),
+      ).toBe(true);
+    }
+    for (const role of ['viewer', 'support', 'editor', 'accountant']) {
+      expect(() =>
+        run(NotificationCampaignAdminController, 'sendBack', {
+          sub: `${role}-1`,
+          role,
+        }),
+      ).toThrow(ForbiddenException);
+    }
+  });
+
+  it('lets a custom role send back only with notification:approve', () => {
+    expect(
+      run(NotificationCampaignAdminController, 'sendBack', {
+        sub: 'custom-1',
+        role: 'ops_custom',
+        permissions: ['notification:view', 'notification:approve'],
+      }),
+    ).toBe(true);
+    expect(() =>
+      run(NotificationCampaignAdminController, 'sendBack', {
+        sub: 'custom-2',
+        role: 'ops_custom',
+        permissions: ['notification:view', 'notification:manage'],
+      }),
+    ).toThrow(ForbiddenException);
+  });
+
+  it('keeps member emails to Super Admin', () => {
+    for (const role of ['superadmin', 'super_admin']) {
+      expect(
+        run(AdminEmailsController, 'members', { sub: `${role}-1`, role }),
+      ).toBe(true);
+    }
+    for (const role of [
+      'viewer',
+      'support',
+      'approver',
+      'admin',
+      'accountant',
+    ]) {
+      expect(() =>
+        run(AdminEmailsController, 'members', { sub: `${role}-1`, role }),
+      ).toThrow(ForbiddenException);
+    }
+    expect(() =>
+      run(AdminEmailsController, 'members', {
+        sub: 'custom-1',
+        role: 'ops_custom',
+        permissions: ['notification:view', 'notification:manage'],
+      }),
+    ).toThrow(ForbiddenException);
+  });
+
+  it('leaves the email catalog and ops routing as viewer reads', () => {
+    for (const method of ['catalog', 'opsRouting']) {
+      expect(
+        run(AdminEmailsController, method, { sub: 'viewer-1', role: 'viewer' }),
+      ).toBe(true);
     }
   });
 });

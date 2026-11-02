@@ -2,7 +2,6 @@ import { isCampaignCtaPathAllowed } from '@gogocash/contracts';
 import { Types } from 'mongoose';
 
 import {
-  campaignRequiresApproval,
   campaignApprovalHash,
   campaignUpdateFieldsError,
   decodeUpdatesCursor,
@@ -179,40 +178,9 @@ describe('campaignUpdateFieldsError', () => {
   });
 });
 
+// Which campaigns need a second admin is no longer a rule here: since D5
+// (#4232) every campaign does, pinned in notification-campaign.service.spec.ts.
 describe('approval rules', () => {
-  it('requires approval for promotional and for inbox copy with a claim', () => {
-    expect(
-      campaignRequiresApproval({
-        channels: ['inbox'],
-        category: 'promotional',
-        copy: EN,
-      }),
-    ).toBe(true);
-    expect(
-      campaignRequiresApproval({
-        channels: ['inbox'],
-        category: 'service',
-        copy: { en: { title: 'Earn up to 12% back', body: 'Now' } },
-      }),
-    ).toBe(true);
-    expect(
-      campaignRequiresApproval({
-        channels: ['inbox'],
-        category: 'service',
-        copy: { en: { title: 'New shops', body: 'บาท' } },
-      }),
-    ).toBe(true);
-  });
-
-  it('does not add an approval step to existing push or email campaigns', () => {
-    expect(
-      campaignRequiresApproval({
-        channels: ['push', 'email'],
-        copy: { en: { title: 'Earn 12% back', body: 'Now' } },
-      }),
-    ).toBe(false);
-  });
-
   const CONTENT = {
     market: 'TH',
     channels: ['inbox', 'push'],

@@ -2,7 +2,6 @@ import {
   CAMPAIGN_CATEGORIES,
   CAMPAIGN_EXPIRED_VISIBLE_DAYS,
   CAMPAIGN_EXPIRY_MAX_DAYS,
-  campaignCopyHasClaimToken,
   DEFAULT_USER_LOCALE,
   isCampaignCtaPathAllowed,
   type CampaignCategory,
@@ -138,21 +137,6 @@ export function campaignUpdateFieldsError(
   }
 
   return null;
-}
-
-/**
- * True when a send needs `approved_by` from someone other than the author:
- * every promotional campaign, and in-app copy that makes a claim (a number,
- * `%`, a currency, or "up to"). Push-only and email-only campaigns keep their
- * existing single-operator flow.
- */
-export function campaignRequiresApproval(args: {
-  channels: readonly string[] | undefined;
-  category?: string | null;
-  copy?: NotificationCampaignCopyByLocale;
-}): boolean {
-  if (args.category === 'promotional') return true;
-  return wantsInbox(args.channels) && campaignCopyHasClaimToken(args.copy);
 }
 
 /** Everything a second-admin approval signs off: what is sent, where, to whom. */
