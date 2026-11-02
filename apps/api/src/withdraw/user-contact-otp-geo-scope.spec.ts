@@ -44,6 +44,7 @@ function makeService(market: string | null) {
     { sendOtp: jest.fn() } as never,
     { dispatch: jest.fn() } as never,
     { find: jest.fn() } as never,
+    { incrementSessionVersion: jest.fn().mockResolvedValue(1) } as never,
   );
   return { service, otpModel, userModel };
 }

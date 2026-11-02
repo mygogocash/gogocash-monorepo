@@ -151,17 +151,27 @@ export default function QuestListPage() {
         key: "actions",
         header: "Actions",
         hideHeader: true,
-        width: "88px",
+        width: "140px",
         align: "end",
         cell: (quest) => (
-          <ButtonLink
-            href={`/quest/${encodeURIComponent(quest._id)}/edit`}
-            variant="text"
-            size="sm"
-            aria-label={`Edit ${questListName(quest)}`}
-          >
-            Edit
-          </ButtonLink>
+          <span className="inline-flex gap-1">
+            <ButtonLink
+              href={`/quest/${encodeURIComponent(quest._id)}/edit?panel=winners`}
+              variant="text"
+              size="sm"
+              aria-label={`Winners of ${questListName(quest)}`}
+            >
+              Winners
+            </ButtonLink>
+            <ButtonLink
+              href={`/quest/${encodeURIComponent(quest._id)}/edit`}
+              variant="text"
+              size="sm"
+              aria-label={`Edit ${questListName(quest)}`}
+            >
+              Edit
+            </ButtonLink>
+          </span>
         ),
       },
     ],

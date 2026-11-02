@@ -739,6 +739,10 @@
   "mobileWithdrawCouponUserLimit": "คุณใช้คูปองนี้ครบสิทธิ์แล้ว",
   "mobileWithdrawSuccessBank": "ส่งคำขอถอนแคชแบ็ก {amount} THB ไปยัง {bank} สำเร็จแล้ว!",
   "mobileWithdrawSuccessMiniPay": "ส่งคำขอถอนแคชแบ็ก {amount} {currency} ไปยัง MiniPay สำเร็จแล้ว!",
+  "mobilePayoutWalletNotSignInWallet": "คุณถอนเงินได้เฉพาะไปยังกระเป๋า MiniPay ที่คุณใช้เข้าสู่ระบบเท่านั้น",
+  "mobilePayoutWalletCooldown": "เพื่อความปลอดภัย เราจะรอ 72 ชั่วโมงก่อนจ่ายเงินที่ถอนไปยังกระเป๋าอื่น",
+  "mobileStepUpPayoutWalletBody": "เพื่อความปลอดภัยของบัญชี โปรดยืนยันตัวตนก่อนถอนเงินไปยังกระเป๋าอื่น",
+  "mobileStepUpSupportPayoutWallet": "เพื่อความปลอดภัย ทีมช่วยเหลือของเราจะยืนยันตัวตนของคุณก่อนที่คุณจะถอนเงินไปยังกระเป๋าอื่น",
   "mobileHomeCatalogEmptyTitle": "ยังไม่มีแบรนด์ให้สำรวจ",
   "mobileHomeCatalogEmptyBody": "ขณะนี้ยังไม่มีแบรนด์พาร์ทเนอร์",
   "mobileNavExploreBrand": "เลือกชมแบรนด์",
@@ -867,7 +871,7 @@
   "mobileWithdrawFormHeading": "ถอนเงินคืนที่ได้รับ",
   "pdpaConsentBannerNativeTitle": "เราใช้การวิเคราะห์ในแอปเพื่อพัฒนา GoGoCash",
   "pdpaConsentBannerNativeBodyPart1": "GoGoCash ไม่ติดตามคุณข้ามแอปหรือเว็บไซต์ของบริษัทอื่น และไม่แบ่งปันข้อมูลของคุณให้นายหน้าข้อมูลหรือผู้โฆษณา หากต้องการดูข้อมูลที่เราเก็บและเปลี่ยนการตั้งค่า โปรดอ่าน ",
-  "pdpaConsentBannerIosBodyPart1": "GoGoCash ใช้การวิเคราะห์ในแอปเพื่อพัฒนาแอป เราไม่ขายข้อมูลของคุณให้นายหน้าข้อมูล หากต้องการดูข้อมูลที่เราเก็บและเปลี่ยนการตั้งค่า โปรดอ่าน ",
+  "pdpaConsentBannerIosBodyPart1": "GoGoCash ใช้การวิเคราะห์ในแอปเพื่อพัฒนาแอป การวิเคราะห์นี้ไม่ติดตามคุณข้ามแอปหรือเว็บไซต์ของบริษัทอื่น และเราไม่ขายข้อมูลของคุณให้นายหน้าข้อมูล หากต้องการดูข้อมูลที่เราเก็บและเปลี่ยนการตั้งค่า โปรดอ่าน ",
   "pdpaConsentNativeSettings": "ตั้งค่าความเป็นส่วนตัว",
   "pdpaConsentNativeEssentialOnly": "เฉพาะที่จำเป็น",
   "pdpaConsentNativeAllow": "อนุญาตการวิเคราะห์",
@@ -2309,5 +2313,8 @@
   "gototrackOpeningFailedTitle": "เปิดลิงก์ร้านที่ร่วมโปรโมตนี้ไม่ได้",
   "gototrackOpeningBackToQuest": "กลับไปที่เควสต์",
   "shopLinksSectionTitle": "ร้านค้าใน {brand}",
-  "shopLinksOpenShop": "ช้อปที่ร้าน {shop}"
+  "shopLinksOpenShop": "ช้อปที่ร้าน {shop}",
+  "authSocialLoginHeldGoogle": "บัญชี Google นี้ถูกใช้กับบัญชี GoGoCash อยู่แล้ว โปรดเข้าสู่ระบบด้วยวิธีเดิม แล้วเชื่อมต่อ Google จากโปรไฟล์",
+  "authSocialLoginHeldFacebook": "บัญชี Facebook นี้ถูกใช้กับบัญชี GoGoCash อยู่แล้ว โปรดเข้าสู่ระบบด้วยวิธีเดิม แล้วเชื่อมต่อ Facebook จากโปรไฟล์",
+  "authSocialLoginHeldOther": "วิธีเข้าสู่ระบบนี้ถูกใช้กับบัญชี GoGoCash อยู่แล้ว โปรดเข้าสู่ระบบด้วยวิธีเดิม"
 }

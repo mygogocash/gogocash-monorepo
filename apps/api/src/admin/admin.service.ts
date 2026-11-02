@@ -41,7 +41,13 @@ import {
 } from './dto/update-admin.dto';
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { UserAdmin } from './user-admin/schemas/user-admin.schema';
-import { ClientSession, Connection, Model, Types } from 'mongoose';
+import {
+  ClientSession,
+  Connection,
+  Model,
+  Types,
+  type PipelineStage,
+} from 'mongoose';
 import {
   Withdraw,
   type WithdrawDocument,
@@ -105,11 +111,16 @@ import {
   summarizeOfferProgrammeChanges,
 } from './activity/offer-programme-activity';
 import { InvolveService } from 'src/involve/involve.service';
-import { assertCanGrantAdminRole } from './admin-role-grant';
+import {
+  ROLE_GRANT_FORBIDDEN_MESSAGE,
+  assertCanGrantAdminRole,
+} from './admin-role-grant';
 import {
   assertNotOwnMemberContact,
   assertTwoPersonApproval,
 } from './two-person-approval';
+import { AdminRoleService } from './roles/admin-role.service';
+import { roleHasAccess } from './user-admin/schemas/user-admin.schema';
 import { ConversionIngestService } from 'src/involve/conversion-ingest.service';
 import { affSub1ForUserId } from 'src/withdraw/conversion-user-id.util';
 import { isBoundedAdminMoneyAmount } from 'src/common/admin-money-amount';
@@ -184,7 +195,18 @@ import {
   labelOpenPartnerReversal,
 } from 'src/common/partner-reversal';
 import { escapeRegexLiteral } from 'src/common/escape-regex';
-import { parseIso2 } from '@gogocash/contracts';
+import { adminListPaging } from 'src/common/admin-list-paging';
+import {
+  ADMIN_V2_CONVERSION_EXPORT_MAX_ROWS,
+  ADMIN_V2_CONVERSION_EXPORT_TOO_LARGE_MESSAGE,
+  parseIso2,
+} from '@gogocash/contracts';
+import {
+  CONVERSION_EXPORT_MARKET_MESSAGE,
+  CONVERSION_EXPORT_PROJECTION,
+  renderConversionCsv,
+  type ConversionExportRow,
+} from './conversion-export';
 import { CountriesService } from 'src/countries/countries.service';
 import { marketListFilterMatch, parseMarketListFilter } from 'src/utils/market';
 import {
@@ -275,6 +297,12 @@ import {
   resolveMemberRateFeePercent,
   type MemberRateCheck,
 } from 'src/offer/member-rate-rule';
+import {
+  enforceMemberRateCeiling,
+  memberRateRefuseMode,
+  type MemberRateRefuseMode,
+  refusesAboveLimit,
+} from 'src/offer/member-rate-refusal';
 import {
   INVOLVE_SHOP_SOURCE,
   InvolveShop,
@@ -784,6 +812,9 @@ export class AdminService {
     @Optional()
     @InjectModel(InvolveShop.name)
     private readonly involveShopModel?: Model<InvolveShop>,
+    // #4262: resolve custom role ids on PATCH /admin/:id. Optional so specs
+    // that construct AdminService without AdminRoleModule still compile.
+    @Optional() private readonly adminRoles?: AdminRoleService,
   ) {}
 
   private async registeredCmsCodes(): Promise<readonly string[]> {
@@ -906,14 +937,10 @@ export class AdminService {
     access: AdminGeoAccess = HQ_ACCESS,
   ) {
     const adminId = requireObjectId(id, 'admin id');
-    const role = requireOneOf(
-      requireTrimmedString(updateAdminDto.role, 32, 'admin role'),
-      ADMIN_ASSIGNABLE_ROLES,
-      'admin role',
+    const role = await this.requireAssignableAdminRole(
+      updateAdminDto.role,
+      actor.role,
     );
-    // #3113: the route is superadmin-only; the same ceiling here means a
-    // dropped decorator cannot let a lower tier grant Super Admin or Accountant.
-    assertCanGrantAdminRole(actor.role, role);
     const actorId = requireTrimmedString(actor.id, 128, 'admin actor id');
     const actorLabel = requireTrimmedString(
       actor.label || actor.id,
@@ -1986,6 +2013,31 @@ export class AdminService {
   }
 
   /**
+   * Built-in roles use the #3113 grant ceiling; custom role ids (#4262) are
+   * Super Admin only and must already exist in `admin_roles` (system: false).
+   */
+  private async requireAssignableAdminRole(
+    rawRole: unknown,
+    actorRole: string | undefined | null,
+  ): Promise<string> {
+    const role = requireTrimmedString(rawRole, 64, 'admin role');
+    if ((ADMIN_ASSIGNABLE_ROLES as readonly string[]).includes(role)) {
+      assertCanGrantAdminRole(actorRole, role);
+      return role;
+    }
+    if (!roleHasAccess(actorRole, 'superadmin')) {
+      throw new ForbiddenException(ROLE_GRANT_FORBIDDEN_MESSAGE);
+    }
+    const exists = this.adminRoles
+      ? await this.adminRoles.existsCustomRole(role)
+      : false;
+    if (!exists) {
+      throw new BadRequestException('Unknown admin role.');
+    }
+    return role;
+  }
+
+  /**
    * Free-text clauses for the admin withdraw list.
    *
    * Six clauses are plain regexes on the withdrawal row itself — the payout
@@ -2055,8 +2107,8 @@ export class AdminService {
   }
 
   async getWithdrawAll(
-    page: number = 1,
-    limit: number = 10,
+    requestedPage?: number,
+    requestedLimit?: number,
     search?: string,
     status?: string,
     method?: string,
@@ -2079,6 +2131,8 @@ export class AdminService {
     access: AdminGeoAccess = HQ_ACCESS,
     sort?: string,
   ) {
+    // #5041: every caller gets at most 100 rows from a real page.
+    const { page, limit } = adminListPaging(requestedPage, requestedLimit);
     const clamped = clampRequestedMarket(market, access.countrySet);
     if (clamped.kind === 'empty') {
       return {
@@ -2433,8 +2487,8 @@ export class AdminService {
   }
 
   async getConversionAll(
-    page: number = 1,
-    limit: number = 10,
+    requestedPage?: number,
+    requestedLimit?: number,
     search?: string,
     key?: string,
     status?: string,
@@ -2442,6 +2496,8 @@ export class AdminService {
     market?: string,
     access: AdminGeoAccess = HQ_ACCESS,
   ) {
+    // #5041: every caller gets at most 100 rows from a real page.
+    const { page, limit } = adminListPaging(requestedPage, requestedLimit);
     const clamped = clampRequestedMarket(market, access.countrySet);
     if (clamped.kind === 'empty') {
       return {
@@ -2484,42 +2540,7 @@ export class AdminService {
         },
         { $skip: skip },
         { $limit: limit },
-        {
-          // offer_id is unique only WITHIN a source (Involve vs Optimise/
-          // Accesstrade can share a numeric offer_id). Match the offer on BOTH
-          // source and offer_id so $unwind can't duplicate the conversion by
-          // joining a same-id offer from another network. For Involve-only data
-          // $$src === 'involve', i.e. byte-identical to the previous behaviour.
-          $lookup: {
-            from: 'offers',
-            let: buildConversionOfferLookupVariables(),
-            pipeline: [
-              {
-                $match: {
-                  $expr: {
-                    $and: [
-                      { $eq: [{ $ifNull: ['$source', 'involve'] }, '$$src'] },
-                      { $eq: ['$offer_id', '$$oid'] },
-                    ],
-                  },
-                },
-              },
-              { $limit: 1 },
-            ],
-            as: 'offer',
-          },
-        },
-        { $unwind: { path: '$offer', preserveNullAndEmptyArrays: true } },
-        // #2848: the wallet's own payoutNew rule (fee and Max cap exemptions,
-        // Max cap only from the enforcement cutoff), so support reads the
-        // amount the wallet actually pays.
-        ...buildConversionPayoutStages({
-          feeSystemPercent: fee.system,
-          feeMaxCap: fee.max_cap,
-          maxCapEnforceFrom: resolveMaxCapEnforceFrom(
-            process.env.MAX_CAP_ENFORCE_FROM,
-          ),
-        }),
+        ...this.conversionListOfferPayoutStages(fee),
         {
           $project: {
             conversion_id: 1,
@@ -2626,6 +2647,123 @@ export class AdminService {
         totalPages,
       },
     };
+  }
+
+  /**
+   * #4364 (BE-23): the conversion list as a CSV file, page 20's "Export
+   * (CSV)". Every matching row, newest first, with the list's own filter and
+   * country scope (`buildConversionListFilter` + `mergeMarketScope`) and the
+   * list's member cashback (`conversionListOfferPayoutStages`), so the file
+   * and the list cannot disagree. `access` has no head-office default: the
+   * controller refuses when it cannot resolve the admin's countries.
+   *
+   * Two refusals the list does not make, so the file is always the whole
+   * answer to what was asked:
+   * - a `market` that is not one ISO-2 code is a 400 (the list drops it,
+   *   which would widen the file to every market);
+   * - more than ADMIN_V2_CONVERSION_EXPORT_MAX_ROWS matches is a 400 with the
+   *   agreed message, never a cut file. The count runs first, so a refusal
+   *   joins no offers; the read takes one row past the cap, so rows that
+   *   arrive after the count are refused too.
+   */
+  async exportConversionList(
+    query: { search?: string; key?: string; status?: string; market?: string },
+    access: AdminGeoAccess,
+  ): Promise<{ csv: string; rowCount: number }> {
+    const market = query.market?.trim() ?? '';
+    if (market !== '' && parseIso2(market) === undefined) {
+      throw new BadRequestException(CONVERSION_EXPORT_MARKET_MESSAGE);
+    }
+    const clamped = clampRequestedMarket(market, access.countrySet);
+    if (clamped.kind === 'empty') {
+      return { csv: renderConversionCsv([]), rowCount: 0 };
+    }
+    const filter = mergeMarketScope(
+      this.buildConversionListFilter(
+        query.search,
+        query.key,
+        query.status,
+        clamped.kind === 'value' ? clamped.value : undefined,
+      ),
+      access.countrySet,
+    );
+    const counted = await this.conversionModel
+      .aggregate<{ total: number }>([{ $match: filter }, { $count: 'total' }])
+      .exec();
+    if ((counted[0]?.total ?? 0) > ADMIN_V2_CONVERSION_EXPORT_MAX_ROWS) {
+      throw new BadRequestException(
+        ADMIN_V2_CONVERSION_EXPORT_TOO_LARGE_MESSAGE,
+      );
+    }
+    const fee = await this.feeRateModel.findOne().exec();
+    if (!fee) {
+      throw new HttpException({ message: 'Fee rate not found' }, 400);
+    }
+    const rows = await this.conversionModel
+      .aggregate<ConversionExportRow>([
+        { $match: filter },
+        { $sort: { datetime_conversion: -1 } },
+        { $limit: ADMIN_V2_CONVERSION_EXPORT_MAX_ROWS + 1 },
+        ...this.conversionListOfferPayoutStages(fee),
+        { $project: CONVERSION_EXPORT_PROJECTION },
+      ])
+      .exec();
+    if (rows.length > ADMIN_V2_CONVERSION_EXPORT_MAX_ROWS) {
+      throw new BadRequestException(
+        ADMIN_V2_CONVERSION_EXPORT_TOO_LARGE_MESSAGE,
+      );
+    }
+    return { csv: renderConversionCsv(rows), rowCount: rows.length };
+  }
+
+  /**
+   * The conversion list's offer join and member cashback (`payoutNew`), shared
+   * by the list and its CSV export (#4364) so both read the same amount. Run
+   * after the rows are cut to a page (or the export cap): every stage is 1:1
+   * per conversion.
+   */
+  private conversionListOfferPayoutStages(fee: {
+    system: number;
+    max_cap: number;
+  }): PipelineStage[] {
+    return [
+      {
+        // offer_id is unique only WITHIN a source (Involve vs Optimise/
+        // Accesstrade can share a numeric offer_id). Match the offer on BOTH
+        // source and offer_id so $unwind can't duplicate the conversion by
+        // joining a same-id offer from another network. For Involve-only data
+        // $$src === 'involve', i.e. byte-identical to the previous behaviour.
+        $lookup: {
+          from: 'offers',
+          let: buildConversionOfferLookupVariables(),
+          pipeline: [
+            {
+              $match: {
+                $expr: {
+                  $and: [
+                    { $eq: [{ $ifNull: ['$source', 'involve'] }, '$$src'] },
+                    { $eq: ['$offer_id', '$$oid'] },
+                  ],
+                },
+              },
+            },
+            { $limit: 1 },
+          ],
+          as: 'offer',
+        },
+      },
+      { $unwind: { path: '$offer', preserveNullAndEmptyArrays: true } },
+      // #2848: the wallet's own payoutNew rule (fee and Max cap exemptions,
+      // Max cap only from the enforcement cutoff), so support reads the
+      // amount the wallet actually pays.
+      ...buildConversionPayoutStages({
+        feeSystemPercent: fee.system,
+        feeMaxCap: fee.max_cap,
+        maxCapEnforceFrom: resolveMaxCapEnforceFrom(
+          process.env.MAX_CAP_ENFORCE_FROM,
+        ),
+      }),
+    ];
   }
 
   async getConversionInWithdraw(
@@ -2863,10 +3001,25 @@ export class AdminService {
     // activity log with who saved it. The admin editor's save always passes
     // its admin when it sends rates (AdminController.updateOffer); the fee is
     // read before anything is written.
+    // #4939: behind MEMBER_RATE_CEILING_REFUSE_ENABLED, a save that raises one
+    // is refused here, before any upload, Top Brands sync or write, whether or
+    // not the session names an admin (an upsize-only save may not). Off, the
+    // fee is read only with an admin, as before.
+    const memberRateRefuse = memberRateRefuseMode();
     const memberRateFee =
-      actor && adminSaveSendsMemberRates(updateData)
+      (actor || memberRateRefuse !== 'off') &&
+      adminSaveSendsMemberRates(updateData)
         ? await this.memberRateFeePercent()
         : undefined;
+    const memberRateWouldRefuse =
+      memberRateFee !== undefined && memberRateRefuse !== 'off'
+        ? await this.checkMemberRateCeilingForSave(
+            id,
+            updateData,
+            memberRateFee,
+            memberRateRefuse,
+          )
+        : false;
     if (updateData.merchant_domains !== undefined) {
       updateData = {
         ...updateData,
@@ -2906,6 +3059,7 @@ export class AdminService {
         memberRateFee,
         actor,
         access,
+        memberRateWouldRefuse,
       );
     }
     if (cashbackChange && actor) {
@@ -5874,11 +6028,12 @@ export class AdminService {
   }
 
   /**
-   * #3112 S4: flags (never blocks) a saved member rate above partner x
-   * (1 - fee), cut to 2 decimals, in the admin activity log with who saved it,
-   * the fee, the ceiling and each value above it. It reads the row as saved,
-   * and is appended after the write, as offer.approved is; a failed append is
-   * not swallowed.
+   * #3112 S4: flags a saved member rate above partner x (1 - fee), cut to 2
+   * decimals, in the admin activity log with who saved it, the fee, the
+   * ceiling and each value above it. It reads the row as saved, and is
+   * appended after the write, as offer.approved is; a failed append is not
+   * swallowed. It never blocks: a raise is refused earlier, and only while
+   * the #4939 switch is `1` (`checkMemberRateCeilingForSave`).
    */
   private async flagMemberRateAbovePartner(
     id: string,
@@ -5886,6 +6041,8 @@ export class AdminService {
     feePercent: number,
     actor: AdminActor,
     access: AdminGeoAccess,
+    /** #4939: the save went through only because the refusal is at `dry-run`. */
+    wouldRefuse = false,
   ): Promise<void> {
     const row = (
       saved && typeof (saved as { toObject?: unknown }).toObject === 'function'
@@ -5919,7 +6076,61 @@ export class AdminService {
         findings: check.findings
           .filter((finding) => finding.ceiling !== null)
           .map(({ field, member, ceiling }) => ({ field, member, ceiling })),
+        ...(wouldRefuse ? { would_refuse: true } : {}),
       },
+    });
+  }
+
+  /**
+   * #4939: compares the stored rates with the rates this save leaves, by the
+   * shared rule (`enforceMemberRateCeiling`), before anything is written.
+   * Throws 409 `MEMBER_RATE_ABOVE_PARTNER` at `1`; returns true at `dry-run`
+   * when the save would be refused. The after-row is built as the write
+   * builds it (updateOfferLegacy / updateOfferWithIntegrity). A missing row
+   * is left to the write's not-found answer.
+   */
+  private async checkMemberRateCeilingForSave(
+    id: string,
+    updateData: AdminOfferUpdateData,
+    feePercent: number,
+    mode: MemberRateRefuseMode,
+  ): Promise<boolean> {
+    const stored = await this.offerModel
+      .findById(requireObjectId(id))
+      .select(
+        'source offer_id commission_store commissions product_type upsize_special_commission upsize_product_types',
+      )
+      .lean()
+      .exec();
+    if (!stored) return false;
+    return enforceMemberRateCeiling({
+      mode,
+      before: stored,
+      after: {
+        ...stored,
+        commission_store:
+          updateData.commission_store ?? stored.commission_store,
+        ...(updateData.product_type !== undefined
+          ? {
+              product_type: coerceProductTypeForPersist(
+                updateData.product_type,
+              ),
+            }
+          : {}),
+        ...(updateData.upsize_special_commission !== undefined
+          ? { upsize_special_commission: updateData.upsize_special_commission }
+          : {}),
+        ...(updateData.upsize_product_types !== undefined
+          ? {
+              upsize_product_types: coerceProductTypeForPersist(
+                updateData.upsize_product_types,
+              ),
+            }
+          : {}),
+      },
+      feePercent,
+      offerId: id,
+      path: 'update-offer',
     });
   }
 
@@ -5931,7 +6142,7 @@ export class AdminService {
   async getOfferMemberRateCheck(
     offerId: string,
     access: AdminGeoAccess = HQ_ACCESS,
-  ): Promise<MemberRateCheck> {
+  ): Promise<MemberRateCheck & { refuses_above: boolean }> {
     const offer = await this.offerModel
       .findById(requireObjectId(offerId))
       .select(
@@ -5941,13 +6152,23 @@ export class AdminService {
       .exec();
     if (!offer) throw new NotFoundException('Offer not found');
     assertOfferReadable(tokensFromOffer(offer), access.countrySet);
-    return memberRateCheck(
+    const check = memberRateCheck(
       {
         ...offer,
         xtra_shops: await this.xtraShopsForOffer(offer._id),
       },
       await this.memberRateFeePercent(),
     );
+    return {
+      ...check,
+      // #4939, #5176: the brand page says new saves above the limit are
+      // refused only on a row whose saves the switch refuses.
+      refuses_above: refusesAboveLimit(
+        memberRateRefuseMode(),
+        offer,
+        check.findings,
+      ),
+    };
   }
 
   /**

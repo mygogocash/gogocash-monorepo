@@ -28,9 +28,16 @@
  * - u6 has a cancelled GoGoPass: merging it into u1 keeps Alice's renewal
  *   date, and merging it into u4 copies nothing (leftover days are not added).
  * - u3 is waiting to be deleted and u82 is erased, from the deletion mock.
+ * - u9 Linh V. is a Vietnam account: any pair with it is blocked, since only
+ *   Thailand accounts merge for now (#4336, answer 1 A).
+ * - u10 Mali K. has a withdrawal in progress, like Ben (u4): merging the two
+ *   is blocked until one is paid or rejected (#4336, answer 2 A).
  * - 665f0c0ffee00000000000a1 (somchai.k) and 665f0c0ffee00000000000a2 (nok.p,
  *   frozen 20 Oct 2026) match the member-lookup fixture, so a lookup hit
  *   previews here.
+ *
+ * Blocks come from the contract's `adminV2MemberMergeBlock`, the function the
+ * API calls too, so the order cannot drift from the server's.
  *
  * Roles: Super Admin only. An admin, an editor, a viewer and the Accountant
  * are refused here. mockApiCore skips its adminUsers:manage check for the
@@ -41,11 +48,8 @@
 import {
   ADMIN_V2_MEMBER_MERGE_ACTIVITY_ACTION,
   ADMIN_V2_MEMBER_MERGE_BAD_ID_MESSAGE,
-  ADMIN_V2_MEMBER_MERGE_BOTH_PASS_MESSAGE,
   ADMIN_V2_MEMBER_MERGE_CONFIRM_MESSAGE,
-  ADMIN_V2_MEMBER_MERGE_DELETION_SCHEDULED_MESSAGE,
   ADMIN_V2_MEMBER_MERGE_ENTITLEMENT_ID,
-  ADMIN_V2_MEMBER_MERGE_ERASED_MESSAGE,
   ADMIN_V2_MEMBER_MERGE_FACTS,
   ADMIN_V2_MEMBER_MERGE_FILE_NAME_MAX_LENGTH,
   ADMIN_V2_MEMBER_MERGE_FORBIDDEN_MESSAGE,
@@ -61,9 +65,8 @@ import {
   ADMIN_V2_MEMBER_MERGE_REASON_MAX_LENGTH,
   ADMIN_V2_MEMBER_MERGE_SAME_ACCOUNT_MESSAGE,
   ADMIN_V2_MEMBER_MERGE_SIGN_IN_METHODS,
-  adminV2MemberMergeAlreadyMessage,
+  adminV2MemberMergeBlock,
   adminV2MemberMergeClosedLabel,
-  adminV2MemberMergeFrozenMessage,
   adminV2MemberMergeGoGoPassOutcome,
   cutMoney2,
   sumMoneyLines,
@@ -131,6 +134,8 @@ type Live = {
   walletFrozenAt: string | null;
   gogopass: AdminV2MemberMergeGoGoPass | null;
   mergedInto: { userId: string; name: string } | null;
+  /** `users.market` on the API; not on the sheet. */
+  market: string;
 };
 
 type MergeRecord = {
@@ -221,6 +226,28 @@ const STORY: Readonly<Record<string, Partial<Live>>> = {
     creditScore: 250,
     gogopass: pass(false, CANCELLED_RENEWS_AT),
   },
+  u9: {
+    name: "Linh V.",
+    email: "linh.vn@example.com",
+    phone: "+84912345009",
+    signInMethods: ["email"],
+    walletBalance: 12,
+    membership: "Basic",
+    creditScore: 190,
+    market: "VN",
+  },
+  u10: {
+    name: "Mali K.",
+    email: "mali.pending@example.com",
+    phone: "+66812345010",
+    signInMethods: ["phone"],
+    walletBalance: 40,
+    withdrawals: 1,
+    pendingWithdrawals: 1,
+    payoutMethods: 1,
+    membership: "Basic",
+    creditScore: 230,
+  },
   "665f0c0ffee00000000000a1": {
     name: "somchai.k",
     email: "somchai@example.com",
@@ -270,6 +297,7 @@ function blank(userId: string, name: string): Live {
     walletFrozenAt: null,
     gogopass: null,
     mergedInto: null,
+    market: "TH",
   };
 }
 
@@ -387,67 +415,17 @@ function sameFacts(
   );
 }
 
-function firstFrozen(
-  member: AdminV2MemberMergeAccount,
-  other: AdminV2MemberMergeAccount,
-): AdminV2MemberMergeAccount | null {
-  if (other.walletFrozen) return other;
-  if (member.walletFrozen) return member;
-  return null;
-}
-
 function blockFor(
-  member: AdminV2MemberMergeAccount,
-  other: AdminV2MemberMergeAccount,
+  member: Live,
+  other: Live,
   switchedOff: boolean,
 ): AdminV2MemberMergeBlock | null {
-  if (switchedOff) {
-    return {
-      code: "switched_off",
-      message: ADMIN_V2_MEMBER_MERGE_OFF_MESSAGE,
-      userId: null,
-    };
-  }
-  const erased = [other, member].find((row) => row.deletion === "erased");
-  if (erased) {
-    return {
-      code: "erased",
-      message: ADMIN_V2_MEMBER_MERGE_ERASED_MESSAGE,
-      userId: erased.userId,
-    };
-  }
-  const scheduled = [other, member].find((row) => row.deletion === "scheduled");
-  if (scheduled) {
-    return {
-      code: "deletion_scheduled",
-      message: ADMIN_V2_MEMBER_MERGE_DELETION_SCHEDULED_MESSAGE,
-      userId: scheduled.userId,
-    };
-  }
-  const merged = [other, member].find((row) => row.mergedInto);
-  if (merged?.mergedInto) {
-    return {
-      code: "already_merged",
-      message: adminV2MemberMergeAlreadyMessage(merged.mergedInto.name),
-      userId: merged.userId,
-    };
-  }
-  const frozen = firstFrozen(member, other);
-  if (frozen) {
-    return {
-      code: "wallet_frozen",
-      message: adminV2MemberMergeFrozenMessage(frozen.name),
-      userId: frozen.userId,
-    };
-  }
-  if (member.gogopass?.renews === true && other.gogopass?.renews === true) {
-    return {
-      code: "both_gogopass",
-      message: ADMIN_V2_MEMBER_MERGE_BOTH_PASS_MESSAGE,
-      userId: null,
-    };
-  }
-  return null;
+  return adminV2MemberMergeBlock({
+    member: toAccount(member),
+    other: toAccount(other),
+    switchedOff,
+    markets: { member: member.market, other: other.market },
+  });
 }
 
 function methodsUnion(
@@ -544,7 +522,7 @@ function preview(
     member: memberAccount,
     other: otherAccount,
     same: sameFacts(memberAccount, otherAccount),
-    blocked: empty ? null : blockFor(memberAccount, otherAccount, switchOff()),
+    blocked: empty ? null : blockFor(member, other, switchOff()),
     readAction: ADMIN_V2_MEMBER_MERGE_PREVIEW_ACTION,
   };
   return ok(answer);
@@ -748,7 +726,7 @@ function merge(input: MockApiInput, path: string): MockApiResult {
   if (!kept || !closed) {
     return apiError(404, ADMIN_V2_MEMBER_MERGE_NOT_FOUND_MESSAGE, path);
   }
-  const blocked = blockFor(toAccount(kept), toAccount(closed), false);
+  const blocked = blockFor(kept, closed, false);
   if (blocked) return apiError(409, blocked.message, path);
   const moved = applyMove(kept, closed);
   const reason = (body.reason as string).trim();

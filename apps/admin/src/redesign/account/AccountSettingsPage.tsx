@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
 import { signOut, useSession } from "next-auth/react";
 
 import { isAdminDirectApiEnabled } from "@/lib/adminDirectApi";
@@ -15,35 +15,70 @@ import Notice from "../ui/Notice";
 import AppearanceToggle from "./AppearanceToggle";
 import { PASSWORD_CHANGED_HREF } from "./PasswordChangedNotice";
 
+/** The API's words for an accepted change (user-admin-service.ts). */
+const PASSWORD_UPDATED = "Password updated. Please sign in again.";
+
+/** For a sign-out failure that brings no words of the admin client's own. */
+const SIGN_OUT_UNFINISHED =
+  "Couldn't finish signing out. Check your connection and try again.";
+
+/**
+ * The sign-out's own words when the admin client wrote them: its errors carry
+ * a status (`apiClient.logoutBffAdminSession`). NextAuth's raw failures, such
+ * as "Failed to fetch", get SIGN_OUT_UNFINISHED instead.
+ */
+function signOutWords(error: unknown): string {
+  const status = (error as { status?: unknown } | null)?.status;
+  return typeof status === "number"
+    ? getApiErrorMessage(error, SIGN_OUT_UNFINISHED)
+    : SIGN_OUT_UNFINISHED;
+}
+
 /**
  * Page 83, boards 2A–2C · Account settings (#4335). Three parts that each
  * save on their own; each Save stays off until its part changes. A password
  * change signs out of both sessions and opens sign-in with
- * `/signin?passwordChanged=1` so page 81 can show the green line.
+ * `/signin?passwordChanged=1` so page 81 can show the green line. A refused
+ * change shows the server's words and signs nobody out. If the change is
+ * accepted but this browser's sign-out cannot be confirmed, the page says the
+ * password was updated, then the sign-out's words, and offers Finish signing
+ * out (#5110).
  */
 export default function AccountSettingsPage() {
   const { data: session, update } = useSession();
-  const [savedName, setSavedName] = useState(session?.user?.name ?? "");
-  const [username, setUsername] = useState(session?.user?.name ?? "");
+  // The box shows the name the server holds (the last save's answer, else
+  // GET /admin/profile's, else the session's until the profile answers)
+  // unless the admin has typed. Typed text stays until a save lands, so a
+  // slow profile answer can no longer replace it (#5147).
+  const [profileName, setProfileName] = useState("");
+  const [savedName, setSavedName] = useState<string | null>(null);
+  const [nameDraft, setNameDraft] = useState<string | null>(null);
+  const currentName = savedName ?? (profileName || session?.user?.name || "");
+  const username = nameDraft ?? currentName;
   const [nameSaving, setNameSaving] = useState(false);
   const [nameSaved, setNameSaved] = useState(false);
   const [nameError, setNameError] = useState<string | null>(null);
+  // Two submits that arrive before React re-renders both see the old busy
+  // state, so each handler also holds a ref while its request runs (#5147).
+  const nameInFlight = useRef(false);
 
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [passwordSaving, setPasswordSaving] = useState(false);
+  const passwordInFlight = useRef(false);
   const [passwordError, setPasswordError] = useState<string | null>(null);
+  // Set when the change was accepted but this browser's sign-out was not
+  // confirmed (#5110): the words shown above Finish signing out.
+  const [signOutError, setSignOutError] = useState<string | null>(null);
+  const [signingOut, setSigningOut] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
     void (async () => {
       try {
         const profile = await apiClient.getProfile();
-        if (!cancelled && profile.username) {
-          setSavedName(profile.username);
-          setUsername(profile.username);
-        }
+        if (!cancelled && profile.username) setProfileName(profile.username);
       } catch {
         // Keep the session name if the profile fetch fails.
       }
@@ -53,7 +88,7 @@ export default function AccountSettingsPage() {
     };
   }, []);
 
-  const nameDirty = username.trim() !== savedName.trim();
+  const nameDirty = username.trim() !== currentName.trim();
   const passwordDirty =
     currentPassword.length > 0 ||
     newPassword.length > 0 ||
@@ -61,18 +96,20 @@ export default function AccountSettingsPage() {
 
   async function handleNameSave(event: FormEvent) {
     event.preventDefault();
+    if (nameInFlight.current) return;
     const next = username.trim();
     if (next.length < 2) {
       setNameError("Display name must be at least 2 characters.");
       setNameSaved(false);
       return;
     }
+    nameInFlight.current = true;
     setNameSaving(true);
     setNameError(null);
     try {
       const saved = await apiClient.updateProfile({ username: next });
       setSavedName(saved.username);
-      setUsername(saved.username);
+      setNameDraft(null);
       setNameSaved(true);
       // The profile write already succeeded; a session refresh failure must
       // not hide the confirmation or look like the save failed.
@@ -90,30 +127,20 @@ export default function AccountSettingsPage() {
         ),
       );
     } finally {
+      nameInFlight.current = false;
       setNameSaving(false);
     }
   }
 
-  async function handlePasswordSave(event: FormEvent) {
-    event.preventDefault();
-    if (newPassword.length < 8) {
-      setPasswordError("New password must be at least 8 characters.");
-      return;
-    }
-    if (newPassword !== confirmPassword) {
-      setPasswordError("New password and confirmation do not match.");
-      return;
-    }
-    setPasswordSaving(true);
-    setPasswordError(null);
+  /**
+   * Ends this browser's session after an accepted change and opens sign-in
+   * with the marker. Safe to repeat: the API ended every older session when it
+   * accepted the change (`session_version` + 1), so a retry can only finish the
+   * job. A failure keeps the session and says so, beside Finish signing out.
+   */
+  async function finishSignOut() {
+    setSigningOut(true);
     try {
-      await apiClient.changePassword({
-        currentPassword,
-        password: newPassword,
-      });
-      setCurrentPassword("");
-      setNewPassword("");
-      setConfirmPassword("");
       await performAdminSignOut({
         directApi: isAdminDirectApiEnabled(),
         revokeDirectSession: () => apiClient.logoutDirectAdminSession(),
@@ -128,15 +155,50 @@ export default function AccountSettingsPage() {
         },
       });
     } catch (error) {
+      setSignOutError(`${PASSWORD_UPDATED} ${signOutWords(error)}`);
+    } finally {
+      setSigningOut(false);
+    }
+  }
+
+  async function handlePasswordSave(event: FormEvent) {
+    event.preventDefault();
+    if (passwordInFlight.current) return;
+    if (newPassword.length < 8) {
+      setPasswordError("New password must be at least 8 characters.");
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setPasswordError("New password and confirmation do not match.");
+      return;
+    }
+    passwordInFlight.current = true;
+    setPasswordSaving(true);
+    setPasswordError(null);
+    try {
+      await apiClient.changePassword({
+        currentPassword,
+        password: newPassword,
+      });
+    } catch (error) {
+      // 2C: the server's words, and nobody is signed out.
       setPasswordError(
         getApiErrorMessage(
           error,
           "Couldn't update your password. Please try again, or contact an administrator if it continues.",
         ),
       );
-    } finally {
+      passwordInFlight.current = false;
       setPasswordSaving(false);
+      return;
     }
+    // The old password no longer works: clear the boxes so nothing resends it.
+    setCurrentPassword("");
+    setNewPassword("");
+    setConfirmPassword("");
+    await finishSignOut();
+    passwordInFlight.current = false;
+    setPasswordSaving(false);
   }
 
   return (
@@ -178,7 +240,7 @@ export default function AccountSettingsPage() {
             maxLength={80}
             autoComplete="nickname"
             onChange={(event) => {
-              setUsername(event.target.value);
+              setNameDraft(event.target.value);
               setNameSaved(false);
               setNameError(null);
             }}
@@ -265,6 +327,22 @@ export default function AccountSettingsPage() {
             </Button>
           </div>
         </form>
+        {signOutError ? (
+          <div className="flex max-w-md flex-col gap-4">
+            <p role="alert" className="text-ggc-body text-ggc-ink m-0">
+              {signOutError}
+            </p>
+            <div>
+              <Button
+                disabled={signingOut}
+                aria-label="Finish signing out"
+                onClick={() => void finishSignOut()}
+              >
+                {signingOut ? "Signing out…" : "Finish signing out"}
+              </Button>
+            </div>
+          </div>
+        ) : null}
       </section>
 
       <section

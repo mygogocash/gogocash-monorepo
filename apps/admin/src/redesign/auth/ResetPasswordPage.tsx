@@ -5,6 +5,7 @@ import { Suspense, useState, type FormEvent } from "react";
 
 import { apiClient } from "@/lib/api";
 import { devError } from "@/lib/devConsole";
+import { linkEmail } from "@/lib/linkEmail";
 
 import Button, { ButtonLink } from "../ui/Button";
 import AuthPasswordField from "./AuthPasswordField";
@@ -19,7 +20,7 @@ export const PASSWORD_SAVED = "Password saved";
 function ResetPasswordForm() {
   const params = useSearchParams();
   const token = params.get("token") ?? "";
-  const email = params.get("email") ?? "";
+  const email = linkEmail(params.get("email")) ?? "";
 
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");

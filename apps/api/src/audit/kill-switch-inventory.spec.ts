@@ -175,6 +175,30 @@ describe('kill-switch inventory', () => {
     );
   });
 
+  it('registers MEMBER_MERGE_ENABLED as fail-closed, what it refuses, and how a rollback drains (#4336)', () => {
+    // D9: the merge write moves money, so the switch fails CLOSED and only the
+    // literal `1` opens it. The operator must also see that unsetting it
+    // redeploys gogocash-api and the old instance keeps answering for up to
+    // 30 s while it drains (#5139 review), so "unset" is not instant.
+    expect(flags).toContain('MEMBER_MERGE_ENABLED');
+    const switchSource = readFileSync(
+      path.join(API_SRC, 'admin/member-merge/member-merge-switch.ts'),
+      'utf8',
+    );
+    expect(switchSource).toContain("process.env.MEMBER_MERGE_ENABLED === '1'");
+    const row = runbook
+      .split('\n')
+      .find((line) => line.startsWith('| `MEMBER_MERGE_ENABLED`'));
+    expect(row).toBeDefined();
+    expect(row).toMatch(/fail-closed/i);
+    expect(row).toMatch(/literal `1`/);
+    expect(row).toContain('Merging accounts is switched off.');
+    expect(row).toContain('switched_off');
+    expect(row).toContain('501');
+    expect(row).toMatch(/redeploy/i);
+    expect(row).toMatch(/30 s/);
+  });
+
   it('keeps the mock-auth flag documented as never-on-in-production', () => {
     // TELEGRAM_MOCK_AUTH_ENABLED mints a JWT_SECRET-signed token from an
     // unvalidated, attacker-controlled sessionId, accepted platform-wide by

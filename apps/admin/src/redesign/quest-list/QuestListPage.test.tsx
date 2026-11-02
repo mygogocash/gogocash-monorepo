@@ -118,6 +118,9 @@ describe("QuestListPage: drawn states", () => {
     expect(
       screen.getByRole("link", { name: "Edit GGC October 2026" }),
     ).toHaveAttribute("href", "/quest/q_oct_2026/edit");
+    expect(
+      screen.getByRole("link", { name: "Winners of GGC October 2026" }),
+    ).toHaveAttribute("href", "/quest/q_oct_2026/edit?panel=winners");
   });
 
   it("1B No quest matches", async () => {

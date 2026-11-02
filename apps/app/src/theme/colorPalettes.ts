@@ -1,3 +1,5 @@
+import { getBrandColorsForTheme } from "@gogocash/brand-shell";
+
 import type { ResolvedTheme } from "@mobile/theme/resolveTheme";
 
 export type ThemeColors = {
@@ -80,30 +82,41 @@ export type ThemeColors = {
   readonly danger: string;
 };
 
+/*
+ * The 18 colours this palette shares with brand-shell are read from it and
+ * never typed here, so the app theme and brand-shell cannot drift apart
+ * (#3347). Every key below that reads `brandLight` or `brandDark` is one of
+ * them; change those colours in packages/brand-shell/src/tokens.ts. The other
+ * keys are app-only and stay in this file. brand-palette-equality.test.ts fails
+ * if a shared colour is typed here again.
+ */
+const brandLight = getBrandColorsForTheme("light");
+const brandDark = getBrandColorsForTheme("dark");
+
 export const lightColors: ThemeColors = {
   isDark: false,
   // Owner call 2026-08-12 (previewed as "Option A · subtle"): one step darker
   // than the old #F6F6F6, which sat 1.08:1 from the white card surface — close
   // enough that a card's edge was hard to find. 1.13:1 lets cards read as
   // objects on a page without turning the page into a grey field.
-  background: "#F1F1F1",
-  border: "#E4E4E4",
-  borderStrong: "#D8E2D9",
-  card: "#FFFFFF",
-  field: "#FFFFFF",
-  fieldMuted: "#FAFAFA",
-  ink: "#3B3B3B",
-  muted: "#7F7F7F",
+  background: brandLight.background,
+  border: brandLight.border,
+  borderStrong: brandLight.borderStrong,
+  card: brandLight.card,
+  field: brandLight.field,
+  fieldMuted: brandLight.fieldMuted,
+  ink: brandLight.ink,
+  muted: brandLight.muted,
   placeholder: "rgba(0, 0, 0, 0.4)",
-  link: "#0064D6",
-  primary: "#00CC99",
-  primaryDark: "#00AA80",
+  link: brandLight.link,
+  primary: brandLight.primary,
+  primaryDark: brandLight.primaryDark,
   // 5.6:1 on #00AA80 — white was 2.97:1 and failed AA.
   onPrimaryDark: "#04231B",
   onPrimary: "#FFFFFF",
   disabledAction: "#E4E4E4",
   onDisabledAction: "#5A5A5A",
-  primarySoft: "#D8F8EF",
+  primarySoft: brandLight.primarySoft,
   /*
    * The GoGoSpend add panel only (owner call 2026-08-30, design "C · lit
    * panel"). One step off the page rather than the card grey, so the panel a
@@ -136,35 +149,35 @@ export const lightColors: ThemeColors = {
    * white card / field / fieldMuted (measures 3.76:1 on the card).
    */
   controlLine: "#6B8A82",
-  accent: "#005D46",
-  accentSoft: "#007D5E",
-  textSoft: "#989898",
+  accent: brandLight.accent,
+  accentSoft: brandLight.accentSoft,
+  textSoft: brandLight.textSoft,
   warning: "#B26A00",
-  warningSoft: "#FFF7E6",
-  white: "#FFFFFF",
-  danger: "#CD0D0D",
+  warningSoft: brandLight.warningSoft,
+  white: brandLight.white,
+  danger: brandLight.danger,
 };
 
 export const darkColors: ThemeColors = {
   isDark: true,
-  background: "#0F1110",
-  border: "#2A302E",
-  borderStrong: "#3A4541",
-  card: "#1A1F1D",
-  field: "#121615",
-  fieldMuted: "#161B19",
-  ink: "#E8ECEA",
-  muted: "#9AA3A0",
+  background: brandDark.background,
+  border: brandDark.border,
+  borderStrong: brandDark.borderStrong,
+  card: brandDark.card,
+  field: brandDark.field,
+  fieldMuted: brandDark.fieldMuted,
+  ink: brandDark.ink,
+  muted: brandDark.muted,
   placeholder: "rgba(255, 255, 255, 0.4)",
-  link: "#5B9BFF",
-  primary: "#00CC99",
-  primaryDark: "#33D9AD",
+  link: brandDark.link,
+  primary: brandDark.primary,
+  primaryDark: brandDark.primaryDark,
   // 9.25:1 on #33D9AD — white was 1.80:1 and failed AA at every size.
   onPrimaryDark: "#04231B",
   onPrimary: "#FFFFFF",
   disabledAction: "#2A302E",
   onDisabledAction: "#AEB7B4",
-  primarySoft: "#0D3D32",
+  primarySoft: brandDark.primarySoft,
   panelRaised: "#1C2A25",
   /*
    * Faded 10% on the owner's call 2026-09-07: the four outlines read louder
@@ -180,13 +193,13 @@ export const darkColors: ThemeColors = {
    * measured only 2.05:1 on the card; this replaces that local lift.
    */
   controlLine: "#647C75",
-  accent: "#5EEAD4",
-  accentSoft: "#2DD4AA",
-  textSoft: "#6B7572",
+  accent: brandDark.accent,
+  accentSoft: brandDark.accentSoft,
+  textSoft: brandDark.textSoft,
   warning: "#E0A95C",
-  warningSoft: "#3D3520",
-  white: "#FFFFFF",
-  danger: "#F87171",
+  warningSoft: brandDark.warningSoft,
+  white: brandDark.white,
+  danger: brandDark.danger,
 };
 
 export function getColorsForTheme(resolved: ResolvedTheme): ThemeColors {

@@ -34,9 +34,9 @@ import { PageCrumbsProvider, PagePlaceProvider } from "./pageCrumbs";
 
 /**
  * The October 2026 admin frame (redesign Page 1, #3508; board `Main.dc.html`,
- * approved 14 Oct 2026, frame-only since 16 Oct). Rail, section menu, top bar
- * and a white main panel on the light page ground. Light only: dark mode is
- * approved but parked, so ThemeProvider holds the page light while it is on.
+ * approved 14 Oct 2026, frame-only since 16 Oct; dark board `Ink.dc.html`).
+ * Rail, section menu, top bar and a `surface` main panel on the `page` ground,
+ * light or dark as the admin chose, like the classic frame (D2, #4348; #4358).
  *
  * Every page renders inside it unchanged; a page opts into the new look on its
  * own (PageHeader and the page's own design-mix piece). A page outside the

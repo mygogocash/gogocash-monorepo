@@ -211,12 +211,48 @@ export default function InviterRewardSection() {
     }
     setSaving(true);
     try {
-      // All three, every time. The API judges the record the save would leave
-      // behind, so sending only what changed is what lets a partial write land
-      // a combination nobody chose.
-      const res = await apiClient.saveReferralProgramme<ProgrammeResponse>(
-        draft as unknown as Record<string, string>,
+      /*
+       * #5239: THE HOLD IS SAVED ON ITS OWN. The API refuses a save that
+       * carries `referral_bonus_paused` with any other setting, so a form
+       * opened before somebody put payouts on hold can never release the hold
+       * by saving the rules. The hold is sent only when it was changed here:
+       * put on hold first and released last, so a failure in between leaves
+       * payouts held, never running.
+       *
+       * The rules still go all five together whenever any of them changed.
+       * The API judges the record the save would leave behind, so sending only
+       * what changed is what lets a partial write land a combination nobody
+       * chose.
+       */
+      const rules = {
+        inviter_reward_percent: draft.inviter_reward_percent,
+        inviter_max_cap: draft.inviter_max_cap,
+        inviter_max_conversions: draft.inviter_max_conversions,
+        friend_purchase_window_days: draft.friend_purchase_window_days,
+        referral_bonus_enabled: draft.referral_bonus_enabled,
+      };
+      const rulesChanged = (Object.keys(rules) as (keyof typeof rules)[]).some(
+        (field) => rules[field] !== saved[field],
       );
+      const holdChanged =
+        draft.referral_bonus_paused !== saved.referral_bonus_paused;
+      const send = (body: Record<string, number | boolean>) =>
+        apiClient.saveReferralProgramme<ProgrammeResponse>(
+          body as unknown as Record<string, string>,
+        );
+
+      let res: ProgrammeResponse | undefined;
+      if (holdChanged && draft.referral_bonus_paused) {
+        res = await send({ referral_bonus_paused: true });
+        setSaved((current) => ({ ...current, referral_bonus_paused: true }));
+      }
+      if (rulesChanged) {
+        res = await send(rules);
+        setSaved((current) => ({ ...current, ...rules }));
+      }
+      if (holdChanged && !draft.referral_bonus_paused) {
+        res = await send({ referral_bonus_paused: false });
+      }
       const next: RewardSettings = {
         inviter_reward_percent: num(
           res?.reward?.inviter_reward_percent,

@@ -193,3 +193,124 @@ describe('IsNotPartnerTrackingUrl (#4938)', () => {
     ).resolves.toHaveLength(0);
   });
 });
+
+/*
+ * #4938 slice 1 review: links another app opens (L1), bare hosts in a query
+ * (L2), the length cap (L3), and the decoding and ops-host cases no test held
+ * (L6).
+ */
+
+/** A merchant page of exactly `length` characters. */
+function merchantPageOfLength(length: number): string {
+  const base = 'https://shopee.co.th/flash_sale?q=';
+  return `${base}${'a'.repeat(length - base.length)}`;
+}
+
+const TOO_LONG_TEXT =
+  'is longer than 4096 characters, too long to check for a partner tracking link.';
+
+describe('isPartnerTrackingUrl: links another app opens (#4938 review L1)', () => {
+  it.each([
+    ['Chrome on iOS', 'googlechrome://invl.me/abc'],
+    ['Chrome on iOS over https', 'googlechromes://invl.me/abc'],
+    ['Safari', 'x-safari-https://invl.me/abc'],
+    ['an Android intent', 'intent://invl.me/abc#Intent;scheme=https;end'],
+    [
+      'an SMS link carrying it',
+      'sms:+66812345678?body=https%3A%2F%2Finvl.me%2Fabc',
+    ],
+    ['a tab inside a protocol-relative link', '/\t/invl.me/abc'],
+    [
+      'a Chrome link wrapped in a redirect',
+      'https://www.google.com/url?q=googlechrome%3A%2F%2Finvl.me%2Fabc',
+    ],
+  ])('refuses %s', (_label, value) => {
+    expect(isPartnerTrackingUrl(value)).toBe(true);
+  });
+
+  it('still refuses a Chrome link carrying it in a query', () => {
+    expect(
+      isPartnerTrackingUrl(
+        'googlechrome://navigate?url=https%3A%2F%2Finvl.me%2Fabc',
+      ),
+    ).toBe(true);
+  });
+
+  it.each([
+    [
+      'a Chrome link to a merchant page',
+      'googlechrome://shopee.co.th/flash_sale',
+    ],
+    ['an app link to an in-app page', 'gogocash://quest'],
+  ])('allows %s', (_label, value) => {
+    expect(isPartnerTrackingUrl(value)).toBe(false);
+  });
+});
+
+describe('isPartnerTrackingUrl: query values (#4938 review L2)', () => {
+  it.each([
+    [
+      'a bare partner host as a tracking parameter',
+      'https://www.agoda.com/?utm_source=impact.com',
+    ],
+    [
+      'a search for a partner host',
+      'https://shopee.co.th/search?keyword=invl.me',
+    ],
+  ])('allows %s', (_label, value) => {
+    expect(isPartnerTrackingUrl(value)).toBe(false);
+  });
+
+  it.each([
+    [
+      'a protocol-relative link wrapped in a redirect',
+      'https://www.google.com/url?q=%2F%2Finvl.me%2Fabc',
+    ],
+    [
+      'a link wrapped in a redirect and encoded twice',
+      'https://www.google.com/url?q=https%253A%252F%252Finvl.me%252Fabc',
+    ],
+  ])('still refuses %s', (_label, value) => {
+    expect(isPartnerTrackingUrl(value)).toBe(true);
+  });
+});
+
+describe('isPartnerTrackingUrl: length (#4938 review L3)', () => {
+  it('refuses a value longer than 4096 characters unread, even a merchant page', () => {
+    expect(isPartnerTrackingUrl(merchantPageOfLength(4097))).toBe(true);
+  });
+
+  it('still reads a value of exactly 4096 characters', () => {
+    expect(isPartnerTrackingUrl(merchantPageOfLength(4096))).toBe(false);
+  });
+
+  it('names a value too long to check as "<field> <message>"', async () => {
+    const errors = await validate(
+      plainToInstance(LinkProbe, { link: merchantPageOfLength(4097) }),
+    );
+    expect(errors.map((error) => error.constraints)).toEqual([
+      { isNotPartnerTrackingUrl: `link ${TOO_LONG_TEXT}` },
+    ]);
+  });
+});
+
+describe('isPartnerTrackingUrl: decoding and ops hosts (#4938 review L6)', () => {
+  it('refuses the whole link encoded three times', () => {
+    expect(
+      isPartnerTrackingUrl('https%25253A%25252F%25252Finvl.me%25252Fabc'),
+    ).toBe(true);
+  });
+
+  it.each([
+    ['ACCESSTRADE_TRACKING_HOSTS', 'go.example-accesstrade.com'],
+    ['IMPACT_TRACKING_HOSTS', 'go.example-impact.com'],
+    ['OPTIMISE_TRACKING_HOSTS', 'go.example-optimise.com'],
+  ])(
+    'refuses a host ops trusted through %s, and only then',
+    (setting, host) => {
+      expect(isPartnerTrackingUrl(`https://${host}/x`)).toBe(false);
+      process.env[setting] = host;
+      expect(isPartnerTrackingUrl(`https://${host}/x`)).toBe(true);
+    },
+  );
+});

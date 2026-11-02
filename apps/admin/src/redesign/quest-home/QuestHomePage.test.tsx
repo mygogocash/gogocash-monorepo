@@ -109,6 +109,10 @@ describe("QuestHomePage: drawn states", () => {
     expect(screen.getByText("3,000.00")).toBeTruthy();
     expect(screen.getByText("Top 5 now")).toBeTruthy();
     expect(screen.getByRole("link", { name: "Edit quest" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Open winners" })).toHaveAttribute(
+      "href",
+      "/quest/q_oct_2026/edit?panel=winners",
+    );
     expect(screen.getByText("Other quests running now and next")).toBeTruthy();
   });
 

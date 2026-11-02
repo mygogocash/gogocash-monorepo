@@ -42,6 +42,9 @@ export type FeeCouponSavePayload = {
   code?: string;
 };
 
+/** An edit's PATCH body: only the keys the admin changed, never `code` (#5157). */
+export type FeeCouponEditBody = Partial<Omit<FeeCouponSavePayload, "code">>;
+
 export { getFeeCouponsSummary };
 
 export async function listFeeCoupons(params: {
@@ -62,7 +65,7 @@ export async function listFeeCoupons(params: {
   return data;
 }
 
-async function createFeeCoupon(
+export async function createFeeCoupon(
   payload: FeeCouponSavePayload,
 ): Promise<FeeCoupon> {
   const { data } = await client.post<FeeCoupon>(
@@ -72,24 +75,18 @@ async function createFeeCoupon(
   return data;
 }
 
-async function updateFeeCoupon(
+/**
+ * PATCH exactly `body` (#5157). An edit sends only the keys the admin changed
+ * and a row switch sends `{ disabled }` alone, so a stale form cannot rewrite
+ * what another admin changed. The API applies only the keys present.
+ */
+export async function updateFeeCoupon(
   id: string,
-  payload: Omit<FeeCouponSavePayload, "code"> | { disabled: boolean },
+  body: FeeCouponEditBody,
 ): Promise<FeeCoupon> {
   const { data } = await client.patch<FeeCoupon>(
     `/admin/withdraw-fee-coupons/${encodeURIComponent(id)}`,
-    payload,
+    body,
   );
   return data;
-}
-
-export async function saveFeeCoupon(
-  payload: FeeCouponSavePayload,
-  editingId: string | null,
-): Promise<FeeCoupon> {
-  if (editingId) {
-    const { code: _code, ...rest } = payload;
-    return updateFeeCoupon(editingId, rest);
-  }
-  return createFeeCoupon(payload);
 }

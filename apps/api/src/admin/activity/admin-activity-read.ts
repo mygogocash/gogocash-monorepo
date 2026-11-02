@@ -45,6 +45,22 @@ export const ADMIN_READ_ACTIONS = [
   'wallet.list_viewed',
   'referral.list_viewed',
   'product_access.grant_list_viewed',
+  // #5041: the missing-order claims list and one claim (each claimant's email
+  // and phone), and the credit score counts (a search makes a count an
+  // existence check).
+  'missing_order.list_viewed',
+  'missing_order.detail_viewed',
+  'credit_score.summary_viewed',
+  // #4209 BE-10: the GoGoPass members table and one member's GoGoPass panel
+  // (page 28). Each row shows a username; the summary counts are not logged.
+  'gogopass.members_viewed',
+  'gogopass.member_viewed',
+  // #4336 slice A: the merge compare sheet, two members' email and phone side
+  // by side (Super Admin). The entry names both members, never their data.
+  'member.merge_preview_viewed',
+  // #4364 BE-23: who exported the conversion list as CSV (each row names a
+  // member's User ID), how many rows, and the kind of search, never the term.
+  'conversion.list_exported',
 ] as const;
 
 export type AdminReadAction = (typeof ADMIN_READ_ACTIONS)[number];

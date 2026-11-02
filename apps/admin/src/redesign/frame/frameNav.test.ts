@@ -386,6 +386,61 @@ describe("FRAME_SECTIONS > follows the tab 9 menu drawing (MenuBars.dc.html, 24 
   });
 });
 
+describe("visibleFrameSections > Quest tasks follows its piece (#5128)", () => {
+  const visiblePaths = () =>
+    framePaths(visibleFrameSections(allowAll, "superadmin"));
+
+  it("given quest-tasks off > then the line is hidden, so no blank page opens", () => {
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", "frame");
+    expect(visiblePaths()).not.toContain("/quest/tasks");
+    expect(visiblePaths()).toContain("/quest/create");
+  });
+
+  it("given quest-tasks unset > then hidden too (fails closed)", () => {
+    expect(visiblePaths()).not.toContain("/quest/tasks");
+  });
+
+  it("given quest-tasks on > then the line opens /quest/tasks", () => {
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", "frame,quest-tasks");
+    expect(visiblePaths()).toContain("/quest/tasks");
+  });
+});
+
+describe("visibleFrameSections > Winners follows its piece (#4251)", () => {
+  const winnersPath = () =>
+    visibleFrameSections(allowAll, "superadmin")
+      .flatMap((s) => s.groups.flatMap((g) => g.items))
+      .find((item) => item.label === "Winners")?.path;
+
+  it("given quest-winners on > then the line opens /quest/winners", () => {
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", "frame,quest-winners");
+    expect(winnersPath()).toBe("/quest/winners");
+  });
+
+  it("given quest-winners off > then the line still opens the classic /quest?panel=winners", () => {
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", "frame,quest-tasks");
+    expect(winnersPath()).toBe("/quest?panel=winners");
+  });
+
+  it("given quest-winners unset > then classic too (fails closed)", () => {
+    expect(winnersPath()).toBe("/quest?panel=winners");
+  });
+
+  it("given quest-winners on > then /quest/winners is the current Winners line", () => {
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", "frame,quest-winners");
+    const location = resolveFrameLocation(
+      visibleFrameSections(allowAll, "superadmin"),
+      "/quest/winners",
+      "",
+    );
+    expect(frameBreadcrumbTrail(location)).toEqual([
+      "Quest",
+      "Results",
+      "Winners",
+    ]);
+  });
+});
+
 describe("FRAME_SECTIONS > Unclaimed (#3108)", () => {
   it("lists it under Conversions To check after Held conversions", () => {
     const toCheck = FRAME_SECTIONS.find((s) => s.key === "conversions")
@@ -575,9 +630,13 @@ describe("frameBreadcrumbTrail", () => {
 });
 
 describe("visibleFrameSections > uses the sidebar's own gates", () => {
-  it("given every permission > then the whole menu shows", () => {
+  it("given every permission and every piece on > then the whole menu shows", () => {
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", "all");
+    // Every line, with Winners on its redesigned page (#4251).
     expect(framePaths(visibleFrameSections(allowAll, "superadmin"))).toEqual(
-      framePaths(FRAME_SECTIONS),
+      framePaths(FRAME_SECTIONS).map((path) =>
+        path === "/quest?panel=winners" ? "/quest/winners" : path,
+      ),
     );
   });
 

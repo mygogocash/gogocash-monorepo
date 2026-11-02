@@ -11,6 +11,7 @@ import {
   SEA_ADMIN_REGION,
   type AdminGeoScopeKind,
 } from "@/lib/rbac/geoScope";
+import { fromApiRole } from "@/lib/rbac/roles";
 import type { DataAdminUsers, RoleDef } from "@/types/api";
 
 import PageHeader from "../PageHeader";
@@ -20,7 +21,7 @@ import DataTable, { TextCell, type DataTableColumn } from "../ui/DataTable";
 import DateTimeCell from "../ui/DateTimeCell";
 import DetailPanelDock from "../ui/DetailPanelDock";
 import FilterBar from "../ui/FilterBar";
-import FormField from "../ui/FormField";
+import FormField, { type FormFieldOption } from "../ui/FormField";
 import StateBlock from "../ui/StateBlock";
 import StatusPill from "../ui/StatusPill";
 import {
@@ -35,6 +36,7 @@ import {
 import {
   buildAdminUserRows,
   isSuperAdminRole,
+  roleLabelFor,
   type AdminUserListRow,
 } from "./adminUsersModel";
 import CountriesPanel, { type CountriesDraft } from "./CountriesPanel";
@@ -46,6 +48,13 @@ const REGIONS_KEY = ["admin", "regions"] as const;
 
 type MoreTarget = { id: string; name: string; email: string };
 type ConfirmKind = "super-admin" | "reset" | "remove" | null;
+type RoleChange = {
+  userId: string;
+  userName: string;
+  role: string;
+  /** "dialog" when the Super Admin confirm sent it; its refusal shows there. */
+  from: "select" | "dialog";
+};
 
 function emptyInviteDraft(
   scopeKind: AdminGeoScopeKind,
@@ -118,6 +127,7 @@ export default function AdminUsersPage() {
   const [confirmUser, setConfirmUser] = useState<DataAdminUsers | null>(null);
   const [pendingRoleId, setPendingRoleId] = useState<string | null>(null);
   const [confirmError, setConfirmError] = useState<string | null>(null);
+  const [roleError, setRoleError] = useState<string | null>(null);
 
   useEffect(() => {
     if (searchTimer.current) clearTimeout(searchTimer.current);
@@ -210,7 +220,30 @@ export default function AdminUsersPage() {
       if (!countriesUser || !countriesDraft) {
         throw new Error("No admin selected.");
       }
+      // PATCH /admin/:id refuses a body with no role (400), so the role goes
+      // back unchanged. Read it from the API now, not from when the panel
+      // opened: a role changed since, on this page or by another admin, must
+      // not be written back (#5159 review M-1). The search matches every
+      // username or email that contains this one, in no set order, so read up
+      // to 100 rows (the admin lists' page cap, #4703). An admin still past
+      // them is reported as such, not as missing (#5159 review LOW-A).
+      const found = await listAdminUsers({
+        search: countriesUser.email,
+        limit: 100,
+        page: 1,
+      });
+      const current = found.data.find((user) => user._id === countriesUser._id);
+      if (!current) {
+        throw new Error(
+          found.pagination.total > found.data.length
+            ? "Too many admins match this admin's email to check their role. Nothing was saved."
+            : "Could not find this admin. Refresh the list and try again.",
+        );
+      }
       return updateAdminUser(countriesUser._id, {
+        // A missing role ranks as viewer at the API. A blank one ranks below
+        // it, so it goes back as it is and the API refuses it (400).
+        role: current.role ?? "viewer",
         scope: inviteScopeFromKind({
           kind: countriesDraft.scopeKind,
           regionIds: countriesDraft.regionIds,
@@ -232,8 +265,11 @@ export default function AdminUsersPage() {
   });
 
   const roleMutation = useMutation({
-    mutationFn: async ({ userId, role }: { userId: string; role: string }) =>
+    mutationFn: async ({ userId, role }: RoleChange) =>
       updateAdminUser(userId, { role }),
+    onMutate: () => {
+      setRoleError(null);
+    },
     onSuccess: async () => {
       setConfirmKind(null);
       setConfirmUser(null);
@@ -241,10 +277,27 @@ export default function AdminUsersPage() {
       setConfirmError(null);
       await invalidateUsers();
     },
-    onError: (error) => {
-      setConfirmError(getApiErrorMessage(error, "Could not change the role."));
+    onError: (error, change) => {
+      const message = getApiErrorMessage(error, "Could not change the role.");
+      // The Super Admin confirm stays open and shows its refusal itself. A
+      // change from the row select has no dialog, so the page shows it.
+      if (change.from === "dialog") {
+        setConfirmError(message);
+        return;
+      }
+      setRoleError(
+        `The role for ${change.userName} was not changed. ${message}`,
+      );
     },
   });
+
+  // A role change and a countries save never run together on this page. A
+  // save that overlaps a role write sends the role it read before that write
+  // landed, so it would write the old role back (#5159 review M-A). While
+  // either runs, every row's role select and the Change countries panel are
+  // off.
+  const roleOrCountriesBusy =
+    roleMutation.isPending || countriesMutation.isPending;
 
   const resetMutation = useMutation({
     mutationFn: async (email: string) => resetAdminPassword(email),
@@ -287,15 +340,21 @@ export default function AdminUsersPage() {
   };
 
   const askRoleChange = (row: AdminUserListRow, nextRole: string) => {
-    if (!canManage || nextRole === row.roleId) return;
-    if (isSuperAdminRole(nextRole) && !isSuperAdminRole(row.roleId)) {
+    const shownRoleId = fromApiRole(row.roleId);
+    if (!canManage || nextRole === shownRoleId) return;
+    if (isSuperAdminRole(nextRole) && !isSuperAdminRole(shownRoleId)) {
       setConfirmUser(row.raw);
       setPendingRoleId(nextRole);
       setConfirmError(null);
       setConfirmKind("super-admin");
       return;
     }
-    roleMutation.mutate({ userId: row.id, role: nextRole });
+    roleMutation.mutate({
+      userId: row.id,
+      userName: row.name,
+      role: nextRole,
+      from: "select",
+    });
   };
 
   const openCountries = (user: DataAdminUsers) => {
@@ -317,6 +376,27 @@ export default function AdminUsersPage() {
     setConfirmUser(user);
     setConfirmError(null);
     setConfirmKind("remove");
+  };
+
+  // The API stores roles in both vocabularies (approver, support) and the
+  // catalog lists the UI ids, so the select shows the UI tier. An id the
+  // catalog does not list, such as a deleted custom role, gets its own
+  // disabled option: a select with no matching option shows its first one,
+  // Super Admin.
+  const roleOptionsFor = (row: AdminUserListRow): FormFieldOption[] => {
+    const shownRoleId = fromApiRole(row.roleId);
+    const options: FormFieldOption[] = roles.map((role) => ({
+      value: role.id,
+      label: role.label,
+    }));
+    if (!options.some((option) => option.value === shownRoleId)) {
+      options.push({
+        value: shownRoleId,
+        label: roleLabelFor(shownRoleId, roles),
+        disabled: true,
+      });
+    }
+    return options;
   };
 
   const columns: readonly DataTableColumn<AdminUserListRow>[] = [
@@ -345,16 +425,9 @@ export default function AdminUsersPage() {
             as="select"
             hideLabel
             label={`Role for ${row.name}`}
-            value={row.roleId}
-            options={
-              roles.length > 0
-                ? roles.map((role) => ({
-                    value: role.id,
-                    label: role.label,
-                  }))
-                : [{ value: row.roleId, label: row.roleLabel }]
-            }
-            disabled={roleMutation.isPending}
+            value={fromApiRole(row.roleId)}
+            options={roleOptionsFor(row)}
+            disabled={roleOrCountriesBusy}
             onChange={(event) => askRoleChange(row, event.target.value)}
           />
         ) : (
@@ -577,6 +650,12 @@ export default function AdminUsersPage() {
         height={36}
       />
 
+      {roleError ? (
+        <p role="alert" className="text-ggc-body text-ggc-danger m-0">
+          {roleError}
+        </p>
+      ) : null}
+
       {body}
 
       <DetailPanelDock>
@@ -610,7 +689,7 @@ export default function AdminUsersPage() {
           regions={regions}
           allowedKinds={inviteAllowedKinds}
           allowedCountryCodes={inviteAllowedCountryCodes}
-          busy={countriesMutation.isPending}
+          busy={roleOrCountriesBusy}
           error={countriesError}
           onChange={(draft) => setCountriesDraft(draft)}
           onClose={() => {
@@ -643,7 +722,10 @@ export default function AdminUsersPage() {
           if (confirmKind === "super-admin" && pendingRoleId) {
             roleMutation.mutate({
               userId: confirmUser._id,
+              userName:
+                confirmUser.username || confirmUser.email || "this admin",
               role: pendingRoleId,
+              from: "dialog",
             });
             return;
           }

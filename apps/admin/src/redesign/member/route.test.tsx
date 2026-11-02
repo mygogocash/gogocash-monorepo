@@ -58,6 +58,29 @@ describe("/withdraw/[id]: the design-mix switch", () => {
     expect(findElement(treeOf(legacy), WithdrawDetail)).not.toBeNull();
   });
 
+  it("given member and merge on > then MemberRoute is told merge is on (#4337)", async () => {
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", "frame,member,merge");
+    const page = await WithdrawDetailPage(props);
+    const route = findElement(page, MemberRoute);
+    expect((route?.props as { merge?: boolean } | undefined)?.merge).toBe(true);
+  });
+
+  it("given member on and merge unset > then MemberRoute is told merge is off", async () => {
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", "frame,member");
+    const page = await WithdrawDetailPage(props);
+    const route = findElement(page, MemberRoute);
+    expect((route?.props as { merge?: boolean } | undefined)?.merge).toBe(
+      false,
+    );
+  });
+
+  it("given merge on without member > then the old page: merge needs the member page", async () => {
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", "frame,merge");
+    const page = await WithdrawDetailPage(props);
+    expect(findElement(page, MemberRoute)).toBeNull();
+    expect(componentName(page)).toBe("LegacyMemberPage");
+  });
+
   it("given the piece off > then the old page, untouched", async () => {
     vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", "frame,rewards");
     const page = await WithdrawDetailPage(props);

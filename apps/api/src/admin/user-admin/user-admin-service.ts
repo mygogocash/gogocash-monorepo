@@ -225,8 +225,13 @@ export class UserAdminService {
     return this.userAdmin.deleteOne({ _id: id }).exec();
   }
 
-  async findById(id: string): Promise<UserAdmin | null> {
-    return this.userAdmin.findById(id).select('-password').exec();
+  /**
+   * One admin by id, as plain data without the password. Callers spread it,
+   * and a spread Mongoose document nests every field under `_doc` (#5112).
+   */
+  async findById(id: string): Promise<Omit<UserAdmin, 'password'> | null> {
+    const user = await this.userAdmin.findById(id).select('-password').exec();
+    return user ? this.withoutPassword(user) : null;
   }
 
   /**

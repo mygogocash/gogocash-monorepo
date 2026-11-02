@@ -52,6 +52,8 @@ describe('GET /admin/credit-scores/summary over HTTP (#4361)', () => {
     })),
     getAudit: jest.fn(async () => []),
     summary: jest.fn(async (_query: unknown, _access: unknown) => ANSWER),
+    // #5041: the summary handler also reads the members a search matched.
+    summaryMatchedIds: jest.fn(async () => [] as string[]),
   };
   // Answers by the request it is given, like the real service: this admin's
   // token resolves to TH; a request with no admin resolves to head office.
@@ -178,6 +180,8 @@ describe('CreditScoresController.summary (#4361)', () => {
     const req = { user: { sub: 'th-admin' } };
     const service = {
       summary: jest.fn(async (_query: unknown, _access: unknown) => ANSWER),
+      // #5041: the summary handler also reads the members a search matched.
+      summaryMatchedIds: jest.fn(async () => [] as string[]),
     };
     // Answers by the request object it is given; any other object (an empty
     // one, a copy) resolves to head office, as the real service does.
@@ -205,6 +209,8 @@ describe('GET /admin/credit-scores/summary with the real AdminScopeService (#436
   let app: INestApplication;
   const service = {
     summary: jest.fn(async (_query: unknown, _access: unknown) => ANSWER),
+    // #5041: the summary handler also reads the members a search matched.
+    summaryMatchedIds: jest.fn(async () => [] as string[]),
   };
   // The admin_regions store behind the real AdminScopeService: the boot seed
   // (updateOne) and listRegions (find). No rows are stored, so listRegions

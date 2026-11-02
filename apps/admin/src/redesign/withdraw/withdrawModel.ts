@@ -86,11 +86,11 @@ const BOARD_TONES: Partial<Record<StatusName, StatusTone>> = {
 
 const BOARD_FILLS: Partial<Record<StatusName, string>> = {
   // design-ok: #EAF0FB is the Withdraw board's Awaiting fill; no token carries it.
-  "Awaiting details": "bg-[#EAF0FB] text-ggc-info",
+  "Awaiting details": "bg-[#EAF0FB] dark:bg-ggc-info-soft text-ggc-info",
   // design-ok: #FDEDE6 is the Withdraw board's Rejected fill; no token carries it.
-  Rejected: "bg-[#FDEDE6] text-ggc-danger",
+  Rejected: "bg-[#FDEDE6] dark:bg-ggc-danger-soft text-ggc-danger",
   // design-ok: #EEF1EF is the panel board's Expired fill (2L); no token carries it.
-  Expired: "bg-[#EEF1EF] text-ggc-ink-muted",
+  Expired: "bg-[#EEF1EF] dark:bg-ggc-subtle text-ggc-ink-muted",
 };
 
 export function withdrawBoardPill(raw: unknown): {

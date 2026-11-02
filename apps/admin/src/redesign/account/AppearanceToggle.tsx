@@ -20,14 +20,14 @@ function resolvePreferred(
   theme: Appearance,
 ): Appearance {
   if (hasExplicitPreference) return readStoredAppearance();
-  // No saved choice yet: mirror what the admin sees (frame forces light).
+  // No saved choice yet: mirror the page, which follows the computer's setting.
   return theme === "dark" ? "dark" : "light";
 }
 
 /**
  * Light / Dark for Account settings. The preference is saved in this browser
- * (D2). With the frame piece on, the shell stays light, but the choice is kept
- * so turning the frame off restores it (ThemeContext).
+ * (D2). The saved choice wins; with nothing saved, the computer's setting
+ * decides. The redesigned frame follows the choice too (ThemeContext).
  */
 export default function AppearanceToggle() {
   const { theme, hasExplicitPreference, toggleTheme } = useTheme();

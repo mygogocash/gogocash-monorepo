@@ -177,12 +177,17 @@ describe("withdrawBoardPill (the Withdraw board's pill colours)", () => {
   });
 
   it.each([
-    ["rejected", "Rejected", "danger", "bg-[#FDEDE6] text-ggc-danger"],
+    [
+      "rejected",
+      "Rejected",
+      "danger",
+      "bg-[#FDEDE6] dark:bg-ggc-danger-soft text-ggc-danger",
+    ],
     [
       "awaiting_payout_details",
       "Awaiting details",
       "info",
-      "bg-[#EAF0FB] text-ggc-info",
+      "bg-[#EAF0FB] dark:bg-ggc-info-soft text-ggc-info",
     ],
   ])(
     "given %s > then %s in the board's own fill, kept out of the shared tokens",

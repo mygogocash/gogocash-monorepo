@@ -3173,6 +3173,9 @@ export class AuthService {
       passwordUid || undefined,
       // #3664: the old address's password logins, read before the swap.
       oldPasswordLoginsOf(user, passwordUid),
+      // #4430 item 2: the same write ends every session of the account; the
+      // route hands the device that made the change a fresh pair.
+      new Date(),
     );
     if (!updated) {
       this.logger.warn(
@@ -3181,6 +3184,30 @@ export class AuthService {
       throw currentEmailProofRequired();
     }
     return { user: updated };
+  }
+
+  /**
+   * #4430 item 2 (founder decision "other devices"): POST /auth/email/change.
+   * `changeEmail` ends every session of the account in the same write as the
+   * change; this then hands the device that made it a fresh access and
+   * refresh token at the new session_version, with the claims a sign-in
+   * gives, so only the OTHER devices sign in again. An app build that ignores
+   * the pair is signed out at its next request, like the other devices.
+   */
+  async changeEmailKeepingThisSession(input: {
+    userId: string;
+    tempToken: string;
+    reauthProof?: string;
+    firebaseIdToken?: string;
+  }) {
+    const { user } = await this.changeEmail(input);
+    const tokens = await this.issueSessionTokens({
+      userId: user._id.toString(),
+      session_version: readUserSessionVersion(user),
+      firebaseId: String(user.id_firebase ?? ''),
+      passwordLoginId: currentPasswordLoginOf(user),
+    });
+    return { user, token: tokens.token, refresh_token: tokens.refresh_token };
   }
 
   /** The account's verified email, or a 400 NO_CURRENT_EMAIL refusal. */

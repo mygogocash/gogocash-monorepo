@@ -1,0 +1,389 @@
+import { describe, expect, it } from "vitest";
+
+import type {
+  ReferralInsights,
+  ReferralReceipt,
+  ReferralReceiptLine,
+} from "@/types/adminModules";
+
+import { EMPTY_VALUE } from "../format";
+import { FILED_RANGES } from "../ui/RangeToggle";
+import {
+  REFERRAL_CSV_COLUMNS,
+  RULE_HELP,
+  bonusFacts,
+  bonusPaidNotes,
+  draftFrom,
+  frameTotals,
+  isRefusal,
+  periodLines,
+  periodStatus,
+  rangeParam,
+  referralFacts,
+  ruleLines,
+  rulesErrors,
+  rulesPayload,
+  toProgramme,
+} from "./referralProgramModel";
+
+/** The live admin on 27 Oct 2026 (#4233), as GET /point/admin-referral-programme sends it. */
+const LIVE = toProgramme({
+  reward: {
+    inviter_reward_percent: 10,
+    inviter_max_cap: 0,
+    inviter_max_conversions: 10,
+    friend_purchase_window_days: 90,
+    referral_bonus_enabled: false,
+    referral_bonus_paused: false,
+    // Local time, so the line reads 22/09/2026 · 21:27 on any machine.
+    inviter_bonus_started_at: new Date(2026, 8, 22, 21, 27).toISOString(),
+    bonus_period_starts_at: null,
+    bonus_period_ends_at: null,
+    bonus_period_max_conversions: null,
+    bonus_period_max_cap: null,
+  },
+});
+
+function liveDraft() {
+  const draft = draftFrom(LIVE);
+  if (!draft) throw new Error("the live rules make a draft");
+  return draft;
+}
+
+describe("referralProgramModel (#4233)", () => {
+  it("reads the reward as the server sent it and fills nothing in", () => {
+    expect(LIVE).toMatchObject({
+      percent: 10,
+      maxCap: 0,
+      maxConversions: 10,
+      windowDays: 90,
+      bonusEnabled: false,
+      paused: false,
+      period: {
+        startsAt: null,
+        endsAt: null,
+        maxConversions: null,
+        maxCap: null,
+      },
+    });
+    expect(toProgramme({})).toEqual({
+      percent: null,
+      maxCap: null,
+      maxConversions: null,
+      windowDays: null,
+      bonusEnabled: null,
+      paused: null,
+      startedAt: undefined,
+      period: {
+        startsAt: null,
+        endsAt: null,
+        maxConversions: null,
+        maxCap: null,
+      },
+    });
+    expect(
+      toProgramme({ reward: { inviter_bonus_started_at: null } }).startedAt,
+    ).toBeNull();
+    expect(
+      toProgramme({
+        reward: {
+          inviter_reward_percent: "10",
+          referral_bonus_paused: "true",
+          bonus_period_starts_at: "not a date",
+        },
+      }),
+    ).toMatchObject({
+      percent: null,
+      paused: null,
+      period: { startsAt: null },
+    });
+  });
+
+  it("writes board 1A's lines in order: no cap for 0, the start date set by the system", () => {
+    expect(ruleLines(LIVE)).toEqual([
+      { label: "Share of the friend's cashback", value: "10%" },
+      { label: "Conversions that earn", value: "First 10 approved per friend" },
+      { label: "Bought within", value: "90 days of signing up" },
+      { label: "Most per friend", value: "No cap" },
+      { label: "Bonus for new sign-ups", value: "Off" },
+      { label: "Friends per inviter", value: "Unlimited" },
+      { label: "Start date", value: "22/09/2026 · 21:27, set by the system" },
+    ]);
+    const other = toProgramme({
+      reward: {
+        inviter_reward_percent: 12.5,
+        inviter_max_cap: 500,
+        friend_purchase_window_days: 1,
+        referral_bonus_enabled: true,
+        inviter_bonus_started_at: null,
+      },
+    });
+    expect(ruleLines(other).map((line) => line.value)).toEqual([
+      "12.5%",
+      EMPTY_VALUE,
+      "1 day of signing up",
+      "500.00 THB on each bonus",
+      "On",
+      "Unlimited",
+      "Not started yet, set by the system the first time the bonus is switched on",
+    ]);
+  });
+
+  it("judges each changed box by the server's own rule, and leaves an untouched box alone", () => {
+    const draft = liveDraft();
+    expect(draft).toEqual({
+      percent: "10",
+      maxConversions: "10",
+      windowDays: "90",
+      maxCap: "0",
+      bonus: "off",
+    });
+    expect(rulesErrors(draft, LIVE)).toEqual({});
+    expect(
+      rulesErrors(
+        {
+          ...draft,
+          percent: "0",
+          maxConversions: "0",
+          windowDays: "1.5",
+          maxCap: "12.345",
+        },
+        LIVE,
+      ),
+    ).toEqual({
+      percent: RULE_HELP.percent,
+      maxConversions: RULE_HELP.maxConversions,
+      windowDays: RULE_HELP.windowDays,
+      maxCap: RULE_HELP.maxCap,
+    });
+    for (const percent of ["100.01", "abc", "-5", "1.234", ""]) {
+      expect(rulesErrors({ ...draft, percent }, LIVE).percent).toBe(
+        RULE_HELP.percent,
+      );
+    }
+    for (const percent of ["0.5", "15", "100", "12.25"]) {
+      expect(rulesErrors({ ...draft, percent }, LIVE).percent).toBeUndefined();
+    }
+    for (const maxCap of ["-1", "1e3", "12.5.0"]) {
+      expect(rulesErrors({ ...draft, maxCap }, LIVE).maxCap).toBe(
+        RULE_HELP.maxCap,
+      );
+    }
+    for (const maxCap of ["12.5", "1290.00"]) {
+      expect(rulesErrors({ ...draft, maxCap }, LIVE).maxCap).toBeUndefined();
+    }
+    const zeroRate = toProgramme({
+      reward: {
+        inviter_reward_percent: 0,
+        inviter_max_cap: 0,
+        inviter_max_conversions: 10,
+        friend_purchase_window_days: 90,
+        referral_bonus_enabled: false,
+      },
+    });
+    const zeroDraft = draftFrom(zeroRate);
+    if (!zeroDraft) throw new Error("a zero rate still makes a draft");
+    expect(rulesErrors(zeroDraft, zeroRate)).toEqual({});
+  });
+
+  it("sends only what changed, as numbers and a switch, and the rules save never carries the pause", () => {
+    const draft = liveDraft();
+    expect(rulesPayload(draft, LIVE)).toBeNull();
+    expect(rulesPayload({ ...draft, percent: "15" }, LIVE)).toEqual({
+      inviter_reward_percent: 15,
+    });
+    expect(
+      rulesPayload({ ...draft, maxCap: "12.5", bonus: "on" }, LIVE),
+    ).toEqual({
+      inviter_max_cap: 12.5,
+      referral_bonus_enabled: true,
+    });
+    expect(
+      rulesPayload({ ...draft, maxConversions: "5", windowDays: "60" }, LIVE),
+    ).toEqual({ inviter_max_conversions: 5, friend_purchase_window_days: 60 });
+    expect(rulesPayload({ ...draft, percent: "0" }, LIVE)).toBeNull();
+    const everything = rulesPayload(
+      {
+        percent: "15",
+        maxConversions: "5",
+        windowDays: "60",
+        maxCap: "100",
+        bonus: "on",
+      },
+      LIVE,
+    );
+    expect(everything).not.toHaveProperty("referral_bonus_paused");
+    expect(Object.keys(everything ?? {}).sort()).toEqual([
+      "friend_purchase_window_days",
+      "inviter_max_cap",
+      "inviter_max_conversions",
+      "inviter_reward_percent",
+      "referral_bonus_enabled",
+    ]);
+  });
+
+  it("keeps Bonus paid gross and lists what it leaves out, adding nothing to it", () => {
+    const insights: ReferralInsights = {
+      range: "30d",
+      currency: "THB",
+      inviters: 1,
+      friendsJoined: 1,
+      friendsShopped: 0,
+      joinToShopPercent: null,
+      bonusPaid: 1290,
+      bonusPaidOtherCurrencies: [
+        { currency: "USD", count: 2, amount: 3.5, takenBackCount: 1 },
+        { currency: "VND", count: 1, amount: 25000 },
+      ],
+      bonusPaidCurrencyUnknown: 1,
+      bonusPaidTakenBack: 2,
+    };
+    const totals = frameTotals(insights);
+    expect(
+      totals.map((total) => [total.label, total.value, total.unit]),
+    ).toEqual([
+      ["Inviters", "1", "member"],
+      ["Friends joined", "1", "friend"],
+      ["Friends who shopped", "0", "friends"],
+      ["Bonus paid", "1,290.00", "THB"],
+    ]);
+    expect(totals[2].sub).toBeUndefined();
+    expect(frameTotals({ ...insights, joinToShopPercent: 26.5 })[2].sub).toBe(
+      "26.5% of those who joined",
+    );
+    expect(bonusPaidNotes(insights)).toEqual([
+      "2 taken back",
+      "Also 3.50 USD · 1 taken back",
+      "Also 25,000.00 VND",
+      "1 bonus in an unknown currency",
+    ]);
+    expect(
+      bonusPaidNotes({
+        ...insights,
+        bonusPaidOtherCurrencies: [],
+        bonusPaidCurrencyUnknown: 0,
+        bonusPaidTakenBack: undefined,
+      }),
+    ).toEqual([]);
+  });
+
+  it("prints one referral's figures as the server sent them, and each bonus's state in words", () => {
+    const receipt: ReferralReceipt = {
+      inviter: { id: "i1", name: "somchai.j" },
+      friend: {
+        id: "f1",
+        name: "",
+        createdAt: new Date(2026, 9, 14, 20, 41).toISOString(),
+      },
+      maxConversions: 10,
+      lines: [],
+      totals: { slots: 3, conversions: 4, friendReceived: 428, earned: 1290 },
+    };
+    expect(referralFacts(receipt)).toEqual([
+      { label: "Friend", value: "No username" },
+      {
+        label: "Friend user ID",
+        value: "f1",
+        mono: true,
+        copy: { text: "f1", label: "Copy friend user ID" },
+      },
+      { label: "Inviter", value: "somchai.j" },
+      {
+        label: "Inviter user ID",
+        value: "i1",
+        mono: true,
+        copy: { text: "i1", label: "Copy inviter user ID" },
+      },
+      { label: "Friend joined", value: "14/10/2026 · 20:41" },
+      { label: "Conversions", value: "3 of 10" },
+      { label: "Inviter earned", value: "1,290.00 THB" },
+      { label: "Friend received", value: "428.00 THB" },
+    ]);
+    const line = (
+      extra: Partial<ReferralReceiptLine>,
+    ): ReferralReceiptLine => ({
+      conversion_id: "4419023",
+      state: "paid",
+      paid_at: null,
+      friend_received: null,
+      percent: 15,
+      bonus: 32,
+      ...extra,
+    });
+    const state = (value: ReferralReceiptLine) =>
+      bonusFacts(value).find((item) => item.label === "State")?.value;
+    expect(state(line({}))).toBe("Paid");
+    expect(state(line({ takenBack: "open" }))).toBe("Paid, taken back");
+    expect(state(line({ takenBack: "final" }))).toBe(
+      "Paid, taken back (final)",
+    );
+    expect(state(line({ state: "pending", takenBack: "open" }))).toBe(
+      "Waiting for partner",
+    );
+    expect(state(line({ state: "voided" }))).toBe("Voided");
+    expect(bonusFacts(line({}))).toEqual([
+      {
+        label: "Conversion ID",
+        value: "4419023",
+        mono: true,
+        copy: { text: "4419023", label: "Copy conversion ID 4419023" },
+      },
+      { label: "Bonus", value: "32.00 THB" },
+      { label: "State", value: "Paid" },
+      { label: "Paid", value: "Not paid yet" },
+      { label: "Friend received", value: EMPTY_VALUE },
+      { label: "Share", value: "15%" },
+    ]);
+  });
+
+  it("names a period's state and lines; half a period is none, and the rate is always the usual one", () => {
+    const now = Date.parse("2026-11-02T03:00:00.000Z");
+    const period = {
+      startsAt: "2026-11-01T00:00:00.000Z",
+      endsAt: "2026-11-10T00:00:00.000Z",
+      maxConversions: null,
+      maxCap: null,
+    };
+    expect(periodStatus(period, now)).toBe("Running");
+    expect(
+      periodStatus({ ...period, startsAt: "2026-11-05T00:00:00.000Z" }, now),
+    ).toBe("Scheduled");
+    expect(
+      periodStatus({ ...period, endsAt: "2026-11-01T12:00:00.000Z" }, now),
+    ).toBe("Ended");
+    expect(periodStatus({ ...period, endsAt: null }, now)).toBeNull();
+    expect(
+      periodLines(period, 10)
+        .map((line) => line.value)
+        .slice(1),
+    ).toEqual(["The usual limit", "The usual cap", "The usual rate, 10%"]);
+    expect(
+      periodLines({ ...period, maxConversions: 0, maxCap: 0 }, null)
+        .map((line) => line.value)
+        .slice(1),
+    ).toEqual(["Unlimited", "No cap", "The usual rate"]);
+    expect(
+      periodLines({ ...period, maxConversions: 25, maxCap: 500 }, 10)[1].value,
+    ).toBe("First 25 approved per friend");
+  });
+
+  it("knows a refusal, the API's range words and the classic export columns", () => {
+    expect(isRefusal({ status: 403 })).toBe(true);
+    expect(isRefusal(Object.assign(new Error("x"), { status: 500 }))).toBe(
+      false,
+    );
+    expect(isRefusal(new Error("x"))).toBe(false);
+    expect(isRefusal(null)).toBe(false);
+    expect(FILED_RANGES.map(rangeParam)).toEqual(["7d", "30d", "90d", "all"]);
+    expect(REFERRAL_CSV_COLUMNS.map((column) => column.header)).toEqual([
+      "inviter",
+      "inviterId",
+      "friend",
+      "friendId",
+      "createdAt",
+      "conversions",
+      "earned_THB",
+      "pending_THB",
+    ]);
+  });
+});

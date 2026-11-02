@@ -8,14 +8,17 @@ import { usePermissions } from "@/hooks/usePermissions";
 import { isAdminApiConfigured } from "@/lib/adminApiMode";
 import { apiClient } from "@/lib/api";
 import { getMissingOrderStats } from "@/lib/api/adminModulesApi";
+import { getDashboardInsights } from "@/lib/api/adminV2MoneyHomeApi";
 import { listHeldConversions } from "@/lib/api/moneyOperationsApi";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
-import { dashboardInsightsQueryOptions } from "@/lib/query/dashboardQueries";
+import { assertDashboardApiConfiguration } from "@/lib/query/dashboardQueries";
 import {
   canFetchForCountrySet,
   isHqCountrySet,
   permissionForRoute,
+  type AdminCountrySet,
 } from "@/lib/rbac";
+import type { DashboardInsightRange } from "@/types/api";
 
 import PageHeader from "../PageHeader";
 import Button from "../ui/Button";
@@ -26,13 +29,14 @@ import PlatformNumbers, {
   KpiFramesLoading,
 } from "./PlatformNumbers";
 import ShareTable from "./ShareTable";
+import { readDashboardAnswer } from "./dashboardAnswer";
 import {
   buildDailyConversions,
   buildKpiFrames,
   buildShareRows,
   buildTasks,
   countryOptions,
-  moneyCoverage,
+  dashboardMoney,
   pageSubtitle,
   rangeSentence,
   toInsightRange,
@@ -41,6 +45,35 @@ import {
 
 const QUERY_KEY = ["redesign-dashboard"] as const;
 const STALE_MS = 60_000;
+
+/**
+ * `GET /admin/dashboard/insights` through the Phase 4 typed client (#4378),
+ * whose money blocks give each currency its own line (#4416); mock mode
+ * answers from the Phase 4 mock (key `dashboard-insights`). A production
+ * build with no API refuses rather than show sample numbers, and an answer
+ * missing what the page reads is an error (`readDashboardAnswer`). Empty
+ * `market` is every country the admin may see, one query with the tasks'
+ * read.
+ */
+function insightsQuery(
+  range: DashboardInsightRange,
+  countrySet: AdminCountrySet,
+  market = "",
+) {
+  return {
+    queryKey: [...QUERY_KEY, "insights", range, countrySet, market] as const,
+    queryFn: async () => {
+      assertDashboardApiConfiguration();
+      return readDashboardAnswer(
+        await getDashboardInsights(market ? { range, market } : { range }),
+      );
+    },
+    enabled: canFetchForCountrySet(countrySet),
+    staleTime: STALE_MS,
+    refetchOnMount: "always" as const,
+  };
+}
+
 /**
  * Task withdrawal counts come from insights, and that block ignores `range`.
  * Pinning it keeps "Needs you today" still while the range toggle reloads the
@@ -79,12 +112,8 @@ export default function PlatformDashboard() {
   const insightRange = toInsightRange(range);
 
   // With 30D and no country picked the two are one query and one request.
-  const everyCountry = useQuery(
-    dashboardInsightsQueryOptions(TASK_INSIGHT_RANGE, countrySet),
-  );
-  const view = useQuery(
-    dashboardInsightsQueryOptions(insightRange, countrySet, market),
-  );
+  const everyCountry = useQuery(insightsQuery(TASK_INSIGHT_RANGE, countrySet));
+  const view = useQuery(insightsQuery(insightRange, countrySet, market));
   const missingStats = useQuery({
     queryKey: [...QUERY_KEY, "missing-orders-stats"],
     queryFn: () => getMissingOrderStats(),
@@ -133,13 +162,17 @@ export default function PlatformDashboard() {
   });
 
   const data = view.data;
-  const coverage = data
-    ? moneyCoverage({
+  // Each currency in its own money (D22). The answer is typed as #4416 sends
+  // it; until that reaches production with the next promote, a server may
+  // leave out the period before's lines and each row's lines, and
+  // `dashboardMoney` and `buildShareRows` read them as absent.
+  const money = data
+    ? dashboardMoney({
+        range,
         market,
-        conversions: data.kpis.current.conversionCount,
-        sale: data.kpis.current.conversionTotalSaleAmount,
-        payout: data.kpis.current.conversionTotalPayout,
+        kpis: data.kpis,
         currencyBreakdown: data.currencyBreakdown,
+        priorCurrencyBreakdown: data.priorCurrencyBreakdown,
       })
     : null;
   const daily = data
@@ -171,13 +204,13 @@ export default function PlatformDashboard() {
         </Button>
       </div>
     );
-  } else if (!data || !coverage || !daily) {
+  } else if (!data || !daily) {
     numbers = <KpiFramesLoading />;
   } else {
     const total = data.kpis.current.conversionCount;
     numbers = (
       <>
-        <KpiFrames frames={buildKpiFrames(data.kpis, range, coverage)} />
+        <KpiFrames frames={buildKpiFrames(data.kpis, range, money)} />
         <ConversionsChart points={daily.points} average={daily.average} />
         <div className="grid grid-cols-[repeat(auto-fit,minmax(380px,1fr))] items-stretch gap-4">
           <ShareTable
@@ -189,11 +222,12 @@ export default function PlatformDashboard() {
                 name: offer.offerName,
                 conversions: offer.conversions,
                 payout: offer.payout,
+                moneyByCurrency: offer.moneyByCurrency,
                 logoUrl: offer.logoUrl,
               })),
               total,
               "brand",
-              coverage,
+              money,
             )}
             emptyText="No brand had a conversion in this range."
             viewAllHref={mayConversions ? VIEW_ALL_HREF : undefined}
@@ -207,10 +241,11 @@ export default function PlatformDashboard() {
                 name: network.networkName,
                 conversions: network.conversions,
                 payout: network.payout,
+                moneyByCurrency: network.moneyByCurrency,
               })),
               total,
               "partner",
-              coverage,
+              money,
             )}
             emptyText="No partner had a conversion in this range."
             viewAllHref={mayConversions ? VIEW_ALL_HREF : undefined}

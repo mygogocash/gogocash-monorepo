@@ -22,6 +22,8 @@ export type FeeCouponEditorProps = {
   readOnly?: boolean;
   error?: string | null;
   editingId: string | null;
+  /** Super Admin: a waiver, a fixed amount, 100% and no limit (#5158). */
+  mayManageElevated: boolean;
 };
 
 /**
@@ -39,10 +41,11 @@ export default function FeeCouponEditor({
   readOnly = false,
   error = null,
   editingId,
+  mayManageElevated,
 }: FeeCouponEditorProps) {
   const title =
     mode === "add" ? "Add a fee coupon" : form.name.trim() || "Edit fee coupon";
-  const canSave = formCanSave(form, editingId) && !error;
+  const canSave = formCanSave(form, editingId, { mayManageElevated }) && !error;
 
   return (
     <DetailPanel
@@ -111,16 +114,18 @@ export default function FeeCouponEditor({
                 onChange({ ...form, code: event.target.value.toUpperCase() })
               }
             />
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              onClick={() =>
-                onChange(twelveFreeWithdrawalsForm(randomFeeCouponCode()))
-              }
-            >
-              12 free withdrawals
-            </Button>
+            {mayManageElevated ? (
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={() =>
+                  onChange(twelveFreeWithdrawalsForm(randomFeeCouponCode()))
+                }
+              >
+                12 free withdrawals
+              </Button>
+            ) : null}
           </DetailPanelSection>
         ) : (
           <FormField label="Code" value={form.code} disabled />
@@ -139,11 +144,23 @@ export default function FeeCouponEditor({
             label="Takes off"
             value={form.discount_mode}
             disabled={readOnly}
-            options={[
-              { value: "waive", label: "Full fee waiver" },
-              { value: "percent", label: "% off the fee" },
-              { value: "fixed", label: "THB off the fee" },
-            ]}
+            options={
+              mayManageElevated
+                ? [
+                    { value: "waive", label: "Full fee waiver" },
+                    { value: "percent", label: "% off the fee" },
+                    {
+                      value: "fixed",
+                      label: `${form.currency || "THB"} off the fee`,
+                    },
+                  ]
+                : [{ value: "percent", label: "% off the fee" }]
+            }
+            help={
+              mayManageElevated
+                ? undefined
+                : "A full waiver, a fixed amount, 100% or no limit needs a Super Admin."
+            }
             onChange={(event) =>
               onChange({
                 ...form,
@@ -204,20 +221,22 @@ export default function FeeCouponEditor({
           />
         </div>
 
-        <label className="text-ggc-body text-ggc-ink flex items-center gap-2">
-          <input
-            type="checkbox"
-            checked={form.unlimited_quantity}
-            disabled={readOnly}
-            onChange={(event) =>
-              onChange({
-                ...form,
-                unlimited_quantity: event.target.checked,
-              })
-            }
-          />
-          No limit on how many times it can be used in total
-        </label>
+        {mayManageElevated ? (
+          <label className="text-ggc-body text-ggc-ink flex items-center gap-2">
+            <input
+              type="checkbox"
+              checked={form.unlimited_quantity}
+              disabled={readOnly}
+              onChange={(event) =>
+                onChange({
+                  ...form,
+                  unlimited_quantity: event.target.checked,
+                })
+              }
+            />
+            No limit on how many times it can be used in total
+          </label>
+        ) : null}
         {!form.unlimited_quantity ? (
           <FormField
             label="Total uses"

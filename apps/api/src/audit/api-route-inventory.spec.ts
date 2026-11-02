@@ -734,6 +734,21 @@ describe('API route inventory', () => {
     //   required reason (its programs that were on are hidden and recorded)
     //   or back on (exactly those programs are shown again); each switch is
     //   one admin activity event. Not MCP-allowlisted.
+    // 2026-11-01 (#4209, BE-10): AdminGoGoPassController (+1 controller)
+    //   with GET /admin/gogopass, GET /admin/gogopass/members and GET
+    //   /admin/gogopass/members/{userId} (+3 paths, +3 total, +3
+    //   role_gated). All `viewer`, country scoped, not MCP-allowlisted, no
+    //   rate limit (no email or phone in any row). The list and the member
+    //   read are access-logged as gogopass.members_viewed and
+    //   gogopass.member_viewed; the summary is counts only. Read only: the
+    //   GoGoPass pilot members, their fee waivers and Quest bonus points.
+    // 2026-11-01 (#4336 slice A, BE-09): MemberMergeController (+1
+    //   controller) with GET /admin/member-merges/preview and POST
+    //   /admin/member-merges (+2 paths, +2 total, +2 role_gated). Both
+    //   `superadmin` on the handler, not MCP-allowlisted. The preview is
+    //   country scoped and access-logged as member.merge_preview_viewed; read
+    //   only. The write is a stub behind MEMBER_MERGE_ENABLED (403 while off,
+    //   501 while on) that reads and moves nothing until slice B.
     expect(inventory.counts).toEqual({
       // main after #2466+#2302: 537/81/463/86/120. #2467 adds POST
       // /v1/partner/events (+1 controller, +1 path, +1 total, +1 public).
@@ -930,12 +945,44 @@ describe('API route inventory', () => {
       //   /admin/catalog/shops/slug-check on AdminCatalogController. `viewer`
       //   like GET /admin/catalog/shops. Shop link name availability for the
       //   redesign shops form; no personal data, not MCP-allowlisted.
-      total: 681,
-      controllers: 115,
-      paths: 591,
+      // +1 path / +3 total / +3 role_gated 2026-11-01 (#4262): POST
+      //   /admin/roles and PUT|DELETE /admin/roles/{id} on AdminController.
+      //   `superadmin` + adminUsers:manage. GET /admin/roles already counted.
+      //   Unique path +1 is /admin/roles/{id}.
+      // +1 controller / +3 paths / +3 total / +3 role_gated 2026-11-01
+      //   (#4209): AdminGoGoPassController, described above.
+      // +1 controller / +2 paths / +2 total / +2 role_gated 2026-11-01
+      //   (#4336 slice A): MemberMergeController, described above.
+      // +1 path / +1 total / +1 role_gated 2026-10-31 (#4361 slice 7a): GET
+      //   /admin/market-availability/summary, `viewer` and MCP-readable like
+      //   GET /admin/market-availability. Per country the list shows: the
+      //   members, the sign-ups in 7 days and the withdrawals waiting for
+      //   review, each admin its own countries only (403 for an assignment
+      //   with no country). Read only, no read row.
+      // +1 path / +1 total / +1 role_gated 2026-10-31 (#4361 slice 7b): GET
+      //   /admin/product-access/summary, `viewer` like GET
+      //   /admin/product-access, not MCP-allowlisted. Per product: the
+      //   members in the countries where it is on, only for an admin who sees
+      //   every one of those countries (403 otherwise). Read only, no read
+      //   row.
+      // +1 path / +1 total / +1 role_gated 2026-11-01 (#4364 BE-23): GET
+      //   /admin/conversion-all/export on AdminController. `support` (a bulk
+      //   export, like the transactions and Platform activity exports), 10 a
+      //   minute, not MCP-allowlisted, country scoped like GET
+      //   /admin/conversion-all with no head-office fallback, and
+      //   access-logged as conversion.list_exported. Read only.
+      // +1 path / +1 total / +1 role_gated 2026-10-31 (#4361 slice 8a): GET
+      //   /admin/membership/users/summary, `superadmin` from the class like GET
+      //   /admin/membership/users. Who left this Bangkok month and who was
+      //   charged this month (null while the GoGoPass billing record is not
+      //   recording), in the list's query and country scope. Read only, no
+      //   read row, not MCP-readable.
+      total: 693,
+      controllers: 117,
+      paths: 601,
       public: 97,
       authenticated: 149,
-      role_gated: 422,
+      role_gated: 434,
       partner_scoped: 1,
       internal: 12,
     });
@@ -955,6 +1002,24 @@ describe('API route inventory', () => {
         expect.objectContaining({ path: '/telegram-auth/complete' }),
       ]),
     );
+  });
+
+  // #4336 slice A: both merge routes are Super Admin only on the handler. The
+  // write sits behind the switch guard too, and is the exact path the #5129
+  // 6 MiB parser keys on.
+  it('classifies the member merge preview and write as Super Admin routes (#4336)', () => {
+    expect(
+      findRoute(inventory, 'GET', '/admin/member-merges/preview'),
+    ).toMatchObject({
+      classification: 'role-gated',
+      guards: ['AuthAdminGuard', 'RolesGuard'],
+      roles: ['superadmin'],
+    });
+    expect(findRoute(inventory, 'POST', '/admin/member-merges')).toMatchObject({
+      classification: 'role-gated',
+      guards: ['AuthAdminGuard', 'RolesGuard', 'MemberMergeSwitchGuard'],
+      roles: ['superadmin'],
+    });
   });
 
   // #3133 F2: the saved shop-orders-watch runs are a viewer read, HQ only in
@@ -1178,6 +1243,22 @@ describe('API route inventory', () => {
     });
   });
 
+  // #4209: the GoGoPass admin reads. `viewer`, like the member billing read;
+  // no rate limit, so only the two admin guards.
+  it('classifies the GoGoPass admin reads (#4209)', () => {
+    for (const path of [
+      '/admin/gogopass',
+      '/admin/gogopass/members',
+      '/admin/gogopass/members/{userId}',
+    ]) {
+      expect(findRoute(inventory, 'GET', path)).toMatchObject({
+        classification: 'role-gated',
+        guards: ['AuthAdminGuard', 'RolesGuard'],
+        roles: ['viewer'],
+      });
+    }
+  });
+
   // #4363: the member lookup. `viewer` on the guard; the handler then admits
   // support and up and the built-in Accountant. Rate limited per admin.
   it('classifies the admin member lookup route (#4363)', () => {
@@ -1202,6 +1283,18 @@ describe('API route inventory', () => {
         roles: ['support'],
       },
     );
+  });
+
+  // #4364 (BE-23): the conversion list CSV export. `support` and up, like the
+  // Platform activity export, not MCP-allowlisted, rate limited.
+  it('classifies the conversion list export (#4364)', () => {
+    expect(
+      findRoute(inventory, 'GET', '/admin/conversion-all/export'),
+    ).toMatchObject({
+      classification: 'role-gated',
+      guards: ['AuthAdminGuard', 'RolesGuard', 'RateLimitGuard'],
+      roles: ['support'],
+    });
   });
 
   // #2835: the Xtra import preview and apply both write-gate at `superadmin`,
@@ -1361,6 +1454,25 @@ describe('API route inventory', () => {
         classification: 'role-gated',
       });
     }
+  });
+
+  it('classifies admin role mutations as role-gated superadmin (#4262)', () => {
+    expect(findRoute(inventory, 'GET', '/admin/roles')).toMatchObject({
+      classification: 'role-gated',
+      roles: ['viewer'],
+    });
+    expect(findRoute(inventory, 'POST', '/admin/roles')).toMatchObject({
+      classification: 'role-gated',
+      roles: ['superadmin'],
+    });
+    expect(findRoute(inventory, 'PUT', '/admin/roles/{id}')).toMatchObject({
+      classification: 'role-gated',
+      roles: ['superadmin'],
+    });
+    expect(findRoute(inventory, 'DELETE', '/admin/roles/{id}')).toMatchObject({
+      classification: 'role-gated',
+      roles: ['superadmin'],
+    });
   });
 
   // #2464 / #2465 / #2467: Sponsor MVP-E board + MVP-S OpenQuok webhook.
@@ -2708,6 +2820,30 @@ describe('API route inventory', () => {
     }
   });
 
+  // #5041: the missing-order claims list and one claim carry GET /user's
+  // guards, rate limit included. The campaign preview and the deliverable
+  // email list, which can page through member emails, are rate limited too.
+  // All four are on the handler; the class guards are unchanged.
+  it('classifies the #5041 viewer reads with their rate limit (#5041)', () => {
+    const rateLimitedViewerRead = {
+      classification: 'role-gated',
+      guards: ['AuthAdminGuard', 'RolesGuard', 'RateLimitGuard'],
+      roles: ['viewer'],
+    };
+    expect(findRoute(inventory, 'GET', '/admin/missing-orders')).toMatchObject(
+      rateLimitedViewerRead,
+    );
+    expect(
+      findRoute(inventory, 'GET', '/admin/missing-orders/{id}'),
+    ).toMatchObject(rateLimitedViewerRead);
+    expect(findRoute(inventory, 'GET', '/admin/emails/members')).toMatchObject(
+      rateLimitedViewerRead,
+    );
+    expect(
+      findRoute(inventory, 'POST', '/admin/notification-campaigns/preview'),
+    ).toMatchObject(rateLimitedViewerRead);
+  });
+
   // #4361 (BE-02 slice 2): the MyCashback users counts carry the list's
   // guards, its rate limit included; the service keeps them head office only.
   it('classifies the MyCashback users summary exactly like its list (#4361)', () => {
@@ -2753,6 +2889,29 @@ describe('API route inventory', () => {
     });
   });
 
+  // #4361 (BE-02 slice 7b): the product reach carries the Product access
+  // list's guards and, like it, is not MCP-readable; the service decides
+  // which admin may read it, not a guard.
+  it('classifies the product access summary exactly like its list (#4361)', () => {
+    const list = findRoute(inventory, 'GET', '/admin/product-access');
+    const summary = findRoute(
+      inventory,
+      'GET',
+      '/admin/product-access/summary',
+    );
+    expect(summary).toEqual({
+      ...list,
+      path: '/admin/product-access/summary',
+      handler: 'summary',
+    });
+    expect(summary).toMatchObject({
+      classification: 'role-gated',
+      controller: 'AdminProductAccessController',
+      guards: ['AuthAdminGuard', 'RolesGuard'],
+      roles: ['viewer'],
+    });
+  });
+
   // #4361 (BE-02 slice 5): the fee coupon frames carry the coupon list's
   // guards; both are Thailand-only, refused in the service, not a guard.
   it('classifies the fee coupons summary exactly like its list (#4361)', () => {
@@ -2772,6 +2931,52 @@ describe('API route inventory', () => {
       controller: 'WithdrawFeeCouponsController',
       guards: ['AuthAdminGuard', 'RolesGuard'],
       roles: ['viewer'],
+    });
+  });
+
+  // #4361 (BE-02 slice 7a): the market counts carry the Markets list's
+  // guards and are MCP-readable like it; the service cuts them to each
+  // admin's countries, not a guard.
+  it('classifies the markets summary exactly like its list (#4361)', () => {
+    const list = findRoute(inventory, 'GET', '/admin/market-availability');
+    const summary = findRoute(
+      inventory,
+      'GET',
+      '/admin/market-availability/summary',
+    );
+    expect(summary).toEqual({
+      ...list,
+      path: '/admin/market-availability/summary',
+      handler: 'summary',
+    });
+    expect(summary).toMatchObject({
+      classification: 'role-gated',
+      controller: 'AdminMarketAvailabilityController',
+      guards: ['AuthAdminGuard', 'RolesGuard'],
+      roles: ['viewer'],
+    });
+  });
+
+  // #4361 (BE-02 slice 8a): the membership counts carry the membership
+  // list's guards (the class's superadmin); the service applies the list's
+  // country scope, not a guard.
+  it('classifies the membership summary exactly like its list (#4361)', () => {
+    const list = findRoute(inventory, 'GET', '/admin/membership/users');
+    const summary = findRoute(
+      inventory,
+      'GET',
+      '/admin/membership/users/summary',
+    );
+    expect(summary).toEqual({
+      ...list,
+      path: '/admin/membership/users/summary',
+      handler: 'getMembersSummary',
+    });
+    expect(summary).toMatchObject({
+      classification: 'role-gated',
+      controller: 'MembershipController',
+      guards: ['AuthAdminGuard', 'RolesGuard'],
+      roles: ['superadmin'],
     });
   });
 });

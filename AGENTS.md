@@ -109,7 +109,7 @@ Money-path concepts. Getting these wrong costs real money.
 - **App Store review** — iOS 1.0.4 is live and 1.0.7 (31) is in TestFlight with Sign in with Apple; the developer-information update is in flight, so check ASC agreements before submitting. `knowledge/delivery/app-store-review.md`
 - **CI workflows** — Native Depot CI gates, DevSecOps, GHCR image publish, and retired lanes. `knowledge/delivery/ci-workflows.md`
 - **Cursor Cloud specific instructions** — Non-obvious startup/run caveats for Cursor Cloud agent VMs — Node 24, lockfile-hash npm ci on drift, agent-doctor, local Mongo replica set, and the three dev servers. `knowledge/delivery/cursor-cloud.md`
-- **Deploy lanes** — What actually deploys what, and the Depot CI gate that guards it. `knowledge/delivery/deploy-lanes.md`
+- **Deploy lanes** — What actually deploys what, and the Depot CI gate that guards it. Automerge refuses founder-locked paths. `knowledge/delivery/deploy-lanes.md`
 - **Design mix default** — Every build and update ships the new design unless EXPO_PUBLIC_DESIGN_MIX opts out with `none`. `knowledge/delivery/design-mix-default.md`
 - **EAS build profiles** — Which profile targets which API, Android perf knobs, and the iOS credentials blocker. `knowledge/delivery/eas-profiles.md`
 - **Email authentication (gogocash.co)** — Apex SPF must be a single record; Google Workspace DKIM must be authenticating. Duplicate SPF plus DMARC p=reject made LINE reject outbound mail. `knowledge/delivery/email-auth.md`
@@ -210,7 +210,7 @@ Money-path concepts. Getting these wrong costs real money.
 - **AccountPageShell** — The desktop profile shell used by Wallet, GoGoTrack, GoGoPass, and account pages. `knowledge/surfaces/account-page-shell.md`
 - **Bottom nav duplication** — Mobile bottom nav is a single shared component; home re-exports it. `knowledge/surfaces/bottom-nav-duplication.md`
 - **Foldable dual-pane customer UI** — Customer-app plan for Galaxy Z Fold / Flip and future Apple foldables — hinge-aware dual-pane, not width-only tablet chrome. `knowledge/surfaces/foldable-dual-pane.md`
-- **Theme scope** — Dark mode is customer-app only. Admin stays single-theme. Control outlines vs decorative hairlines. `knowledge/surfaces/theme-scope.md`
+- **Theme scope** — Light and dark in the customer app and the admin. Control outlines vs decorative hairlines. `knowledge/surfaces/theme-scope.md`
 - **v2 Home engagement surfaces** — Operator notes for the design-mix Home engagement cards (Daily Rewards, More feed, Flash Sale, floating widget). Real values only, one live campaign or widget per market, and server flags as the runtime brake. `knowledge/surfaces/v2-home-engagement.md`
 
 ## testing

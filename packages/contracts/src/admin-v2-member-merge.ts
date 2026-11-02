@@ -6,15 +6,22 @@
  * This file is separate from `admin-v2-members-quest.ts` so the parallel
  * slice 3 (BE-10 GoGoPass reads) can edit that module without sharing lines.
  *
- * Paths, agreed here for #4336 (nothing in the API serves them yet):
+ * Paths, agreed here for #4336:
  * - `GET /admin/member-merges/preview?userId=&otherUserId=` — the compare
  *   sheet for boards 10A and 10C. Finding the other account by email, phone
  *   or member ID stays `GET /admin/members/lookup` (#4363). A lookup that
- *   finds nobody is board 10B; this preview is the sheet after a hit.
- * - `POST /admin/member-merges` — the merge write (board 10D).
+ *   finds nobody is board 10B; this preview is the sheet after a hit. Served
+ *   by the API since #4336 slice A.
+ * - `POST /admin/member-merges` — the merge write (board 10D). Until #4336
+ *   slice B the API route is a guarded stub that moves nothing: see
+ *   `ADMIN_V2_MEMBER_MERGE_NOT_READY_MESSAGE`.
  *
  * Who: Super Admin only. Every other role, including the Accountant, is 403
  * with `ADMIN_V2_MEMBER_MERGE_FORBIDDEN_MESSAGE`. Not `@MoneyApproval()`.
+ * Country scope: the API reads both members inside the admin's assigned
+ * markets. A member outside them is 403 "This record is outside your
+ * assigned markets." before any of their facts is read. The mock does not
+ * model scope.
  *
  * Switch: `ADMIN_V2_MEMBER_MERGE_SWITCH` (`MEMBER_MERGE_ENABLED`), default
  * off on the API (D9, #4348). With it off the write moves nothing and answers
@@ -25,7 +32,13 @@
  * Money: wallet amounts are major units (THB). Each balance is cut to 2
  * decimals with `cutMoney2`, and the kept balance is `sumMoneyLines` of the
  * two, so the add cuts and never rounds (#3106). No referral bonus, no fee,
- * no reversal.
+ * no reversal. One rule for the preview and the write (#4336): the page's
+ * "After the merge" wallet line and the write's `moved.walletBalance` are
+ * both `sumMoneyLines` of the two cut balances, so board 10A and board 10D
+ * show the same number. The kept wallet's own balance after the move is its
+ * raw total cut once, which can be 0.01 more than that sum and never less
+ * (1,375.509 + 10.239 shows 1,385.73; the wallet then reads 1,385.74). The
+ * reconciliation check on the write compares raw totals, not this figure.
  *
  * GoGoPass (founder, 1 Nov 2026, decision A on #4336): the entitlement id is
  * `gogopass`. When both accounts still renew, the merge is blocked
@@ -37,9 +50,12 @@
  *
  * Refused at merge time, not only on the preview (re-checked on the write):
  * either wallet frozen, either account erased or waiting to be deleted, the
- * same id twice, or an account already merged. One `mergeId` is the
- * idempotency key: the same pair again answers the first result and moves
- * nothing twice; the same id for a different pair is 409.
+ * same id twice, an account already merged, an account outside Thailand
+ * (founder, 1 Nov 2026, answer 1 A on #4336), or a withdrawal in progress on
+ * both accounts (answer 2 A). Each write-time block answers 409 with its
+ * message. One `mergeId` is the idempotency key: the same pair again answers
+ * the first result and moves nothing twice; the same id for a different pair
+ * is 409.
  *
  * The kept account keeps its user id, email, phone and credit score. The
  * other account closes: its admin line is `Merged into <kept name>`.
@@ -91,6 +107,26 @@ export const ADMIN_V2_MEMBER_MERGE_KEY_REUSE_MESSAGE =
   "This mergeId is already bound to a different merge.";
 export const ADMIN_V2_MEMBER_MERGE_PICTURE_TYPE_MESSAGE =
   "Pictures must be JPG or PNG.";
+/** `market_not_supported` (founder, 1 Nov 2026, answer 1 A on #4336). */
+export const ADMIN_V2_MEMBER_MERGE_MARKET_MESSAGE =
+  "Can't merge: only accounts in Thailand can be merged for now.";
+/** `withdrawal_in_progress` (founder, 1 Nov 2026, answer 2 A on #4336). */
+export const ADMIN_V2_MEMBER_MERGE_WITHDRAWAL_MESSAGE =
+  "Can't merge: both accounts have a withdrawal in progress. Pay or reject one first.";
+/**
+ * 501 from the API's write while the switch is on and the write itself is
+ * not built yet (#4336 slice A, until slice B). Nothing moves. Not 503: a
+ * 503 on this path means the server is busy reading another merge and a
+ * retry in a few seconds can pass; this answer does not change on a retry.
+ */
+export const ADMIN_V2_MEMBER_MERGE_NOT_READY_MESSAGE =
+  "Merging accounts is not available yet. Nothing was moved.";
+/**
+ * The only launch market whose accounts merge for now (answer 1 A). A
+ * member's market is `users.market`; one stored before that field existed
+ * has none and is Thailand, the storage default.
+ */
+export const ADMIN_V2_MEMBER_MERGE_MARKET = "TH";
 export const ADMIN_V2_MEMBER_MERGE_REASON_MAX_LENGTH = 500;
 export const ADMIN_V2_MEMBER_MERGE_ID_MAX_LENGTH = 128;
 export const ADMIN_V2_MEMBER_MERGE_MAX_PICTURES = 4;
@@ -231,6 +267,15 @@ export interface AdminV2MemberMergeClosedInto {
  * One account on the compare sheet. Every key is sent; a missing fact is
  * null, 0 or an empty list, never an absent key. `walletBalance` is already
  * cut to 2 decimals. `questPoints` is this month's whole points.
+ *
+ * On the API (#4336): `walletBalance` is the account's signed THB ledger
+ * (cashback less reserved withdrawals plus wallet adjustments), so an account
+ * that still owes a partner take-back reads below 0 here, where its wallet
+ * shows 0; the merge adds the two ledgers, so the sheet shows what is added.
+ * `pendingWithdrawals` counts unfinished withdrawals (pending, or waiting for
+ * the member's payout details), the ones `withdrawal_in_progress` blocks on.
+ * `questPoints` is the points added less taken back this Bangkok calendar
+ * month. `lastLogin` is null until the API stores sign-ins.
  */
 export interface AdminV2MemberMergeAccount {
   userId: string;
@@ -267,7 +312,11 @@ export interface AdminV2MemberMergeAccount {
  * Why Merge accounts stays off. The page shows `message` as it is.
  * Checked in this order, first hit wins: `switched_off` (only while the
  * switch is off), `erased`, `deletion_scheduled`, `already_merged`,
- * `wallet_frozen` (the other account when both are frozen), `both_gogopass`.
+ * `wallet_frozen` (the other account when both are frozen), `both_gogopass`,
+ * `market_not_supported` (the other account when neither is in Thailand),
+ * `withdrawal_in_progress` (both accounts have `pendingWithdrawals` above 0;
+ * a pair rule). `adminV2MemberMergeBlock` is that order, shared by the API
+ * and the admin mock.
  */
 export const ADMIN_V2_MEMBER_MERGE_BLOCK_CODES = [
   "switched_off",
@@ -276,6 +325,8 @@ export const ADMIN_V2_MEMBER_MERGE_BLOCK_CODES = [
   "already_merged",
   "wallet_frozen",
   "both_gogopass",
+  "market_not_supported",
+  "withdrawal_in_progress",
 ] as const;
 export type AdminV2MemberMergeBlockCode =
   (typeof ADMIN_V2_MEMBER_MERGE_BLOCK_CODES)[number];
@@ -288,11 +339,110 @@ export interface AdminV2MemberMergeBlock {
 }
 
 /**
+ * What decides the block besides the two sheets. `markets` holds each
+ * account's launch market (`users.market`, upper case, null when the account
+ * has none stored); it is not on the sheet.
+ */
+export interface AdminV2MemberMergeBlockInput {
+  member: AdminV2MemberMergeAccount;
+  other: AdminV2MemberMergeAccount;
+  switchedOff: boolean;
+  markets: { member: string | null; other: string | null };
+}
+
+/** A missing market is Thailand, the storage default; anything else must be "TH". */
+function adminV2MemberMergeInThailand(market: string | null): boolean {
+  return market === null || market === ADMIN_V2_MEMBER_MERGE_MARKET;
+}
+
+/**
+ * The first block for a pair in `ADMIN_V2_MEMBER_MERGE_BLOCK_CODES` order, or
+ * null when the pair can merge. The preview sends it as `blocked`; the write
+ * answers 409 with its `message`. Where a rule can hit either account, the
+ * other account (the one found) is named first.
+ */
+export function adminV2MemberMergeBlock(
+  input: AdminV2MemberMergeBlockInput,
+): AdminV2MemberMergeBlock | null {
+  const { member, other } = input;
+  const either = [other, member];
+  if (input.switchedOff) {
+    return {
+      code: "switched_off",
+      message: ADMIN_V2_MEMBER_MERGE_OFF_MESSAGE,
+      userId: null,
+    };
+  }
+  const erased = either.find((row) => row.deletion === "erased");
+  if (erased) {
+    return {
+      code: "erased",
+      message: ADMIN_V2_MEMBER_MERGE_ERASED_MESSAGE,
+      userId: erased.userId,
+    };
+  }
+  const scheduled = either.find((row) => row.deletion === "scheduled");
+  if (scheduled) {
+    return {
+      code: "deletion_scheduled",
+      message: ADMIN_V2_MEMBER_MERGE_DELETION_SCHEDULED_MESSAGE,
+      userId: scheduled.userId,
+    };
+  }
+  const merged = either.find((row) => row.mergedInto !== null);
+  if (merged?.mergedInto) {
+    return {
+      code: "already_merged",
+      message: adminV2MemberMergeAlreadyMessage(merged.mergedInto.name),
+      userId: merged.userId,
+    };
+  }
+  const frozen = either.find((row) => row.walletFrozen);
+  if (frozen) {
+    return {
+      code: "wallet_frozen",
+      message: adminV2MemberMergeFrozenMessage(frozen.name),
+      userId: frozen.userId,
+    };
+  }
+  if (member.gogopass?.renews === true && other.gogopass?.renews === true) {
+    return {
+      code: "both_gogopass",
+      message: ADMIN_V2_MEMBER_MERGE_BOTH_PASS_MESSAGE,
+      userId: null,
+    };
+  }
+  const abroad = !adminV2MemberMergeInThailand(input.markets.other)
+    ? other
+    : !adminV2MemberMergeInThailand(input.markets.member)
+      ? member
+      : null;
+  if (abroad) {
+    return {
+      code: "market_not_supported",
+      message: ADMIN_V2_MEMBER_MERGE_MARKET_MESSAGE,
+      userId: abroad.userId,
+    };
+  }
+  if (member.pendingWithdrawals > 0 && other.pendingWithdrawals > 0) {
+    return {
+      code: "withdrawal_in_progress",
+      message: ADMIN_V2_MEMBER_MERGE_WITHDRAWAL_MESSAGE,
+      userId: null,
+    };
+  }
+  return null;
+}
+
+/**
  * `GET /admin/member-merges/preview`. `member` is `userId` (the profile the
  * admin started from) and `other` is `otherUserId`. 400 when an id is not
  * 24 hex (the mock also accepts its `u<n>` ids) or the two ids are the same.
  * 404 `ADMIN_V2_MEMBER_MERGE_NOT_FOUND_MESSAGE` when either member is unknown.
- * 200 when both exist, including when `blocked` is set: board 10C is a 200.
+ * 403 on the API when either member is outside the admin's markets. 200 when
+ * both exist, including when `blocked` is set: board 10C is a 200, and so is
+ * the sheet while the switch is off (`switched_off`). Every 200 is logged as
+ * one `ADMIN_V2_MEMBER_MERGE_PREVIEW_ACTION` read naming both members.
  */
 export interface AdminV2MemberMergePreviewResponse {
   member: AdminV2MemberMergeAccount;
@@ -335,6 +485,14 @@ export interface AdminV2MemberMergeStoredPicture {
  * rules as the preview, and the same-account 400), `reason` (trimmed, 1 to
  * 500 characters), `mergeId` (1 to 128 of A-Z a-z 0-9 . _ : -), `confirmed`
  * (exactly true), `pictures` when sent.
+ *
+ * Before any of that, on the API: a role below Super Admin is 403
+ * `ADMIN_V2_MEMBER_MERGE_FORBIDDEN_MESSAGE`; with the switch off, 403
+ * `ADMIN_V2_MEMBER_MERGE_OFF_MESSAGE` (and a body over 256 KB is 413 first,
+ * since only a switched-on merge is read at 6 MiB); with it on, a third merge
+ * read at once is 503 with `Retry-After: 5` (busy, try again). Until #4336
+ * slice B, a write that passes the switch is 501
+ * `ADMIN_V2_MEMBER_MERGE_NOT_READY_MESSAGE` and nothing moves.
  */
 export interface AdminV2MemberMergeRequest {
   keptUserId: string;

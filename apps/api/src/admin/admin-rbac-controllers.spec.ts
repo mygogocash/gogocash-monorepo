@@ -33,6 +33,7 @@ import { RejectionReasonsAdminController } from './rejection-reasons/rejection-r
 import { UniversalSearchController } from './universal-search/universal-search.controller';
 import { MemberActivityController } from './member-activity/member-activity.controller';
 import { MemberLookupController } from './member-lookup/member-lookup.controller';
+import { AdminGoGoPassController } from './gogopass/admin-gogopass.controller';
 import { UntaggedOrdersAdminController } from './untagged-orders/untagged-orders-admin.controller';
 import { ShopOrdersWatchAdminController } from './shop-orders-watch/shop-orders-watch-admin.controller';
 import { ProgrammeRulesController } from 'src/programme-rules/programme-rules.controller';
@@ -89,6 +90,8 @@ describe('Admin money/sensitive controllers enforce roles', () => {
     MemberActivityController,
     // #4363: the member lookup the v2 pages share.
     MemberLookupController,
+    // #4209: the GoGoPass pilot members, their waivers and bonus points.
+    AdminGoGoPassController,
     UntaggedOrdersAdminController,
     // #3133 F2: the saved shop-orders-watch runs, head office only.
     ShopOrdersWatchAdminController,
@@ -365,9 +368,27 @@ describe('Admin money/sensitive controllers enforce roles', () => {
     expect(classGuards(MemberLookupController)).toContain(AuthAdminGuard);
   });
 
+  // #4209: the GoGoPass admin reads are member reads at the viewer floor,
+  // like the member billing read, with no permission list.
+  it('GoGoPass summary, list and member are viewer reads with no permission list', () => {
+    for (const method of ['summary', 'members', 'member']) {
+      expect(rolesOnMethod(AdminGoGoPassController, method)).toEqual([
+        'viewer',
+      ]);
+      expect(permissionsOnMethod(AdminGoGoPassController, method)).toEqual([]);
+    }
+    expect(classGuards(AdminGoGoPassController)).toEqual([
+      AuthAdminGuard,
+      RolesGuard,
+    ]);
+  });
+
   it('config controllers carry a class-level minimum tier', () => {
     expect(rolesOnClass(SubscriptionsController)).toContain('superadmin');
     expect(rolesOnClass(MembershipController)).toContain('superadmin');
+    // #5133 L2: DiscoverController keeps the fail-closed support default on
+    // the class so a future route without its own @Roles is not open to a
+    // viewer. Only the read overrides it with viewer + brands:view.
     expect(rolesOnClass(DiscoverController)).toContain('support');
     // SearchController deliberately has NO class-level tier since #279 —
     // reads are viewer-open, writes are support-gated per route
@@ -627,6 +648,25 @@ describe('Admin Phase-2 RBAC gap closures', () => {
     expect(permissionsOnMethod(DiscoverController, 'addItem')).toEqual([
       'brands:manage',
     ]);
+    // #5127: viewers with brands:view read the sections; every write stays
+    // support + brands:manage.
+    expect(rolesOnMethod(DiscoverController, 'getSections')).toEqual([
+      'viewer',
+    ]);
+    expect(permissionsOnMethod(DiscoverController, 'getSections')).toEqual([
+      'brands:view',
+    ]);
+    for (const write of [
+      'reorderItems',
+      'addItem',
+      'updateItem',
+      'deleteItem',
+    ]) {
+      expect(rolesOnMethod(DiscoverController, write)).toEqual(['support']);
+      expect(permissionsOnMethod(DiscoverController, write)).toEqual([
+        'brands:manage',
+      ]);
+    }
     expect(permissionsOnMethod(PolicyController, 'upsert')).toEqual([
       'brands:manage',
     ]);

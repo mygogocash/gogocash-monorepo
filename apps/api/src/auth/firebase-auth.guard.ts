@@ -101,8 +101,25 @@ export class FirebaseAuthGuard implements CanActivate {
    * than as "unknown, carry on", so a database outage cannot quietly disable
    * revocation for everyone.
    */
-  /** Optional-auth routes reuse this so revoked tokens fall through to guest. */
-  async liveSessionVersion(subject: string): Promise<number | null> {
+  /**
+   * Optional-auth routes reuse this so revoked tokens fall through to guest.
+   *
+   * #4430 item 2: `claimed` is the token's own session_version. A token NEWER
+   * than the cached version was minted after a bump this process has not seen
+   * (an email change hands the device that made it a fresh pair), so the
+   * cached entry is stale and is read once more. Versions only grow and the
+   * token is signed, so a newer claim cannot be forged; an older token still
+   * waits out the cache TTL, as before.
+   */
+  async liveSessionVersion(
+    subject: string,
+    claimed?: number,
+  ): Promise<number | null> {
+    const cached = await this.resolveSessionVersion(subject);
+    if (cached === null || claimed === undefined || claimed <= cached) {
+      return cached;
+    }
+    SESSION_VERSION_CACHE.delete(subject);
     return this.resolveSessionVersion(subject);
   }
 
@@ -202,8 +219,13 @@ export class FirebaseAuthGuard implements CanActivate {
       }
 
       // #1880. The one authoritative read on this path. Without it the claims
-      // are self-certifying and nothing can revoke them.
-      const currentVersion = await this.resolveSessionVersion(subject);
+      // are self-certifying and nothing can revoke them. #4430 item 2: a token
+      // newer than the cache reads the account again (liveSessionVersion).
+      const claimedVersion = readSessionVersion(backendClaims.session_version);
+      const currentVersion = await this.liveSessionVersion(
+        subject,
+        claimedVersion,
+      );
       if (currentVersion === null) {
         // The account is gone, or the lookup failed. Fail closed: serving the
         // request would silently skip a security control.
@@ -211,9 +233,7 @@ export class FirebaseAuthGuard implements CanActivate {
           'Your session has expired. Please sign in again.',
         );
       }
-      if (
-        readSessionVersion(backendClaims.session_version) !== currentVersion
-      ) {
+      if (claimedVersion !== currentVersion) {
         throw new UnauthorizedException(
           'Your session has expired. Please sign in again.',
         );

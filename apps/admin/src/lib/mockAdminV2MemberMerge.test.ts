@@ -15,6 +15,7 @@ import {
   ADMIN_V2_MEMBER_MERGE_ERASED_MESSAGE,
   ADMIN_V2_MEMBER_MERGE_FORBIDDEN_MESSAGE,
   ADMIN_V2_MEMBER_MERGE_KEY_REUSE_MESSAGE,
+  ADMIN_V2_MEMBER_MERGE_MARKET_MESSAGE,
   ADMIN_V2_MEMBER_MERGE_MAX_PICTURE_BYTES,
   ADMIN_V2_MEMBER_MERGE_MAX_PICTURES,
   ADMIN_V2_MEMBER_MERGE_NOT_FOUND_MESSAGE,
@@ -23,6 +24,7 @@ import {
   ADMIN_V2_MEMBER_MERGE_PREVIEW_ACTION,
   ADMIN_V2_MEMBER_MERGE_SAME_ACCOUNT_MESSAGE,
   ADMIN_V2_MEMBER_MERGE_SWITCH,
+  ADMIN_V2_MEMBER_MERGE_WITHDRAWAL_MESSAGE,
   adminV2MemberMergeAlreadyMessage,
   adminV2MemberMergeClosedLabel,
   adminV2MemberMergeFrozenMessage,
@@ -153,6 +155,33 @@ describe("member merge preview (#4379)", () => {
       message: ADMIN_V2_MEMBER_MERGE_BOTH_PASS_MESSAGE,
       userId: null,
     });
+  });
+
+  it("blocks a pair with an account outside Thailand (#4336, answer 1 A)", () => {
+    expect(preview("u1", "u9").blocked).toEqual({
+      code: "market_not_supported",
+      message: ADMIN_V2_MEMBER_MERGE_MARKET_MESSAGE,
+      userId: "u9",
+    });
+    expect(preview("u9", "u1").blocked).toEqual({
+      code: "market_not_supported",
+      message: ADMIN_V2_MEMBER_MERGE_MARKET_MESSAGE,
+      userId: "u9",
+    });
+    // A frozen wallet comes first in the contract's order.
+    expect(preview("u9", "u2").blocked?.code).toBe("wallet_frozen");
+  });
+
+  it("blocks while both accounts have a withdrawal in progress (#4336, answer 2 A)", () => {
+    expect(preview("u4", "u10").blocked).toEqual({
+      code: "withdrawal_in_progress",
+      message: ADMIN_V2_MEMBER_MERGE_WITHDRAWAL_MESSAGE,
+      userId: null,
+    });
+    // One pending withdrawal is not a block: it moves with the account.
+    expect(preview("u1", "u10").blocked).toBeNull();
+    // Outside Thailand comes before the withdrawals in the contract's order.
+    expect(preview("u9", "u10").blocked?.code).toBe("market_not_supported");
   });
 
   it("blocks an erased member and one waiting to be deleted", () => {
@@ -336,6 +365,27 @@ describe("member merge write (#4379)", () => {
       message: ADMIN_V2_MEMBER_MERGE_KEY_REUSE_MESSAGE,
     });
     expect(preview("u6", "u1").member.walletBalance).toBe(5);
+  });
+
+  it("refuses a Vietnam account and a second withdrawal in progress at write time, moving nothing", () => {
+    const abroad = merge(mergeBody("u1", "u9", "merge-abroad"));
+    expect(abroad.status).toBe(409);
+    expect(abroad.body).toMatchObject({
+      statusCode: 409,
+      message: ADMIN_V2_MEMBER_MERGE_MARKET_MESSAGE,
+    });
+    const pending = merge(mergeBody("u4", "u10", "merge-pending"));
+    expect(pending.status).toBe(409);
+    expect(pending.body).toMatchObject({
+      statusCode: 409,
+      message: ADMIN_V2_MEMBER_MERGE_WITHDRAWAL_MESSAGE,
+    });
+    expect(Object.keys(pending.body as object).sort()).toEqual(ENVELOPE);
+    const after = preview("u4", "u10");
+    expect(after.member.walletBalance).toBe(10.23);
+    expect(after.other.walletBalance).toBe(40);
+    expect(after.other.mergedInto).toBeNull();
+    expect(preview("u1", "u9").other.walletBalance).toBe(12);
   });
 
   it("refuses a blank reason, an unticked confirm, a bad picture, and the same account", () => {

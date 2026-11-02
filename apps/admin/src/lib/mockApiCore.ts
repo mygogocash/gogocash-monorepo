@@ -103,10 +103,17 @@ import {
 import { tryMockTrackingTestOrdersRequest } from "@/lib/mockTrackingTestOrders";
 import { tryMockAdminV2ConversionsPartnersRequest } from "@/lib/mockAdminV2ConversionsPartners";
 import { tryMockAdminV2MoneyHomeRequest } from "@/lib/mockAdminV2MoneyHome";
+import { tryMockAdminV2RewardsRequest } from "@/lib/mockAdminV2Rewards";
 import { tryMockAdminV2SettingsInboxStoreRequest } from "@/lib/mockAdminV2SettingsInboxStore";
 import { tryMockAdminV2BrandsMarketingRequest } from "@/lib/mockAdminV2BrandsMarketing";
 import { tryMockProgrammeRulesRequest } from "@/lib/mockProgrammeRules";
 import { tryMockShopLinksRequest } from "@/lib/mockShopLinks";
+import { tryMockBulkAttachTrackingRequest } from "@/lib/mockBulkAttachTracking";
+import { tryMockHeldConversionsRequest } from "@/lib/mockHeldConversions";
+import { tryMockLinkedRecordsRequest } from "@/lib/mockLinkedRecords";
+import { tryMockInviteClaimsRequest } from "@/lib/mockInviteClaims";
+import { tryMockReferralProgramRequest } from "@/lib/mockReferralProgram";
+import { tryMockInviteFunnelRequest } from "@/lib/mockInviteFunnel";
 import { deriveQuestStatus } from "@/lib/questStatus";
 import {
   APP_OPEN_POPUP_DURATIONS,
@@ -1782,7 +1789,10 @@ function handleMockGET(
           u.email.toLowerCase().includes(s),
       );
     }
-    return ok(paginate(filtered, page, limit));
+    // GET /admin reads with .select('-password'): no hash leaves the API, not
+    // even a mock one.
+    const rows = filtered.map(({ password: _password, ...row }) => row);
+    return ok(paginate(rows, page, limit));
   }
 
   if (joined === "admin/profile") {
@@ -1796,6 +1806,7 @@ function handleMockGET(
       updatedAt: user.updatedAt,
       scope: user.scope,
       countrySet: user.countrySet,
+      permissions: getRoleDef(user.role)?.permissions ?? [],
     });
   }
 
@@ -2529,7 +2540,12 @@ function handleMockGET(
       referral_bonus_percent:
         mockReferralReward.inviter_reward_percent ?? mockReferralBonusPercent(),
       copy: { ...mockReferralProgrammeCopy },
-      reward: { ...mockReferralReward, ...mockReferralCampaign },
+      reward: {
+        ...mockReferralReward,
+        ...mockReferralSwitches,
+        ...MOCK_NO_BONUS_PERIOD,
+        ...mockReferralCampaign,
+      },
       errors: [],
     });
   }
@@ -2832,6 +2848,43 @@ function handleMockGET(
   }
 
   return jsonErr(404, { message: `Mock endpoint not found: GET /${joined}` });
+}
+
+/**
+ * The API's `requireInviteAdminGeoScope`
+ * (apps/api/src/admin/scope/admin-geo-scope.ts), with its words, for the
+ * invite and PATCH /admin/:id bodies: an unknown kind, a region scope with no
+ * region and a country scope with no country are refused, never widened.
+ */
+function mockAdminGeoScopeFromBody(
+  value: unknown,
+): { scope: AdminGeoScope } | { error: string } {
+  const raw = (value !== null && typeof value === "object" ? value : {}) as {
+    kind?: unknown;
+    regionIds?: unknown;
+    countryCodes?: unknown;
+  };
+  const listOf = (items: unknown): string[] =>
+    Array.isArray(items)
+      ? items
+          .filter((item): item is string => typeof item === "string")
+          .map((item) => item.trim())
+          .filter(Boolean)
+      : [];
+  if (raw.kind === "hq") return { scope: { kind: "hq" } };
+  if (raw.kind === "region") {
+    const regionIds = listOf(raw.regionIds);
+    return regionIds.length > 0
+      ? { scope: { kind: "region", regionIds } }
+      : { error: "A region scope requires at least one region" };
+  }
+  if (raw.kind === "country") {
+    const countryCodes = listOf(raw.countryCodes);
+    return countryCodes.length > 0
+      ? { scope: { kind: "country", countryCodes } }
+      : { error: "A country scope requires at least one ISO-2 country" };
+  }
+  return { error: "Invite scope must be hq, region, or country" };
 }
 
 async function handleMockPOST(
@@ -3920,11 +3973,6 @@ async function handleMockPOST(
           commissionStore = Number.isNaN(n) ? null : n;
         }
       }
-      const rateLine =
-        commissionStore != null && !Number.isNaN(commissionStore)
-          ? [`${commissionStore}%`]
-          : ["0%"];
-
       const parseBool = (v: unknown, fallback: boolean): boolean => {
         if (typeof v === "boolean") return v;
         if (typeof v === "string") {
@@ -3996,7 +4044,9 @@ async function handleMockPOST(
         __v: 0,
         categories: "Shopping",
         commission_tracking: "CPS",
-        commissions: rateLine,
+        // #5125: as the API, Create Brand stores no partner rate; the typed
+        // member rate goes only to `commission_store`.
+        commissions: [],
         countries,
         currency,
         datetime_created: ts,
@@ -4141,40 +4191,26 @@ async function handleMockPOST(
     if (existing) {
       return jsonErr(400, { message: "User with this email already exists" });
     }
-    const inviteId = `inv_${Date.now()}`;
-    const username = email.split("@")[0] || "Pending";
-    const scopeKind = b.scope?.kind;
-    const scope: AdminGeoScope =
-      scopeKind === "region" || scopeKind === "country" || scopeKind === "hq"
-        ? {
-            kind: scopeKind,
-            ...(Array.isArray(b.scope?.regionIds)
-              ? { regionIds: b.scope.regionIds }
-              : {}),
-            ...(Array.isArray(b.scope?.countryCodes)
-              ? { countryCodes: b.scope.countryCodes }
-              : {}),
-          }
-        : { kind: "hq" };
-    mockAdminUsers.push({
-      _id: inviteId,
-      username,
-      password: "",
-      email,
-      role: typeof b.role === "string" && b.role.trim() ? b.role : "editor",
-      status: "pending",
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-      __v: 0,
-      scope,
-      countrySet:
-        scope.kind === "hq"
-          ? "all"
-          : scope.kind === "country"
-            ? (scope.countryCodes ?? [])
-            : "all",
-    });
+    // AdminInviteService.invite: an omitted scope is head office and a sent
+    // one must be complete. It stores an invite token, not an admin: the
+    // account is created when the invite is accepted, so no row is added.
+    const invitedScope =
+      b.scope === undefined ? null : mockAdminGeoScopeFromBody(b.scope);
+    if (invitedScope && "error" in invitedScope) {
+      return jsonErr(400, { message: invitedScope.error });
+    }
     return ok({ message: `Invitation sent to ${email}` });
+  }
+
+  // POST /admin/forgot-password is public on the API and answers the same
+  // words whether or not the email holds an admin account.
+  if (joined === "admin/forgot-password") {
+    if (!mockBodyField(body, "email").trim()) {
+      return jsonErr(400, { message: "email must be an email" });
+    }
+    return ok({
+      message: "If that email is registered, a reset link has been sent.",
+    });
   }
 
   if (joined === "user") {
@@ -4249,20 +4285,19 @@ async function handleMockPOST(
       });
     }
     const affiliateNetworkId = requestedNw || expectedNw;
+    // #5125: as the API, the partner rate only, 0 when none is on file. Never
+    // `commission_store` (the member rate): Auto takes the fee off this number.
     const fromPartner = bestPercentFromPartnerRates(offer.commissions ?? []);
-    let base =
-      fromPartner > 0
-        ? fromPartner
-        : offer.commission_store != null
-          ? offer.commission_store
-          : 0;
     /** Mock: slight variance by network feed (replace with real API merge). */
     const networkBonus: Record<string, number> = {
       involve_asia: 0.05,
       optimise: 0.02,
       accesstrade: 0.03,
     };
-    base += networkBonus[affiliateNetworkId] ?? 0;
+    const base =
+      fromPartner > 0
+        ? fromPartner + (networkBonus[affiliateNetworkId] ?? 0)
+        : 0;
     const bestRatePercent = Math.round(base * 100) / 100;
     const suggestedDeeplink = buildSuggestedAppDeeplink(
       offer,
@@ -6096,24 +6131,35 @@ async function handleMockPATCH(
       updatedAt: user.updatedAt,
       scope: user.scope,
       countrySet: user.countrySet,
+      permissions: getRoleDef(user.role)?.permissions ?? [],
     });
   }
 
   if (path[0] === "admin" && path.length === 2) {
+    // AdminService.update reads the role before anything else and refuses a
+    // body without one, so a scope-only PATCH is a 400 here too.
+    const role = typeof b.role === "string" ? b.role.trim() : "";
+    if (!role || role.length > 64) {
+      return jsonErr(400, {
+        message: "The admin role you provided is not valid.",
+      });
+    }
     const idx = mockAdminUsers.findIndex((u) => u._id === path[1]);
     if (idx === -1) return jsonErr(404, { message: "Admin user not found" });
-    const patch: Partial<(typeof mockAdminUsers)[number]> = {};
-    if (typeof b.role === "string") patch.role = b.role;
+    const patch: Partial<(typeof mockAdminUsers)[number]> = { role };
     if (typeof b.username === "string") patch.username = b.username;
     if (typeof b.email === "string") patch.email = b.email;
     if (typeof b.status === "string")
       patch.status = b.status as "active" | "pending";
-    if (b.scope && typeof b.scope === "object") {
-      const nextScope = b.scope as (typeof mockAdminUsers)[number]["scope"];
-      patch.scope = nextScope;
-      if (nextScope?.kind === "hq") patch.countrySet = "all";
-      if (nextScope?.kind === "country") {
-        patch.countrySet = nextScope.countryCodes ?? [];
+    if (b.scope !== undefined) {
+      const parsedScope = mockAdminGeoScopeFromBody(b.scope);
+      if ("error" in parsedScope) {
+        return jsonErr(400, { message: parsedScope.error });
+      }
+      patch.scope = parsedScope.scope;
+      if (parsedScope.scope.kind === "hq") patch.countrySet = "all";
+      if (parsedScope.scope.kind === "country") {
+        patch.countrySet = parsedScope.scope.countryCodes ?? [];
       }
     }
     mockAdminUsers[idx] = {
@@ -6183,10 +6229,9 @@ async function handleMockPATCH(
         typeof b.unlimited_quantity === "boolean"
           ? b.unlimited_quantity
           : current.unlimited_quantity,
-      quantity:
-        b.unlimited_quantity === false && typeof b.quantity === "number"
-          ? b.quantity
-          : current.quantity,
+      // As the API (#5157): an edit that changes only Total uses sends
+      // `quantity` alone.
+      quantity: typeof b.quantity === "number" ? b.quantity : current.quantity,
       usage_per_user:
         typeof b.usage_per_user === "number"
           ? b.usage_per_user
@@ -6197,16 +6242,46 @@ async function handleMockPATCH(
   }
 
   if (joined === "point/admin-referral-programme") {
+    /*
+     * #5239: the API's refusals in its own words and order: the DTO's field
+     * rules (the global pipe runs first), then the payouts hold saved on its
+     * own, then the service's period rules on the record the save would leave
+     * behind.
+     */
+    const fieldRefusal = mockBonusPeriodFieldRefusal(b);
+    if (fieldRefusal) return jsonErr(400, { message: fieldRefusal });
+    if (
+      typeof b.referral_bonus_paused === "boolean" &&
+      Object.keys(b).some(
+        (field) => field !== "referral_bonus_paused" && b[field] !== undefined,
+      )
+    ) {
+      return jsonErr(400, { message: MOCK_REFERRAL_HOLD_ALONE_MESSAGE });
+    }
+    const ruleRefusal = mockBonusPeriodRuleRefusal(b);
+    if (ruleRefusal) return jsonErr(400, { message: ruleRefusal });
+
     for (const [field, value] of Object.entries(b)) {
       /*
        * The campaign fields are the only ones here that can be CLEARED, so
        * they cannot ride the copy/number loop below: that loop reads an empty
        * value as "no change", which would leave yesterday's campaign quietly
-       * running after an operator emptied the boxes to switch it off.
+       * running after an operator emptied the boxes to switch it off. Dates
+       * are kept as the API answers them, ISO instants.
        */
       if (field.startsWith("bonus_period_")) {
-        if (value === null || value === "") delete mockReferralCampaign[field];
-        else mockReferralCampaign[field] = value as string | number;
+        if (value === null) delete mockReferralCampaign[field];
+        else if (typeof value === "string") {
+          mockReferralCampaign[field] = new Date(value).toISOString();
+        } else mockReferralCampaign[field] = value as number;
+        continue;
+      }
+      // #5239: the two switches, kept as booleans the way the API keeps them.
+      if (
+        field === "referral_bonus_enabled" ||
+        field === "referral_bonus_paused"
+      ) {
+        if (typeof value === "boolean") mockReferralSwitches[field] = value;
         continue;
       }
       if (typeof value === "number" && field.startsWith("inviter_")) {
@@ -6222,7 +6297,12 @@ async function handleMockPATCH(
       referral_bonus_percent:
         mockReferralReward.inviter_reward_percent ?? mockReferralBonusPercent(),
       copy: { ...mockReferralProgrammeCopy },
-      reward: { ...mockReferralReward, ...mockReferralCampaign },
+      reward: {
+        ...mockReferralReward,
+        ...mockReferralSwitches,
+        ...MOCK_NO_BONUS_PERIOD,
+        ...mockReferralCampaign,
+      },
       errors: [],
     });
   }
@@ -6258,6 +6338,141 @@ const mockReferralReward: Record<string, number> = {
  * everyday number applies inside the window too".
  */
 const mockReferralCampaign: Record<string, string | number> = {};
+
+/**
+ * #5239: the two switches, in this process, as booleans the way the API keeps
+ * them. Seeded with the API's defaults: the bonus off and payouts running.
+ */
+const mockReferralSwitches: Record<string, boolean> = {
+  referral_bonus_enabled: false,
+  referral_bonus_paused: false,
+};
+
+/** The period as the API answers it when none is set: four nulls (#5239). */
+const MOCK_NO_BONUS_PERIOD = {
+  bonus_period_starts_at: null,
+  bonus_period_ends_at: null,
+  bonus_period_max_conversions: null,
+  bonus_period_max_cap: null,
+};
+
+/** SaveReferralProgrammeDto's words (apps/api/src/point/dto/save-referral-programme.dto.ts). */
+const MOCK_BONUS_PERIOD_WORDS = {
+  starts:
+    "bonus_period_starts_at must be a date like 2026-11-01, or null to clear it",
+  ends: "bonus_period_ends_at must be a date like 2026-11-30, or null to clear it",
+  conversions:
+    "bonus_period_max_conversions must be a whole number of 0 or more (0 means no limit), or null",
+  conversionsCeiling: "bonus_period_max_conversions cannot be more than 1000",
+  cap: "bonus_period_max_cap must be an amount of 0 or more (0 means no ceiling), or null",
+  capDecimals: "bonus_period_max_cap can have at most 2 decimal places",
+  capNegative: "bonus_period_max_cap cannot be negative. Use 0 for no ceiling.",
+  capCeiling: "bonus_period_max_cap cannot be more than 100000000",
+};
+
+/** ReferralProgrammeService's words (apps/api/src/point/referral-programme.service.ts). */
+const MOCK_REFERRAL_HOLD_ALONE_MESSAGE =
+  "Nothing was saved. Pausing or resuming payouts must be saved on its own, without other changes. Reload the page and try again.";
+const MOCK_BONUS_PERIOD_NOT_SAVED = "The special bonus period was not saved.";
+
+const MOCK_BONUS_PERIOD_DATE =
+  /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2}))?$/;
+
+/** A real calendar day, in one of the two shapes the API takes. */
+function mockIsBonusPeriodDate(value: unknown): boolean {
+  if (typeof value !== "string" || !MOCK_BONUS_PERIOD_DATE.test(value)) {
+    return false;
+  }
+  const [year, month, day] = value.slice(0, 10).split("-").map(Number);
+  const calendar = new Date(Date.UTC(year, month - 1, day));
+  return (
+    calendar.getUTCFullYear() === year &&
+    calendar.getUTCMonth() === month - 1 &&
+    calendar.getUTCDate() === day &&
+    !Number.isNaN(new Date(value).getTime())
+  );
+}
+
+/** hasAtMostDecimalPlaces from apps/api/src/common/admin-money-amount.ts. */
+function mockHasAtMostDecimalPlaces(value: number, maximum: number): boolean {
+  const [coefficient, exponentRaw] = value.toString().toLowerCase().split("e");
+  const fractionLength = coefficient.split(".")[1]?.length ?? 0;
+  const exponent = exponentRaw === undefined ? 0 : Number(exponentRaw);
+  return (
+    Number.isSafeInteger(exponent) &&
+    Math.max(0, fractionLength - exponent) <= maximum
+  );
+}
+
+/**
+ * The DTO's refusal of a period field, in its words, or null. A value of the
+ * wrong type gets the type rule only; the API also lists its other rules.
+ */
+function mockBonusPeriodFieldRefusal(
+  body: Record<string, unknown>,
+): string | null {
+  const words: string[] = [];
+  const sent = (field: string) =>
+    body[field] !== undefined && body[field] !== null;
+  if (
+    sent("bonus_period_starts_at") &&
+    !mockIsBonusPeriodDate(body.bonus_period_starts_at)
+  ) {
+    words.push(MOCK_BONUS_PERIOD_WORDS.starts);
+  }
+  if (
+    sent("bonus_period_ends_at") &&
+    !mockIsBonusPeriodDate(body.bonus_period_ends_at)
+  ) {
+    words.push(MOCK_BONUS_PERIOD_WORDS.ends);
+  }
+  const conversions = body.bonus_period_max_conversions;
+  if (sent("bonus_period_max_conversions")) {
+    if (
+      typeof conversions !== "number" ||
+      !Number.isInteger(conversions) ||
+      conversions < 0
+    ) {
+      words.push(MOCK_BONUS_PERIOD_WORDS.conversions);
+    } else if (conversions > 1000) {
+      words.push(MOCK_BONUS_PERIOD_WORDS.conversionsCeiling);
+    }
+  }
+  const cap = body.bonus_period_max_cap;
+  if (sent("bonus_period_max_cap")) {
+    if (typeof cap !== "number" || !Number.isFinite(cap)) {
+      words.push(MOCK_BONUS_PERIOD_WORDS.cap);
+    } else {
+      if (!mockHasAtMostDecimalPlaces(cap, 2)) {
+        words.push(MOCK_BONUS_PERIOD_WORDS.capDecimals);
+      }
+      if (cap < 0) words.push(MOCK_BONUS_PERIOD_WORDS.capNegative);
+      if (cap > 100000000) words.push(MOCK_BONUS_PERIOD_WORDS.capCeiling);
+    }
+  }
+  return words.length > 0 ? words.join(", ") : null;
+}
+
+/** The service's period rules on the record the save would leave, or null. */
+function mockBonusPeriodRuleRefusal(
+  body: Record<string, unknown>,
+): string | null {
+  const dateAfter = (
+    field: "bonus_period_starts_at" | "bonus_period_ends_at",
+  ) => {
+    const value = field in body ? body[field] : mockReferralCampaign[field];
+    return typeof value === "string" ? new Date(value).getTime() : null;
+  };
+  const from = dateAfter("bonus_period_starts_at");
+  const to = dateAfter("bonus_period_ends_at");
+  if ((from === null) !== (to === null)) {
+    return `${MOCK_BONUS_PERIOD_NOT_SAVED} A special bonus period needs both dates. One on its own does nothing at all.`;
+  }
+  if (from !== null && to !== null && to < from) {
+    return `${MOCK_BONUS_PERIOD_NOT_SAVED} The period cannot end before it starts.`;
+  }
+  return null;
+}
 
 /**
  * The rate the preview quotes. Read off the mock fee singleton when it carries
@@ -6412,6 +6627,8 @@ function tryRolesRequest(input: MockApiInput): MockApiResult | null {
  */
 const WRITE_READ_ALLOWLIST = new Set<string>([
   "admin/login",
+  // @Public() on the API: a signed-out admin asks for a reset link.
+  "admin/forgot-password",
   "admin/list-mycashback-users",
   "admin/getConversionInWithdraw",
   "admin/commission-management/fetch-best",
@@ -6654,6 +6871,23 @@ function requiredWritePermission(
   // Skipping the fail-closed adminUsers:manage check keeps every other role
   // on that module's envelope.
   if (m === "POST" && joined === "admin/member-merges") return null;
+
+  // #4378 BE-12: mockAdminV2Rewards checks the list give and the cancel of a
+  // later payout with the API's guard (a Super Admin, or the Accountant
+  // through `@MoneyApproval()`). Skipping the fail-closed adminUsers:manage
+  // check keeps the Accountant allowed and every other role on that module's
+  // envelope.
+  if (m === "POST" && joined === "admin/rewards/give") return null;
+  if (
+    m === "POST" &&
+    p0 === "admin" &&
+    p1 === "rewards" &&
+    path[2] === "scheduled" &&
+    path[4] === "cancel" &&
+    path.length === 5
+  ) {
+    return null;
+  }
 
   // #4227: mockShopLinks checks Super Admin with the API's words. Skipping the
   // fail-closed adminUsers:manage check keeps a viewer/editor on that
@@ -7082,8 +7316,17 @@ export async function handleMockApiRequest(
     });
   }
 
-  // Admin redesign v2 Phase 1 contracts (#4375). First, because it owns routes
-  // older modules also answer; it returns null for everything else.
+  // Admin redesign v2 Phase 4 BE-12 (#4378): the list give, the cancel of a
+  // later payout, and the Given rewards list `GET admin/rewards` (with or
+  // without the NEW `status`; without it, `given`, as the API). Before Phase
+  // 1 and mockAdminFeatures, which used to answer that list; it returns null
+  // for everything else, the givers and the summary included.
+  const adminV2RewardsHit = tryMockAdminV2RewardsRequest(input);
+  if (adminV2RewardsHit) return adminV2RewardsHit;
+
+  // Admin redesign v2 Phase 1 contracts (#4375). Before the older modules,
+  // because it owns routes they also answer; it returns null for everything
+  // else.
   const adminV2SharedHit = tryMockAdminV2SharedRequest(input);
   if (adminV2SharedHit) return adminV2SharedHit;
 
@@ -7142,6 +7385,36 @@ export async function handleMockApiRequest(
   const shopLinksHit = tryMockShopLinksRequest(input);
   if (shopLinksHit) return shopLinksHit;
 
+  // #4231: Bulk attach Impact links dry run and apply (Super Admin), with
+  // empty / error / refused via NEXT_PUBLIC_ADMIN_V2_MOCK=bulk-attach:<state>.
+  const bulkAttachHit = tryMockBulkAttachTrackingRequest(input);
+  if (bulkAttachHit) return bulkAttachHit;
+
+  // #4202: Held conversions board, empty, error and refused states for the
+  // redesign page (NEXT_PUBLIC_ADMIN_V2_MOCK=held-conversions:<state>).
+  const heldConversionsHit = tryMockHeldConversionsRequest(input);
+  if (heldConversionsHit) return heldConversionsHit;
+
+  // #4236: Invite claims board, empty, error and refused states for the
+  // redesign page (NEXT_PUBLIC_ADMIN_V2_MOCK=invite-claims:<state>). Before
+  // mockAdminFeatures, which answers the same two routes for the classic page.
+  const inviteClaimsHit = tryMockInviteClaimsRequest(input);
+  if (inviteClaimsHit) return inviteClaimsHit;
+
+  // #4235: Invite funnel empty, error and refused states for the redesign
+  // page (NEXT_PUBLIC_ADMIN_V2_MOCK=invite-funnel:<state>). Before
+  // mockAdminFeatures, which answers the same route for the classic page.
+  const inviteFunnelHit = tryMockInviteFunnelRequest(input);
+  if (inviteFunnelHit) return inviteFunnelHit;
+
+  // #4233: Referral program, the Super Admin only rules, the pause and the
+  // drawn states for the redesign page
+  // (NEXT_PUBLIC_ADMIN_V2_MOCK=referral-program:<state>). Before
+  // mockAdminFeatures, which answers the frames, the table and one referral
+  // for the classic page, and before the core's own programme handlers.
+  const referralProgramHit = tryMockReferralProgramRequest(input);
+  if (referralProgramHit) return referralProgramHit;
+
   const adminFeatureHit = tryMockAdminFeaturesRequest(input);
   if (adminFeatureHit) return adminFeatureHit;
 
@@ -7174,6 +7447,11 @@ export async function handleMockApiRequest(
   // #4237: brand-coupon Record a use (POST /offer/coupons/:id/redemptions).
   const couponRedemptionsHit = tryMockCouponRedemptionsRequest(input);
   if (couponRedemptionsHit) return couponRedemptionsHit;
+
+  // #4208: Find linked records sample searches (1A whole chain, 1E part not
+  // read). Before the GET switch, which answers every other linked search.
+  const linkedRecordsHit = tryMockLinkedRecordsRequest(input);
+  if (linkedRecordsHit) return linkedRecordsHit;
 
   switch (m) {
     case "GET":

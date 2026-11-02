@@ -50,6 +50,8 @@ function makeService(
     append?: (input: unknown, session?: unknown) => Promise<void>;
     capture?: (...args: unknown[]) => Promise<void>;
     withTransaction?: (body: () => Promise<void>) => Promise<void>;
+    /** The member row the in-transaction lock returns (#5124). */
+    locked?: unknown;
   } = {},
 ) {
   const append = jest.fn<Promise<void>, [Record<string, unknown>, unknown?]>(
@@ -62,6 +64,7 @@ function makeService(
   const withTransaction = jest.fn(
     over.withTransaction ?? (async (body: () => Promise<void>) => body()),
   );
+  const session = { withTransaction, endSession };
 
   const findById = jest.fn((_id: string) => ({
     select: () => ({
@@ -86,6 +89,17 @@ function makeService(
     }),
   }));
 
+  // #5124: the grant locks the member row inside its transaction and reads
+  // the frozen and closed flags from it. An open member by default.
+  const findOneAndUpdate = jest.fn(
+    (_filter: unknown, _update: unknown, _options: unknown) => ({
+      lean: () => ({
+        exec: async () =>
+          over.locked === undefined ? { _id: MEMBER_ID } : over.locked,
+      }),
+    }),
+  );
+
   const created = {
     ...ledgerRow(),
     toObject() {
@@ -105,11 +119,11 @@ function makeService(
   // ledger insert. Indexed writes because the fields are private and readonly.
   const service = Object.create(PointService.prototype) as PointService;
   const stub = service as unknown as Record<string, unknown>;
-  stub['userModel'] = { findById, find };
+  stub['userModel'] = { findById, find, findOneAndUpdate };
   stub['pointModel'] = {
     findOne,
     create,
-    db: { startSession: async () => ({ withTransaction, endSession }) },
+    db: { startSession: async () => session },
   };
   stub['adminActivity'] = { appendRequired: append };
   stub['analytics'] = { capture };
@@ -118,8 +132,10 @@ function makeService(
 
   return {
     service,
+    session,
     findById,
     find,
+    findOneAndUpdate,
     findOne,
     create,
     append,
@@ -419,5 +435,121 @@ describe('adminCreatePoint', () => {
       { duplicate: false },
     );
     expect(capture).toHaveBeenCalledTimes(1);
+  });
+});
+
+/**
+ * #5124: "Give points now" refuses a frozen wallet (decision A on #3504) and a
+ * closed account (anonymized, or deletion scheduled), and writes nothing. The
+ * flags are read from the member row locked inside the grant's transaction, so
+ * a freeze or a closure that lands after the recipient lookup is still refused.
+ */
+describe('adminCreatePoint on a frozen wallet or a closed account (#5124)', () => {
+  const FROZEN = {
+    code: 'MEMBER_WALLET_FROZEN',
+    message:
+      "This member's wallet is frozen. Unfreeze it before giving points. No points were given.",
+  };
+  const CLOSED = {
+    code: 'MEMBER_ACCOUNT_CLOSED',
+    message:
+      "This member's account is closed or is being deleted. No points were given.",
+  };
+
+  function expectNothingWritten(h: ReturnType<typeof makeService>) {
+    expect(h.create).not.toHaveBeenCalled();
+    expect(h.append).not.toHaveBeenCalled();
+    expect(h.capture).not.toHaveBeenCalled();
+  }
+
+  it('given a frozen wallet > refused with a plain message, and nothing is written', async () => {
+    const h = makeService({ locked: { _id: MEMBER_ID, wallet_frozen: true } });
+
+    await expect(
+      h.service.adminCreatePoint(INPUT, ACTOR),
+    ).rejects.toMatchObject({ status: 403, response: FROZEN });
+    expectNothingWritten(h);
+  });
+
+  it.each([
+    ['anonymized', { anonymized_at: new Date('2026-10-01T00:00:00.000Z') }],
+    [
+      'deletion scheduled',
+      { deletion_scheduled_for: new Date('2026-11-30T00:00:00.000Z') },
+    ],
+  ])(
+    'given a closed account (%s) > refused with a plain message, and nothing is written',
+    async (_label, closed) => {
+      const h = makeService({ locked: { _id: MEMBER_ID, ...closed } });
+
+      await expect(
+        h.service.adminCreatePoint({ ...INPUT, user: MEMBER_ID }, ACTOR),
+      ).rejects.toMatchObject({ status: 403, response: CLOSED });
+      expectNothingWritten(h);
+    },
+  );
+
+  it('reads the flags from the member row it locks inside the transaction, after the lookup', async () => {
+    // The lookup by id sees an open member; the lock sees the freeze.
+    const h = makeService({
+      byId: { _id: MEMBER_ID },
+      locked: { _id: MEMBER_ID, wallet_frozen: true },
+    });
+
+    await expect(
+      h.service.adminCreatePoint({ ...INPUT, user: MEMBER_ID }, ACTOR),
+    ).rejects.toMatchObject({ status: 403, response: FROZEN });
+    expectNothingWritten(h);
+    expect(h.findOneAndUpdate).toHaveBeenCalledTimes(1);
+    const [filter, update, options] = h.findOneAndUpdate.mock.calls[0];
+    expect(String((filter as { _id: unknown })._id)).toBe(MEMBER_ID);
+    expect(update).toEqual({ $inc: { withdraw_lock_seq: 1 } });
+    expect(options).toMatchObject({ session: h.session });
+  });
+
+  it('given the member row is gone by the time of the write > refused as a missing member, nothing written', async () => {
+    const h = makeService({ locked: null });
+
+    await expect(
+      h.service.adminCreatePoint(INPUT, ACTOR),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expectNothingWritten(h);
+  });
+
+  it('given a grant committed before the freeze > a retry with the same request key replays it', async () => {
+    const requestKey = 'grant-cmd-frozen';
+    const h = makeService({
+      locked: { _id: MEMBER_ID, wallet_frozen: true },
+      existingLedgerRow: ledgerRow({
+        idempotency_key: adminPointLedgerKey({
+          userId: MEMBER_ID,
+          action: GRANT_ACTION,
+          points: 500,
+          requestKey,
+        }),
+      }),
+    });
+
+    await expect(
+      h.service.adminCreatePoint(INPUT, ACTOR, requestKey),
+    ).resolves.toMatchObject({ point_id: 'point-1', duplicate: true });
+    expectNothingWritten(h);
+  });
+
+  it('control: given an open member with every flag false or null > the points are granted as before', async () => {
+    const h = makeService({
+      locked: {
+        _id: MEMBER_ID,
+        wallet_frozen: false,
+        anonymized_at: null,
+        deletion_scheduled_for: null,
+      },
+    });
+
+    await expect(
+      h.service.adminCreatePoint(INPUT, ACTOR),
+    ).resolves.toMatchObject({ point: 500, duplicate: false });
+    expect(h.create).toHaveBeenCalledTimes(1);
+    expect(h.append).toHaveBeenCalledTimes(1);
   });
 });

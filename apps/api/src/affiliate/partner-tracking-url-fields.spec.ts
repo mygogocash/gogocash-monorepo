@@ -203,3 +203,37 @@ describe.each(FIELDS.filter((field) => field.blank !== null))(
     });
   },
 );
+
+/*
+ * #4938 slice 1 review (L3): banner and landing-rail links take at most 2048
+ * characters, like the pop-up and floating widget links and the Shop now page.
+ * A longer link answers 400 with the length message alone.
+ */
+const LENGTH_CAPPED: ReadonlySet<Type<unknown>> = new Set<Type<unknown>>([
+  UpdateBannerHomeBodyDto,
+  UpdateSpecificPageBannerBodyDto,
+  SaveLandingRailsDto,
+]);
+
+/** A merchant page of exactly `length` characters. */
+function merchantPageOfLength(length: number): string {
+  const base = `${MERCHANT_PAGE}?q=`;
+  return `${base}${'a'.repeat(length - base.length)}`;
+}
+
+describe.each(FIELDS.filter((field) => LENGTH_CAPPED.has(field.metatype)))(
+  '$name length (#4938 review L3)',
+  ({ metatype, path, body }) => {
+    it('refuses a link longer than 2048 characters with the length message alone', async () => {
+      expect(await outcome(metatype, body(merchantPageOfLength(2049)))).toEqual(
+        [`${path} must be shorter than or equal to 2048 characters`],
+      );
+    });
+
+    it('still saves a link of exactly 2048 characters', async () => {
+      expect(await outcome(metatype, body(merchantPageOfLength(2048)))).toBe(
+        'saved',
+      );
+    });
+  },
+);

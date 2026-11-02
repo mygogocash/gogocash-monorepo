@@ -5,6 +5,7 @@ import { Test } from '@nestjs/testing';
 import { RATE_LIMIT_KEY, RateLimitGuard } from 'src/auth/rate-limit.guard';
 import { AdminProductAccessController } from 'src/product-access/admin-product-access.controller';
 import { ProductAccessModule } from 'src/product-access/product-access.module';
+import { ProductAccessSummaryService } from 'src/product-access/product-access-summary.service';
 import { ProductAccessService } from 'src/product-access/product-access.service';
 import { UserController } from 'src/user/user.controller';
 
@@ -200,6 +201,8 @@ async function readGrants({
   const service = { listGrants: replyWith(page, fail) };
   const controller = await controllerWith(AdminProductAccessController, [
     { provide: ProductAccessService, useValue: service },
+    // #4361: the controller also serves the reach (GET summary).
+    { provide: ProductAccessSummaryService, useValue: { summary: jest.fn() } },
   ]);
   const result = await controller.grants(
     product,
@@ -404,6 +407,15 @@ describe('#4703 viewer member lists write one access-log entry per read', () => 
         entity_id: 'compare',
       }),
     );
+  });
+
+  // #5041 (#4703 delta review): the entry names the product the service
+  // read, trimmed and lowercased, so /SPEND/grants logs `spend`.
+  it('GET /admin/product-access/:product/grants logs the product trimmed and lowercased (#5041)', async () => {
+    await readGrants({ product: ' SPEND ' });
+
+    expect(appendRead).toHaveBeenCalledTimes(1);
+    expect(appendRead.mock.calls[0][0].entity_id).toBe('spend');
   });
 
   it.each([

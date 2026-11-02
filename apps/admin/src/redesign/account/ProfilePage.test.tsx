@@ -42,6 +42,14 @@ vi.mock("next/link", () => ({
 
 import ProfilePage from "./ProfilePage";
 
+/** The value beside a fact's label in the KeyValueList. */
+function fact(label: string): string | null {
+  return (
+    screen.getByText(label, { selector: "dt" }).nextElementSibling
+      ?.textContent ?? null
+  );
+}
+
 beforeEach(() => {
   getProfile.mockResolvedValue({
     _id: "a4",
@@ -107,5 +115,72 @@ describe("1A · Profile (page 83, #4335)", () => {
         screen.getByText("Session expired. Sign in again."),
       ).toBeInTheDocument();
     });
+  });
+
+  it.each([
+    [
+      "a country assignment",
+      {
+        role: "approver",
+        scope: { kind: "country", countryCodes: ["TH", "VN"] },
+        countrySet: ["TH", "VN"],
+      },
+      "Admin",
+      "Viewing: Thailand, Vietnam",
+    ],
+    [
+      "a region assignment",
+      {
+        role: "support",
+        scope: { kind: "region", regionIds: ["sea"] },
+        countrySet: ["TH", "VN", "PH", "LA"],
+      },
+      "Editor",
+      "Viewing: Southeast Asia (4 countries)",
+    ],
+  ])(
+    "given the API holds a newer name, role and markets than the session (%s) > then the API's, not the session's",
+    async (_case, assigned, role, markets) => {
+      // GET /admin/profile flat, as #5112 makes it: the same admin (same email;
+      // no route changes an admin's email), renamed in another tab and
+      // reassigned on Admin Users since this session signed in.
+      getProfile.mockResolvedValue({
+        _id: "a4",
+        username: "Analyst Somchai",
+        email: "analyst@gogocash.co",
+        permissions: [],
+        ...assigned,
+      });
+      render(<ProfilePage />);
+
+      await waitFor(() => expect(fact("Display name")).toBe("Analyst Somchai"));
+      expect(fact("Email")).toBe("analyst@gogocash.co");
+      expect(fact("Role")).toBe(role);
+      expect(fact("Markets")).toBe(markets);
+    },
+  );
+
+  it("given the profile read fails > then the session's own name, email, role and markets stay beside the server's words", async () => {
+    getProfile.mockRejectedValueOnce(
+      Object.assign(
+        new Error(
+          "Couldn't reach the server. Check your connection and try again.",
+        ),
+        { status: 0 },
+      ),
+    );
+    render(<ProfilePage />);
+
+    await waitFor(() => {
+      expect(
+        screen.getByText(
+          "Couldn't reach the server. Check your connection and try again.",
+        ),
+      ).toBeInTheDocument();
+    });
+    expect(fact("Display name")).toBe("analyst");
+    expect(fact("Email")).toBe("analyst@gogocash.co");
+    expect(fact("Role")).toBe("Viewer");
+    expect(fact("Markets")).toBe("All markets");
   });
 });

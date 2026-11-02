@@ -54,6 +54,8 @@ const ACTION_LABELS: Record<string, string> = {
   "member.activity_viewed": "Viewed a member's activity",
   "member.billing_viewed": "Viewed a member's billing",
   "member.lookup_viewed": "Looked up a member",
+  "gogopass.members_viewed": "Viewed GoGoPass members",
+  "gogopass.member_viewed": "Viewed a member's GoGoPass",
   "user.list_viewed": "Viewed the member list",
   "user.balance_viewed": "Viewed a member balance",
   "withdraw.list_viewed": "Viewed withdrawals",

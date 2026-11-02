@@ -204,7 +204,7 @@ export default function QuestHomePage() {
                 </ButtonLink>
               ) : null}
               <ButtonLink
-                href="/quest?panel=winners"
+                href={`/quest/${encodeURIComponent(current._id)}/edit?panel=winners`}
                 variant="secondary"
                 size="header"
               >

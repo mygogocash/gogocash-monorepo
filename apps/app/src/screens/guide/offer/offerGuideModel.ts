@@ -8,6 +8,7 @@ export const MY_OFFER_FIXTURE_ROWS: readonly MyOfferRow[] = [
     id: "row-1",
     offer_id: "OFFER-1024",
     offer_name: "Agoda Summer Cashback",
+    shareRestricted: false,
   },
   {
     createdAt: "22 Mar 2026",
@@ -15,5 +16,6 @@ export const MY_OFFER_FIXTURE_ROWS: readonly MyOfferRow[] = [
     id: "row-2",
     offer_id: "OFFER-1008",
     offer_name: "Shopee Daily Deal",
+    shareRestricted: false,
   },
 ];

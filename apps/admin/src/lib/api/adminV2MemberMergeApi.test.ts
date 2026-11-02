@@ -45,6 +45,10 @@ describe("admin v2 member merge client (#4379)", () => {
     const fixture = { mergeId: "merge-1", duplicate: false };
     post.mockResolvedValue(reply(fixture) as never);
     await expect(mergeMemberAccounts(body)).resolves.toEqual(fixture);
-    expect(post).toHaveBeenCalledWith("/admin/member-merges", body);
+    // A stuck upload ends after two minutes as a network error, so the page
+    // offers Try again with the same mergeId instead of "Merging…" forever.
+    expect(post).toHaveBeenCalledWith("/admin/member-merges", body, {
+      timeout: 120_000,
+    });
   });
 });

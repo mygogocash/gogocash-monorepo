@@ -6,17 +6,12 @@ import {
 } from "@/lib/rbac/roleMutationAvailability";
 
 /**
- * Role mutation must stay off until the API has endpoints for it.
- *
- * The admin mock implements `POST|PATCH|PUT|DELETE /admin/roles`; the real API
- * implements only `GET`. That asymmetry is why the buttons looked functional in
- * local review — so a test asserting "enabled" would pass locally and still be
- * wrong in production. The assertion is therefore pinned to DISABLED, and
- * flipping the switch is expected to fail here first.
+ * #4262: role mutation is on once `POST|PUT|DELETE /admin/roles` exist.
+ * The note string stays for any residual UI that still reads it when off.
  */
 describe("isRoleMutationEnabled", () => {
-  it("is disabled, because apps/api exposes no role-mutation endpoint", () => {
-    expect(isRoleMutationEnabled()).toBe(false);
+  it("is enabled, because apps/api exposes role-mutation endpoints (#4262)", () => {
+    expect(isRoleMutationEnabled()).toBe(true);
   });
 
   /**
@@ -28,15 +23,15 @@ describe("isRoleMutationEnabled", () => {
   it("ignores deployment configuration entirely", () => {
     const previous = { ...process.env };
     try {
-      process.env.NEXT_PUBLIC_ENABLE_ROLE_MUTATION = "1";
-      process.env.ADMIN_ROLE_MUTATION_ENABLED = "true";
-      expect(isRoleMutationEnabled()).toBe(false);
+      process.env.NEXT_PUBLIC_ENABLE_ROLE_MUTATION = "0";
+      process.env.ADMIN_ROLE_MUTATION_ENABLED = "false";
+      expect(isRoleMutationEnabled()).toBe(true);
     } finally {
       process.env = previous;
     }
   });
 
-  it("explains the absence rather than leaving a blank space", () => {
+  it("keeps the disabled-note copy for any residual off-state UI", () => {
     expect(ROLE_MUTATION_DISABLED_NOTE).toMatch(/read-only/i);
     expect(ROLE_MUTATION_DISABLED_NOTE).toMatch(/not supported by the API/i);
   });

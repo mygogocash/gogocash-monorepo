@@ -2,7 +2,9 @@ import {
   Body,
   Controller,
   Delete,
+  ForbiddenException,
   Get,
+  Optional,
   Param,
   Patch,
   Post,
@@ -18,6 +20,8 @@ import { requireAdminActor } from '../admin/activity/admin-activity.actor';
 import { AuthAdminGuard } from '../admin/jwt-auth-admin.guard';
 import { Roles } from '../admin/roles.decorator';
 import { RolesGuard } from '../admin/roles.guard';
+import type { AdminGeoAccess } from '../admin/scope/admin-geo-scope';
+import { AdminScopeService } from '../admin/scope/admin-scope.service';
 import { AdminActivityService } from '../admin/activity/admin-activity.service';
 import { recordAdminRead } from '../admin/activity/admin-activity-read';
 import { RateLimit } from '../auth/rate-limit.decorator';
@@ -27,6 +31,7 @@ import {
   AddProductAccessGrantDto,
   UpdateProductAccessModeDto,
 } from './dto/update-product-access.dto';
+import { ProductAccessSummaryService } from './product-access-summary.service';
 import { ProductAccessService } from './product-access.service';
 
 const writePipe = new ValidationPipe({
@@ -44,12 +49,49 @@ export class AdminProductAccessController {
   constructor(
     private readonly productAccess: ProductAccessService,
     private readonly adminActivity: AdminActivityService,
+    private readonly summaryService: ProductAccessSummaryService,
+    @Optional() private readonly adminScope?: AdminScopeService,
   ) {}
+
+  /*
+   * #4361: the scope of the product reach. A session with no admin identity
+   * is refused first (401). Without the scope service, or when the scope
+   * cannot be read, the call fails: nothing is counted as head office.
+   */
+  private async requireProductAccessSummaryAccess(
+    req: Request,
+  ): Promise<AdminGeoAccess> {
+    requireAdminActor(req);
+    if (!this.adminScope) {
+      throw new ForbiddenException(
+        'The product access counts are unavailable right now.',
+      );
+    }
+    return this.adminScope.resolveFromRequest(req);
+  }
 
   @Get()
   @Roles('viewer')
   list() {
     return this.productAccess.getAdminView();
+  }
+
+  /*
+   * #4361 (BE-02, page 29): the reach for the Product access confirm, per
+   * product (`ProductAccessSummaryService.summary`). The guards of the list
+   * above (`GET /admin/product-access`) exactly: `viewer`, with no
+   * permission, no rate limit, no admin MCP read and no read row. Not the
+   * grants list's rate limit and read row (#4703): those guard members'
+   * email and phone, and this answer is two counts with no search. Unlike
+   * the list, the figure goes only to an admin who sees every country where
+   * either product is on; head office always. No query is read, as the list
+   * reads none.
+   */
+  @Get('summary')
+  @Roles('viewer')
+  async summary(@Req() req: Request) {
+    const access = await this.requireProductAccessSummaryAccess(req);
+    return this.summaryService.summary(access, new Date());
   }
 
   /**
@@ -71,7 +113,8 @@ export class AdminProductAccessController {
     await recordAdminRead(this.adminActivity, req, {
       action: 'product_access.grant_list_viewed',
       entity_type: 'product_access',
-      entity_id: product,
+      // #5041: the product the service read (trimmed and lowercased).
+      entity_id: product.trim().toLowerCase(),
       summary: 'Viewed product access grants',
       search: q,
       result: { data: result.grants },

@@ -7,7 +7,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   ADMIN_V2_GOGOPASS_BONUS_ACTION,
   ADMIN_V2_GOGOPASS_ENTITLEMENT_ID,
+  ADMIN_V2_GOGOPASS_MEMBER_READ_ACTION,
   ADMIN_V2_GOGOPASS_MEMBER_STATUSES,
+  ADMIN_V2_GOGOPASS_MEMBERS_PATH,
+  ADMIN_V2_GOGOPASS_MEMBERS_READ_ACTION,
+  ADMIN_V2_GOGOPASS_PATH,
   ADMIN_V2_GOGOPASS_PILOT_CAP,
   ADMIN_V2_GOGOPASS_QUEST_BOOST_PERCENT,
   ADMIN_V2_GOGOPASS_WAIVER_CAP_THB,
@@ -1236,6 +1240,54 @@ describe("GoGoPass admin reads match the contract (#4379 slice 3)", () => {
     expect(SCHEMA).toContain("max: 2");
     expect(SCHEMA).toContain("max: 20");
     expect(QUEST).toContain(`'${ADMIN_V2_GOGOPASS_BONUS_ACTION}'`);
+  });
+
+  it("the API serves the three reads on the contract's paths, words and limits (#4209)", () => {
+    const CONTROLLER = readSource(
+      "apps/api/src/admin/gogopass/admin-gogopass.controller.ts",
+    );
+    const SERVICE = readSource(
+      "apps/api/src/admin/gogopass/admin-gogopass.service.ts",
+    );
+    const QUERY = readSource(
+      "apps/api/src/admin/gogopass/dto/admin-gogopass-members-query.dto.ts",
+    );
+    const READS = readSource(
+      "apps/api/src/admin/activity/admin-activity-read.ts",
+    );
+    expect(ADMIN_V2_GOGOPASS_PATH).toBe("/admin/gogopass");
+    expect(ADMIN_V2_GOGOPASS_MEMBERS_PATH).toBe("/admin/gogopass/members");
+    expect(CONTROLLER).toContain("@Controller('admin/gogopass')");
+    expect(CONTROLLER).toContain("@Get('members')");
+    expect(CONTROLLER).toContain("@Get('members/:userId')");
+    expect(CONTROLLER.match(/@Roles\('viewer'\)/g)).toHaveLength(3);
+    expect(CONTROLLER).toContain("@UseGuards(AuthAdminGuard, RolesGuard)");
+    expect(CONTROLLER).not.toMatch(/AdminMcpRead|AdminMcpWrite|@Optional/);
+    // The list and the member read are logged; the summary is not.
+    expect(CONTROLLER.match(/recordAdminRead\(/g)).toHaveLength(2);
+    expect(CONTROLLER).toContain("ADMIN_V2_GOGOPASS_MEMBERS_READ_ACTION");
+    expect(CONTROLLER).toContain("ADMIN_V2_GOGOPASS_MEMBER_READ_ACTION");
+    expect(READS).toContain(`'${ADMIN_V2_GOGOPASS_MEMBERS_READ_ACTION}'`);
+    expect(READS).toContain(`'${ADMIN_V2_GOGOPASS_MEMBER_READ_ACTION}'`);
+    // The member page's lookup words, then the contract's.
+    expect(SERVICE).toContain("{ message: 'User not found' }");
+    expect(SERVICE).toContain("ADMIN_V2_GOGOPASS_NO_MEMBERSHIP_MESSAGE");
+    expect(SERVICE).not.toContain("requireObjectId(");
+    // The same month and environment as the withdrawal waiver.
+    expect(SERVICE).toContain("resolveGoGoPassBenefitMonth(");
+    expect(SERVICE).toContain("resolveGoGoPassBenefitEnvironment(");
+    expect(SERVICE).toContain("isGoGoPassBillingLedgerEnabled(");
+    expect(SERVICE).toContain("adminV2GoGoPassNetPoints(");
+    expect(SERVICE).toContain("adminV2MemberName(");
+    for (const name of [
+      "ADMIN_V2_GOGOPASS_QUERY_MESSAGE",
+      "ADMIN_V2_GOGOPASS_STATUS_MESSAGE",
+      "ADMIN_V2_GOGOPASS_QUERY_MAX_LENGTH",
+      "ADMIN_V2_GOGOPASS_MAX_PAGE",
+      "ADMIN_V2_GOGOPASS_MAX_LIMIT",
+    ]) {
+      expect(QUERY, name).toContain(name);
+    }
   });
 
   it("the mock summary, list and member use the contract's keys", async () => {

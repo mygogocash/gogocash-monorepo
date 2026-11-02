@@ -121,6 +121,7 @@ import { UserMyCashback } from './schemas/user-my-cashback.schema';
 import { UserIdentityService } from './user-identity.service';
 import { resolveLinkedMyCashbackIds } from './mycashback-link';
 import { escapeRegexLiteral } from 'src/common/escape-regex';
+import { adminListPaging } from 'src/common/admin-list-paging';
 import { toIso2Server } from 'src/utils/country';
 import { marketListFilterMatch, parseMarketListFilter } from 'src/utils/market';
 import {
@@ -346,50 +347,6 @@ export const USER_LIST_PROJECTION = {
   address: 1,
   market: 1,
 } as const;
-
-/** #4703: the most rows one GET /user page returns. */
-const USER_LIST_MAX_LIMIT = 100;
-/** #4703: the page size when a request names none, 0, or not a number. */
-const USER_LIST_DEFAULT_LIMIT = 10;
-/**
- * #4703: the last page GET /user serves. Capped so that (page - 1) * limit
- * stays a safe integer.
- */
-const USER_LIST_MAX_PAGE = 1_000_000;
-
-/**
- * #4703: the page GET /user serves. Each row carries the member's email and
- * the route is open to the viewer tier, so one request must never return
- * the member base. The route reads `limit` and `page` through the global
- * ValidationPipe, which hands over `+value`: `limit=abc` arrives as NaN and
- * `limit=` as 0, and MongoDB reads a limit of 0 as no limit at all (a
- * negative one as a single batch of that many rows). Held here, inside the
- * service, so every caller is covered: the admin members table, the
- * product-access picker, the dashboard search and the admin MCP.
- *
- * Held to the siblings' cap of 100, but whole numbers only and a default of 10
- * (theirs default to 20 and keep fractions):
- * - limit: a fraction is dropped; missing, 0 or not a number reads 10; a
- *   negative number reads 1; above 100 reads 100.
- * - page: a fraction is dropped; missing, below 1 or not a finite number
- *   reads 1; above 1,000,000 reads 1,000,000.
- */
-function userListPaging(
-  page: unknown,
-  limit: unknown,
-): { page: number; limit: number } {
-  const requestedLimit = Math.trunc(Number(limit));
-  const requestedPage = Math.trunc(Number(page));
-  return {
-    limit: Math.min(
-      USER_LIST_MAX_LIMIT,
-      Math.max(1, requestedLimit || USER_LIST_DEFAULT_LIMIT),
-    ),
-    page: Number.isFinite(requestedPage)
-      ? Math.min(USER_LIST_MAX_PAGE, Math.max(1, requestedPage))
-      : 1,
-  };
-}
 
 /** #2781 — what one night's account erasure got through, for the ops alert. */
 type ErasureTally = {
@@ -1373,7 +1330,7 @@ export class UserService {
     access: AdminGeoAccess = HQ_ACCESS,
   ) {
     // #4703: every caller gets at most 100 rows from a real page.
-    const { page, limit } = userListPaging(requestedPage, requestedLimit);
+    const { page, limit } = adminListPaging(requestedPage, requestedLimit);
     const skip = (page - 1) * limit;
     const clamped = clampRequestedMarket(market, access.countrySet);
     if (clamped.kind === 'empty') {
@@ -1524,6 +1481,10 @@ export class UserService {
    * `oldPasswordLoginsOf`: `remove` joins `firebase_uids_pending_delete` for
    * the nightly run, `retire` joins `retired_password_uids`. Both land in this
    * same compare-and-set, so a refused change queues and retires nothing.
+   *
+   * `endSessionsAt` (#4430 item 2) ends every session of the account in the
+   * same write, as {@link incrementSessionVersion} does: session_version goes
+   * up by one and sessions_revoked_at is stamped. A refused change ends nothing.
    */
   async replaceVerifiedEmail(
     id: Types.ObjectId | string,
@@ -1531,6 +1492,7 @@ export class UserService {
     newEmail: string,
     passwordUid?: string,
     oldPasswordLogins: OldPasswordLogins = { remove: [], retire: [] },
+    endSessionsAt?: Date,
   ) {
     const normalized = newEmail.trim().toLowerCase();
     if (!normalized || !expectedEmail) {
@@ -1560,7 +1522,10 @@ export class UserService {
             email: normalized,
             email_verified: true,
             ...(passwordId ? { id_password: passwordId } : {}),
+            // #4430 item 2: the sign-out-everywhere stamp, in this same write.
+            ...(endSessionsAt ? { sessions_revoked_at: endSessionsAt } : {}),
           },
+          ...(endSessionsAt ? { $inc: { session_version: 1 } } : {}),
           ...(Object.keys(addToSet).length > 0 ? { $addToSet: addToSet } : {}),
         },
         { returnDocument: 'after', runValidators: true },

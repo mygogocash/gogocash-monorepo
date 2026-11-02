@@ -54,6 +54,18 @@ export function configuredTrackingAuthorities(value: unknown): string[] {
 }
 
 /**
+ * #4938: the hosts an ops `*_TRACKING_HOSTS` setting adds, in the form the
+ * check compares (lower case, no `www.`). A full URL in the setting gives only
+ * its host, so the partner-link audit can print them without a path or query.
+ */
+export function configuredTrackingHosts(value: unknown): string[] {
+  return configuredTrackingAuthorities(value).flatMap((item) => {
+    const host = trustedAuthorityHost(item);
+    return host ? [host] : [];
+  });
+}
+
+/**
  * Catalogue-evidenced Involve redirect hosts (#2155 / #2149), kept in
  * `PARTNER_TRACKING_HOSTS` (@gogocash/contracts) so the admin reads the same
  * list and every free-text admin link field refuses them (#4938). Mint and hop
