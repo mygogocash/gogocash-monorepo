@@ -44,6 +44,9 @@ describe("mobile Expo SDK target", () => {
     // 2026-10-18: off the SDK 58 preview onto stable `expo@58.0.7`, the newest
     // release the repo's seven-day npm hold (.npmrc min-release-age) allowed.
     // RN 0.88 needs React 19.3, so every workspace moved with it (one React).
+    // 2026-11-01 (#5161): `expo@58.0.22` and RN 0.88.1, installed under a
+    // one-time min-release-age exception the founder approved for Dependabot
+    // alert 180.
     expect(packageJson.dependencies.expo).toMatch(/^~58\.0\.\d+$/);
     expect(packageJson.dependencies.react).toMatch(/^19\.3\./);
     expect(packageJson.dependencies["react-dom"]).toMatch(/^19\.3\./);
@@ -66,6 +69,10 @@ describe("mobile Expo SDK target", () => {
     // 2026-10-18: Expo 58.0.7's matrix (RN 0.88.0-rc.4). @sentry/react-native
     // 7.11's iOS pod did not compile on RN 0.88 (React/RCTTextView.h); 8.28
     // builds and runs on the iOS simulator with the pod included.
+    // 2026-11-01 (#5161): on Expo 58.0.22 and RN 0.88.1 these RN pins stay on
+    // the 58.0.7 matrix, below the 58.0.22 one (reanimated 4.7.1,
+    // safe-area-context 5.10.1, screens 4.30.1, svg 15.16.0), until a
+    // device-verified native build. expo-sdk-alignment.json lists them as held.
     expect(packageJson.dependencies["@sentry/react-native"]).toBe("~8.28.0");
     expect(packageJson.dependencies["@shopify/flash-list"]).toBe("2.3.2");
     expect(packageJson.dependencies["react-native-safe-area-context"]).toBe(

@@ -44,16 +44,22 @@ vulnerabilities:
 # the app to Expo SDK 58.0.22, whose @expo/cli 58.1.18 no longer depends on zod,
 # and the root overrides now pin zod 4.6.7, so the lockfile has a single zod
 # 4.6.7 package (dependency-hygiene.test.mjs pins the 4.6.6 floor and checks
-# that every declared range admits 4). Residual risk: 4.6.7 still ships the
-# legacy implementation at zod/v3 without the cap. Both MCP servers validate
-# tool arguments with zod/v3 schemas, so the operator's own local stdio
-# caller can still reach it; the follow-up moves them to zod/v4. The upgrade
-# went in under a one-time min-release-age exception the founder approved on
-# 2026-11-01 for exactly 50 versions published 2026-10-26 to 2026-10-31: the
-# Expo SDK packages, React Native 0.88.1 with its @react-native/* tooling and
-# hermes-compiler, and noxcturnal 0.1.11 with its platform binaries
-# (published by a single Expo maintainer account, without provenance). Every
-# other package kept the seven-day window.
+# that every declared zod range admits the pinned version). The 4.6.6 fix
+# checks an array, map or set against its declared size bound before parsing
+# its elements. Residual risk: 4.6.7 still ships the legacy zod/v3
+# implementation without that check. admin-mcp's stdio server validates tool
+# arguments with zod/v3 schemas, two of which hold bounded arrays
+# (update_tracking.merchant_domains and save_top_brands.offer_ids), so the
+# operator's own local stdio caller can still reach it; its Cloudflare worker
+# validates with the zod/v4 schemas. gototrack-mcp's zod/v3 schemas hold no
+# array, map or set. Moving both servers to zod/v4 is a follow-up on #5161.
+# The upgrade went in under a one-time min-release-age exception the founder
+# approved on 2026-11-01 for exactly 50 versions published 2026-10-26 to
+# 2026-10-31: the Expo SDK packages, React Native 0.88.1 with its
+# @react-native/* tooling and hermes-compiler, and noxcturnal 0.1.11 with its 8
+# platform binaries (a single-maintainer package, npm user philpl, an Expo
+# maintainer, published from GitHub Actions without a provenance attestation).
+# Every other package kept the seven-day window.
 #
 # CVE-2026-85393, CVE-2026-118779, CVE-2026-118782, CVE-2026-119187,
 # CVE-2026-119188 and CVE-2026-119190 (node-forge 1.4.0) and CVE-2026-116689

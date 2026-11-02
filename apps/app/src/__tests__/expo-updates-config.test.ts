@@ -99,6 +99,9 @@ describe("native runtime roster", () => {
     { introducedIn: "1.0.6", pkg: "react-native-google-mobile-ads" },
     { introducedIn: "1.0.8", pkg: "expo-tracking-transparency" },
     { introducedIn: "1.0.9", pkg: "expo-widgets" },
+    // expo-status-bar was Android-only native until 58.0.4 added the iOS
+    // ExpoStatusBar module (#5161).
+    { introducedIn: "1.0.13", pkg: "expo-status-bar" },
   ] as const;
 
   const parse = (v: string) => v.split(".").map(Number);

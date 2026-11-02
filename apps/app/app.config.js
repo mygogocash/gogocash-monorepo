@@ -300,9 +300,13 @@ const mobileExpoConfig = ({ config }) => ({
   // longer pulls zod 3 (CVE-2023-54404). expo 58.0.7->58.0.22, expo-modules-core
   // 58.0.15->58.0.29, expo-modules-jsi 58.0.10->58.0.21, expo-asset, expo-constants,
   // expo-file-system and expo-font moved, react-native 0.88.0-rc.4->0.88.1 and
-  // hermes-compiler 260318099.0.4->.0.5. The module list is unchanged, but the
-  // native code changed: the 0.9.0 hazard above. runtimeVersion follows
-  // appVersion, so this bump keeps the new JS off 1.0.12 binaries.
+  // hermes-compiler 260318099.0.4->.0.5, and eight Expo modules moved onto the
+  // SDK matrix. expo-status-bar 58.0.4 adds an iOS native module
+  // (ExpoStatusBar); the rest is changed native code: the 0.9.0 hazard above.
+  // runtimeVersion follows appVersion, so this bump keeps the new JS off 1.0.12
+  // binaries. No 1.0.13 store binary may be built before the packages pending in
+  // expo-sdk-alignment.json are aligned: a later alignment would change native
+  // code inside 1.0.13. scripts/check-expo-sdk-alignment.mjs refuses those builds.
   // 1.0.12: production builds turn native Facebook Login on (owner, 2026-10-24):
   // EXPO_PUBLIC_NATIVE_OAUTH_PROVIDERS gains `facebook`, and with the Meta App
   // ID and client token set, withFacebookIosLogin / withFacebookAndroidLogin

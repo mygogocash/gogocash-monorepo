@@ -169,6 +169,20 @@ detail that most often looks like "the token isn't set" when it is.
 | Physical-device acceptance                     | Founder + release owner | Blocked        | Android and iPhone receipts for auth, wallet, deep links, consent, and production API                                    |
 | Store releases                                 | Founder                 | ✅ Play live / iOS live | Play https://play.google.com/store/apps/details?id=co.gogocash.app (verified 2026-08-29, Updated Aug 22, 2026). iOS 1.0 Ready for Distribution. |
 
+## Native build preconditions (1.0.13)
+
+`scripts/eas-build-pre-install.mjs` refuses every `production*` EAS build while
+`apps/app/expo-sdk-alignment.json` lists a pending package or an open proof
+(#5161). Before the first 1.0.13 store build:
+
+- Align the packages under `pendingBeforeProductionBuild` (they clear
+  min-release-age on 4 and 7 Nov 2026), run the app suite, and delete their
+  entries in the same change.
+- Run the `android-expo-modules-v2-runtime` proof on an Android build of that
+  tree, record the result on #5161, and delete the entry.
+- On the first 1.0.13 iOS build, check the status-bar style on a device: React
+  Native 0.88.1 moved status-bar ownership to the root view controller.
+
 ## Build and device evidence
 
 Append one row per exact artifact. Do not overwrite failed or superseded rows.

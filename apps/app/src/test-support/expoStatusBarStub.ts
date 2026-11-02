@@ -6,8 +6,9 @@
  * global that Expo.fx reads at load. The node suite cannot load "expo" at all:
  * Node rejects its extensionless ESM imports (#5161).
  *
- * Same shape as the package's own web build (build/StatusBar.web.js): the status
- * bar is native chrome, so StatusBar renders nothing. App code only renders
+ * StatusBar renders nothing, as in the package's own web build
+ * (build/StatusBar.web.js): the status bar is native chrome. Only StatusBar is
+ * stubbed, not the web build's other exports, because app code only renders
  * <StatusBar style={...} /> (ThemeProvider, FlashSaleScreenV2).
  */
 export function StatusBar(): null {
