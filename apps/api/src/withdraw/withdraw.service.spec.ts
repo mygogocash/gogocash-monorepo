@@ -1917,6 +1917,10 @@ describe('WithdrawService', () => {
         ],
       });
       mocks.userModel.findById.mockResolvedValue({ _id: winnerId });
+      // #5199 round 2 (F1): the prize locks the winner's member row.
+      mocks.userModel.findOneAndUpdate.mockReturnValue({
+        lean: () => ({ exec: async () => ({ _id: winnerId }) }),
+      });
       mocks.conversionModel.findOne.mockReturnValue(queryResult(null));
     });
 
@@ -2107,9 +2111,47 @@ describe('WithdrawService', () => {
       );
       expect(mocks.conversionModel.create).toHaveBeenCalledTimes(1);
       expect(mocks.adminActivity.appendRequired).toHaveBeenCalledTimes(1);
-      // No member lock and no frozen-wallet read on the quest path.
-      expect(mocks.userModel.findOneAndUpdate).not.toHaveBeenCalled();
+      // No frozen-wallet refusal on the quest path. Since #5199 round 2 (F1)
+      // it takes the member lock, which refuses only a merged account.
+      expect(mocks.userModel.findOneAndUpdate).toHaveBeenCalledWith(
+        { _id: winnerId, merged_into_user_id: null },
+        { $inc: { withdraw_lock_seq: 1 } },
+        expect.objectContaining({ session: expect.anything() }),
+      );
     });
+
+    // #4336 (#5199 review round 2, F1): a rank paid after its holder's
+    // account was merged into another is refused with the merged 409 and
+    // nothing is written. It is not forwarded to the kept account (a founder
+    // decision). A malformed pointer is refused the same way.
+    it.each([
+      ['an id', () => new Types.ObjectId()],
+      ['a malformed value', () => 'not-an-id'],
+    ])(
+      'refuses to pay a winner whose account was merged into another (pointer: %s): 409, nothing written',
+      async (_label, pointer) => {
+        mocks.userModel.findOneAndUpdate.mockReturnValue({
+          lean: () => ({ exec: async () => null }),
+        });
+        mocks.userModel.findOne.mockResolvedValue({
+          _id: winnerId,
+          merged_into_user_id: pointer(),
+        });
+
+        await expect(
+          mocks.service.distributeQuestRank(body, commandKey, actor),
+        ).rejects.toEqual(
+          new ConflictException(MERGED_ACCOUNT_REFUSED_MESSAGE),
+        );
+        expect(mocks.userModel.findOneAndUpdate).toHaveBeenCalledWith(
+          { _id: winnerId, merged_into_user_id: null },
+          { $inc: { withdraw_lock_seq: 1 } },
+          expect.objectContaining({ session: expect.anything() }),
+        );
+        expect(mocks.conversionModel.create).not.toHaveBeenCalled();
+        expect(mocks.adminActivity.appendRequired).not.toHaveBeenCalled();
+      },
+    );
   });
 
   // ---------------------------------------------------------------------------

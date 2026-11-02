@@ -16,6 +16,7 @@ import {
 } from 'src/user/merged-account-lock';
 import { User, UserSchema } from 'src/user/schemas/user.schema';
 import { Withdraw, WithdrawSchema } from 'src/withdraw/schemas/withdraw.schema';
+import { WithdrawService } from 'src/withdraw/withdraw.service';
 import { AdminActivityService } from '../activity/admin-activity.service';
 import {
   WalletAdjustment,
@@ -449,6 +450,98 @@ describeWithMongo(
         }
         const alice = await models.users.findById(ALICE).lean().exec();
         expect(alice?.withdraw_lock_seq).toBe(2);
+      });
+    });
+
+    /**
+     * #5199 review round 2, F2: the real `WithdrawService.runSerializedWithdraw`
+     * on the real `UserSchema`. `merged_into_user_id` is an ObjectId path, so
+     * a hydrated read drops a stored value that is not an id; the merged check
+     * reads lean, so every stored pointer gets the merged 409, never the
+     * "wallet frozen" 403, and the withdrawal's work never runs.
+     */
+    describe('the withdrawal lock on a merged account (#5199 round 2)', () => {
+      function withdrawService(): {
+        runSerializedWithdraw: (
+          userId: string,
+          work: () => Promise<string>,
+        ) => Promise<string>;
+      } {
+        const unused = {} as never;
+        return new WithdrawService(
+          models.users as never,
+          unused, // withdraw
+          unused, // feeRate
+          unused, // offer
+          unused, // conversion
+          unused, // rewardList
+          unused, // quest
+          unused, // withdrawMethod
+          unused, // userMyCashback
+          unused, // withdrawFeeCoupon
+          unused, // withdrawFeeCouponRedemption
+          unused, // gogopassBenefitRedemption
+          unused, // membership
+          unused, // walletAdjustment
+          unused, // involveService
+          unused, // pointService
+          connection as never,
+          unused, // adminActivity
+          unused, // notifications
+          unused, // opsAlerts
+          unused, // revenueCatOptions
+          unused, // gogopassIndexReadiness
+          unused, // marketAvailability
+        ) as never;
+      }
+
+      it.each([
+        ['an id', () => ALICE],
+        ['a blank', () => ''],
+        ['a string that is not an id', () => 'not-an-id'],
+        ['false', () => false],
+        ['zero', () => 0],
+        ['an object', () => ({})],
+      ])(
+        'a pointer that is %s is refused with the merged 409, not the frozen 403, and nothing runs',
+        async (_label, pointer) => {
+          await models.users.collection.updateOne(
+            { _id: BEN },
+            { $set: { merged_into_user_id: pointer() } },
+          );
+          const work = jest.fn(async () => 'ran');
+
+          const outcome = await settle(
+            withdrawService().runSerializedWithdraw(BEN.toHexString(), work),
+          );
+
+          expect(outcome).toEqual(
+            new ConflictException(MERGED_ACCOUNT_REFUSED_MESSAGE),
+          );
+          expect(work).not.toHaveBeenCalled();
+          const ben = await models.users.collection.findOne({ _id: BEN });
+          expect(ben?.withdraw_lock_seq).toBe(0);
+        },
+      );
+
+      it('control: a frozen wallet with no pointer still gets the frozen 403, and an open one runs', async () => {
+        await models.users.collection.updateOne(
+          { _id: BEN },
+          { $set: { wallet_frozen: true } },
+        );
+        const work = jest.fn(async () => 'ran');
+        const frozen = await settle(
+          withdrawService().runSerializedWithdraw(BEN.toHexString(), work),
+        );
+        expect(frozen).toMatchObject({ status: 403 });
+        expect(work).not.toHaveBeenCalled();
+
+        expect(
+          await withdrawService().runSerializedWithdraw(
+            ALICE.toHexString(),
+            work,
+          ),
+        ).toBe('ran');
       });
     });
   },

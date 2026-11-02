@@ -812,6 +812,26 @@ describe('member merge write frame (#4336 slice B1)', () => {
       ).rejects.toThrow('member merge: two movers report moved.walletBalance');
       expect(state(s)).toEqual(before);
     });
+
+    // #5199 review round 2, F4 (L5b): a key reported as `undefined` still
+    // counts, or it would silently blank the first mover's figure.
+    it('a second mover reporting the same `moved` key as undefined also aborts the merge', async () => {
+      const before = state(s);
+      const movers: MemberMergeMover[] = [
+        {
+          fields: MEMBER_MERGE_MOVE_FIELDS.slice(0, 1),
+          move: async () => ({ walletBalance: 120.5 }),
+        },
+        {
+          fields: MEMBER_MERGE_MOVE_FIELDS.slice(1),
+          move: async () => ({ walletBalance: undefined }),
+        },
+      ];
+      await expect(
+        runMemberMerge({ ...s.deps, movers }, input()),
+      ).rejects.toThrow('member merge: two movers report moved.walletBalance');
+      expect(state(s)).toEqual(before);
+    });
   });
 
   describe('refusals before the transaction and on the locked rows', () => {

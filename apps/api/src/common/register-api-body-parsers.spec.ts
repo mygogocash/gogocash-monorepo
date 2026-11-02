@@ -371,6 +371,21 @@ describe('member-merge parse slot lifetime (#4336 slice B1)', () => {
     expect(run.socket.destroy).not.toHaveBeenCalled();
   });
 
+  // #5199 review round 2, F4 (T1): a write whose body was parsed in time but
+  // whose guards are still running at the limit loses its body there. With a
+  // `destroy()` that emits no 'close' (Node 24, 26.0; a queued pipelined
+  // answer), only the timer itself can drop it.
+  it('drops a parsed body still waiting on its guards at the time limit, even when destroy emits nothing', async () => {
+    const run = start(20, 'node24');
+    run.end();
+    expect(run.next).toHaveBeenCalledWith(undefined);
+    expect(run.req.body).toEqual({ pictures: ['a large body'] });
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect(run.req.body).toBeUndefined();
+    expect(run.slots.inFlight).toBe(0);
+    expect(run.socket.destroy).toHaveBeenCalledTimes(1);
+  });
+
   // #5199 security review S2: the limit runs from the gate, so a client that
   // is still sending its body cannot hold a slot past it.
   it('frees a slot whose body is still arriving at the time limit: slot 0, connection closed, nothing runs', async () => {

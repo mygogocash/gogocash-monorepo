@@ -200,12 +200,7 @@ import {
   frozenWalletCreditRefusal,
   isWalletFrozen,
 } from 'src/admin/wallets/frozen-wallet-refusal';
-import {
-  NOT_MERGED,
-  hasMergePointer,
-  mergedAccountRefusal,
-  refuseIfMerged,
-} from 'src/user/merged-account-lock';
+import { NOT_MERGED, refuseIfMerged } from 'src/user/merged-account-lock';
 import {
   REWARD_CONVERSION_OFFER_NAME,
   isRewardGrantToWalletAdjustmentEnabled,
@@ -5714,12 +5709,15 @@ export class WithdrawService {
           { session },
         );
         if (!user) {
+          // The merged check first, through the shared lean read (#5199
+          // round 2 F2): a hydrated read drops a pointer that is not an id,
+          // which would answer "frozen" instead of the merged 409.
+          await refuseIfMerged(this.userModel, userObjectId, session);
           const existing = await this.userModel.findOne(
             { _id: userObjectId },
-            { _id: 1, wallet_frozen: 1, merged_into_user_id: 1 },
+            { _id: 1, wallet_frozen: 1 },
             { session },
           );
-          if (hasMergePointer(existing)) throw mergedAccountRefusal();
           if (existing) {
             throw new WithdrawBlockedError(
               'wallet_frozen',
@@ -7433,29 +7431,31 @@ export class WithdrawService {
         // member row is locked in this transaction, the per-member
         // serialization point withdrawals and wallet adjustments use, so a
         // freeze that lands after the lookup above is still refused. Quest
-        // rank prizes skip this until the founder answers batch question 5.
-        // #4336 (#5199 review M2): a merged account is not locked: refused.
-        if (!questRank) {
-          const memberId = new Types.ObjectId(userId);
-          const member = await this.userModel
-            .findOneAndUpdate(
-              { _id: memberId, ...NOT_MERGED },
-              { $inc: { withdraw_lock_seq: 1 } },
-              {
-                returnDocument: 'after',
-                session,
-                projection: MEMBER_CREDIT_STATE_PROJECTION,
-              },
-            )
-            .lean()
-            .exec();
-          if (!member) {
-            await refuseIfMerged(this.userModel, memberId, session);
-            throw new HttpException({ message: 'User not found' }, 400);
-          }
-          if (isWalletFrozen(member)) {
-            throw frozenWalletCreditRefusal();
-          }
+        // rank prizes skip only this frozen refusal, until the founder
+        // answers batch question 5.
+        // #4336 (#5199 review M2, round 2 F1): every grant, a quest rank
+        // prize included, locks the member row, so it waits for a merge, and
+        // a merged account is not locked: refused with the 409. A quest rank
+        // prize is not forwarded to the kept account (a founder decision).
+        const memberId = new Types.ObjectId(userId);
+        const member = await this.userModel
+          .findOneAndUpdate(
+            { _id: memberId, ...NOT_MERGED },
+            { $inc: { withdraw_lock_seq: 1 } },
+            {
+              returnDocument: 'after',
+              session,
+              projection: MEMBER_CREDIT_STATE_PROJECTION,
+            },
+          )
+          .lean()
+          .exec();
+        if (!member) {
+          await refuseIfMerged(this.userModel, memberId, session);
+          throw new HttpException({ message: 'User not found' }, 400);
+        }
+        if (!questRank && isWalletFrozen(member)) {
+          throw frozenWalletCreditRefusal();
         }
         [conversion] = (await this.conversionModel.create([data], {
           session,
