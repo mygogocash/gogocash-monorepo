@@ -547,8 +547,8 @@ const LINE_CHAT = "507f1f77bcf86cd7994390aa";
 const MEMBER = "66f6a1b2c3d4e5f6a7b8c9d1";
 const PAGED = { paged: "1" };
 /**
- * The thread keys `serializeThread` does not send yet (#4273 adds them).
- * `memberName` left this list when #4959 filled it on the API serializer.
+ * The thread keys #4273 added to the API's `serializeThread`; `memberName`
+ * came earlier with #4959. Q5 now holds the serializer to every contract key.
  */
 const NEW_THREAD_KEYS = [
   "alertsMuted",
@@ -857,7 +857,17 @@ describe("Admin v2 Phase 6 inbox mock matches the contract (#4380, #4273)", () =
   it("Q5 today's thread, message and send fields are the API's serializers", () => {
     const thread = apiBlock(
       API_INBOX_SERVICE,
-      "  private serializeThread(\n    row: ThreadRow,\n    usernames: Map<string, string> = new Map(),\n  ) {",
+      "  private serializeThread(\n    row: ThreadRow,\n    usernames: Map<string, string> = new Map(),\n    latest: ThreadLatest = NO_THREAD_LATEST,\n  ) {",
+      "\n  }\n",
+    );
+    const lastMessage = apiBlock(
+      API_INBOX_SERVICE,
+      "  private serializeLastMessage(",
+      "\n  }\n",
+    );
+    const block = apiBlock(
+      API_INBOX_SERVICE,
+      "  private serializeBlock(",
       "\n  }\n",
     );
     const message = apiBlock(
@@ -871,9 +881,13 @@ describe("Admin v2 Phase 6 inbox mock matches the contract (#4380, #4273)", () =
       "\n  }\n",
     );
     expect(returnedKeys(thread)).toEqual(
-      fields(CONTRACT, "AdminV2InboxThread").required.filter(
-        (key) => !NEW_THREAD_KEYS.includes(key),
-      ),
+      fields(CONTRACT, "AdminV2InboxThread").required,
+    );
+    expect(returnedKeys(lastMessage)).toEqual(
+      fields(CONTRACT, "AdminV2InboxLastMessage").required,
+    );
+    expect(returnedKeys(block)).toEqual(
+      fields(CONTRACT, "AdminV2InboxBlock").required,
     );
     expect(returnedKeys(message)).toEqual(
       fields(CONTRACT, "AdminV2InboxMessage").required.filter(

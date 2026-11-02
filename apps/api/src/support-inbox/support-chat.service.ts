@@ -126,6 +126,8 @@ type MemberThreadLean = {
   member_last_read_id?: Types.ObjectId | null;
   staff_last_read_at?: Date | null;
   support_blocked_until?: Date | null;
+  /** #4273: present while staff block the chat; only its presence is read. */
+  support_block?: unknown;
 };
 
 type MessageLean = MemberMessageRow & {
@@ -686,7 +688,21 @@ export class SupportChatService {
     return Math.min(count, UNREAD_CAP);
   }
 
+  /**
+   * A staff mute (until a time) or a v2 block (#4273, no end date) refuses
+   * the member's send with 403 `SUPPORT_CHAT_PAUSED`, a code the app already
+   * shows. A block sends no `until` and never its reason.
+   */
   private assertNotPaused(thread: MemberThreadLean, now: Date): void {
+    if (thread.support_block) {
+      throw new ForbiddenException(
+        codedError(
+          403,
+          'SUPPORT_CHAT_PAUSED',
+          'Support chat is paused for this account.',
+        ),
+      );
+    }
     const until = thread.support_blocked_until;
     if (until instanceof Date && until.getTime() > now.getTime()) {
       throw new ForbiddenException(

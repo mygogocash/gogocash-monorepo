@@ -38,10 +38,12 @@ YAML `description`. Prefer loading **one** matching skill, not the whole set.
 | --- | --- |
 | `gogocash-app-testing` | `apps/app` Vitest (unit vs render config) |
 | `gogocash-admin` | Mock mode, 24h time, FormData headers |
+| `gogocash-admin-redesign-page` | Admin redesign v2 page pre-flight: pinned tests, cache, races, real API shapes, money cut, Bangkok time, roles, focus |
 | `gogocash-activation` | Shop Now / Xtra / GoGoLink / GoGoTrack mint |
 | `gogocash-ota-vs-native` | OTA vs EAS rebuild |
 | `gogocash-identity` | Session JWT vs Firebase; LINE mini-app vs store app |
 | `gogocash-verify` | Local proof artifacts on every PR (mirror of `.cursor/skills/verify-gogocash`) |
+| `gogocash-preview-check` | Merged admin redesign page on preview: read-only screenshots as the Viewer test admin, personal data masked, attached to the card; refuses production |
 
 ### Founder workflows
 

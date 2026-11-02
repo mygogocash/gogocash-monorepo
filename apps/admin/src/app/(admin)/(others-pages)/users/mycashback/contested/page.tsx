@@ -3,10 +3,12 @@ import { Suspense } from "react";
 import PageBreadcrumb from "@/components/common/PageBreadCrumb";
 import UsersManagementTabs from "@/components/user/UsersManagementTabs";
 import ContestedMyCashbackPanel from "@/components/money-operations/ContestedMyCashbackPanel";
+import { isAdminDesignMixOn } from "@/config/adminDesignMix";
 import {
   awaitPageDynamicProps,
   type DefaultAppPageProps,
 } from "@/lib/nextAppPageProps";
+import ContestedRedesignPage from "@/redesign/contested/ContestedPage";
 
 export const metadata: Metadata = {
   title: "Contested MyCashBack accounts | GoGoCash Admin",
@@ -16,6 +18,8 @@ export default async function ContestedMyCashbackPage(
   props: DefaultAppPageProps,
 ) {
   await awaitPageDynamicProps(props);
+  // Redesign page 14 (#4197), behind NEXT_PUBLIC_ADMIN_DESIGN_MIX=contested.
+  if (isAdminDesignMixOn("contested")) return <ContestedRedesignPage />;
   return (
     <div className="min-w-0">
       <PageBreadcrumb

@@ -21,6 +21,7 @@ import {
 import { marketDisplayName } from "@/lib/marketFilter";
 import { trackingLinkSourceLabel } from "@/lib/trackingLinkSource";
 
+import { storedStatusPill } from "../conversions/conversionListModel";
 import { EMPTY_VALUE, formatDateTimeLine } from "../format";
 import type { KeyValueItem } from "../ui/KeyValueList";
 import type { StatusName } from "../ui/statusTones";
@@ -38,6 +39,21 @@ export const SHORTCUT_LINE =
 
 export const ORDER_RULE =
   "Order numbers match exactly, on partner records and on claims. An older order may show only by its partner record ID or its member.";
+
+/**
+ * The order-number line when the server could not read partner records by
+ * order number (`order_key_unavailable`). That lasts until the server's
+ * order-number index is built, so it promises no retry (#5214).
+ */
+export const ORDER_CLAIMS_ONLY =
+  "Order numbers were matched on claims only: partner records cannot be searched by order number yet. To find an order nobody claimed, search its partner record ID or its member.";
+
+/** The server's longest search, counted as it counts it: the trimmed text (universal-search.service.ts:49). */
+export const SEARCH_MAX_LENGTH = 120;
+
+/** Said for a longer search from the address; nothing is sent (#5214). */
+export const SEARCH_TOO_LONG =
+  "A search can be up to 120 characters, so nothing was sent. Shorten it and press Find.";
 
 /** The classic page's words when the server sends none (UniversalSearchResults.tsx:73). */
 export const SEARCH_FAILED = "Search failed. Try again.";
@@ -101,24 +117,33 @@ export function foundLine(chains: readonly UniversalSearchChain[]): string {
   return others > 0 ? `${head} · ${others} with no member record` : head;
 }
 
+/**
+ * The order-number line, for a search read as an order number: the rule, or
+ * the claims-only words when `order_key_unavailable` is set (#5214).
+ */
+export function orderNumberLine(result: UniversalSearchResult): string | null {
+  if (!result.searched_as.includes("order_number")) return null;
+  return result.order_key_unavailable ? ORDER_CLAIMS_ONLY : ORDER_RULE;
+}
+
 /** The second sentence of "Nothing found". */
 export function nothingFoundText(result: UniversalSearchResult): string {
-  if (result.searched_as.includes("order_number")) return ORDER_RULE;
+  const order = orderNumberLine(result);
+  if (order) return order;
   if (result.searched_as.length === 0) return NOT_SEARCHABLE;
   return NOTHING_FOUND;
 }
 
 /**
- * The parts of the chain the server could not read, in chain order. Each is
- * unknown, not none (universal-search.service.ts:189-201), so the page names
- * them and still shows everything that was read.
+ * The parts of the chain the server could not read just now, in chain order.
+ * Each is unknown, not none (universal-search.service.ts:189-201), so the page
+ * names them and still shows everything that was read. The order-number read
+ * is not one of them: it fails until the server's order-number index is
+ * built, so the order-number line says so instead (orderNumberLine, #5214).
  */
 function unreadableParts(result: UniversalSearchResult): string[] {
   const parts: string[] = [];
   if (result.taps_unavailable) parts.push("clicks");
-  if (result.order_key_unavailable) {
-    parts.push("partner records by order number");
-  }
   if (result.claims_unavailable) parts.push("claims");
   if (result.compensations_unavailable) parts.push("compensations");
   return parts;
@@ -144,6 +169,15 @@ export function partialFailure(
         ? `${subject} could not be read just now, so the chain below is missing them. Try again in a moment.`
         : `${subject} could not be read just now, so the search may have missed records. Try again in a moment.`,
   };
+}
+
+/** A member card with no linked rows; under a partial read it names what could not be read (#5214). */
+export function emptyChainText(result: UniversalSearchResult): string {
+  const what = joinWords(unreadableParts(result));
+  if (!what) {
+    return "No clicks, partner records, claims or payouts are linked yet.";
+  }
+  return `No linked records were found. ${what.charAt(0).toUpperCase()}${what.slice(1)} could not be read just now, so some may be missing.`;
 }
 
 /** Notes that are not failures, in the classic page's words (UniversalSearchResults.tsx:122-136). */
@@ -195,23 +229,18 @@ const KIND_ORDER: Record<ChainKind, number> = {
   payout: 4,
 };
 
-const REJECTED_RECORD = new Set([
-  "rejected",
-  "reversed",
-  "cancelled",
-  "declined",
-]);
-
 /**
- * A partner record's status in words. The API lower-cases it and folds paid
- * into approved; anything open reads Pending, as members see it
- * (conversion-status.ts:125-146). No status, no pill: a read never invents one.
+ * A partner record's status in the Conversions page's words (#5214):
+ * approved, pending and rejected by name, a quarantine Held, and any other
+ * status (processing, reversed, cancelled, declined) in its own words. No
+ * status, no pill: a read never invents one.
  */
 function recordPill(status: string | undefined): WithdrawPill | null {
   if (!status) return null;
-  if (status === "approved") return { status: "Approved" };
-  if (REJECTED_RECORD.has(status)) return { status: "Rejected" };
-  return { status: "Pending" };
+  const pill = storedStatusPill(status);
+  return pill.kind === "named"
+    ? { status: pill.status }
+    : { label: pill.label, tone: pill.tone };
 }
 
 /** A claim's stored status in the Missing conversions words (missing/claimView.ts:32-56). */
@@ -295,6 +324,7 @@ export function chainEntries(chain: UniversalSearchChain): ChainEntry[] {
         pill: clickPill(tap.result),
         facts: factLine([
           tap.partner && trackingLinkSourceLabel(tap.partner),
+          tap.flow && `flow ${tap.flow.trim().replace(/_/g, " ")}`,
           tap.offer_id !== undefined && `offer ${tap.offer_id}`,
         ]),
         at: tap.occurred_at,

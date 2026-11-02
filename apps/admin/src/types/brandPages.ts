@@ -97,8 +97,33 @@ export type BrandProgramme = {
   is_worldwide: boolean;
   /** Countries this link works in; empty when worldwide. */
   countries: string[];
-  /** Countries where this link is the main link. */
+  /** Countries where this link is the main link: the one customers get. */
   main_in: string[];
+  /**
+   * #4537: countries where it is the Primary of the order. Differs from
+   * `main_in` while another program took over. Absent on an older API.
+   */
+  primary_in?: string[];
+  /**
+   * #4537: its place in this country's order (0 = Primary, 1 = 2nd …); null
+   * on the All tab. Absent on an older API.
+   */
+  place?: number | null;
+  /** #4537: "Partner allows cashback" answered (Yes or No). */
+  cashback_answered?: boolean;
+  /** #4537: its taps fail in a row, so the next program in the order is used. */
+  taps_failing?: boolean;
+};
+
+/** #4537: one country tab's program order. */
+export type BrandProgramOrder = {
+  country: string;
+  /** False until an admin saves an order: then today's main-link rule applies. */
+  saved: boolean;
+  /** The program at place 0 once chosen; null while the country has none. */
+  primary_offer_id: string | null;
+  set_by: string | null;
+  set_at: string | null;
 };
 
 export type BrandPageTab = { code: string; count: number };
@@ -161,6 +186,11 @@ export type BrandPageView = {
   /** #3980 — main link max cap. */
   max_cap?: number | null;
   max_cap_currency?: string | null;
+  /**
+   * #4537: this country tab's order; null on the All tab, absent on an older
+   * API (the page then keeps Make main link).
+   */
+  program_order?: BrandProgramOrder | null;
   /** Countries with two or more live links and no main link yet. */
   countries_without_main: string[];
   /**

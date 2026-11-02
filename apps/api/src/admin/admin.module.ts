@@ -110,6 +110,7 @@ import { CountriesModule } from 'src/countries/countries.module';
 import { TrackingLivenessController } from './tracking-liveness/tracking-liveness.controller';
 import { BrandPagesController } from './brand-pages/brand-pages.controller';
 import { BrandPagesService } from './brand-pages/brand-pages.service';
+import { ProgramTakeoverService } from './brand-pages/program-takeover';
 import { FindCampaignController } from './find-campaign/find-campaign.controller';
 import { FindCampaignService } from './find-campaign/find-campaign.service';
 import { CategoryOrderController } from './category-order/category-order.controller';
@@ -315,6 +316,7 @@ import { NotificationModule } from 'src/notification/notification.module';
 import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
 import { ProgrammeRulesModule } from 'src/programme-rules/programme-rules.module';
 import { GoGoPassBillingLedgerDataModule } from 'src/customer-billing/gogopass-billing-ledger-data.module';
+import { MemberSignInModule } from 'src/member-sign-in/member-sign-in.module';
 import {
   GoGoPassBillingEvent,
   GoGoPassBillingEventSchema,
@@ -480,6 +482,8 @@ import {
     TrackingTestOrdersModule,
     // #4069: the member page's GoGoPass billing read (MemberActivityService).
     GoGoPassBillingLedgerDataModule,
+    // #3478: the member page's sign-ins read (MemberActivityService).
+    MemberSignInModule,
   ],
   controllers: [
     AdminController,
@@ -540,6 +544,8 @@ import {
   providers: [
     AdminService,
     BrandPagesService,
+    // #4537: writes the system's line when a takeover happens.
+    ProgramTakeoverService,
     FindCampaignService,
     CategoryOrderService,
     ShopLinksService,

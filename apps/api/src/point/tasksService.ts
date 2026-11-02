@@ -30,6 +30,7 @@ import {
 } from 'src/withdraw/conversion-offer-identity.util';
 import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
 import { purchaseTermsFieldsOf } from 'src/withdraw/withdraw-conversion-cap';
+import { referralFriendOf } from 'src/withdraw/conversion-user-id.util';
 import { ReferralPayout } from './schemas/referral-payout.schema';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { buildReferralSignupAttributedHook } from 'src/analytics/referral-analytics.hooks';
@@ -593,8 +594,15 @@ export class TasksService {
         .referral_bonus_dispatch_percent;
       let plan;
       try {
+        const owner = String((row as { user_id?: unknown }).user_id ?? '');
         const outcome = await referralBonus({
-          refereeUserId: String((row as { user_id?: unknown }).user_id ?? ''),
+          // #4336 review round 1 money M3: the account whose tag or click
+          // made the order, never the account a merge moved it to.
+          refereeUserId: referralFriendOf(
+            row as { merged_from_user_id?: unknown },
+            owner,
+          ),
+          refereeSameAs: [owner],
           sourceRawPayout: Number((row as { payout?: unknown }).payout ?? 0),
           // Lazy: a failed offers read must not fail a purchase while payouts
           // are off or paused — that answers 'disabled' and spends no attempt.

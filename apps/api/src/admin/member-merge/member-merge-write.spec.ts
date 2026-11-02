@@ -284,7 +284,9 @@ describe('member merge write frame (#4336 slice B1)', () => {
       const after = state(s);
       expect(after.withdraws).toEqual(before.withdraws);
       expect(after.memberships).toEqual(before.memberships);
-      // Users: only Ben's pointer and both lock counters.
+      // Users: Ben's pointer, Alice's list of the accounts merged into her
+      // (#4336 slice C review round 3 MR3-6, the same transaction), and both
+      // lock counters.
       const bump = (row: Doc) => ({
         ...row,
         withdraw_lock_seq: 1,
@@ -292,7 +294,9 @@ describe('member merge write frame (#4336 slice B1)', () => {
       });
       expect(after.users).toEqual(
         before.users.map((row) => {
-          if ((row._id as Types.ObjectId).equals(IDS.alice)) return bump(row);
+          if ((row._id as Types.ObjectId).equals(IDS.alice)) {
+            return { ...bump(row), merged_account_ids: [IDS.ben] };
+          }
           if ((row._id as Types.ObjectId).equals(IDS.ben)) {
             return { ...bump(row), merged_into_user_id: IDS.alice };
           }

@@ -1,0 +1,2664 @@
+// @vitest-environment happy-dom
+/**
+ * Product access (tab 29, #4215): one render check per drawn board (1A to
+ * 1F), the Super Admin gate, and the server's refusal words.
+ */
+import React from "react";
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import type {
+  AppChromeView,
+  ProductAccessGrantRow,
+  ProductAccessGrantsView,
+  ProductAccessView,
+} from "@/lib/api";
+import { makeQueryClient } from "@/lib/query/queryClient";
+
+const api = vi.hoisted(() => ({
+  getProductAccess: vi.fn(),
+  getAppChrome: vi.fn(),
+  getProductAccessGrants: vi.fn(),
+  updateProductAccessMode: vi.fn(),
+  addProductAccessGrant: vi.fn(),
+  removeProductAccessGrant: vi.fn(),
+}));
+
+const shared = vi.hoisted(() => ({
+  getProductAccessSummary: vi.fn(),
+  lookupMember: vi.fn(),
+}));
+
+const perms = vi.hoisted(() => ({
+  apiRole: "superadmin" as string | undefined,
+  ready: true,
+  /** False: an admin assigned to countries (`canMutateGlobal` false). */
+  worldwide: true,
+  /**
+   * With `worldwide`: a region lead, not head office (#5302 review r1 L1).
+   * It chooses the mode for every country, and its count is its region's.
+   */
+  region: false,
+}));
+
+vi.mock("@/lib/api", () => ({ apiClient: api, default: api }));
+vi.mock("@/lib/api/adminV2SharedApi", () => shared);
+
+vi.mock("@/hooks/usePermissions", () => ({
+  usePermissions: () => ({
+    apiRole: perms.apiRole,
+    ready: perms.ready,
+    countrySet: perms.region ? ["VN", "LA"] : perms.worldwide ? "all" : ["TH"],
+    can: () => true,
+    canAny: () => true,
+    canMutateGlobal: perms.worldwide,
+    role: perms.apiRole === "superadmin" ? "super_admin" : "viewer",
+    rolesLoaded: true,
+    isHq: perms.worldwide && !perms.region,
+    scope: perms.region
+      ? { kind: "region", regionIds: ["mekong"] }
+      : perms.worldwide
+        ? { kind: "hq" }
+        : { kind: "country", countryCodes: ["TH"] },
+  }),
+}));
+
+vi.mock("next/link", () => ({
+  default: ({ children, href, ...props }: React.ComponentProps<"a">) => (
+    <a href={String(href)} {...props}>
+      {children}
+    </a>
+  ),
+}));
+
+import ProductAccessPage from "./ProductAccessPage";
+
+const NINE = ["TH", "VN", "PH", "LA", "MY", "ID", "SG", "KH", "MM"];
+
+/** What the choice says while the 1B question's reads run. */
+const COUNTING = "Counting the members it reaches…";
+
+/** What the choice says while a question that leaves Everyone reads the countries. */
+const READING = "Reading the countries where it is on…";
+
+/** Said where a pick was not asked because another question holds the page. */
+const SPEND_FIRST = "Finish or cancel the GoGoSpend question first.";
+
+function view(
+  spend: ProductAccessView["spend"]["mode"],
+  compare: ProductAccessView["compare"]["mode"],
+  apiBrakeOn = true,
+  spendCount = 3,
+): ProductAccessView {
+  return {
+    spend: { product: "spend", mode: spend, grant_count: spendCount },
+    compare: {
+      product: "compare",
+      mode: compare,
+      grant_count: 0,
+      api_brake_on: apiBrakeOn,
+    },
+  };
+}
+
+function chrome(
+  spendOn: readonly string[] = ["TH"],
+  compareOn: readonly string[] = [],
+): AppChromeView {
+  return {
+    chrome: Object.fromEntries(
+      NINE.map((code) => [
+        code,
+        {
+          features: {
+            spend: spendOn.includes(code) ? "live" : "hidden",
+            compare: compareOn.includes(code) ? "live" : "hidden",
+          },
+        },
+      ]),
+    ) as unknown as AppChromeView["chrome"],
+    recorded: [],
+  };
+}
+
+const GRANTS: ProductAccessGrantsView = {
+  grants: [
+    {
+      user_id: "64f2a1c9e3b07d5a1c2e9f40",
+      email: "nattaya@example.com",
+      phone: null,
+      granted_by: "admin",
+      granted_at: "2026-10-12T03:00:00.000Z",
+    },
+    {
+      user_id: "64a8d27f1b9c03e5d6a7f812",
+      email: null,
+      phone: "+66812345678",
+      granted_by: "admin",
+      granted_at: "2026-10-12T04:00:00.000Z",
+    },
+    {
+      user_id: "6498f03c2d7e5a1b9c40e6d3",
+      email: null,
+      phone: null,
+      granted_by: "admin",
+      granted_at: "2026-10-20T05:00:00.000Z",
+    },
+  ],
+};
+
+const FOUND = {
+  member: {
+    userId: "665f0c0ffee00000000000a1",
+    name: { displayName: "somchai.k", source: "username" },
+    status: "active",
+    walletFrozen: false,
+    walletFrozenAt: null,
+    matchedBy: "email",
+  },
+  ambiguous: false,
+};
+
+const ADDED: ProductAccessGrantRow = {
+  user_id: "665f0c0ffee00000000000a1",
+  email: "somchai@example.com",
+  phone: null,
+  granted_by: "admin",
+  granted_at: "2026-11-02T06:00:00.000Z",
+};
+
+function summary(spend: number, compare: number) {
+  return {
+    summary: {
+      counts: {},
+      totals: {},
+      items: {
+        spend: { counts: { everyone_reach: spend } },
+        compare: { counts: { everyone_reach: compare } },
+      },
+      asOf: "2026-11-02T00:00:00.000Z",
+    },
+  };
+}
+
+/** A promise the test settles by hand, to hold a write while it runs. */
+function held<T>() {
+  let settle!: (value: T) => void;
+  const promise = new Promise<T>((resolve) => {
+    settle = resolve;
+  });
+  return { promise, settle };
+}
+
+function renderPage(
+  client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  }),
+) {
+  return render(
+    <QueryClientProvider client={client}>
+      <ProductAccessPage />
+    </QueryClientProvider>,
+  );
+}
+
+function compareSection() {
+  return screen.getByRole("region", { name: "GoGoCompare" });
+}
+
+/** The loading block with this label (the Toast's live region is a status too). */
+function loadingBlock(label: string) {
+  return screen
+    .queryAllByRole("status")
+    .find((node) => node.textContent === label);
+}
+
+/** How many times the list of one product was read. */
+function listReads(product: "spend" | "compare") {
+  return api.getProductAccessGrants.mock.calls.filter(
+    ([asked]) => asked === product,
+  ).length;
+}
+
+beforeEach(() => {
+  // The Added dates are drawn in the viewer's zone; the fixtures are Bangkok
+  // dates (review r4 L5).
+  vi.stubEnv("TZ", "Asia/Bangkok");
+  perms.apiRole = "superadmin";
+  perms.ready = true;
+  perms.worldwide = true;
+  perms.region = false;
+  api.getProductAccess.mockReset().mockResolvedValue(view("allowlist", "off"));
+  api.getAppChrome.mockReset().mockResolvedValue(chrome());
+  api.getProductAccessGrants.mockReset().mockResolvedValue(GRANTS);
+  api.updateProductAccessMode
+    .mockReset()
+    .mockImplementation((product: string, mode: string) =>
+      Promise.resolve({ product, mode }),
+    );
+  api.addProductAccessGrant
+    .mockReset()
+    .mockImplementation((product: string, user_id: string) =>
+      Promise.resolve({ product, user_id }),
+    );
+  api.removeProductAccessGrant.mockReset().mockResolvedValue({ ok: true });
+  // Two different numbers, so a section that reads the other product's
+  // reach is caught (review r1 M3).
+  shared.getProductAccessSummary
+    .mockReset()
+    .mockResolvedValue(summary(41280, 1234));
+  shared.lookupMember.mockReset().mockResolvedValue(FOUND);
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllEnvs();
+});
+
+describe("ProductAccessPage boards", () => {
+  it("1A Product access > one section per product, who can use it, countries read-only, the list", async () => {
+    renderPage();
+
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Product access" }),
+    ).toBeTruthy();
+    expect(
+      screen.getByText(
+        "Who can use GoGoSpend and GoGoCompare. A country must be switched on in Markets, and the member must be allowed here. An empty list means nobody.",
+      ),
+    ).toBeTruthy();
+
+    const spend = await screen.findByRole("region", { name: "GoGoSpend" });
+    expect(
+      within(spend).getByText("Track daily spending in the app."),
+    ).toBeTruthy();
+    const spendChoice = within(spend).getByRole("radiogroup", {
+      name: "Who can use GoGoSpend",
+    });
+    expect(
+      within(spendChoice)
+        .getByRole("radio", { name: "Only members on the list" })
+        .getAttribute("aria-checked"),
+    ).toBe("true");
+    expect(within(spendChoice).getAllByRole("radio")).toHaveLength(3);
+
+    // Countries: read-only, with the way to Markets.
+    expect(within(spend).getByText("Thailand")).toBeTruthy();
+    expect(within(spend).getByText("The other 8 countries")).toBeTruthy();
+    expect(
+      within(spend)
+        .getByRole("link", { name: "Change on Markets" })
+        .getAttribute("href"),
+    ).toBe("/markets");
+
+    // The list: count, the Add box, one row per member with Added and Remove.
+    expect(within(spend).getByText("Members on the list")).toBeTruthy();
+    expect(within(spend).getByText("3")).toBeTruthy();
+    expect(within(spend).getByLabelText("Add a member")).toBeTruthy();
+    const table = await within(spend).findByRole("table", {
+      name: "GoGoSpend list",
+    });
+    expect(within(table).getByText("nattaya@example.com")).toBeTruthy();
+    expect(within(table).getByText("+66812345678")).toBeTruthy();
+    expect(within(table).getByText("6498f03c2d7e5a1b9c40e6d3")).toBeTruthy();
+    expect(within(table).getAllByText("12/10/2026")).toHaveLength(2);
+    expect(
+      within(table).getByRole("button", {
+        name: "Remove nattaya@example.com from GoGoSpend",
+      }),
+    ).toBeTruthy();
+    expect(api.getProductAccessGrants).toHaveBeenCalledWith("spend");
+    // The brake belongs to GoGoCompare only; every row is shown, so no note.
+    expect(within(spend).queryByText(/Price check safety brake/)).toBeNull();
+    expect(within(spend).queryByText(/Showing the newest/)).toBeNull();
+
+    // GoGoCompare is off: no list, all countries off, the brake line.
+    const compare = compareSection();
+    expect(
+      within(compare).getByText("Compare one product's price across shops."),
+    ).toBeTruthy();
+    expect(within(compare).getByText("All 9 countries")).toBeTruthy();
+    expect(within(compare).queryByText("Members on the list")).toBeNull();
+    expect(api.getProductAccessGrants).not.toHaveBeenCalledWith("compare");
+    expect(
+      within(compare).getByText(/Price check safety brake:/).textContent,
+    ).toBe(
+      "Price check safety brake: off (the server stops price checks when it is on).",
+    );
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("1A GoGoCompare with the API brake closed > the brake reads on", async () => {
+    api.getProductAccess.mockResolvedValue(view("off", "off", false));
+    renderPage();
+    await screen.findByRole("region", { name: "GoGoCompare" });
+    expect(
+      within(compareSection()).getByText(/Price check safety brake:/)
+        .textContent,
+    ).toBe(
+      "Price check safety brake: on (the server stops price checks when it is on).",
+    );
+  });
+
+  it("1A an empty list > says nobody can use it", async () => {
+    api.getProductAccessGrants.mockResolvedValue({ grants: [] });
+    renderPage();
+    const spend = await screen.findByRole("region", { name: "GoGoSpend" });
+    expect(
+      await within(spend).findByText("Nobody is on the list yet"),
+    ).toBeTruthy();
+    expect(
+      within(spend).getByText("An empty list means nobody can use GoGoSpend."),
+    ).toBeTruthy();
+  });
+
+  it("1A Everyone > no member list, as the list is only drawn while it is in use", async () => {
+    api.getProductAccess.mockResolvedValue(view("everyone", "off"));
+    renderPage();
+    const spend = await screen.findByRole("region", { name: "GoGoSpend" });
+    expect(
+      within(spend)
+        .getByRole("radio", { name: "Everyone" })
+        .getAttribute("aria-checked"),
+    ).toBe("true");
+    expect(within(spend).queryByText("Members on the list")).toBeNull();
+    expect(within(spend).queryByLabelText("Add a member")).toBeNull();
+    expect(api.getProductAccessGrants).not.toHaveBeenCalled();
+  });
+
+  it("1A a list longer than the rows the server sends > says how many are shown", async () => {
+    // The API sends the newest 200 rows; the heading counts every member.
+    api.getProductAccess.mockResolvedValue(view("allowlist", "off", true, 245));
+    renderPage();
+    const spend = await screen.findByRole("region", { name: "GoGoSpend" });
+    await within(spend).findByRole("table", { name: "GoGoSpend list" });
+    expect(within(spend).getByText("245")).toBeTruthy();
+    expect(
+      within(spend).getByText("Showing the newest 3 of 245 members."),
+    ).toBeTruthy();
+  });
+
+  it("1A after a Remove, while the count is still being read > no cut note from the two reads landing apart", async () => {
+    const recount = held<ProductAccessView>();
+    api.removeProductAccessGrant.mockImplementation(() => {
+      api.getProductAccessGrants.mockResolvedValue({
+        grants: GRANTS.grants.slice(1),
+      });
+      api.getProductAccess.mockReturnValue(recount.promise);
+      return Promise.resolve({ ok: true });
+    });
+    const user = userEvent.setup();
+    renderPage();
+    const spend = await screen.findByRole("region", { name: "GoGoSpend" });
+    await user.click(
+      await within(spend).findByRole("button", {
+        name: "Remove nattaya@example.com from GoGoSpend",
+      }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: "Remove" }));
+    // The list has 2 rows while the count still says 3.
+    await waitFor(() =>
+      expect(within(spend).queryByText("nattaya@example.com")).toBeNull(),
+    );
+    expect(within(spend).getByText("3")).toBeTruthy();
+    expect(within(spend).queryByText(/Showing the newest/)).toBeNull();
+
+    recount.settle(view("allowlist", "off", true, 2));
+    expect(await within(spend).findByText("2")).toBeTruthy();
+    expect(within(spend).queryByText(/Showing the newest/)).toBeNull();
+  });
+
+  it("1B Confirm everyone > asks first with the countries and the reach; the list stays", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const spend = await screen.findByRole("region", { name: "GoGoSpend" });
+
+    await user.click(within(spend).getByRole("radio", { name: "Everyone" }));
+
+    const dialog = await screen.findByRole("dialog", {
+      name: "Open GoGoSpend to everyone?",
+    });
+    await waitFor(() =>
+      expect(dialog.textContent).toContain("Members it reaches: 41,280."),
+    );
+    expect(dialog.textContent).toContain(
+      "Every member in Thailand can use GoGoSpend at once.",
+    );
+    expect(dialog.textContent).toContain("The member list stays saved.");
+    expect(api.updateProductAccessMode).not.toHaveBeenCalled();
+
+    await user.click(
+      within(dialog).getByRole("button", { name: "Open to everyone" }),
+    );
+    await waitFor(() =>
+      expect(api.updateProductAccessMode).toHaveBeenCalledWith(
+        "spend",
+        "everyone",
+      ),
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(await screen.findByText("GoGoSpend: Everyone")).toBeTruthy();
+  });
+
+  it("1B Cancel > nothing is sent", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const spend = await screen.findByRole("region", { name: "GoGoSpend" });
+    await user.click(within(spend).getByRole("radio", { name: "Everyone" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(api.updateProductAccessMode).not.toHaveBeenCalled();
+  });
+
+  it("1B an admin who cannot see every country (R112) > the API's words, no number", async () => {
+    shared.getProductAccessSummary.mockRejectedValue({
+      status: 403,
+      data: {
+        statusCode: 403,
+        message: "This record is outside your assigned markets.",
+      },
+    });
+    const user = userEvent.setup();
+    renderPage();
+    const spend = await screen.findByRole("region", { name: "GoGoSpend" });
+    await user.click(within(spend).getByRole("radio", { name: "Everyone" }));
+    const dialog = await screen.findByRole("dialog");
+    await waitFor(() =>
+      expect(dialog.textContent).toContain(
+        "Members it reaches: not shown. This record is outside your assigned markets.",
+      ),
+    );
+    expect(dialog.textContent).not.toContain("41,280");
+  });
+
+  it("1B the reach route is not on this server yet > waiting on the server", async () => {
+    shared.getProductAccessSummary.mockRejectedValue({
+      status: 404,
+      data: {
+        statusCode: 404,
+        message: "Cannot GET /admin/product-access/summary",
+      },
+    });
+    const user = userEvent.setup();
+    renderPage();
+    const spend = await screen.findByRole("region", { name: "GoGoSpend" });
+    await user.click(within(spend).getByRole("radio", { name: "Everyone" }));
+    const dialog = await screen.findByRole("dialog");
+    await waitFor(() =>
+      expect(dialog.textContent).toContain(
+        "Members it reaches: waiting on the server.",
+      ),
+    );
+  });
+
+  it("1B GoGoCompare > its own countries and its own number, not GoGoSpend's", async () => {
+    api.getAppChrome.mockResolvedValue(chrome(["TH"], ["TH", "VN"]));
+    const user = userEvent.setup();
+    renderPage();
+    const compare = await screen.findByRole("region", { name: "GoGoCompare" });
+    await user.click(within(compare).getByRole("radio", { name: "Everyone" }));
+    const dialog = await screen.findByRole("dialog", {
+      name: "Open GoGoCompare to everyone?",
+    });
+    await waitFor(() =>
+      expect(dialog.textContent).toContain("Members it reaches: 1,234."),
+    );
+    expect(dialog.textContent).toContain(
+      "Every member in Thailand and Vietnam can use GoGoCompare at once.",
+    );
+    expect(dialog.textContent).not.toContain("41,280");
+  });
+
+  // Review r3 L1: the kit's consequence is not a live region, so the count
+  // is in it before the question opens (a screen reader reads it as the
+  // dialog opens), and Open to everyone never shows before the count.
+  it("1B while the count runs > no question yet, the choice says it is counting, and the question opens with the number in its description", async () => {
+    const recount = held<ReturnType<typeof summary>>();
+    shared.getProductAccessSummary.mockReturnValue(recount.promise);
+    const user = userEvent.setup();
+    renderPage();
+    const spend = await screen.findByRole("region", { name: "GoGoSpend" });
+    const group = within(spend).getByRole("radiogroup", {
+      name: "Who can use GoGoSpend",
+    });
+    await user.click(within(group).getByRole("radio", { name: "Everyone" }));
+
+    const counting = await within(spend).findByText(COUNTING);
+    expect(counting.getAttribute("role")).toBe("status");
+    expect(group.closest("[aria-busy]")?.getAttribute("aria-busy")).toBe(
+      "true",
+    );
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Open to everyone" }),
+    ).toBeNull();
+    // A second pick while it counts sends nothing.
+    await user.click(within(group).getByRole("radio", { name: "Off" }));
+    expect(api.updateProductAccessMode).not.toHaveBeenCalled();
+
+    recount.settle(summary(41280, 1234));
+    const dialog = await screen.findByRole("dialog", {
+      name: "Open GoGoSpend to everyone?",
+    });
+    const described = document.getElementById(
+      dialog.getAttribute("aria-describedby") ?? "",
+    );
+    expect(described?.textContent).toContain("Members it reaches: 41,280.");
+    expect(described?.textContent).not.toContain("Counting");
+    expect(
+      within(dialog).getByRole("button", { name: "Open to everyone" }),
+    ).toBeEnabled();
+    expect(within(spend).queryByText(COUNTING)).toBeNull();
+    expect(group.closest("[aria-busy]")).toBeNull();
+  });
+
+  // Review r3 M1: the question waits for this opening's countries too.
+  it("1B the countries read lands after the count > no question until both land", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const spend = await screen.findByRole("region", { name: "GoGoSpend" });
+    const moved = held<AppChromeView>();
+    api.getAppChrome.mockReturnValue(moved.promise);
+    shared.getProductAccessSummary.mockResolvedValue(summary(52003, 1234));
+    await user.click(within(spend).getByRole("radio", { name: "Everyone" }));
+    await waitFor(() =>
+      expect(shared.getProductAccessSummary).toHaveBeenCalledTimes(1),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(within(spend).getByText(COUNTING)).toBeTruthy();
+
+    moved.settle(chrome(["VN"]));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog.textContent).toContain(
+      "Every member in Vietnam can use GoGoSpend at once. Members it reaches: 52,003.",
+    );
+  });
+
+  it("1B the countries cannot be read again when Everyone is picked > no question, nothing sent, and the reason under the choice", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const spend = await screen.findByRole("region", { name: "GoGoSpend" });
+    await within(spend).findByRole("table", { name: "GoGoSpend list" });
+    api.getAppChrome.mockRejectedValue({ message: "Bad gateway", status: 502 });
+    await user.click(within(spend).getByRole("radio", { name: "Everyone" }));
+    expect((await within(spend).findByRole("alert")).textContent).toBe(
+      "Could not read product access again before asking. Bad gateway",
+    );
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(api.updateProductAccessMode).not.toHaveBeenCalled();
+    // The page keeps what it drew, with its own note and Try again above.
+    expect(within(spend).getByText("Thailand")).toBeTruthy();
+    expect(
+      screen.getByText("Could not load product access again"),
+    ).toBeTruthy();
+  });
+
+  it("1B the modes cannot be read again when Everyone is picked > no question and the reason under the choice", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const spend = await screen.findByRole("region", { name: "GoGoSpend" });
+    await within(spend).findByRole("table", { name: "GoGoSpend list" });
+    api.getProductAccess.mockRejectedValue({
+      message: "The server did not answer.",
+      status: 500,
+    });
+    await user.click(within(spend).getByRole("radio", { name: "Everyone" }));
+    expect((await within(spend).findByRole("alert")).textContent).toBe(
+      "Could not read product access again before asking. The server did not answer.",
+    );
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("1B another admin opened it to everyone meanwhile > no question; the choice shows Everyone", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const spend = await screen.findByRole("region", { name: "GoGoSpend" });
+    await within(spend).findByRole("table", { name: "GoGoSpend list" });
+    api.getProductAccess.mockResolvedValue(view("everyone", "off"));
+    await user.click(within(spend).getByRole("radio", { name: "Everyone" }));
+    await waitFor(() =>
+      expect(
+        within(spend)
+          .getByRole("radio", { name: "Everyone" })
+          .getAttribute("aria-checked"),
+      ).toBe("true"),
+    );
+    await waitFor(() => expect(within(spend).queryByText(COUNTING)).toBeNull());
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(api.updateProductAccessMode).not.toHaveBeenCalled();
+    expect(within(spend).queryByText("Members on the list")).toBeNull();
+    // Review r4 L2: the choice does not flip without a word, as if the click
+    // had saved Everyone without asking.
+    const said = within(spend).getByText(
+      "Another admin has already opened GoGoSpend to everyone.",
+    );
+    expect(said.getAttribute("role")).toBe("status");
+    expect(screen.queryByRole("alert")).toBeNull();
+
+    // The next pick clears it.
+    await user.click(
+      within(spend).getByRole("radio", { name: "Only members on the list" }),
+    );
+    await waitFor(() =>
+      expect(api.updateProductAccessMode).toHaveBeenCalledWith(
+        "spend",
+        "allowlist",
+      ),
+    );
+    expect(within(spend).queryByText(/Another admin/)).toBeNull();
+  });
+
+  it("1B the 'another admin' line > goes once a later read shows the product moved off Everyone", async () => {
+    api.getProductAccess.mockResolvedValue(view("allowlist", "allowlist"));
+    const user = userEvent.setup();
+    renderPage();
+    const spend = await screen.findByRole("region", { name: "GoGoSpend" });
+    await within(spend).findByRole("table", { name: "GoGoSpend list" });
+    const compare = compareSection();
+    await within(compare).findByRole("table", { name: "GoGoCompare list" });
+    api.getProductAccess.mockResolvedValue(view("everyone", "allowlist"));
+    await user.click(within(spend).getByRole("radio", { name: "Everyone" }));
+    expect(
+      await within(spend).findByText(
+        "Another admin has already opened GoGoSpend to everyone.",
+      ),
+    ).toBeTruthy();
+
+    // Someone moves GoGoSpend back to the list; a GoGoCompare Remove reads
+    // the page again.
+    api.getProductAccess.mockResolvedValue(view("allowlist", "allowlist"));
+    await user.click(
+      within(compare).getByRole("button", {
+        name: "Remove nattaya@example.com from GoGoCompare",
+      }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: "Remove" }));
+    await waitFor(() =>
+      expect(
+        within(spend)
+          .getByRole("radio", { name: "Only members on the list" })
+          .getAttribute("aria-checked"),
+      ).toBe("true"),
+    );
+    expect(within(spend).queryByText(/Another admin/)).toBeNull();
+
+    // Neither the question that was not asked nor the Remove that went
+    // through keeps the page from asking the next one.
+    await user.click(within(spend).getByRole("radio", { name: "Everyone" }));
+    expect(
+      await screen.findByRole("dialog", {
+        name: "Open GoGoSpend to everyone?",
+      }),
+    ).toBeTruthy();
+  });
+
+  // Review r4 L3: the reason under the choice goes once the page reads again.
+  it("1B a failed re-read, then the page's Try again works > the reason under the choice goes too", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const spend = await screen.findByRole("region", { name: "GoGoSpend" });
+    await within(spend).findByRole("table", { name: "GoGoSpend list" });
+    api.getAppChrome.mockRejectedValue({ message: "Bad gateway", status: 502 });
+    await user.click(within(spend).getByRole("radio", { name: "Everyone" }));
+    expect((await within(spend).findByRole("alert")).textContent).toBe(
+      "Could not read product access again before asking. Bad gateway",
+    );
+    const note = (
+      await screen.findByText("Could not load product access again")
+    ).closest('[role="alert"]') as HTMLElement;
+
+    api.getAppChrome.mockResolvedValue(chrome());
+    await user.click(within(note).getByRole("button", { name: "Try again" }));
+    await waitFor(() =>
+      expect(
+        screen.queryByText("Could not load product access again"),
+      ).toBeNull(),
+    );
+    expect(within(spend).queryByRole("alert")).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+
+    // A question that was not asked leaves the page free for the next one.
+    await user.click(
+      within(compareSection()).getByRole("radio", { name: "Everyone" }),
+    );
+    expect(
+      await screen.findByRole("dialog", {
+        name: "Open GoGoCompare to everyone?",
+      }),
+    ).toBeTruthy();
+  });
+
+  // Review r3 L2: the save went through; only the read after it failed.
+  it("a saved Off whose read-back fails > the choice shows Off and the list goes, with the could-not-load note above", async () => {
+    api.getProductAccess.mockResolvedValue(view("allowlist", "allowlist"));
+    api.updateProductAccessMode.mockImplementation(
+      (product: string, mode: string) => {
+        api.getProductAccess.mockRejectedValue({
+          message: "Bad gateway",
+          status: 502,
+        });
+        return Promise.resolve({ product, mode });
+      },
+    );
+    const user = userEvent.setup();
+    renderPage();
+    const spend = await screen.findByRole("region", { name: "GoGoSpend" });
+    await within(spend).findByRole("table", { name: "GoGoSpend list" });
+    await user.click(within(spend).getByRole("radio", { name: "Off" }));
+    expect(await screen.findByText("GoGoSpend: Off")).toBeTruthy();
+    const note = await screen.findByText("Could not load product access again");
+    expect(note.closest('[role="alert"]')?.textContent).toContain(
+      "Bad gateway",
+    );
+    expect(
+      within(spend)
+        .getByRole("radio", { name: "Off" })
+        .getAttribute("aria-checked"),
+    ).toBe("true");
+    expect(within(spend).queryByText("Members on the list")).toBeNull();
+    // GoGoCompare keeps its own mode.
+    expect(
+      within(compareSection())
+        .getByRole("radio", { name: "Only members on the list" })
+        .getAttribute("aria-checked"),
+    ).toBe("true");
+  });
+
+  it("Off and Only members on the list > saved at once, no question, and the page reads it back", async () => {
+    api.updateProductAccessMode.mockImplementation(
+      (product: string, mode: string) => {
+        api.getProductAccess.mockResolvedValue(view("off", "off"));
+        return Promise.resolve({ product, mode });
+      },
+    );
+    const user = userEvent.setup();
+    renderPage();
+    const spend = await screen.findByRole("region", { name: "GoGoSpend" });
+    await within(spend).findByRole("table", { name: "GoGoSpend list" });
+    await user.click(within(spend).getByRole("radio", { name: "Off" }));
+    await waitFor(() =>
+      expect(api.updateProductAccessMode).toHaveBeenCalledWith("spend", "off"),
+    );
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(await screen.findByText("GoGoSpend: Off")).toBeTruthy();
+    // The choice and the list follow the server's answer, not the click.
+    await waitFor(() =>
+      expect(
+        within(spend)
+          .getByRole("radio", { name: "Off" })
+          .getAttribute("aria-checked"),
+      ).toBe("true"),
+    );
+    expect(within(spend).queryByText("Members on the list")).toBeNull();
+    expect(api.getProductAccess).toHaveBeenCalledTimes(2);
+  });
+
+  it("a mode save that is running > the choice is busy and a second pick is not sent", async () => {
+    const save = held<{ product: string; mode: string }>();
+    api.updateProductAccessMode.mockReturnValue(save.promise);
+    const user = userEvent.setup();
+    renderPage();
+    const spend = await screen.findByRole("region", { name: "GoGoSpend" });
+    const group = within(spend).getByRole("radiogroup", {
+      name: "Who can use GoGoSpend",
+    });
+    expect(group.closest("[aria-busy]")).toBeNull();
+
+    await user.click(within(group).getByRole("radio", { name: "Off" }));
+    await waitFor(() =>
+      expect(group.closest("[aria-busy]")?.getAttribute("aria-busy")).toBe(
+        "true",
+      ),
+    );
+    await user.click(within(group).getByRole("radio", { name: "Off" }));
+    expect(api.updateProductAccessMode).toHaveBeenCalledTimes(1);
+
+    save.settle({ product: "spend", mode: "off" });
+    expect(await screen.findByText("GoGoSpend: Off")).toBeTruthy();
+    await waitFor(() => expect(group.closest("[aria-busy]")).toBeNull());
+  });
+
+  it("1B an Everyone save that is running > the question is busy and cannot be sent twice", async () => {
+    const save = held<{ product: string; mode: string }>();
+    api.updateProductAccessMode.mockReturnValue(save.promise);
+    const user = userEvent.setup();
+    renderPage();
+    const spend = await screen.findByRole("region", { name: "GoGoSpend" });
+    await user.click(within(spend).getByRole("radio", { name: "Everyone" }));
+    const dialog = await screen.findByRole("dialog");
+    const confirm = within(dialog).getByRole("button", {
+      name: "Open to everyone",
+    });
+    await user.click(confirm);
+    await waitFor(() => expect(dialog.getAttribute("aria-busy")).toBe("true"));
+    expect(confirm).toBeDisabled();
+    expect(api.updateProductAccessMode).toHaveBeenCalledTimes(1);
+
+    save.settle({ product: "spend", mode: "everyone" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("1C Remove a member > asks first, then removes, and the row goes", async () => {
+    api.removeProductAccessGrant.mockImplementation(() => {
+      api.getProductAccessGrants.mockResolvedValue({
+        grants: GRANTS.grants.slice(1),
+      });
+      api.getProductAccess.mockResolvedValue(view("allowlist", "off", true, 2));
+      return Promise.resolve({ ok: true });
+    });
+    const user = userEvent.setup();
+    renderPage();
+    const spend = await screen.findByRole("region", { name: "GoGoSpend" });
+    const remove = await within(spend).findByRole("button", {
+      name: "Remove nattaya@example.com from GoGoSpend",
+    });
+    await user.click(remove);
+
+    const dialog = await screen.findByRole("dialog", {
+      name: "Remove nattaya@example.com from GoGoSpend?",
+    });
+    expect(dialog.textContent).toContain(
+      "They can no longer use GoGoSpend from their next app open.",
+    );
+    expect(api.removeProductAccessGrant).not.toHaveBeenCalled();
+    // Board 1C: removing stops something, so the button is the danger look.
+    const confirm = within(dialog).getByRole("button", { name: "Remove" });
+    expect(confirm.className).toContain("bg-ggc-danger");
+
+    await user.click(confirm);
+    await waitFor(() =>
+      expect(api.removeProductAccessGrant).toHaveBeenCalledWith(
+        "spend",
+        "64f2a1c9e3b07d5a1c2e9f40",
+      ),
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(await screen.findByText("Removed from GoGoSpend")).toBeTruthy();
+    // The toast names the member as the list did, not by member ID.
+    const toast = screen
+      .getAllByRole("status")
+      .find((node) => node.textContent?.includes("Removed from GoGoSpend"));
+    expect(toast?.textContent).toContain("nattaya@example.com");
+    expect(toast?.textContent).not.toContain("64f2a1c9e3b07d5a1c2e9f40");
+    await waitFor(() =>
+      expect(within(spend).queryByText("nattaya@example.com")).toBeNull(),
+    );
+    expect(within(spend).getByText("+66812345678")).toBeTruthy();
+    expect(within(spend).getByText("2")).toBeTruthy();
+  });
+
+  it("1C a remove that is running > the other Remove buttons are off", async () => {
+    const removal = held<{ ok: boolean }>();
+    api.removeProductAccessGrant.mockReturnValue(removal.promise);
+    const user = userEvent.setup();
+    renderPage();
+    const spend = await screen.findByRole("region", { name: "GoGoSpend" });
+    await user.click(
+      await within(spend).findByRole("button", {
+        name: "Remove nattaya@example.com from GoGoSpend",
+      }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: "Remove" }));
+    await waitFor(() => expect(dialog.getAttribute("aria-busy")).toBe("true"));
+    expect(
+      within(spend).getByRole("button", {
+        name: "Remove +66812345678 from GoGoSpend",
+      }),
+    ).toBeDisabled();
+    expect(api.removeProductAccessGrant).toHaveBeenCalledTimes(1);
+
+    removal.settle({ ok: true });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("1C a member with no email or phone > the question names their member ID", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const spend = await screen.findByRole("region", { name: "GoGoSpend" });
+    await user.click(
+      await within(spend).findByRole("button", {
+        name: "Remove 6498f03c2d7e5a1b9c40e6d3 from GoGoSpend",
+      }),
+    );
+    expect(
+      await screen.findByRole("dialog", {
+        name: "Remove member 6498f03c2d7e5a1b9c40e6d3 from GoGoSpend?",
+      }),
+    ).toBeTruthy();
+  });
+
+  it("1C the server refuses > its words show in the question", async () => {
+    api.removeProductAccessGrant.mockRejectedValue({
+      message: "Forbidden resource",
+      status: 403,
+    });
+    const user = userEvent.setup();
+    renderPage();
+    const spend = await screen.findByRole("region", { name: "GoGoSpend" });
+    await user.click(
+      await within(spend).findByRole("button", {
+        name: "Remove nattaya@example.com from GoGoSpend",
+      }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: "Remove" }));
+    expect((await within(dialog).findByRole("alert")).textContent).toBe(
+      "Forbidden resource",
+    );
+  });
+
+  it("1D Member not found > the red line under the Add box; Add stays off", async () => {
+    shared.lookupMember.mockResolvedValue({ member: null, ambiguous: false });
+    const user = userEvent.setup();
+    renderPage();
+    const spend = await screen.findByRole("region", { name: "GoGoSpend" });
+    await user.type(
+      within(spend).getByLabelText("Add a member"),
+      "somchai.j@gmail.com",
+    );
+    expect(
+      await within(spend).findByText(
+        "No member with this member ID, email or phone. Check it and try again.",
+        {},
+        { timeout: 2000 },
+      ),
+    ).toBeTruthy();
+    expect(
+      within(spend).getByRole("button", { name: "Add to GoGoSpend" }),
+    ).toBeDisabled();
+    expect(api.addProductAccessGrant).not.toHaveBeenCalled();
+  });
+
+  it("Add a found member > adds them by member ID, clears the box, and the row appears", async () => {
+    api.addProductAccessGrant.mockImplementation(
+      (product: string, user_id: string) => {
+        api.getProductAccessGrants.mockResolvedValue({
+          grants: [ADDED, ...GRANTS.grants],
+        });
+        api.getProductAccess.mockResolvedValue(
+          view("allowlist", "off", true, 4),
+        );
+        return Promise.resolve({ product, user_id });
+      },
+    );
+    const user = userEvent.setup();
+    renderPage();
+    const spend = await screen.findByRole("region", { name: "GoGoSpend" });
+    const box = within(spend).getByLabelText("Add a member");
+    await user.type(box, "somchai@example.com");
+    const add = within(spend).getByRole("button", { name: "Add to GoGoSpend" });
+    await waitFor(() => expect(add).toBeEnabled(), { timeout: 2000 });
+    await user.click(add);
+    await waitFor(() =>
+      expect(api.addProductAccessGrant).toHaveBeenCalledWith(
+        "spend",
+        "665f0c0ffee00000000000a1",
+      ),
+    );
+    await waitFor(() => expect((box as HTMLInputElement).value).toBe(""));
+    expect(await screen.findByText("Added to GoGoSpend")).toBeTruthy();
+    // The toast names the member as the lookup found them.
+    expect(
+      screen
+        .getAllByRole("status")
+        .find((node) => node.textContent?.includes("Added to GoGoSpend"))
+        ?.textContent,
+    ).toContain("somchai.k");
+    expect(await within(spend).findByText("somchai@example.com")).toBeTruthy();
+    expect(within(spend).getByText("4")).toBeTruthy();
+  });
+
+  it("Add a member already on the list > Add stays off and says so", async () => {
+    shared.lookupMember.mockResolvedValue({
+      ...FOUND,
+      member: { ...FOUND.member, userId: "64f2a1c9e3b07d5a1c2e9f40" },
+    });
+    const user = userEvent.setup();
+    renderPage();
+    const spend = await screen.findByRole("region", { name: "GoGoSpend" });
+    await within(spend).findByRole("table", { name: "GoGoSpend list" });
+    await user.type(
+      within(spend).getByLabelText("Add a member"),
+      "nattaya@example.com",
+    );
+    expect(
+      await within(spend).findByText(
+        "Already on the GoGoSpend list.",
+        {},
+        { timeout: 2000 },
+      ),
+    ).toBeTruthy();
+    expect(
+      within(spend).getByRole("button", { name: "Add to GoGoSpend" }),
+    ).toBeDisabled();
+  });
+
+  it("Add refused by the server > its words under the Add box", async () => {
+    api.addProductAccessGrant.mockRejectedValue({
+      message: "Forbidden resource",
+      status: 403,
+    });
+    const user = userEvent.setup();
+    renderPage();
+    const spend = await screen.findByRole("region", { name: "GoGoSpend" });
+    await user.type(
+      within(spend).getByLabelText("Add a member"),
+      "somchai@example.com",
+    );
+    const add = within(spend).getByRole("button", { name: "Add to GoGoSpend" });
+    await waitFor(() => expect(add).toBeEnabled(), { timeout: 2000 });
+    await user.click(add);
+    expect((await within(spend).findByRole("alert")).textContent).toBe(
+      "Forbidden resource",
+    );
+  });
+
+  it("1E Loading > grey rows while product access loads", async () => {
+    api.getProductAccess.mockReturnValue(new Promise(() => {}));
+    renderPage();
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Product access" }),
+    ).toBeTruthy();
+    // The Toast's live region is a status too; the loading block is the other.
+    expect(
+      screen
+        .getAllByRole("status")
+        .some((node) => node.textContent === "Loading product access"),
+    ).toBe(true);
+    expect(screen.queryByRole("region", { name: "GoGoSpend" })).toBeNull();
+  });
+
+  it("1F Could not load > the API's reason and Try again", async () => {
+    api.getProductAccess.mockRejectedValue({
+      message: "The server did not answer.",
+      status: 500,
+    });
+    const user = userEvent.setup();
+    renderPage();
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("Could not load product access");
+    expect(alert.textContent).toContain("The server did not answer.");
+
+    api.getProductAccess.mockResolvedValue(view("allowlist", "off"));
+    await user.click(within(alert).getByRole("button", { name: "Try again" }));
+    expect(
+      await screen.findByRole("region", { name: "GoGoSpend" }),
+    ).toBeTruthy();
+  });
+
+  it("1F the countries do not load > Could not load, not a page without countries; Try again reads them again", async () => {
+    api.getAppChrome.mockRejectedValue({ message: "Bad gateway", status: 502 });
+    const user = userEvent.setup();
+    renderPage();
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("Could not load product access");
+    expect(alert.textContent).toContain("Bad gateway");
+
+    api.getAppChrome.mockResolvedValue(chrome());
+    await user.click(within(alert).getByRole("button", { name: "Try again" }));
+    const spend = await screen.findByRole("region", { name: "GoGoSpend" });
+    expect(within(spend).getByText("Thailand")).toBeTruthy();
+    expect(api.getAppChrome).toHaveBeenCalledTimes(2);
+  });
+
+  it("1F the page read is refused (403) > the API's words and no Try again, as a second try reads the same", async () => {
+    // A custom role that holds the route's permission reaches the page, but
+    // the API's `@Roles('viewer')` reads refuse a role with no rank.
+    perms.apiRole = "ops_lead";
+    api.getProductAccess.mockRejectedValue({
+      message:
+        "You don't have permission for this action. Ask an administrator if you need access.",
+      status: 403,
+    });
+    renderPage();
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toBe(
+      "Could not load product access. You don't have permission for this action. Ask an administrator if you need access.",
+    );
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "GoGoSpend" })).toBeNull();
+  });
+
+  it("1F the countries read is refused (403) > the API's words and no Try again", async () => {
+    api.getAppChrome.mockRejectedValue({
+      message: "Forbidden resource",
+      status: 403,
+    });
+    renderPage();
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toBe(
+      "Could not load product access. Forbidden resource",
+    );
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+
+  // Review r3 L3: the refusal's own words, not the other read's failure.
+  it("1F one read fails and the other is refused > the refusal's words, and no Try again", async () => {
+    api.getProductAccess.mockRejectedValue({
+      message: "The server did not answer.",
+      status: 500,
+    });
+    api.getAppChrome.mockRejectedValue({
+      message: "Forbidden resource",
+      status: 403,
+    });
+    renderPage();
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toBe(
+      "Could not load product access. Forbidden resource",
+    );
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+
+  // Review r3 L3: the list's own Try again reads the list again.
+  it("1A the list does not load > its Try again reads the list again and draws it", async () => {
+    api.getProductAccessGrants.mockRejectedValue({
+      message: "Internal server error",
+      status: 500,
+    });
+    const user = userEvent.setup();
+    renderPage();
+    const spend = await screen.findByRole("region", { name: "GoGoSpend" });
+    const alert = await within(spend).findByRole("alert");
+    api.getProductAccessGrants.mockResolvedValue(GRANTS);
+    await user.click(within(alert).getByRole("button", { name: "Try again" }));
+    expect(
+      await within(spend).findByRole("table", { name: "GoGoSpend list" }),
+    ).toBeTruthy();
+    expect(listReads("spend")).toBe(2);
+  });
+
+  // Review r3 L3: after an Add the count can land before the rows. The note
+  // waits for both, not only the page read.
+  it("1A after an Add, while the list is still being read > no cut note from the two reads landing apart", async () => {
+    const relist = held<ProductAccessGrantsView>();
+    api.addProductAccessGrant.mockImplementation(
+      (product: string, user_id: string) => {
+        api.getProductAccess.mockResolvedValue(
+          view("allowlist", "off", true, 4),
+        );
+        api.getProductAccessGrants.mockReturnValue(relist.promise);
+        return Promise.resolve({ product, user_id });
+      },
+    );
+    const user = userEvent.setup();
+    renderPage();
+    const spend = await screen.findByRole("region", { name: "GoGoSpend" });
+    await within(spend).findByRole("table", { name: "GoGoSpend list" });
+    await user.type(
+      within(spend).getByLabelText("Add a member"),
+      "somchai@example.com",
+    );
+    const add = within(spend).getByRole("button", { name: "Add to GoGoSpend" });
+    await waitFor(() => expect(add).toBeEnabled(), { timeout: 2000 });
+    await user.click(add);
+    // The count says 4 while the list still has the 3 rows from before.
+    expect(await within(spend).findByText("4")).toBeTruthy();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(within(spend).queryByText(/Showing the newest/)).toBeNull();
+
+    relist.settle({ grants: [ADDED, ...GRANTS.grants] });
+    expect(await within(spend).findByText("somchai@example.com")).toBeTruthy();
+    expect(within(spend).queryByText(/Showing the newest/)).toBeNull();
+  });
+
+  // Review r2 L2 (MU12): a rate limit clears on its own, so it keeps Try again.
+  it("1F a rate limit (429) > Try again stays", async () => {
+    api.getProductAccess.mockRejectedValue({
+      message: "Too many requests. Wait a moment and try again.",
+      status: 429,
+    });
+    renderPage();
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("Could not load product access");
+    expect(
+      within(alert).getByRole("button", { name: "Try again" }),
+    ).toBeTruthy();
+  });
+
+  // Review r2 L6: the write was saved; only the read after it failed.
+  it("1F a failed read after a saved Add > the page stays, with the reason and Try again above it", async () => {
+    api.addProductAccessGrant.mockImplementation(
+      (product: string, user_id: string) => {
+        api.getProductAccess.mockRejectedValue({
+          message: "Bad gateway",
+          status: 502,
+        });
+        return Promise.resolve({ product, user_id });
+      },
+    );
+    const user = userEvent.setup();
+    renderPage();
+    const spend = await screen.findByRole("region", { name: "GoGoSpend" });
+    await user.type(
+      within(spend).getByLabelText("Add a member"),
+      "somchai@example.com",
+    );
+    const add = within(spend).getByRole("button", { name: "Add to GoGoSpend" });
+    await waitFor(() => expect(add).toBeEnabled(), { timeout: 2000 });
+    await user.click(add);
+    expect(await screen.findByText("Added to GoGoSpend")).toBeTruthy();
+
+    const alert = await screen.findByText(
+      "Could not load product access again",
+    );
+    const block = alert.closest('[role="alert"]') as HTMLElement;
+    expect(block.textContent).toContain("Bad gateway");
+    expect(screen.getByRole("region", { name: "GoGoSpend" })).toBe(spend);
+    expect(compareSection()).toBeTruthy();
+
+    api.getProductAccess.mockResolvedValue(view("allowlist", "off", true, 4));
+    await user.click(within(block).getByRole("button", { name: "Try again" }));
+    await waitFor(() =>
+      expect(
+        screen.queryByText("Could not load product access again"),
+      ).toBeNull(),
+    );
+    expect(await within(spend).findByText("4")).toBeTruthy();
+  });
+
+  // Review r2 L2 (MU5): no rows came, so there is no "newest N of M".
+  it("1A the list does not load > Could not load the list, and no note about the rows shown", async () => {
+    api.getProductAccess.mockResolvedValue(view("allowlist", "off", true, 245));
+    api.getProductAccessGrants.mockRejectedValue({
+      message: "Internal server error",
+      status: 500,
+    });
+    renderPage();
+    const spend = await screen.findByRole("region", { name: "GoGoSpend" });
+    const alert = await within(spend).findByRole("alert");
+    expect(alert.textContent).toContain("Could not load the GoGoSpend list");
+    expect(alert.textContent).toContain("Internal server error");
+    expect(within(spend).queryByText(/Showing the newest/)).toBeNull();
+  });
+
+  // Review r2 L7: the heading count reads like the note under it.
+  it("1A a long list > the heading count groups thousands", async () => {
+    api.getProductAccess.mockResolvedValue(
+      view("allowlist", "off", true, 1245),
+    );
+    renderPage();
+    const spend = await screen.findByRole("region", { name: "GoGoSpend" });
+    await within(spend).findByRole("table", { name: "GoGoSpend list" });
+    expect(within(spend).getByRole("heading", { level: 3 }).textContent).toBe(
+      "Members on the list 1,245",
+    );
+    expect(
+      within(spend).getByText("Showing the newest 3 of 1,245 members."),
+    ).toBeTruthy();
+  });
+
+  // Review r2 L2 (MU9): a number the server did not send is never drawn.
+  it("1B the count has no line for this product > waiting on the server, not 0", async () => {
+    shared.getProductAccessSummary.mockResolvedValue({
+      summary: {
+        counts: {},
+        totals: {},
+        items: { compare: { counts: { everyone_reach: 1234 } } },
+        asOf: "2026-11-02T00:00:00.000Z",
+      },
+    });
+    const user = userEvent.setup();
+    renderPage();
+    const spend = await screen.findByRole("region", { name: "GoGoSpend" });
+    await user.click(within(spend).getByRole("radio", { name: "Everyone" }));
+    const dialog = await screen.findByRole("dialog");
+    await waitFor(() =>
+      expect(dialog.textContent).toContain(
+        "Members it reaches: waiting on the server.",
+      ),
+    );
+    expect(dialog.textContent).not.toContain("Members it reaches: 0");
+  });
+
+  // Review r2 L2 (MU10): a broken count is not a route that is not there yet.
+  it("1B the count fails on the server > could not count, with its words", async () => {
+    shared.getProductAccessSummary.mockRejectedValue({
+      message: "Internal server error",
+      status: 500,
+    });
+    const user = userEvent.setup();
+    renderPage();
+    const spend = await screen.findByRole("region", { name: "GoGoSpend" });
+    await user.click(within(spend).getByRole("radio", { name: "Everyone" }));
+    const dialog = await screen.findByRole("dialog");
+    await waitFor(() =>
+      expect(dialog.textContent).toContain(
+        "Members it reaches: could not count. Internal server error",
+      ),
+    );
+    expect(dialog.textContent).not.toContain("waiting on the server");
+  });
+
+  // Review r2 L8: COMPARE_ENABLED off (`api_brake_on` false) stops price checks.
+  it("1B GoGoCompare with the safety brake on > says price checks stay stopped", async () => {
+    api.getProductAccess.mockResolvedValue(view("off", "off", false));
+    api.getAppChrome.mockResolvedValue(chrome(["TH"], ["TH"]));
+    const user = userEvent.setup();
+    renderPage();
+    const compare = await screen.findByRole("region", { name: "GoGoCompare" });
+    await user.click(within(compare).getByRole("radio", { name: "Everyone" }));
+    const dialog = await screen.findByRole("dialog", {
+      name: "Open GoGoCompare to everyone?",
+    });
+    await waitFor(() => expect(dialog.textContent).toContain("1,234"));
+    expect(dialog.textContent).toContain(
+      "Price checks stay stopped while the safety brake is on.",
+    );
+  });
+
+  // Review r2 L2 (MU2, MU3): one Add, one request.
+  it("an Add that is running > Add and the box are off, and a second click sends nothing", async () => {
+    const adding = held<{ product: string; user_id: string }>();
+    api.addProductAccessGrant.mockReturnValue(adding.promise);
+    const user = userEvent.setup();
+    renderPage();
+    const spend = await screen.findByRole("region", { name: "GoGoSpend" });
+    const box = within(spend).getByLabelText("Add a member");
+    await user.type(box, "somchai@example.com");
+    const add = within(spend).getByRole("button", { name: "Add to GoGoSpend" });
+    await waitFor(() => expect(add).toBeEnabled(), { timeout: 2000 });
+    await user.click(add);
+    await waitFor(() => expect(add).toBeDisabled());
+    expect(box).toBeDisabled();
+    await user.click(add);
+    expect(api.addProductAccessGrant).toHaveBeenCalledTimes(1);
+
+    adding.settle({ product: "spend", user_id: "665f0c0ffee00000000000a1" });
+    expect(await screen.findByText("Added to GoGoSpend")).toBeTruthy();
+    expect(api.addProductAccessGrant).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("ProductAccessPage permissions", () => {
+  // Today the edge gates /product-access to `adminUsers:manage` (Super Admin
+  // only), so a Viewer or an Admin is sent to /403 before this page draws.
+  // The API's reads allow them (`@Roles('viewer')`), so these two tests keep
+  // the page read-only for them if that route gate is ever opened.
+  it("a viewer > the page loads with no edit or decision control", async () => {
+    perms.apiRole = "viewer";
+    renderPage();
+    const spend = await screen.findByRole("region", { name: "GoGoSpend" });
+
+    expect(
+      screen.getByText(
+        "Read only. Changing who can use GoGoSpend and GoGoCompare needs a Super Admin.",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByRole("radiogroup")).toBeNull();
+    expect(screen.queryByRole("radio")).toBeNull();
+    expect(within(spend).getByText("Only members on the list")).toBeTruthy();
+    expect(within(spend).queryByLabelText("Add a member")).toBeNull();
+    const table = await within(spend).findByRole("table", {
+      name: "GoGoSpend list",
+    });
+    expect(within(table).getByText("nattaya@example.com")).toBeTruthy();
+    expect(within(table).queryByRole("button", { name: /^Remove/ })).toBeNull();
+    // Countries and the way to Markets stay readable.
+    expect(
+      within(spend).getByRole("link", { name: "Change on Markets" }),
+    ).toBeTruthy();
+  });
+
+  it("an Admin (not Super Admin) > read only too, as the server allows writes to Super Admin only", async () => {
+    perms.apiRole = "admin";
+    renderPage();
+    await screen.findByRole("region", { name: "GoGoSpend" });
+    expect(screen.queryByRole("radio")).toBeNull();
+    expect(screen.queryByLabelText("Add a member")).toBeNull();
+  });
+
+  it("a Super Admin in the UI vocabulary (super_admin) > the controls show", async () => {
+    perms.apiRole = "super_admin";
+    renderPage();
+    const spend = await screen.findByRole("region", { name: "GoGoSpend" });
+    expect(
+      within(spend).getByRole("radiogroup", { name: "Who can use GoGoSpend" }),
+    ).toBeTruthy();
+    expect(within(spend).getByLabelText("Add a member")).toBeTruthy();
+    expect(screen.queryByText(/Read only/)).toBeNull();
+  });
+
+  // Review r5 M1. Founder decision, 2 Nov 2026 (#4215 item 1): who can use
+  // each product is set for every country, so it is head office's, and a
+  // country admin sees it read only. The server's own check is #5301; the
+  // list following the admin's countries is #5302.
+  it("a Super Admin assigned to countries > who can use it shows as text with the head-office note; Add and Remove stay", async () => {
+    perms.worldwide = false;
+    api.getProductAccess.mockResolvedValue(view("allowlist", "everyone"));
+    const user = userEvent.setup();
+    renderPage();
+    const spend = await screen.findByRole("region", { name: "GoGoSpend" });
+
+    expect(
+      screen.getByText(
+        "Who can use each product is set by head office for every country, so it is read only here. You can still add and remove members on a product's list.",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText(/needs a Super Admin/)).toBeNull();
+    expect(screen.queryByRole("radiogroup")).toBeNull();
+    expect(screen.queryByRole("radio")).toBeNull();
+    expect(within(spend).getByText("Only members on the list")).toBeTruthy();
+    expect(within(compareSection()).getByText("Everyone")).toBeTruthy();
+
+    // The list stays theirs.
+    expect(within(spend).getByLabelText("Add a member")).toBeTruthy();
+    await user.click(
+      await within(spend).findByRole("button", {
+        name: "Remove nattaya@example.com from GoGoSpend",
+      }),
+    );
+    const dialog = await screen.findByRole("dialog", {
+      name: "Remove nattaya@example.com from GoGoSpend?",
+    });
+    await user.click(within(dialog).getByRole("button", { name: "Remove" }));
+    await waitFor(() =>
+      expect(api.removeProductAccessGrant).toHaveBeenCalledWith(
+        "spend",
+        "64f2a1c9e3b07d5a1c2e9f40",
+      ),
+    );
+    expect(api.updateProductAccessMode).not.toHaveBeenCalled();
+  });
+
+  it("a custom role > no edit or decision control even if a read were let through", async () => {
+    // The API refuses a custom role's reads today (the 403 test under 1F);
+    // the page still never offers it a write.
+    perms.apiRole = "ops_lead";
+    renderPage();
+    await screen.findByRole("region", { name: "GoGoSpend" });
+    expect(screen.queryByRole("radio")).toBeNull();
+    expect(screen.getByText(/Read only/)).toBeTruthy();
+  });
+
+  it("a refused mode change > the server's words under the choice", async () => {
+    api.updateProductAccessMode.mockRejectedValue({
+      message: "Forbidden resource",
+      status: 403,
+    });
+    const user = userEvent.setup();
+    renderPage();
+    const spend = await screen.findByRole("region", { name: "GoGoSpend" });
+    await user.click(within(spend).getByRole("radio", { name: "Off" }));
+    expect((await within(spend).findByRole("alert")).textContent).toBe(
+      "Forbidden resource",
+    );
+  });
+
+  it("a refused Everyone > the server's words in the question", async () => {
+    api.updateProductAccessMode.mockRejectedValue({
+      message: "Forbidden resource",
+      status: 403,
+    });
+    const user = userEvent.setup();
+    renderPage();
+    const spend = await screen.findByRole("region", { name: "GoGoSpend" });
+    await user.click(within(spend).getByRole("radio", { name: "Everyone" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.click(
+      within(dialog).getByRole("button", { name: "Open to everyone" }),
+    );
+    expect((await within(dialog).findByRole("alert")).textContent).toBe(
+      "Forbidden resource",
+    );
+  });
+
+  it("the session is still loading > loading, not a read-only page", async () => {
+    perms.ready = false;
+    renderPage();
+    expect(await screen.findByText("Loading product access")).toBeTruthy();
+    expect(screen.queryByText(/Read only/)).toBeNull();
+    expect(screen.queryByRole("region", { name: "GoGoSpend" })).toBeNull();
+  });
+});
+
+describe("ProductAccessPage accessibility", () => {
+  it("Escape closes the Remove question and focus returns to its Remove button", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const spend = await screen.findByRole("region", { name: "GoGoSpend" });
+    const remove = await within(spend).findByRole("button", {
+      name: "Remove nattaya@example.com from GoGoSpend",
+    });
+    await user.click(remove);
+    await screen.findByRole("dialog");
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(document.activeElement).toBe(remove);
+  });
+
+  it("after a Remove > focus rests on the list heading, not on the page body", async () => {
+    api.removeProductAccessGrant.mockImplementation(() => {
+      api.getProductAccessGrants.mockResolvedValue({
+        grants: GRANTS.grants.slice(1),
+      });
+      return Promise.resolve({ ok: true });
+    });
+    const user = userEvent.setup();
+    renderPage();
+    const spend = await screen.findByRole("region", { name: "GoGoSpend" });
+    await user.click(
+      await within(spend).findByRole("button", {
+        name: "Remove nattaya@example.com from GoGoSpend",
+      }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: "Remove" }));
+    await waitFor(() =>
+      expect(within(spend).queryByText("nattaya@example.com")).toBeNull(),
+    );
+    const heading = within(spend).getByRole("heading", {
+      level: 3,
+      name: /^Members on the list/,
+    });
+    await waitFor(() => expect(document.activeElement).toBe(heading));
+    // A browser focuses a heading only with a tabindex; out of the Tab order.
+    expect(heading.getAttribute("tabindex")).toBe("-1");
+  });
+
+  // Review r3 L3: the Remove twin of the Add test below.
+  it("after a Remove, when the admin has moved to the other product > focus stays where they are", async () => {
+    api.getProductAccess.mockResolvedValue(view("allowlist", "allowlist"));
+    const reread = held<ProductAccessView>();
+    api.removeProductAccessGrant.mockImplementation(() => {
+      api.getProductAccessGrants.mockResolvedValue({
+        grants: GRANTS.grants.slice(1),
+      });
+      api.getProductAccess.mockReturnValue(reread.promise);
+      return Promise.resolve({ ok: true });
+    });
+    const user = userEvent.setup();
+    renderPage();
+    const spend = await screen.findByRole("region", { name: "GoGoSpend" });
+    await user.click(
+      await within(spend).findByRole("button", {
+        name: "Remove nattaya@example.com from GoGoSpend",
+      }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: "Remove" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+    const otherBox = within(compareSection()).getByLabelText("Add a member");
+    await user.click(otherBox);
+    await user.type(otherBox, "abc");
+    reread.settle(view("allowlist", "allowlist", true, 2));
+    expect(await within(spend).findByText("2")).toBeTruthy();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(document.activeElement).toBe(otherBox);
+    expect((otherBox as HTMLInputElement).value).toBe("abc");
+  });
+
+  it("after an Add > focus returns to the Add box for the next member", async () => {
+    api.addProductAccessGrant.mockImplementation(
+      (product: string, user_id: string) => {
+        api.getProductAccessGrants.mockResolvedValue({
+          grants: [ADDED, ...GRANTS.grants],
+        });
+        return Promise.resolve({ product, user_id });
+      },
+    );
+    const user = userEvent.setup();
+    renderPage();
+    const spend = await screen.findByRole("region", { name: "GoGoSpend" });
+    const box = within(spend).getByLabelText("Add a member");
+    await user.type(box, "somchai@example.com");
+    const add = within(spend).getByRole("button", { name: "Add to GoGoSpend" });
+    await waitFor(() => expect(add).toBeEnabled(), { timeout: 2000 });
+    await user.click(add);
+    expect(await within(spend).findByText("somchai@example.com")).toBeTruthy();
+    await waitFor(() => expect(document.activeElement).toBe(box));
+    expect(box).toBeEnabled();
+  });
+
+  // Review r2 M1: the kit's choice moves arrow keys from the checked option.
+  // Focus left on an unchecked Everyone after the question closes would send
+  // the next arrow key from an option the admin does not see focused.
+  it("Escape out of the Everyone question > focus goes back to the choice that stands", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const spend = await screen.findByRole("region", { name: "GoGoSpend" });
+    await within(spend).findByRole("table", { name: "GoGoSpend list" });
+    const group = within(spend).getByRole("radiogroup", {
+      name: "Who can use GoGoSpend",
+    });
+    const standing = within(group).getByRole("radio", {
+      name: "Only members on the list",
+    });
+    standing.focus();
+    await user.keyboard("{ArrowRight}");
+    await screen.findByRole("dialog", { name: "Open GoGoSpend to everyone?" });
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(standing));
+    expect(standing.getAttribute("aria-checked")).toBe("true");
+    expect(api.updateProductAccessMode).not.toHaveBeenCalled();
+
+    // The next arrow key moves from the option that has focus, so what the
+    // admin sees focused and what is saved agree.
+    api.updateProductAccessMode.mockImplementation(
+      (product: string, mode: string) => {
+        api.getProductAccess.mockResolvedValue(view("off", "off"));
+        return Promise.resolve({ product, mode });
+      },
+    );
+    await user.keyboard("{ArrowLeft}");
+    await waitFor(() =>
+      expect(api.updateProductAccessMode).toHaveBeenCalledTimes(1),
+    );
+    expect(api.updateProductAccessMode).toHaveBeenCalledWith("spend", "off");
+    const off = within(group).getByRole("radio", { name: "Off" });
+    await waitFor(() => expect(off.getAttribute("aria-checked")).toBe("true"));
+    expect(document.activeElement).toBe(off);
+  });
+
+  it("Cancel on the Everyone question > focus goes back to the choice that stands", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const spend = await screen.findByRole("region", { name: "GoGoSpend" });
+    await user.click(within(spend).getByRole("radio", { name: "Everyone" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        within(spend).getByRole("radio", { name: "Only members on the list" }),
+      ),
+    );
+    expect(api.updateProductAccessMode).not.toHaveBeenCalled();
+  });
+
+  it("an arrow key while a mode save runs > once it settles, focus rests on the saved choice", async () => {
+    const save = held<{ product: string; mode: string }>();
+    api.updateProductAccessMode.mockImplementation(() => {
+      api.getProductAccess.mockResolvedValue(view("off", "off"));
+      return save.promise;
+    });
+    const user = userEvent.setup();
+    renderPage();
+    const spend = await screen.findByRole("region", { name: "GoGoSpend" });
+    const group = within(spend).getByRole("radiogroup", {
+      name: "Who can use GoGoSpend",
+    });
+    const off = within(group).getByRole("radio", { name: "Off" });
+    await user.click(off);
+    await waitFor(() =>
+      expect(group.closest("[aria-busy]")?.getAttribute("aria-busy")).toBe(
+        "true",
+      ),
+    );
+    // While the save runs, focus stays on the pick being saved.
+    expect(document.activeElement).toBe(off);
+    // The pick is dropped while the save runs, but the kit moves focus.
+    await user.keyboard("{ArrowRight}");
+    expect(api.updateProductAccessMode).toHaveBeenCalledTimes(1);
+
+    save.settle({ product: "spend", mode: "off" });
+    await waitFor(() => expect(off.getAttribute("aria-checked")).toBe("true"));
+    await waitFor(() => expect(document.activeElement).toBe(off));
+    expect(api.updateProductAccessMode).toHaveBeenCalledTimes(1);
+  });
+
+  // Review r2 L3: the admin has moved on to the other product's Add box.
+  it("after an Add, when the admin has moved to the other product > focus stays where they are", async () => {
+    api.getProductAccess.mockResolvedValue(view("allowlist", "allowlist"));
+    const reread = held<ProductAccessView>();
+    api.addProductAccessGrant.mockImplementation(
+      (product: string, user_id: string) => {
+        api.getProductAccess.mockReturnValue(reread.promise);
+        return Promise.resolve({ product, user_id });
+      },
+    );
+    const user = userEvent.setup();
+    renderPage();
+    const spend = await screen.findByRole("region", { name: "GoGoSpend" });
+    const box = within(spend).getByLabelText("Add a member");
+    await user.type(box, "somchai@example.com");
+    const add = within(spend).getByRole("button", { name: "Add to GoGoSpend" });
+    await waitFor(() => expect(add).toBeEnabled(), { timeout: 2000 });
+    await user.click(add);
+    await waitFor(() => expect(api.getProductAccess).toHaveBeenCalledTimes(2));
+
+    const otherBox = within(compareSection()).getByLabelText("Add a member");
+    await user.click(otherBox);
+    await user.type(otherBox, "abc");
+    reread.settle(view("allowlist", "allowlist", true, 4));
+    await waitFor(() => expect((box as HTMLInputElement).value).toBe(""));
+    await waitFor(() => expect(box).toBeEnabled());
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(document.activeElement).toBe(otherBox);
+    expect((otherBox as HTMLInputElement).value).toBe("abc");
+  });
+});
+
+describe("ProductAccessPage freshness", () => {
+  // Review r1 M1: the browser client never reads again on mount and keeps
+  // data 30 minutes. Coming back from Markets must show the countries as
+  // they are now, and the 1B question must count again.
+  it("back from Markets with the app's query client > the countries, the list and the reach are read again", async () => {
+    const client = makeQueryClient();
+    const user = userEvent.setup();
+    const first = renderPage(client);
+    const spend = await screen.findByRole("region", { name: "GoGoSpend" });
+    expect(within(spend).getByText("Thailand")).toBeTruthy();
+    await within(spend).findByRole("table", { name: "GoGoSpend list" });
+    await user.click(within(spend).getByRole("radio", { name: "Everyone" }));
+    const ask = await screen.findByRole("dialog");
+    await waitFor(() =>
+      expect(ask.textContent).toContain("Members it reaches: 41,280."),
+    );
+    await user.click(within(ask).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    first.unmount();
+
+    // On Markets, GoGoSpend moves from Thailand to Vietnam; meanwhile
+    // another admin adds a member and the reach changes.
+    api.getAppChrome.mockResolvedValue(chrome(["VN"]));
+    api.getProductAccessGrants.mockResolvedValue({
+      grants: [ADDED, ...GRANTS.grants],
+    });
+    const recount = held<ReturnType<typeof summary>>();
+    shared.getProductAccessSummary.mockReturnValue(recount.promise);
+
+    renderPage(client);
+    const again = await screen.findByRole("region", { name: "GoGoSpend" });
+    expect(within(again).getByText("Vietnam")).toBeTruthy();
+    expect(within(again).queryByText("Thailand")).toBeNull();
+    expect(await within(again).findByText("somchai@example.com")).toBeTruthy();
+    // The first visit read them on mount and as its question opened.
+    expect(api.getAppChrome).toHaveBeenCalledTimes(3);
+    expect(api.getProductAccess).toHaveBeenCalledTimes(3);
+
+    await user.click(within(again).getByRole("radio", { name: "Everyone" }));
+    // The last opening's number is never shown: the question waits for the
+    // new count.
+    expect(await within(again).findByText(COUNTING)).toBeTruthy();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(shared.getProductAccessSummary).toHaveBeenCalledTimes(2);
+    recount.settle(summary(52003, 1234));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog.textContent).toContain(
+      "Every member in Vietnam can use GoGoSpend at once. Members it reaches: 52,003.",
+    );
+    expect(dialog.textContent).not.toContain("41,280");
+  });
+
+  // Review r2 L1: the count is this visit's, so the rows must be too.
+  it("a revisit > the list shows loading rows until this visit's list read lands, not the last visit's rows", async () => {
+    const client = makeQueryClient();
+    const first = renderPage(client);
+    const spend = await screen.findByRole("region", { name: "GoGoSpend" });
+    await within(spend).findByRole("table", { name: "GoGoSpend list" });
+    first.unmount();
+
+    // Meanwhile another admin removed nattaya; this visit's list read is slow.
+    api.getProductAccess.mockResolvedValue(view("allowlist", "off", true, 2));
+    const slowList = held<ProductAccessGrantsView>();
+    api.getProductAccessGrants.mockReturnValue(slowList.promise);
+    shared.lookupMember.mockResolvedValue({
+      ...FOUND,
+      member: { ...FOUND.member, userId: "64f2a1c9e3b07d5a1c2e9f40" },
+    });
+    const user = userEvent.setup();
+    renderPage(client);
+    const again = await screen.findByRole("region", { name: "GoGoSpend" });
+    expect(within(again).getByText("2")).toBeTruthy();
+    expect(loadingBlock("Loading the GoGoSpend list")).toBeTruthy();
+    expect(within(again).queryByText("nattaya@example.com")).toBeNull();
+    expect(within(again).queryByRole("button", { name: /^Remove/ })).toBeNull();
+
+    // Looking nattaya up: the last visit's rows do not say she is listed,
+    // and Add waits for this visit's rows.
+    await user.type(
+      within(again).getByLabelText("Add a member"),
+      "nattaya@example.com",
+    );
+    expect(
+      await within(again).findByText(/Member found by/, {}, { timeout: 2000 }),
+    ).toBeTruthy();
+    expect(
+      within(again).queryByText("Already on the GoGoSpend list."),
+    ).toBeNull();
+    const add = within(again).getByRole("button", { name: "Add to GoGoSpend" });
+    expect(add).toBeDisabled();
+
+    slowList.settle({ grants: GRANTS.grants.slice(1) });
+    expect(await within(again).findByText("+66812345678")).toBeTruthy();
+    expect(within(again).queryByText("nattaya@example.com")).toBeNull();
+    await waitFor(() => expect(add).toBeEnabled());
+    expect(
+      within(again).queryByText("Already on the GoGoSpend list."),
+    ).toBeNull();
+  });
+
+  // Review r2 L2 (MU1): the countries land first; the mode is not drawn from
+  // the last visit while its own read runs.
+  it("a revisit where the mode read lands after the countries > loading until it lands", async () => {
+    const client = makeQueryClient();
+    const first = renderPage(client);
+    await screen.findByRole("region", { name: "GoGoSpend" });
+    first.unmount();
+
+    const reread = held<ProductAccessView>();
+    api.getProductAccess.mockReturnValue(reread.promise);
+    renderPage(client);
+    await waitFor(() =>
+      expect(
+        client.getQueryState(["product-access", "countries"])?.dataUpdateCount,
+      ).toBe(2),
+    );
+    expect(loadingBlock("Loading product access")).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "GoGoSpend" })).toBeNull();
+
+    reread.settle(view("off", "off"));
+    const spend = await screen.findByRole("region", { name: "GoGoSpend" });
+    expect(
+      within(spend)
+        .getByRole("radio", { name: "Off" })
+        .getAttribute("aria-checked"),
+    ).toBe("true");
+  });
+
+  // Review r3 L3: the twin of the test above, the other way round.
+  it("a revisit where the countries read lands after the mode read > loading until it lands, not the last visit's countries", async () => {
+    const client = makeQueryClient();
+    const first = renderPage(client);
+    await screen.findByRole("region", { name: "GoGoSpend" });
+    first.unmount();
+
+    const moved = held<AppChromeView>();
+    api.getAppChrome.mockReturnValue(moved.promise);
+    renderPage(client);
+    await waitFor(() =>
+      expect(client.getQueryState(["product-access"])?.dataUpdateCount).toBe(2),
+    );
+    expect(loadingBlock("Loading product access")).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "GoGoSpend" })).toBeNull();
+    expect(screen.queryByText("Thailand")).toBeNull();
+
+    moved.settle(chrome(["VN"]));
+    const spend = await screen.findByRole("region", { name: "GoGoSpend" });
+    expect(within(spend).getByText("Vietnam")).toBeTruthy();
+    expect(within(spend).queryByText("Thailand")).toBeNull();
+  });
+
+  // Review r3 M1: Markets changes while this page stays open (a second tab,
+  // or another admin), and the app's client does not read again on focus.
+  // The next question reads the countries again with the count, so it never
+  // pairs the old countries with a new number.
+  it("Markets changes while the page stays open > the next question names the countries as they are now, with this opening's count", async () => {
+    const user = userEvent.setup();
+    renderPage(makeQueryClient());
+    const spend = await screen.findByRole("region", { name: "GoGoSpend" });
+    await within(spend).findByRole("table", { name: "GoGoSpend list" });
+    await user.click(within(spend).getByRole("radio", { name: "Everyone" }));
+    const first = await screen.findByRole("dialog");
+    await waitFor(() =>
+      expect(first.textContent).toContain("Members it reaches: 41,280."),
+    );
+    expect(first.textContent).toContain(
+      "Every member in Thailand can use GoGoSpend at once.",
+    );
+    await user.click(within(first).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+    // Elsewhere, Vietnam is switched on for GoGoSpend and the reach grows.
+    api.getAppChrome.mockResolvedValue(chrome(["TH", "VN"]));
+    shared.getProductAccessSummary.mockResolvedValue(summary(52003, 1234));
+    await user.click(within(spend).getByRole("radio", { name: "Everyone" }));
+    const second = await screen.findByRole("dialog");
+    expect(second.textContent).toContain(
+      "Every member in Thailand and Vietnam can use GoGoSpend at once. Members it reaches: 52,003.",
+    );
+    expect(second.textContent).not.toContain("41,280");
+    // The section names them too, without drawing the page again.
+    expect(within(spend).getByText("Vietnam")).toBeTruthy();
+    expect(screen.getByRole("region", { name: "GoGoSpend" })).toBe(spend);
+    expect(api.getAppChrome).toHaveBeenCalledTimes(3);
+    expect(shared.getProductAccessSummary).toHaveBeenCalledTimes(2);
+  });
+
+  // Review r2 L2 (MU4, MU7): the app's client retries a 5xx three times with
+  // backoff; these reads answer at once instead.
+  it("1F with the app's query client > a 5xx shows at once, each read sent once", async () => {
+    api.getProductAccess.mockRejectedValue({
+      message: "The server did not answer.",
+      status: 500,
+    });
+    api.getAppChrome.mockRejectedValue({ message: "Bad gateway", status: 502 });
+    renderPage(makeQueryClient());
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("Could not load product access");
+    expect(api.getProductAccess).toHaveBeenCalledTimes(1);
+    expect(api.getAppChrome).toHaveBeenCalledTimes(1);
+  });
+
+  // Review r2 L2 (MU8).
+  it("the list read fails with the app's query client > shown at once, sent once", async () => {
+    api.getProductAccessGrants.mockRejectedValue({
+      message: "Internal server error",
+      status: 500,
+    });
+    renderPage(makeQueryClient());
+    const spend = await screen.findByRole("region", { name: "GoGoSpend" });
+    const alert = await within(spend).findByRole("alert");
+    expect(alert.textContent).toContain("Could not load the GoGoSpend list");
+    expect(listReads("spend")).toBe(1);
+  });
+
+  // Review r2 L5: every list read writes an access-log row on the API, and
+  // the reach is counted only while the question is open.
+  it("a GoGoSpend write > reads the page and GoGoSpend's list again, not GoGoCompare's list or the reach", async () => {
+    api.getProductAccess.mockResolvedValue(view("allowlist", "allowlist"));
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const user = userEvent.setup();
+    renderPage(client);
+    const spend = await screen.findByRole("region", { name: "GoGoSpend" });
+    await within(spend).findByRole("table", { name: "GoGoSpend list" });
+    await waitFor(() => expect(listReads("compare")).toBe(1));
+    expect(listReads("spend")).toBe(1);
+
+    // An Add: the page (for the count) and this product's list.
+    const box = within(spend).getByLabelText("Add a member");
+    await user.type(box, "somchai@example.com");
+    const add = within(spend).getByRole("button", { name: "Add to GoGoSpend" });
+    await waitFor(() => expect(add).toBeEnabled(), { timeout: 2000 });
+    await user.click(add);
+    await waitFor(() => expect((box as HTMLInputElement).value).toBe(""));
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+    expect(api.getProductAccess).toHaveBeenCalledTimes(2);
+    expect(listReads("spend")).toBe(2);
+    expect(listReads("compare")).toBe(1);
+
+    // Everyone: the page once as the question opens (with the countries and
+    // the count) and once after the save. The count is not read again once
+    // it closes. The server's read after the save says Everyone.
+    api.updateProductAccessMode.mockImplementation(
+      (product: string, mode: string) => {
+        api.getProductAccess.mockResolvedValue(
+          view(mode as "everyone", "allowlist"),
+        );
+        return Promise.resolve({ product, mode });
+      },
+    );
+    await user.click(within(spend).getByRole("radio", { name: "Everyone" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog.textContent).toContain("41,280");
+    expect(api.getProductAccess).toHaveBeenCalledTimes(3);
+    await user.click(
+      within(dialog).getByRole("button", { name: "Open to everyone" }),
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(await screen.findByText("GoGoSpend: Everyone")).toBeTruthy();
+    await waitFor(() => expect(api.getProductAccess).toHaveBeenCalledTimes(4));
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+    expect(listReads("spend")).toBe(2);
+    expect(listReads("compare")).toBe(1);
+    expect(shared.getProductAccessSummary).toHaveBeenCalledTimes(1);
+  });
+});
+
+// Founder decision, 2 Nov 2026 (#4215 item 5): Off cuts every member off, so
+// switching a product from Everyone to Off asks first, like Everyone does.
+describe("ProductAccessPage Everyone to Off", () => {
+  const OFF_WORDS =
+    "Every member loses access to GoGoSpend at once. Nobody can use it until it is switched back on here. The member list stays saved.";
+
+  async function openOnEveryone() {
+    api.getProductAccess.mockResolvedValue(view("everyone", "off"));
+    const user = userEvent.setup();
+    renderPage();
+    const spend = await screen.findByRole("region", { name: "GoGoSpend" });
+    const group = within(spend).getByRole("radiogroup", {
+      name: "Who can use GoGoSpend",
+    });
+    return { user, spend, group };
+  }
+
+  it("Off from Everyone > asks first, naming the product and that every member loses access; nothing is sent", async () => {
+    const { user, group } = await openOnEveryone();
+    await user.click(within(group).getByRole("radio", { name: "Off" }));
+
+    const dialog = await screen.findByRole("dialog", {
+      name: "Switch off GoGoSpend?",
+    });
+    const described = document.getElementById(
+      dialog.getAttribute("aria-describedby") ?? "",
+    );
+    expect(described?.textContent).toBe(OFF_WORDS);
+    const confirm = within(dialog).getByRole("button", {
+      name: "Switch off GoGoSpend",
+    });
+    // A step that stops something: the kit's danger tone.
+    expect(confirm.className).toContain("bg-ggc-danger");
+    expect(confirm).toBeEnabled();
+    expect(api.updateProductAccessMode).not.toHaveBeenCalled();
+    // The choice still shows what is saved.
+    expect(
+      within(group)
+        .getByRole("radio", { name: "Everyone" })
+        .getAttribute("aria-checked"),
+    ).toBe("true");
+  });
+
+  it("Off from Everyone, Cancel > nothing is sent and focus goes back to Everyone", async () => {
+    const { user, group } = await openOnEveryone();
+    await user.click(within(group).getByRole("radio", { name: "Off" }));
+    const dialog = await screen.findByRole("dialog", {
+      name: "Switch off GoGoSpend?",
+    });
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    const everyone = within(group).getByRole("radio", { name: "Everyone" });
+    await waitFor(() => expect(document.activeElement).toBe(everyone));
+    expect(everyone.getAttribute("aria-checked")).toBe("true");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(api.updateProductAccessMode).not.toHaveBeenCalled();
+  });
+
+  it("Off from Everyone, Switch off > saves Off once, and the choice shows Off", async () => {
+    const save = held<{ product: string; mode: string }>();
+    api.updateProductAccessMode.mockImplementation(() => {
+      api.getProductAccess.mockResolvedValue(view("off", "off"));
+      return save.promise;
+    });
+    const { user, group } = await openOnEveryone();
+    await user.click(within(group).getByRole("radio", { name: "Off" }));
+    const dialog = await screen.findByRole("dialog", {
+      name: "Switch off GoGoSpend?",
+    });
+    const confirm = within(dialog).getByRole("button", {
+      name: "Switch off GoGoSpend",
+    });
+    await user.click(confirm);
+    await waitFor(() => expect(dialog.getAttribute("aria-busy")).toBe("true"));
+    expect(confirm).toBeDisabled();
+    await user.click(confirm);
+    expect(api.updateProductAccessMode).toHaveBeenCalledTimes(1);
+    expect(api.updateProductAccessMode).toHaveBeenCalledWith("spend", "off");
+
+    save.settle({ product: "spend", mode: "off" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(await screen.findByText("GoGoSpend: Off")).toBeTruthy();
+    await waitFor(() =>
+      expect(
+        within(group)
+          .getByRole("radio", { name: "Off" })
+          .getAttribute("aria-checked"),
+      ).toBe("true"),
+    );
+    expect(api.updateProductAccessMode).toHaveBeenCalledTimes(1);
+
+    // The saved question leaves the page free for the next one.
+    await user.click(
+      within(compareSection()).getByRole("radio", { name: "Everyone" }),
+    );
+    expect(
+      await screen.findByRole("dialog", {
+        name: "Open GoGoCompare to everyone?",
+      }),
+    ).toBeTruthy();
+  });
+
+  it("an arrow key from Everyone onto Off > opens the question instead of saving", async () => {
+    const { user, group } = await openOnEveryone();
+    const everyone = within(group).getByRole("radio", { name: "Everyone" });
+    everyone.focus();
+    // From the last option, the next arrow wraps to Off.
+    await user.keyboard("{ArrowRight}");
+    await screen.findByRole("dialog", { name: "Switch off GoGoSpend?" });
+    expect(api.updateProductAccessMode).not.toHaveBeenCalled();
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(everyone));
+
+    // Home jumps to Off too.
+    await user.keyboard("{Home}");
+    await screen.findByRole("dialog", { name: "Switch off GoGoSpend?" });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(api.updateProductAccessMode).not.toHaveBeenCalled();
+  });
+
+  // Review r5 M2: an empty list lets nobody in, so leaving Everyone for it
+  // cuts every member off, as Off does.
+  it("Only members on the list from Everyone with nobody on it > asks first, in the danger tone; Cancel sends nothing", async () => {
+    api.getProductAccess.mockResolvedValue(view("everyone", "off", true, 0));
+    const user = userEvent.setup();
+    renderPage();
+    const spend = await screen.findByRole("region", { name: "GoGoSpend" });
+    const group = within(spend).getByRole("radiogroup", {
+      name: "Who can use GoGoSpend",
+    });
+    await user.click(
+      within(group).getByRole("radio", { name: "Only members on the list" }),
+    );
+
+    const dialog = await screen.findByRole("dialog", {
+      name: "Limit GoGoSpend to an empty list?",
+    });
+    const described = document.getElementById(
+      dialog.getAttribute("aria-describedby") ?? "",
+    );
+    expect(described?.textContent).toBe(
+      "The list is empty. Every member loses access to GoGoSpend at once. Only members added to the list can use it.",
+    );
+    const confirm = within(dialog).getByRole("button", {
+      name: "Limit to the list",
+    });
+    expect(confirm.className).toContain("bg-ggc-danger");
+    expect(api.updateProductAccessMode).not.toHaveBeenCalled();
+    expect(
+      within(group)
+        .getByRole("radio", { name: "Everyone" })
+        .getAttribute("aria-checked"),
+    ).toBe("true");
+
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(api.updateProductAccessMode).not.toHaveBeenCalled();
+  });
+
+  // #5302 review r1 L1: a region lead's count is its own countries' only, so
+  // a count of 0 does not mean the list is empty everywhere. The question
+  // still asks, and says only what is true for the admin's countries.
+  it("a region lead with nobody on the list in its countries > asks about its countries, not an empty list", async () => {
+    perms.region = true;
+    api.getProductAccess.mockResolvedValue(view("everyone", "off", true, 0));
+    const user = userEvent.setup();
+    renderPage();
+    const spend = await screen.findByRole("region", { name: "GoGoSpend" });
+    await user.click(
+      within(spend).getByRole("radio", { name: "Only members on the list" }),
+    );
+
+    const dialog = await screen.findByRole("dialog", {
+      name: "Limit GoGoSpend to the list?",
+    });
+    const described = document.getElementById(
+      dialog.getAttribute("aria-describedby") ?? "",
+    );
+    expect(described?.textContent).toBe(
+      "No member in your countries is on the list. Every member in your countries loses access to GoGoSpend at once. Only members added to the list can use it.",
+    );
+    expect(screen.queryByText(/The list is empty\./)).toBeNull();
+    expect(api.updateProductAccessMode).not.toHaveBeenCalled();
+  });
+
+  it("an arrow key from Everyone onto an empty list > asks; Limit to the list saves it once", async () => {
+    api.getProductAccess.mockResolvedValue(view("everyone", "off", true, 0));
+    api.getProductAccessGrants.mockResolvedValue({ grants: [] });
+    api.updateProductAccessMode.mockImplementation(
+      (product: string, mode: string) => {
+        api.getProductAccess.mockResolvedValue(
+          view("allowlist", "off", true, 0),
+        );
+        return Promise.resolve({ product, mode });
+      },
+    );
+    const user = userEvent.setup();
+    renderPage();
+    const spend = await screen.findByRole("region", { name: "GoGoSpend" });
+    within(spend).getByRole("radio", { name: "Everyone" }).focus();
+    // The kit's choice selects on the arrow key: one ArrowLeft picks the list.
+    await user.keyboard("{ArrowLeft}");
+    const dialog = await screen.findByRole("dialog", {
+      name: "Limit GoGoSpend to an empty list?",
+    });
+    expect(api.updateProductAccessMode).not.toHaveBeenCalled();
+
+    await user.click(
+      within(dialog).getByRole("button", { name: "Limit to the list" }),
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(api.updateProductAccessMode).toHaveBeenCalledTimes(1);
+    expect(api.updateProductAccessMode).toHaveBeenCalledWith(
+      "spend",
+      "allowlist",
+    );
+    expect(
+      await within(spend).findByText("Nobody is on the list yet"),
+    ).toBeTruthy();
+  });
+
+  it("Only members on the list from Everyone with members on it > saved at once, as the listed members keep it", async () => {
+    const { user, group } = await openOnEveryone();
+    await user.click(
+      within(group).getByRole("radio", { name: "Only members on the list" }),
+    );
+    await waitFor(() =>
+      expect(api.updateProductAccessMode).toHaveBeenCalledWith(
+        "spend",
+        "allowlist",
+      ),
+    );
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("Only members on the list from Off with nobody on it > saved at once, as nobody had it", async () => {
+    api.getProductAccess.mockResolvedValue(view("off", "off", true, 0));
+    api.getProductAccessGrants.mockResolvedValue({ grants: [] });
+    const user = userEvent.setup();
+    renderPage();
+    const spend = await screen.findByRole("region", { name: "GoGoSpend" });
+    await user.click(
+      within(spend).getByRole("radio", { name: "Only members on the list" }),
+    );
+    await waitFor(() =>
+      expect(api.updateProductAccessMode).toHaveBeenCalledWith(
+        "spend",
+        "allowlist",
+      ),
+    );
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  // Review r5 L2: with no country on in Markets, no member uses it now.
+  it("Off from Everyone with no country on > says no member can use it in the app now", async () => {
+    api.getAppChrome.mockResolvedValue(chrome([], []));
+    const { user, group } = await openOnEveryone();
+    await user.click(within(group).getByRole("radio", { name: "Off" }));
+    const dialog = await screen.findByRole("dialog", {
+      name: "Switch off GoGoSpend?",
+    });
+    const described = document.getElementById(
+      dialog.getAttribute("aria-describedby") ?? "",
+    );
+    expect(described?.textContent).toBe(
+      "GoGoSpend is switched on in no country, so no member can use it in the app now. Nobody can use it until it is switched back on here. The member list stays saved.",
+    );
+  });
+
+  // The question says whether any member uses it now, so it reads the
+  // countries again on opening, as 1B does (review r3 M1).
+  it("Off from Everyone after Markets switched a country on > the question reads the countries again and says every member loses access", async () => {
+    api.getAppChrome.mockResolvedValue(chrome([], []));
+    const { user, spend, group } = await openOnEveryone();
+    expect(within(spend).getByText("All 9 countries")).toBeTruthy();
+    api.getAppChrome.mockResolvedValue(chrome(["TH"]));
+    await user.click(within(group).getByRole("radio", { name: "Off" }));
+    const dialog = await screen.findByRole("dialog", {
+      name: "Switch off GoGoSpend?",
+    });
+    const described = document.getElementById(
+      dialog.getAttribute("aria-describedby") ?? "",
+    );
+    expect(described?.textContent).toBe(OFF_WORDS);
+    expect(within(spend).getByText("Thailand")).toBeTruthy();
+  });
+
+  it("Off from Everyone when the countries cannot be read again > still asks, saying every member loses access", async () => {
+    api.getAppChrome.mockResolvedValue(chrome([], []));
+    const { user, group } = await openOnEveryone();
+    api.getAppChrome.mockRejectedValue({ message: "Bad gateway", status: 502 });
+    await user.click(within(group).getByRole("radio", { name: "Off" }));
+    const dialog = await screen.findByRole("dialog", {
+      name: "Switch off GoGoSpend?",
+    });
+    const described = document.getElementById(
+      dialog.getAttribute("aria-describedby") ?? "",
+    );
+    expect(described?.textContent).toBe(OFF_WORDS);
+    expect(api.updateProductAccessMode).not.toHaveBeenCalled();
+  });
+
+  // Review r5 L3: nothing holds the page while a read hangs.
+  it("Off from Everyone while the countries are read again > the choice says so, and Cancel beside it asks nothing", async () => {
+    const { user, spend, group } = await openOnEveryone();
+    const moved = held<AppChromeView>();
+    api.getAppChrome.mockReturnValue(moved.promise);
+    await user.click(within(group).getByRole("radio", { name: "Off" }));
+    const reading = await within(spend).findByText(READING);
+    expect(reading.getAttribute("role")).toBe("status");
+    expect(group.closest("[aria-busy]")?.getAttribute("aria-busy")).toBe(
+      "true",
+    );
+    expect(screen.queryByRole("dialog")).toBeNull();
+
+    await user.click(
+      within(spend).getByRole("button", {
+        name: "Cancel the GoGoSpend question",
+      }),
+    );
+    expect(within(spend).queryByText(READING)).toBeNull();
+    expect(group.closest("[aria-busy]")).toBeNull();
+    const everyone = within(group).getByRole("radio", { name: "Everyone" });
+    expect(document.activeElement).toBe(everyone);
+    moved.settle(chrome());
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(api.updateProductAccessMode).not.toHaveBeenCalled();
+    expect(everyone.getAttribute("aria-checked")).toBe("true");
+  });
+
+  it("GoGoCompare from Everyone to Off > the question names GoGoCompare and its visitors", async () => {
+    api.getProductAccess.mockResolvedValue(view("off", "everyone"));
+    api.getAppChrome.mockResolvedValue(chrome(["TH"], ["TH"]));
+    const user = userEvent.setup();
+    renderPage();
+    const compare = await screen.findByRole("region", { name: "GoGoCompare" });
+    await user.click(within(compare).getByRole("radio", { name: "Off" }));
+    const dialog = await screen.findByRole("dialog", {
+      name: "Switch off GoGoCompare?",
+    });
+    expect(dialog.textContent).toContain(
+      "Every member loses access to GoGoCompare at once, and so do visitors who are not signed in.",
+    );
+    expect(api.updateProductAccessMode).not.toHaveBeenCalled();
+  });
+
+  it("a refused Off > the server's words in the question, which stays open", async () => {
+    api.updateProductAccessMode.mockRejectedValue({
+      message: "Forbidden resource",
+      status: 403,
+    });
+    const { user, spend, group } = await openOnEveryone();
+    await user.click(within(group).getByRole("radio", { name: "Off" }));
+    const dialog = await screen.findByRole("dialog", {
+      name: "Switch off GoGoSpend?",
+    });
+    await user.click(
+      within(dialog).getByRole("button", { name: "Switch off GoGoSpend" }),
+    );
+    expect((await within(dialog).findByRole("alert")).textContent).toBe(
+      "Forbidden resource",
+    );
+    expect(within(spend).queryByRole("alert")).toBeNull();
+  });
+});
+
+// Review r4 L1: the kit's dialogs each trap focus and each close on one
+// Escape, so the page asks one question at a time.
+describe("ProductAccessPage one question at a time", () => {
+  it("while one product counts > the other product's Everyone and a Remove are dropped, and only one question opens", async () => {
+    api.getProductAccess.mockResolvedValue(view("allowlist", "allowlist"));
+    const recount = held<ReturnType<typeof summary>>();
+    shared.getProductAccessSummary.mockReturnValue(recount.promise);
+    const user = userEvent.setup();
+    renderPage();
+    const spend = await screen.findByRole("region", { name: "GoGoSpend" });
+    await within(spend).findByRole("table", { name: "GoGoSpend list" });
+    const compare = compareSection();
+    await within(compare).findByRole("table", { name: "GoGoCompare list" });
+
+    await user.click(within(spend).getByRole("radio", { name: "Everyone" }));
+    await within(spend).findByText(COUNTING);
+    // Nothing is said in GoGoCompare until a pick there is not asked.
+    expect(within(compare).queryByText(SPEND_FIRST)).toBeNull();
+
+    const compareGroup = within(compare).getByRole("radiogroup", {
+      name: "Who can use GoGoCompare",
+    });
+    await user.click(
+      within(compareGroup).getByRole("radio", { name: "Everyone" }),
+    );
+    expect(within(compare).queryByText(COUNTING)).toBeNull();
+    // Focus stays on the choice that stands, not the dropped pick.
+    expect(document.activeElement).toBe(
+      within(compareGroup).getByRole("radio", {
+        name: "Only members on the list",
+      }),
+    );
+    // Review r5 L3: the pick that was not asked says why, under the choice.
+    const saidUnderChoice = within(compare).getByText(SPEND_FIRST);
+    expect(saidUnderChoice.getAttribute("role")).toBe("status");
+    expect(
+      compareGroup.parentElement?.parentElement?.contains(saidUnderChoice),
+    ).toBe(true);
+    await user.click(
+      within(compare).getByRole("button", {
+        name: "Remove nattaya@example.com from GoGoCompare",
+      }),
+    );
+    expect(screen.queryByRole("dialog")).toBeNull();
+    // And so does the Remove, by the list.
+    const saidByList = within(compare)
+      .getAllByText(SPEND_FIRST)
+      .find((node) => node !== saidUnderChoice);
+    expect(saidByList?.getAttribute("role")).toBe("status");
+    expect(
+      within(compare)
+        .getByRole("heading", { name: /Members on the list/ })
+        .parentElement?.contains(saidByList ?? null),
+    ).toBe(true);
+
+    recount.settle(summary(41280, 1234));
+    await screen.findByRole("dialog", { name: "Open GoGoSpend to everyone?" });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+
+    // Once it closes, the other product can ask, and the words go.
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(within(compare).queryByText(SPEND_FIRST)).toBeNull();
+    shared.getProductAccessSummary.mockResolvedValue(summary(41280, 1234));
+    await user.click(
+      within(compareGroup).getByRole("radio", { name: "Everyone" }),
+    );
+    expect(
+      await screen.findByRole("dialog", {
+        name: "Open GoGoCompare to everyone?",
+      }),
+    ).toBeTruthy();
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+    expect(api.updateProductAccessMode).not.toHaveBeenCalled();
+    // The Remove that was not asked earlier says nothing about this question.
+    expect(screen.queryByText(/^Finish or cancel/)).toBeNull();
+  });
+
+  it("while one product counts > Everyone to Off on the other is neither asked nor saved", async () => {
+    api.getProductAccess.mockResolvedValue(view("allowlist", "everyone"));
+    const recount = held<ReturnType<typeof summary>>();
+    shared.getProductAccessSummary.mockReturnValue(recount.promise);
+    const user = userEvent.setup();
+    renderPage();
+    const spend = await screen.findByRole("region", { name: "GoGoSpend" });
+    await within(spend).findByRole("table", { name: "GoGoSpend list" });
+
+    await user.click(within(spend).getByRole("radio", { name: "Everyone" }));
+    await within(spend).findByText(COUNTING);
+    await user.click(
+      within(compareSection()).getByRole("radio", { name: "Off" }),
+    );
+
+    recount.settle(summary(41280, 1234));
+    await screen.findByRole("dialog", { name: "Open GoGoSpend to everyone?" });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+    expect(api.updateProductAccessMode).not.toHaveBeenCalled();
+  });
+
+  it("after a Remove question closes in one product > the page is free and the next question opens", async () => {
+    api.getProductAccess.mockResolvedValue(view("allowlist", "allowlist"));
+    const user = userEvent.setup();
+    renderPage();
+    const spend = await screen.findByRole("region", { name: "GoGoSpend" });
+    await user.click(
+      await within(spend).findByRole("button", {
+        name: "Remove nattaya@example.com from GoGoSpend",
+      }),
+    );
+    const remove = await screen.findByRole("dialog");
+    await user.click(within(remove).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+    await user.click(
+      within(compareSection()).getByRole("radio", { name: "Everyone" }),
+    );
+    expect(
+      await screen.findByRole("dialog", {
+        name: "Open GoGoCompare to everyone?",
+      }),
+    ).toBeTruthy();
+  });
+
+  // Review r5 L1: only the part that holds the page frees it.
+  it("while one product counts > the other product's save sent at once, and its list going, do not free the page", async () => {
+    api.getProductAccess.mockResolvedValue(view("allowlist", "allowlist"));
+    const recount = held<ReturnType<typeof summary>>();
+    shared.getProductAccessSummary.mockReturnValue(recount.promise);
+    api.updateProductAccessMode.mockImplementation(
+      (product: string, mode: string) => {
+        api.getProductAccess.mockResolvedValue(
+          view("allowlist", mode as "off"),
+        );
+        return Promise.resolve({ product, mode });
+      },
+    );
+    const user = userEvent.setup();
+    renderPage();
+    const spend = await screen.findByRole("region", { name: "GoGoSpend" });
+    await within(spend).findByRole("table", { name: "GoGoSpend list" });
+    await user.click(within(spend).getByRole("radio", { name: "Everyone" }));
+    await within(spend).findByText(COUNTING);
+
+    // GoGoCompare from the list to Off saves at once, and its list goes.
+    await user.click(
+      within(compareSection()).getByRole("radio", { name: "Off" }),
+    );
+    await waitFor(() =>
+      expect(api.updateProductAccessMode).toHaveBeenCalledWith(
+        "compare",
+        "off",
+      ),
+    );
+    await waitFor(() =>
+      expect(within(compareSection()).queryByRole("table")).toBeNull(),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    // GoGoSpend still holds the page.
+    await user.click(
+      within(compareSection()).getByRole("radio", { name: "Everyone" }),
+    );
+    expect(within(compareSection()).queryByText(COUNTING)).toBeNull();
+    recount.settle(summary(41280, 1234));
+    await screen.findByRole("dialog", { name: "Open GoGoSpend to everyone?" });
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+  });
+
+  // Review r5 L1: only a pick that asks takes the page.
+  it("a refused save sent at once > leaves the page free for the next question", async () => {
+    api.getProductAccess.mockResolvedValue(view("allowlist", "allowlist"));
+    api.updateProductAccessMode.mockRejectedValueOnce({
+      message: "Server error",
+      status: 500,
+    });
+    const user = userEvent.setup();
+    renderPage();
+    const spend = await screen.findByRole("region", { name: "GoGoSpend" });
+    await user.click(within(spend).getByRole("radio", { name: "Off" }));
+    expect((await within(spend).findByRole("alert")).textContent).toBe(
+      "Server error",
+    );
+    await user.click(
+      within(compareSection()).getByRole("radio", { name: "Everyone" }),
+    );
+    expect(
+      await screen.findByRole("dialog", {
+        name: "Open GoGoCompare to everyone?",
+      }),
+    ).toBeTruthy();
+  });
+
+  // Review r5 L1: a part that goes away gives the page back.
+  it("a Remove question whose list goes away > the page is free for the next question", async () => {
+    api.getProductAccess.mockResolvedValue(view("allowlist", "allowlist"));
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const user = userEvent.setup();
+    renderPage(client);
+    const spend = await screen.findByRole("region", { name: "GoGoSpend" });
+    await user.click(
+      await within(spend).findByRole("button", {
+        name: "Remove nattaya@example.com from GoGoSpend",
+      }),
+    );
+    await screen.findByRole("dialog", {
+      name: "Remove nattaya@example.com from GoGoSpend?",
+    });
+
+    // A read of the page lands with GoGoSpend moved off the list (another
+    // admin), so the list goes, and its question with it.
+    api.getProductAccess.mockResolvedValue(view("off", "allowlist"));
+    await client.invalidateQueries({
+      queryKey: ["product-access"],
+      exact: true,
+    });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(within(spend).queryByText("Members on the list")).toBeNull();
+
+    await user.click(
+      within(compareSection()).getByRole("radio", { name: "Everyone" }),
+    );
+    expect(
+      await screen.findByRole("dialog", {
+        name: "Open GoGoCompare to everyone?",
+      }),
+    ).toBeTruthy();
+    expect(api.removeProductAccessGrant).not.toHaveBeenCalled();
+  });
+
+  // Review r5 L3: a slow count no longer holds the page until a reload.
+  it("while one product counts > Cancel beside the count ends it, frees the page, and the late count opens nothing", async () => {
+    api.getProductAccess.mockResolvedValue(view("allowlist", "allowlist"));
+    const recount = held<ReturnType<typeof summary>>();
+    shared.getProductAccessSummary.mockReturnValue(recount.promise);
+    const user = userEvent.setup();
+    renderPage();
+    const spend = await screen.findByRole("region", { name: "GoGoSpend" });
+    await within(spend).findByRole("table", { name: "GoGoSpend list" });
+    const group = within(spend).getByRole("radiogroup", {
+      name: "Who can use GoGoSpend",
+    });
+    await user.click(within(group).getByRole("radio", { name: "Everyone" }));
+    await within(spend).findByText(COUNTING);
+
+    await user.click(
+      within(spend).getByRole("button", {
+        name: "Cancel the GoGoSpend question",
+      }),
+    );
+    expect(within(spend).queryByText(COUNTING)).toBeNull();
+    expect(group.closest("[aria-busy]")).toBeNull();
+    expect(
+      within(spend).queryByRole("button", { name: /^Cancel the/ }),
+    ).toBeNull();
+    // Focus goes back to the choice that stands.
+    expect(document.activeElement).toBe(
+      within(group).getByRole("radio", { name: "Only members on the list" }),
+    );
+
+    // The page is free: GoGoCompare asks, on the same count still running.
+    await user.click(
+      within(compareSection()).getByRole("radio", { name: "Everyone" }),
+    );
+    expect(await within(compareSection()).findByText(COUNTING)).toBeTruthy();
+    recount.settle(summary(41280, 1234));
+    expect(
+      await screen.findByRole("dialog", {
+        name: "Open GoGoCompare to everyone?",
+      }),
+    ).toBeTruthy();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+    expect(api.updateProductAccessMode).not.toHaveBeenCalled();
+  });
+});

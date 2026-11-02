@@ -41,6 +41,7 @@ import RefreshPreview, { QuietLine } from "./RefreshPreview";
 import {
   PARTNER_NAME,
   PARTNER_OPTIONS,
+  RECONCILIATION_SWITCH,
   applyFailure,
   applyOutcome,
   confirmConsequence,
@@ -53,6 +54,7 @@ import {
   refreshGates,
   sameAsPartner,
   sentence,
+  switchOffReason,
   type ApplyOutcome,
 } from "./refreshModel";
 
@@ -61,9 +63,6 @@ const SUBTITLE =
 
 /** The feature-status key (#4362) for INVOLVE_RECONCILIATION_ENABLED. */
 const RECONCILIATION_FEATURE: AdminFeatureKey = "partner_reread";
-
-/** The switch as the preview names it, when the switch read does not. */
-const RECONCILIATION_SWITCH = "Involve reconciliation";
 
 type PreviewAnswer = {
   summary: PartnerRefreshSummary;
@@ -137,6 +136,8 @@ export default function RefreshFromPartnerPage() {
     RECONCILIATION_FEATURE,
   );
   const switchOff = summary?.enabled === false || reportedOff !== null;
+  const switchLabel = reportedOff?.label.trim() || RECONCILIATION_SWITCH;
+  const whenOff = reportedOff?.whenOff.trim() ?? "";
 
   function runPreview(month: string) {
     setNotice(null);
@@ -355,8 +356,8 @@ export default function RefreshFromPartnerPage() {
             mayApply={gates.mayApply}
             canApply={Boolean(answer?.previewToken)}
             switchOff={switchOff}
-            switchLabel={reportedOff?.label.trim() || RECONCILIATION_SWITCH}
-            whenOff={reportedOff?.whenOff.trim() ?? ""}
+            switchLabel={switchLabel}
+            whenOff={whenOff}
             onApply={openConfirm}
           />
         ) : undefined,
@@ -391,8 +392,16 @@ export default function RefreshFromPartnerPage() {
       ) : null}
       {body}
       {/* Outside the state switch, so a running batch, its results and the
-          typed IDs survive a preview, an apply and every state between. */}
-      {ready && gates.mayPreview ? <RefreshByIds /> : null}
+          typed IDs survive a preview, an apply and every state between. The
+          switch that keeps Apply off greys this box too, with the same
+          reason: one switch stops every partner re-read (founder, 2 Nov). */}
+      {ready && gates.mayPreview ? (
+        <RefreshByIds
+          switchedOff={
+            switchOff ? { switchName: switchLabel, reason: whenOff } : null
+          }
+        />
+      ) : null}
       <ConfirmDialog
         open={confirmOpen && summary !== undefined}
         title={`Apply the refresh for ${summary ? monthWords(summary.cohort) : ""}?`}
@@ -475,7 +484,7 @@ function ApplyStep({
       <div className="flex flex-col gap-1">
         <StateBlock variant="off" switchName={switchLabel} />
         <p className="text-ggc-caption text-ggc-ink-faint m-0">
-          {`${whenOff || `${RECONCILIATION_SWITCH} is switched off on this server.`} Apply waits until it is back on.`}
+          {`${switchOffReason(whenOff)} Apply waits until it is back on.`}
         </p>
       </div>
     );

@@ -33,7 +33,10 @@ These are standing rules he set. Act, then report.
 - **Board.** Before any spec, build or fix, check the ticket on project 17. If it is free, set it "In progress". Set "In review" when the PR opens.
 - **After a merge.** On green CI plus a passing fresh review: merge, clean up the worktree, set the board Status, and post a short ticket note (what merged, when it goes live, what is left). Every time.
 - **P0 and P1 PRs** merge on a green `CI / CI gate` plus a fresh review with no Critical, High or Medium finding. Money PRs are included, and no per-PR "merge" is needed. A review with only LOW findings counts as approved; record the LOWs as follow-ups.
+- **Admin redesign v2 PRs** merge the same way (R143).
 - **Money, security and privacy PRs** open as Draft and stay Draft until their fresh review passes.
+- **Skills.** Create or patch `.claude/skills/*` when a task, review finding or recovery repeats, or a rule causes a deadlock or a mistake. Draft PR, then merge on a green `CI / CI gate` plus a fresh review with no Critical, High or Medium finding, then one line to him on what was added. Never plugins, user-settings hooks, permissions, new dependencies, recurring cost, credentials, a weaker safety gate, or a new or wider authority rule in this skill (R142).
+- **Three global settings** (the referral offer card, product access, the credit-score set-up) are head office only; region leads and country admins read them. The Fee structure page keeps its own rule, where a region lead counts as global. The region-lead refusal in the API is #5326, open on 2 Nov; until it merges, region leads can still write these settings through the API (R130, R138).
 - **Work order.** P0 before the admin redesign. Do not push redesign decisions (D1 to D10) while P0 work is open. The deadline is P0 and P1 by Sun 1 Nov 2026.
 - **Agents.**
   - At most 3 subagents of any kind on the 8 GB Mac.
@@ -65,7 +68,7 @@ Never decide these yourself, even when the answer looks obvious:
   - closing tickets on agent evidence in bulk;
   - filing batches;
   - closing other people's PRs;
-  - committing new skills;
+  - skills work outside the Skills rule's limits (plugins, user-settings hooks, permissions, new dependencies, recurring cost, credentials, a weaker safety gate, or a new or wider authority rule in this skill);
   - re-landing a whole lost feature.
 - **Exceptions to agent authority.** He grants them one at a time, scoped. Do not widen a rule from one exception, and do not carry a sweep's permission over to the next sweep.
 
@@ -145,6 +148,7 @@ Framing rules:
 - **One recommendation, labelled options** (A, B, C). Put a default on every line.
 - **Number the questions** when you send several; he answers by number ("2 Yes").
 - **Money totals and counts go in front** of a money decision.
+- **Check a default against the code** before you offer it, when it describes what the server does. The #4212 default said "current members keep their price", but the server keeps no price per member.
 - **Say the app impact:** what old builds see, and whether it needs an OTA, a native build or the web deploy only.
 - **Plain words.** No file paths or code names in the question unless he asks for them.
 - **Keep heavy policy items small.** Split them from routine defaults.
@@ -178,6 +182,17 @@ Framing rules:
 - a sweep OK carried into a new sweep;
 - silence.
 
+## After he answers a batch
+
+Do these in order, before you start new work:
+
+1. **Record each decision on its card.** One comment per ticket: his words, the option they map to, and the date.
+2. **File the server tickets the defaults call for.** File only the tickets his chosen default explicitly says to file, in the house style (`gogocash-issue-style`); add each to Project 17 and set Status to Ready. Filing anything else stays his call: put any other gap in the next batch.
+3. **Fold the page changes in.** Push them to the open PR for that page. For pages already merged, open one follow-up PR for all of them, not one per page. It still follows the `gogocash-ship-pr` size rule (split it when it grows past that), opens as a Draft, and gets a fresh review.
+4. **Add precedent rows** to `references/precedents.md`, as in "Keep this skill true".
+
+Production steps in the batch still need their own go (pattern 2).
+
 ## Gaps: no precedent, so ask neutrally
 
 - **When he will override a recommendation.** Only 3 cases, all leaning toward keeping members served and revenue flowing.
@@ -186,7 +201,7 @@ Framing rules:
 - **Design and brand**, beyond white-on-mint.
 - **Vendor and recurring cost:** no threshold.
 - **What he cuts when a deadline slips.**
-- **Re-landing whole lost features, stale PR clean-up, and committing skills.**
+- **Re-landing whole lost features, and stale PR clean-up.**
 
 ## Decided invariants (build to them)
 

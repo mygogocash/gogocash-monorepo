@@ -207,6 +207,9 @@ function userMembershipFromApi(value: unknown): UserMembership {
         ? row.autoRenew
         : row.will_renew === true,
     status: String(row.status ?? "") as UserMembership["status"],
+    ...(typeof row.source === "string" && row.source.trim()
+      ? { source: row.source.trim() }
+      : {}),
   };
 }
 
