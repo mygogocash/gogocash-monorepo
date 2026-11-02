@@ -134,13 +134,74 @@ describe('walking an inviter chain (shared)', () => {
       expect((findById.mock.calls[0] as unknown[])[0]).toBeInstanceOf(
         Types.ObjectId,
       );
-      expect(select).toHaveBeenCalledWith('_id referred_by');
+      expect(select).toHaveBeenCalledWith(
+        '_id referred_by merged_into_user_id',
+      );
     });
 
     it('given a value that is not an id > then nothing is read', async () => {
       const findById = jest.fn();
       await expect(referredByReader({ findById })('nope')).resolves.toBeNull();
       expect(findById).not.toHaveBeenCalled();
+    });
+
+    /**
+     * #4336 review round 1 money L3: an inviter merged into another account
+     * is that account, so a loop through a merge is still a loop.
+     */
+    describe('and a merged account (#4336 review round 1 money L3)', () => {
+      const K = 'aaaaaaaaaaaaaaaaaaaaaaaa';
+      const C = 'cccccccccccccccccccccccc';
+      const I = 'dddddddddddddddddddddddd';
+
+      /** `users`, answered by id like the real reader asks. */
+      function table(rows: Record<string, Record<string, unknown>>) {
+        const findById = jest.fn((id: unknown) => {
+          const row = rows[String(id)] ?? null;
+          const query = {
+            select: () => query,
+            lean: () => query,
+            exec: () => Promise.resolve(row),
+          };
+          return query;
+        });
+        return { findById };
+      }
+
+      it('given K names I as its inviter, and I was invited by C, which was merged into K > then recording it closes a loop', async () => {
+        const model = table({
+          [I]: { _id: I, referred_by: C },
+          [C]: { _id: C, merged_into_user_id: K },
+          [K]: { _id: K },
+        });
+
+        await expect(
+          inviterChainReaches(referredByReader(model), I, K),
+        ).resolves.toBe(true);
+      });
+
+      it('control: C was never merged > then clear', async () => {
+        const model = table({
+          [I]: { _id: I, referred_by: C },
+          [C]: { _id: C },
+          [K]: { _id: K },
+        });
+
+        await expect(
+          inviterChainReaches(referredByReader(model), I, K),
+        ).resolves.toBe(false);
+      });
+
+      it('given a broken merge link on the way > then the walk throws (fail closed, never "no loop")', async () => {
+        const model = table({
+          [I]: { _id: I, referred_by: C },
+          [C]: { _id: C, merged_into_user_id: 'Somchai' },
+        });
+
+        await expect(
+          inviterChainReaches(referredByReader(model), I, K),
+        ).rejects.toMatchObject({ name: 'MergedAccountUnresolvedError' });
+      });
     });
   });
 });

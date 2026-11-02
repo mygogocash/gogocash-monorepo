@@ -1,4 +1,5 @@
-import { Types } from 'mongoose';
+import mongoose, { Types } from 'mongoose';
+import { UserSchema } from './schemas/user.schema';
 import {
   ensureUserReferralCode,
   resolveReferralCodeToUserId,
@@ -141,55 +142,78 @@ describe('resolveReferralCodeToUserId', () => {
       session as never,
     );
 
-    expect(findOne.mock.calls[0][2]).toEqual({ session });
+    expect(findOne.mock.calls[0][2]).toEqual({ session, lean: true });
   });
 
   describe('a code still held by a closed (merged) account (#4336 slice C)', () => {
-    /** `users` by referral code and by id, the way the two lookups read it. */
+    const HydratingUserModel = mongoose.model(
+      'ReferralCodeSpecUser',
+      UserSchema,
+    );
+
+    /**
+     * `users` by referral code (`findOne`) and by id (`findById`, the merge
+     * chain), the way the two lookups read it. Review round 1 money L4: a
+     * read WITHOUT `lean` returns a full Mongoose document, as production
+     * does, and that document drops a pointer it cannot cast.
+     */
     function usersWith(rows: Record<string, unknown>[]) {
-      return jest.fn(
+      const answer = (row: Record<string, unknown> | null, options: unknown) =>
+        row && (options as { lean?: unknown } | undefined)?.lean !== true
+          ? HydratingUserModel.hydrate(row)
+          : row;
+      const findOne = jest.fn(
         async (
           filter: Record<string, unknown>,
           _projection?: unknown,
-          _options?: unknown,
+          options?: unknown,
         ) => {
           const [[key, wanted]] = Object.entries(filter);
-          return (
-            rows.find((row) => String(row[key]) === String(wanted)) ?? null
+          return answer(
+            rows.find((row) => String(row[key]) === String(wanted)) ?? null,
+            options,
           );
         },
       );
+      const findById = jest.fn(
+        async (id: unknown, _projection?: unknown, options?: unknown) =>
+          answer(
+            rows.find((row) => String(row._id) === String(id)) ?? null,
+            options,
+          ),
+      );
+      return { findOne, findById };
     }
 
     it('given the owner was merged into another account > then the kept account, read in the same session', async () => {
       const kept = new Types.ObjectId();
-      const findOne = usersWith([
+      const model = usersWith([
         { _id: owner, referral_code: 'K7M2QX', merged_into_user_id: kept },
         { _id: kept, referral_code: 'AAAAAA' },
       ]);
       const session = { id: 'txn' };
 
       const resolved = await resolveReferralCodeToUserId(
-        { findOne } as never,
+        model as never,
         'K7M2QX',
         session as never,
       );
 
       expect(resolved?.toHexString()).toBe(kept.toHexString());
-      expect(findOne.mock.calls[1][2]).toEqual({ session });
+      expect(model.findById.mock.calls[0][2]).toMatchObject({ session });
     });
 
     it('given A into B, then B into C (pointer stored as a string) > then C', async () => {
       const b = new Types.ObjectId();
       const c = new Types.ObjectId();
-      const findOne = usersWith([
+      const model = usersWith([
         { _id: owner, referral_code: 'K7M2QX', merged_into_user_id: b },
         { _id: b, merged_into_user_id: c.toHexString() },
         { _id: c },
       ]);
 
       const resolved = await resolveReferralCodeToUserId(
-        { findOne } as never,
+        model as never,
         'K7M2QX',
       );
       expect(resolved?.toHexString()).toBe(c.toHexString());
@@ -197,29 +221,51 @@ describe('resolveReferralCodeToUserId', () => {
 
     it.each([
       ['a malformed pointer', 'Somchai'],
+      ['a blank pointer', ''],
       ['a pointer to no account', new Types.ObjectId()],
     ])(
-      'given the owner holds %s > then null (no referral)',
+      'given the owner holds %s > then null (no referral), never the closed account (review round 1 money L4)',
       async (_l, ptr) => {
-        const findOne = usersWith([
+        const model = usersWith([
           { _id: owner, referral_code: 'K7M2QX', merged_into_user_id: ptr },
         ]);
 
         await expect(
-          resolveReferralCodeToUserId({ findOne } as never, 'K7M2QX'),
+          resolveReferralCodeToUserId(model as never, 'K7M2QX'),
         ).resolves.toBeNull();
       },
     );
 
+    it('given a merged chain step holds a malformed pointer > then null', async () => {
+      const b = new Types.ObjectId();
+      const model = usersWith([
+        { _id: owner, referral_code: 'K7M2QX', merged_into_user_id: b },
+        { _id: b, merged_into_user_id: 42 },
+      ]);
+
+      await expect(
+        resolveReferralCodeToUserId(model as never, 'K7M2QX'),
+      ).resolves.toBeNull();
+    });
+
+    it('reads the owner raw: the code lookup asks for lean rows', async () => {
+      const model = usersWith([{ _id: owner, referral_code: 'K7M2QX' }]);
+
+      await resolveReferralCodeToUserId(model as never, 'K7M2QX');
+
+      expect(model.findOne.mock.calls[0][2]).toMatchObject({ lean: true });
+    });
+
     it('given an owner that was never merged > then its own id, with one read', async () => {
-      const findOne = usersWith([{ _id: owner, referral_code: 'K7M2QX' }]);
+      const model = usersWith([{ _id: owner, referral_code: 'K7M2QX' }]);
 
       const resolved = await resolveReferralCodeToUserId(
-        { findOne } as never,
+        model as never,
         'K7M2QX',
       );
       expect(resolved?.equals(owner)).toBe(true);
-      expect(findOne).toHaveBeenCalledTimes(1);
+      expect(model.findOne).toHaveBeenCalledTimes(1);
+      expect(model.findById).not.toHaveBeenCalled();
     });
   });
 });

@@ -707,3 +707,46 @@ describe('Create Reward refuses a frozen wallet (#5124)', () => {
     },
   );
 });
+
+/**
+ * #4336 review round 1 money L7: Create Reward to an account merged into
+ * another one is refused with its own code on both paths, and writes
+ * nothing.
+ */
+describe('Create Reward refuses a merged account (#4336 review round 1 money L7)', () => {
+  const saved = {
+    flag: process.env[FLAG_ENV],
+    ready: process.env[READY_ENV],
+  };
+  beforeEach(() => {
+    process.env[READY_ENV] = 'true';
+    delete process.env[FLAG_ENV];
+  });
+  afterAll(() => {
+    for (const [name, value] of [
+      [FLAG_ENV, saved.flag],
+      [READY_ENV, saved.ready],
+    ] as const) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  });
+
+  it.each(['0', '1'])(
+    'given the member was merged into another account (switch %s) > refused, and nothing is written',
+    async (flag) => {
+      process.env[FLAG_ENV] = flag;
+      const merged = { merged_into_user_id: new Types.ObjectId() };
+      const h = buildHarness({ storedUser: merged, lockedUser: merged });
+
+      const refusal = await refusalOf(
+        h.service.createConversionReward(grant(h.userId), 'key-merged', ACTOR),
+      );
+
+      expectRefusal(refusal, 403, 'MEMBER_ACCOUNT_MERGED');
+      expect(h.conversions).toHaveLength(0);
+      expect(h.adjustments).toHaveLength(0);
+      expect(h.activityRows).toHaveLength(0);
+    },
+  );
+});

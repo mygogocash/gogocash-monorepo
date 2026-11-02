@@ -22,6 +22,7 @@ import {
   readMergedPointer,
 } from 'src/user/merged-account';
 import { firebaseSocialIdentityField } from './social-link-policy';
+import { forwardedLoginRefusal } from './forwarded-login';
 import { passwordSignInRetired } from './retired-password-login';
 import {
   phoneSignInNumberReplaced,
@@ -185,11 +186,18 @@ export class FirebaseAuthGuard implements CanActivate {
    * #4336 slice C: the account a Firebase login acts as. Its own account when
    * that was never merged (no read); otherwise the end of the merge chain.
    * Throws (and the caller refuses) when the chain cannot be followed, or the
-   * kept account is disabled or signed out everywhere after this login.
+   * kept account is disabled or signed out everywhere after this login, or
+   * the login fails the kept account's own #2816 or #3664 check (review round
+   * 1 F1, founder answer 1 A of 1 Nov 2026; see forwarded-login.ts).
    */
   private async forwardMergedLogin(
     user: { _id: unknown; merged_into_user_id?: unknown },
-    authTime: unknown,
+    decoded: {
+      uid?: unknown;
+      auth_time?: unknown;
+      phone_number?: unknown;
+      firebase?: { sign_in_provider?: unknown };
+    },
   ): Promise<string> {
     if (readMergedPointer(user.merged_into_user_id).state === 'none') {
       return String(user._id);
@@ -200,6 +208,11 @@ export class FirebaseAuthGuard implements CanActivate {
       disabled?: unknown;
       anonymized_at?: unknown;
       sessions_revoked_at?: unknown;
+      verified_phone_e164?: unknown;
+      id_firebase?: unknown;
+      id_password?: unknown;
+      provider?: unknown;
+      retired_password_uids?: unknown;
     }>(user, async (id) =>
       this.userModel
         .findOne(
@@ -210,6 +223,11 @@ export class FirebaseAuthGuard implements CanActivate {
             disabled: 1,
             anonymized_at: 1,
             sessions_revoked_at: 1,
+            verified_phone_e164: 1,
+            id_firebase: 1,
+            id_password: 1,
+            provider: 1,
+            retired_password_uids: 1,
           },
         )
         .lean(),
@@ -217,7 +235,21 @@ export class FirebaseAuthGuard implements CanActivate {
     if (kept.disabled === true || kept.anonymized_at) {
       throw new UnauthorizedException('Account is disabled');
     }
-    if (firebaseLoginPredatesRevocation(authTime, kept.sessions_revoked_at)) {
+    if (
+      forwardedLoginRefusal(kept, {
+        uid: decoded.uid,
+        provider: decoded.firebase?.sign_in_provider,
+        phoneNumber: decoded.phone_number,
+      })
+    ) {
+      throw new UnauthorizedException('Login is not one of the kept account');
+    }
+    if (
+      firebaseLoginPredatesRevocation(
+        decoded.auth_time,
+        kept.sessions_revoked_at,
+      )
+    ) {
       throw new UnauthorizedException('Firebase login predates sign out');
     }
     return String(kept._id);
@@ -479,7 +511,7 @@ export class FirebaseAuthGuard implements CanActivate {
       // this login. The kept account's own state is checked on its row:
       // disabled or erased, and SEC-7 against its sign-out-everywhere time. A
       // pointer that cannot be followed throws, and the catch below refuses.
-      const sub = await this.forwardMergedLogin(user, decoded.auth_time);
+      const sub = await this.forwardMergedLogin(user, decoded);
       cacheSet(token, {
         sub,
         firebaseId: decoded.uid,

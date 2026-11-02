@@ -491,6 +491,7 @@ describe("Admin v2 Phase 5 slice 2 mock matches the contract (#4379)", () => {
     expect(fields(CONTRACT, "AdminV2MemberDeletionResponse").required).toEqual([
       "anonymizedAt",
       "deletionScheduledFor",
+      "mergedAccountIds",
       "status",
     ]);
     expect(fields(CONTRACT, "AdminV2MemberDeletionState").required).toEqual([

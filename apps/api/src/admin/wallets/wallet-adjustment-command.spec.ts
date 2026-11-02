@@ -416,3 +416,34 @@ describe('a frozen wallet takes no credit (#5124)', () => {
     },
   );
 });
+
+/**
+ * #4336 review round 1 money L7: "Add extra cashback" and Create Reward
+ * (switch on) refuse a CREDIT to an account merged into another one, and
+ * write nothing. A debit still commits.
+ */
+describe('a merged account takes no credit (#4336 review round 1 money L7)', () => {
+  const MERGED_CREDIT = {
+    code: 'MEMBER_ACCOUNT_MERGED',
+    message:
+      'This account was merged into another account. Give the reward to the account it was merged into. Nothing was credited.',
+  };
+
+  it.each([
+    ['merged into another account', () => new Types.ObjectId()],
+    ['holding a broken pointer', () => 'Somchai'],
+  ])(
+    'given the member is %s > a credit is refused, and nothing is written',
+    async (_label, pointer) => {
+      const h = harness({ lockedUser: { merged_into_user_id: pointer() } });
+
+      const refusal = await refusalOf(adjust(h));
+
+      expect(refusal.getStatus()).toBe(403);
+      expect(refusal.getResponse()).toEqual(MERGED_CREDIT);
+      expect(h.adjustments).toEqual([]);
+      expect(h.activity).toEqual([]);
+      expect(h.deps.walletAdjustmentModel.create).not.toHaveBeenCalled();
+    },
+  );
+});

@@ -211,7 +211,7 @@ describe('UserService naming an inviter', () => {
         INVITER_HEX,
         MIDDLE_HEX,
       ]);
-      expect(selections).toContain('_id referred_by');
+      expect(selections).toContain('_id referred_by merged_into_user_id');
     });
 
     it('given the window has already closed > then no chain is walked', async () => {

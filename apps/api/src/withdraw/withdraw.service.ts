@@ -198,7 +198,9 @@ import { commitWalletAdjustment } from 'src/admin/wallets/wallet-adjustment-comm
 import {
   MEMBER_CREDIT_STATE_PROJECTION,
   frozenWalletCreditRefusal,
+  isAccountMerged,
   isWalletFrozen,
+  mergedAccountCreditRefusal,
 } from 'src/admin/wallets/frozen-wallet-refusal';
 import {
   REWARD_CONVERSION_OFFER_NAME,
@@ -7438,6 +7440,10 @@ export class WithdrawService {
             .exec();
           if (!member) {
             throw new HttpException({ message: 'User not found' }, 400);
+          }
+          // #4336 review round 1 money L7: refused, never forwarded.
+          if (isAccountMerged(member)) {
+            throw mergedAccountCreditRefusal('credit');
           }
           if (isWalletFrozen(member)) {
             throw frozenWalletCreditRefusal();

@@ -1,5 +1,7 @@
 import { ForbiddenException } from '@nestjs/common';
 
+import { readMergedPointer } from 'src/user/merged-account';
+
 /**
  * #5124: decision A on #3504, "a frozen wallet is never paid".
  *
@@ -18,11 +20,18 @@ import { ForbiddenException } from '@nestjs/common';
  * Quest rank prizes are not refused either, until the founder answers batch
  * question 5.
  *
- * Both codes are on the client allowlist (`feature-error-codes.ts`), and the
+ * #4336 review round 1 money L7: all three also refuse an account merged
+ * into another one (`MEMBER_ACCOUNT_MERGED`). Its money moved to the kept
+ * account and nobody can sign in to it, so a credit there would be stranded.
+ * The credit is refused, never forwarded: support gives it to the kept
+ * account on purpose. A broken pointer refuses too.
+ *
+ * The codes are on the client allowlist (`feature-error-codes.ts`), and the
  * admin shows the message as written.
  */
 const MEMBER_WALLET_FROZEN = 'MEMBER_WALLET_FROZEN';
 const MEMBER_ACCOUNT_CLOSED = 'MEMBER_ACCOUNT_CLOSED';
+const MEMBER_ACCOUNT_MERGED = 'MEMBER_ACCOUNT_MERGED';
 
 /** The member-row fields these checks read; project at least these. */
 export const MEMBER_CREDIT_STATE_PROJECTION = {
@@ -30,12 +39,14 @@ export const MEMBER_CREDIT_STATE_PROJECTION = {
   wallet_frozen: 1,
   anonymized_at: 1,
   deletion_scheduled_for: 1,
+  merged_into_user_id: 1,
 } as const;
 
 type MemberCreditState = {
   wallet_frozen?: unknown;
   anonymized_at?: unknown;
   deletion_scheduled_for?: unknown;
+  merged_into_user_id?: unknown;
 };
 
 /** Frozen exactly as withdrawals read it (`wallet_frozen: { $ne: true }`). */
@@ -46,6 +57,27 @@ export function isWalletFrozen(member: MemberCreditState): boolean {
 /** Closed: anonymized, or a deletion is scheduled. */
 export function isAccountClosed(member: MemberCreditState): boolean {
   return member.anonymized_at != null || member.deletion_scheduled_for != null;
+}
+
+/**
+ * #4336: merged into another account. The row must be read raw (`lean`), as
+ * every caller does, so a broken pointer counts as merged.
+ */
+export function isAccountMerged(member: MemberCreditState): boolean {
+  return readMergedPointer(member.merged_into_user_id).state !== 'none';
+}
+
+/** Create Reward, "Add extra cashback" and "Give points now" to a merged account. */
+export function mergedAccountCreditRefusal(
+  what: 'credit' | 'points',
+): ForbiddenException {
+  return new ForbiddenException({
+    code: MEMBER_ACCOUNT_MERGED,
+    message:
+      what === 'points'
+        ? 'This account was merged into another account. Give the points to the account it was merged into. No points were given.'
+        : 'This account was merged into another account. Give the reward to the account it was merged into. Nothing was credited.',
+  });
 }
 
 /** Create Reward and "Add extra cashback": a wallet credit. */

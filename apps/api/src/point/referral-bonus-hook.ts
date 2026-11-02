@@ -1,6 +1,7 @@
 import { Model, Types } from 'mongoose';
 import type { User } from 'src/user/schemas/user.schema';
 import {
+  readMergedPointer,
   resolveMergedUserId,
   storedObjectId,
   type MergeLinkRow,
@@ -58,6 +59,14 @@ import {
  * its referrer, so the writer's `self_referral` refusal stops a bonus on the
  * member's own purchases. A link that cannot be followed throws: the purchase
  * stays "inviter bonus owed" and the nightly sweep retries it.
+ *
+ * Review round 1 money M3: the friend is the account whose tag or click made
+ * the order (the caller passes `referralFriendOf(row, owner)`), so a purchase
+ * made on a closed account pays that account's inviter as with no merge. The
+ * same read carries the friend's own merge pointer: `refereeKeptId` is the
+ * kept account the friend was merged into (the friend's id when never
+ * merged), so an inviter that is the friend's own kept account is a
+ * self-referral too.
  */
 export async function resolveReferee(
   userModel: Pick<Model<User>, 'findById'>,
@@ -66,16 +75,18 @@ export async function resolveReferee(
   referrerId: string | null;
   joinedAt: Date | null;
   bonusStamp: boolean | null;
+  refereeKeptId: string;
 }> {
   const row = (await userModel
     .findById(
       new Types.ObjectId(refereeUserId),
-      'referred_by createdAt referral_bonus_eligible',
+      'referred_by createdAt referral_bonus_eligible merged_into_user_id',
     )
     .lean()) as {
     referred_by?: unknown;
     createdAt?: unknown;
     referral_bonus_eligible?: unknown;
+    merged_into_user_id?: unknown;
   } | null;
   const referrer = row?.referred_by;
   const trimmed = typeof referrer === 'string' ? referrer.trim() : '';
@@ -86,6 +97,10 @@ export async function resolveReferee(
       : null,
     joinedAt: readStoredDate(row?.createdAt),
     bonusStamp: typeof stamp === 'boolean' ? stamp : null,
+    refereeKeptId:
+      readMergedPointer(row?.merged_into_user_id).state === 'none'
+        ? refereeUserId
+        : await forwardMergedReferrer(userModel, refereeUserId),
   };
 }
 
@@ -479,6 +494,9 @@ export function buildReferralBonusHook(deps: {
     const result = await awardReferralBonusForConversion(
       {
         ...input,
+        // #4336 review round 1 money M3: the friend's kept account and the
+        // order's current owner are the friend too.
+        refereeSameAs: [...(input.refereeSameAs ?? []), referee.refereeKeptId],
         sourceNetCashback,
         friendJoinedAt: input.friendJoinedAt ?? referee.joinedAt ?? null,
       },

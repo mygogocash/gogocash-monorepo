@@ -1,4 +1,5 @@
-import { Types } from 'mongoose';
+import { Types, type ClientSession, type Model } from 'mongoose';
+import type { User } from './schemas/user.schema';
 
 /**
  * #4336 slice C: following `users.merged_into_user_id` from a CLOSED account
@@ -39,6 +40,32 @@ export type MergeLinkRow = {
 export type MergeLinkLoader<T extends MergeLinkRow> = (
   id: Types.ObjectId,
 ) => Promise<T | null>;
+
+/** The two fields a merge-link read projects. */
+export const MERGE_LINK_PROJECTION = {
+  _id: 1,
+  merged_into_user_id: 1,
+} as const;
+
+/**
+ * #5165 L4 (review round 1 on #5196, F2 and money L4): the one way to read a
+ * merge link. The pointer must be read RAW, with `.lean()`: a full Mongoose
+ * document casts `merged_into_user_id` to an ObjectId when it loads and drops
+ * a value it cannot cast (a name, a blank, a number, an object), so a broken
+ * pointer would read as "not merged" and the caller would fail open. Every
+ * forwarding decision reads its rows through this loader, never from a
+ * document some other lookup returned.
+ */
+export function rawMergeLinkLoader(
+  userModel: Pick<Model<User>, 'findById'>,
+  session?: ClientSession | null,
+): MergeLinkLoader<MergeLinkRow> {
+  return async (id) =>
+    (await userModel.findById(id, MERGE_LINK_PROJECTION, {
+      lean: true,
+      ...(session ? { session } : {}),
+    })) as unknown as MergeLinkRow | null;
+}
 
 export type MergedPointer =
   | { state: 'none' }

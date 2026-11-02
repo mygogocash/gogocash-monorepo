@@ -1,4 +1,5 @@
 import { BadRequestException, ConflictException } from '@nestjs/common';
+import { Types } from 'mongoose';
 
 import { PointService } from './point.service';
 import {
@@ -551,5 +552,47 @@ describe('adminCreatePoint on a frozen wallet or a closed account (#5124)', () =
     ).resolves.toMatchObject({ point: 500, duplicate: false });
     expect(h.create).toHaveBeenCalledTimes(1);
     expect(h.append).toHaveBeenCalledTimes(1);
+  });
+});
+
+/**
+ * #4336 review round 1 money L7: "Give points now" to an account merged into
+ * another one is refused with its own code and writes nothing. Not
+ * forwarded: support gives the points to the kept account on purpose.
+ */
+describe('adminCreatePoint on a merged account (#4336 review round 1 money L7)', () => {
+  const MERGED = {
+    code: 'MEMBER_ACCOUNT_MERGED',
+    message:
+      'This account was merged into another account. Give the points to the account it was merged into. No points were given.',
+  };
+
+  it.each([
+    ['merged into another account', () => new Types.ObjectId()],
+    ['holding a broken pointer', () => 'Somchai'],
+  ])(
+    'given the recipient is %s > refused, and nothing is written',
+    async (_label, pointer) => {
+      const h = makeService({
+        locked: { _id: MEMBER_ID, merged_into_user_id: pointer() },
+      });
+
+      await expect(
+        h.service.adminCreatePoint({ ...INPUT, user: MEMBER_ID }, ACTOR),
+      ).rejects.toMatchObject({ status: 403, response: MERGED });
+      expect(h.create).not.toHaveBeenCalled();
+      expect(h.append).not.toHaveBeenCalled();
+    },
+  );
+
+  it('projects the pointer on the locked member row', async () => {
+    const h = makeService({ locked: { _id: MEMBER_ID } });
+
+    await h.service.adminCreatePoint(INPUT, ACTOR);
+
+    const [, , options] = h.findOneAndUpdate.mock.calls[0];
+    expect(
+      (options as { projection: Record<string, 1> }).projection,
+    ).toMatchObject({ merged_into_user_id: 1 });
   });
 });

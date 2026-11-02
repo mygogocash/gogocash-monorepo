@@ -9,10 +9,7 @@ import { projectEventPayload } from '@gogocash/analytics-schema';
 import { Types } from 'mongoose';
 
 import { HQ_ACCESS } from 'src/admin/scope/admin-geo-scope';
-import {
-  AdminMemberErasureService,
-  MERGED_ERASURE_LINK_BROKEN_MESSAGE,
-} from './admin-member-erasure.service';
+import { AdminMemberErasureService } from './admin-member-erasure.service';
 
 const USER = '69520564e1e210338c1d2b87';
 const NOW = new Date('2026-10-28T10:00:00.000Z');
@@ -20,7 +17,14 @@ const IN_30_DAYS = '2026-11-27T10:00:00.000Z';
 const ACTOR = { id: 'admin-1', label: 'Owner' };
 
 describe('AdminMemberErasureService (#4066, D20)', () => {
-  const userModel = { findById: jest.fn(), findOneAndUpdate: jest.fn() };
+  const userModel = {
+    findById: jest.fn(),
+    findOneAndUpdate: jest.fn(),
+    // #4336: the accounts merged into the requested one. None unless a test
+    // says so.
+    find: jest.fn(),
+    updateMany: jest.fn(),
+  };
   const adminActivity = { appendRequired: jest.fn() };
   const analytics = { capture: jest.fn() };
   const withTransaction = jest.fn(async (work: () => Promise<void>) => work());
@@ -56,6 +60,8 @@ describe('AdminMemberErasureService (#4066, D20)', () => {
     adminActivity.appendRequired.mockResolvedValue(undefined);
     analytics.capture.mockResolvedValue(undefined);
     userModel.findById.mockReturnValue(chain(untouched));
+    userModel.find.mockReturnValue({ exec: jest.fn().mockResolvedValue([]) });
+    userModel.updateMany.mockResolvedValue({ modifiedCount: 0 });
     userModel.findOneAndUpdate.mockResolvedValue({
       ...untouched,
       deletion_requested_at: NOW,
@@ -70,6 +76,7 @@ describe('AdminMemberErasureService (#4066, D20)', () => {
       status: 'scheduled',
       deletionScheduledFor: IN_30_DAYS,
       anonymizedAt: null,
+      mergedAccountIds: [],
     });
     const [filter, update, options] = userModel.findOneAndUpdate.mock.calls[0];
     expect(String(filter._id)).toBe(USER);
@@ -114,6 +121,7 @@ describe('AdminMemberErasureService (#4066, D20)', () => {
       status: 'already_scheduled',
       deletionScheduledFor: '2026-11-19T00:00:00.000Z',
       anonymizedAt: null,
+      mergedAccountIds: [],
     });
     expect(connection.startSession).not.toHaveBeenCalled();
     expect(userModel.findOneAndUpdate).not.toHaveBeenCalled();
@@ -137,6 +145,7 @@ describe('AdminMemberErasureService (#4066, D20)', () => {
       status: 'already_deleted',
       deletionScheduledFor: '2026-10-01T00:00:00.000Z',
       anonymizedAt: '2026-10-01T20:00:00.000Z',
+      mergedAccountIds: [],
     });
     expect(connection.startSession).not.toHaveBeenCalled();
     expect(analytics.capture).not.toHaveBeenCalled();
@@ -200,6 +209,7 @@ describe('AdminMemberErasureService (#4066, D20)', () => {
       status: 'already_scheduled',
       deletionScheduledFor: '2026-11-27T09:59:59.000Z',
       anonymizedAt: null,
+      mergedAccountIds: [],
     });
     expect(adminActivity.appendRequired).not.toHaveBeenCalled();
     expect(analytics.capture).not.toHaveBeenCalled();
@@ -258,6 +268,7 @@ describe('AdminMemberErasureService (#4066, D20)', () => {
       status: 'scheduled',
       deletionScheduledFor: IN_30_DAYS,
       anonymizedAt: null,
+      mergedAccountIds: [],
     });
     expect(endSession).toHaveBeenCalledTimes(1);
   });
@@ -287,6 +298,7 @@ describe('AdminMemberErasureService (#4066, D20)', () => {
       status: 'already_scheduled',
       deletionScheduledFor: '2026-11-27T10:00:01.000Z',
       anonymizedAt: null,
+      mergedAccountIds: [],
     });
     expect(userModel.findOneAndUpdate).toHaveBeenCalledTimes(2);
     expect(analytics.capture).not.toHaveBeenCalled();
@@ -343,6 +355,7 @@ describe('AdminMemberErasureService (#4066, D20)', () => {
       status: 'scheduled',
       deletionScheduledFor: IN_30_DAYS,
       anonymizedAt: null,
+      mergedAccountIds: [],
     });
     await new Promise((resolve) => setImmediate(resolve));
     const logged = JSON.stringify(errors.mock.calls);
@@ -356,135 +369,195 @@ describe('AdminMemberErasureService (#4066, D20)', () => {
   });
 
   /**
-   * #4336 slice C (#5165 L8): a closed (merged) account and the account it
-   * was merged into are one person. The deletion starts on the kept account,
-   * the one the member signs in to and can cancel from; the purge erases the
-   * merged accounts with it.
+   * #4336, founder answer 3 B (1 Nov 2026), replacing "both ways" from the
+   * #5165 L8 note. Deleting the KEPT account also schedules every live
+   * account merged into it, and the answer names them (review round 1 money
+   * L6). Deleting a CLOSED account deletes only it.
    */
-  describe('a closed (merged) account (#4336 slice C)', () => {
+  describe('merged accounts (#4336, founder answer 3 B)', () => {
     const KEPT = '69520564e1e210338c1d2b88';
-    const MIDDLE = '69520564e1e210338c1d2b89';
+    const CLOSED = '69520564e1e210338c1d2b89';
+    const CLOSED_OF_CLOSED = '69520564e1e210338c1d2b8a';
+    let rows: Record<string, unknown>[];
 
-    /** `findById` answers by id from `rows`. */
-    function accounts(rows: Record<string, unknown>[]) {
+    /** `findById` answers by id; `find` answers the merged-into lookup. */
+    function accounts(list: Record<string, unknown>[]) {
+      rows = list;
       userModel.findById.mockImplementation((id: unknown) =>
         chain(rows.find((row) => String(row._id) === String(id)) ?? null),
       );
+      userModel.find.mockImplementation((filter: Record<string, unknown>) => {
+        const clauses = filter.$or as [
+          { merged_into_user_id: { $in: Types.ObjectId[] } },
+          { $expr: { $in: [string, string[]] } },
+        ];
+        const wanted = new Set([
+          ...clauses[0].merged_into_user_id.$in.map((id) => id.toHexString()),
+          ...clauses[1].$expr.$in[1],
+        ]);
+        const hits = rows.filter(
+          (row) =>
+            row.merged_into_user_id != null &&
+            wanted.has(String(row.merged_into_user_id).toLowerCase()) &&
+            (filter.anonymized_at !== null || !row.anonymized_at),
+        );
+        return { exec: jest.fn().mockResolvedValue(hits) };
+      });
     }
 
-    it('given the requested account was merged > then the kept account deletion starts, and the event names both', async () => {
+    it('given the requested account is the kept one > then the accounts merged into it (straight and along a chain) are scheduled in the same transaction, and the answer and the event name them', async () => {
       accounts([
-        { ...untouched, merged_into_user_id: new Types.ObjectId(KEPT) },
         { ...untouched, _id: new Types.ObjectId(KEPT) },
+        {
+          ...untouched,
+          _id: new Types.ObjectId(CLOSED),
+          merged_into_user_id: new Types.ObjectId(KEPT),
+        },
+        {
+          ...untouched,
+          _id: new Types.ObjectId(CLOSED_OF_CLOSED),
+          // #2867: a pointer stored as the hex string is found too.
+          merged_into_user_id: CLOSED,
+        },
+        {
+          ...untouched,
+          _id: new Types.ObjectId(),
+          merged_into_user_id: new Types.ObjectId(KEPT),
+          anonymized_at: new Date('2026-09-01T00:00:00.000Z'),
+        },
       ]);
 
       await expect(
-        service.scheduleErasure(USER, ACTOR, HQ_ACCESS, NOW),
+        service.scheduleErasure(KEPT, ACTOR, HQ_ACCESS, NOW),
       ).resolves.toEqual({
         status: 'scheduled',
         deletionScheduledFor: IN_30_DAYS,
         anonymizedAt: null,
+        mergedAccountIds: [CLOSED, CLOSED_OF_CLOSED],
       });
       const [filter] = userModel.findOneAndUpdate.mock.calls[0];
       expect(String(filter._id)).toBe(KEPT);
-      expect(userModel.findOneAndUpdate).toHaveBeenCalledTimes(1);
+      expect(userModel.updateMany).toHaveBeenCalledTimes(1);
+      const [manyFilter, manyUpdate, manyOptions] =
+        userModel.updateMany.mock.calls[0];
+      expect(manyFilter).toEqual({
+        _id: {
+          $in: [
+            new Types.ObjectId(CLOSED),
+            new Types.ObjectId(CLOSED_OF_CLOSED),
+          ],
+        },
+        deletion_requested_at: null,
+        anonymized_at: null,
+      });
+      expect(manyUpdate).toEqual({
+        $set: {
+          deletion_requested_at: NOW,
+          deletion_scheduled_for: new Date(IN_30_DAYS),
+        },
+      });
+      expect(manyOptions).toEqual({ session });
       expect(adminActivity.appendRequired).toHaveBeenCalledWith(
         expect.objectContaining({
           entity_id: KEPT,
           metadata: {
             deletion_scheduled_for: IN_30_DAYS,
             grace_days: 30,
-            requested_user_id: USER,
-            subject_ids: [USER],
+            merged_account_ids: [CLOSED, CLOSED_OF_CLOSED],
+            subject_ids: [CLOSED, CLOSED_OF_CLOSED],
           },
         }),
         session,
       );
+    });
+
+    it('given the requested account is a closed one > then only it is scheduled, never the account it was merged into', async () => {
+      accounts([
+        { ...untouched, _id: new Types.ObjectId(KEPT) },
+        {
+          ...untouched,
+          _id: new Types.ObjectId(CLOSED),
+          merged_into_user_id: new Types.ObjectId(KEPT),
+        },
+      ]);
+
+      await expect(
+        service.scheduleErasure(CLOSED, ACTOR, HQ_ACCESS, NOW),
+      ).resolves.toEqual({
+        status: 'scheduled',
+        deletionScheduledFor: IN_30_DAYS,
+        anonymizedAt: null,
+        mergedAccountIds: [],
+      });
+      expect(userModel.findOneAndUpdate).toHaveBeenCalledTimes(1);
+      const [filter] = userModel.findOneAndUpdate.mock.calls[0];
+      expect(String(filter._id)).toBe(CLOSED);
+      expect(userModel.updateMany).not.toHaveBeenCalled();
       expect(analytics.capture).toHaveBeenCalledWith(
         'data_deletion_requested',
-        expect.objectContaining({ userId: KEPT }),
+        expect.objectContaining({ userId: CLOSED }),
         expect.anything(),
       );
     });
 
-    it('given a chain (requested into B, B into C; one pointer a string) > then C deletion starts', async () => {
+    it('given the requested closed account holds a malformed pointer > then only it is scheduled (nothing is forwarded)', async () => {
       accounts([
-        { ...untouched, merged_into_user_id: MIDDLE },
         {
           ...untouched,
-          _id: new Types.ObjectId(MIDDLE),
-          merged_into_user_id: new Types.ObjectId(KEPT),
+          _id: new Types.ObjectId(CLOSED),
+          merged_into_user_id: 'Somchai',
         },
-        { ...untouched, _id: new Types.ObjectId(KEPT) },
       ]);
 
-      await service.scheduleErasure(USER, ACTOR, HQ_ACCESS, NOW);
+      const result = await service.scheduleErasure(
+        CLOSED,
+        ACTOR,
+        HQ_ACCESS,
+        NOW,
+      );
 
+      expect(result.status).toBe('scheduled');
       const [filter] = userModel.findOneAndUpdate.mock.calls[0];
-      expect(String(filter._id)).toBe(KEPT);
+      expect(String(filter._id)).toBe(CLOSED);
     });
 
-    it('given the kept account deletion already started > then its date is reported and nothing is written', async () => {
+    it('given the kept account deletion already started > then its date is reported with the accounts merged into it, and nothing is written', async () => {
       accounts([
-        { ...untouched, merged_into_user_id: new Types.ObjectId(KEPT) },
         {
           ...untouched,
           _id: new Types.ObjectId(KEPT),
           deletion_requested_at: new Date('2026-10-20T00:00:00.000Z'),
           deletion_scheduled_for: new Date('2026-11-19T00:00:00.000Z'),
         },
+        {
+          ...untouched,
+          _id: new Types.ObjectId(CLOSED),
+          merged_into_user_id: new Types.ObjectId(KEPT),
+        },
       ]);
 
       await expect(
-        service.scheduleErasure(USER, ACTOR, HQ_ACCESS, NOW),
+        service.scheduleErasure(KEPT, ACTOR, HQ_ACCESS, NOW),
       ).resolves.toEqual({
         status: 'already_scheduled',
         deletionScheduledFor: '2026-11-19T00:00:00.000Z',
         anonymizedAt: null,
+        mergedAccountIds: [CLOSED],
       });
       expect(userModel.findOneAndUpdate).not.toHaveBeenCalled();
+      expect(userModel.updateMany).not.toHaveBeenCalled();
     });
 
-    it('given the kept account is outside the admin countries > then 403 and nothing is written', async () => {
-      accounts([
-        { ...untouched, merged_into_user_id: new Types.ObjectId(KEPT) },
-        { ...untouched, _id: new Types.ObjectId(KEPT), market: 'MY' },
-      ]);
+    it('given the merged-into lookup fails > then the call fails and nothing is scheduled', async () => {
+      accounts([{ ...untouched, _id: new Types.ObjectId(KEPT) }]);
+      userModel.find.mockReturnValue({
+        exec: jest.fn().mockRejectedValue(new Error('mongo down')),
+      });
 
       await expect(
-        service.scheduleErasure(
-          USER,
-          ACTOR,
-          { ...HQ_ACCESS, countrySet: ['TH'] },
-          NOW,
-        ),
-      ).rejects.toThrow(ForbiddenException);
+        service.scheduleErasure(KEPT, ACTOR, HQ_ACCESS, NOW),
+      ).rejects.toThrow('mongo down');
       expect(connection.startSession).not.toHaveBeenCalled();
     });
-
-    it.each([
-      ['a malformed pointer', 'Somchai'],
-      ['a pointer to no account', new Types.ObjectId()],
-    ])(
-      'given the requested account holds %s > then 409 with a plain message and nothing is written (#5165 L4)',
-      async (_label, pointer) => {
-        const errors = jest
-          .spyOn(Logger.prototype, 'error')
-          .mockImplementation(() => undefined);
-        accounts([{ ...untouched, merged_into_user_id: pointer }]);
-
-        const error = await service
-          .scheduleErasure(USER, ACTOR, HQ_ACCESS, NOW)
-          .catch((caught: unknown) => caught);
-
-        expect(error).toBeInstanceOf(ConflictException);
-        expect((error as Error).message).toBe(
-          MERGED_ERASURE_LINK_BROKEN_MESSAGE,
-        );
-        expect(connection.startSession).not.toHaveBeenCalled();
-        expect(userModel.findOneAndUpdate).not.toHaveBeenCalled();
-        errors.mockRestore();
-      },
-    );
   });
 });

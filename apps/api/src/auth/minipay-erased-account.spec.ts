@@ -54,6 +54,7 @@ const WALLET_REENABLED = testWallet('c3');
 const WALLET_PURGED = testWallet('c4');
 const WALLET_LIVE = testWallet('c5');
 const WALLET_MERGED = testWallet('c6');
+const WALLET_MERGED_DISABLED = testWallet('c7');
 const lower = (signer: ethers.Wallet) => signer.address.toLowerCase();
 
 const oid = (suffix: string) => new Types.ObjectId(suffix.padStart(24, '0'));
@@ -63,6 +64,7 @@ const MEMBER_REENABLED = oid('e3');
 const MEMBER_PURGED = oid('e4');
 const MEMBER_LIVE = oid('e5');
 const MEMBER_MERGED = oid('e6');
+const MEMBER_MERGED_DISABLED = oid('e7');
 
 /** Evaluates a filter the way Mongo would, for the operators these fakes get. */
 function matches(row: Row, filter: Row): boolean {
@@ -215,6 +217,17 @@ function makeHarness() {
       anonymized_at: null,
       merged_into_user_id: MEMBER_LIVE,
     },
+    // Review round 1 F7: a merged MiniPay sign-up an admin disabled. Its own
+    // refusal must run before it is forwarded to the live member.
+    {
+      _id: MEMBER_MERGED_DISABLED,
+      id_firebase: `minipay:${lower(WALLET_MERGED_DISABLED)}`,
+      provider: 'minipay',
+      address: lower(WALLET_MERGED_DISABLED),
+      disabled: true,
+      anonymized_at: null,
+      merged_into_user_id: MEMBER_LIVE,
+    },
   ];
   const identity = (
     member: Types.ObjectId,
@@ -231,6 +244,7 @@ function makeHarness() {
     identity(MEMBER_REENABLED, WALLET_REENABLED),
     identity(MEMBER_LIVE, WALLET_LIVE),
     identity(MEMBER_MERGED, WALLET_MERGED),
+    identity(MEMBER_MERGED_DISABLED, WALLET_MERGED_DISABLED),
   ]);
   const byId = (id: Types.ObjectId) =>
     members.find((member) => member._id.equals(id));
@@ -253,12 +267,21 @@ function makeHarness() {
     Object.assign(member, patch);
     return member;
   });
+  // #4336 review round 1 F2: the raw merge-link read.
+  const findMergeLink = jest.fn(async (id: unknown) => {
+    const member = members.find((candidate) =>
+      candidate._id.equals(String(id)),
+    );
+    return member
+      ? { _id: member._id, merged_into_user_id: member.merged_into_user_id }
+      : null;
+  });
   const jwtSign = jest.fn(() => 'signed.token');
   const nonceModel = makeNonceModel();
   const unused = {} as never;
   const service = new AuthService(
     { get: jest.fn(() => undefined) } as never,
-    { findOne, update } as never,
+    { findOne, findMergeLink, update } as never,
     { sign: jwtSign } as never,
     unused,
     nonceModel as never,
@@ -451,6 +474,22 @@ describe('MiniPay sign-in to a merged account (#4336 slice C)', () => {
         (call) => (call as unknown as [{ userId?: unknown }])[0].userId,
       );
       expect(new Set(minted)).toEqual(new Set([MEMBER_LIVE.toHexString()]));
+    },
+  );
+});
+
+describe('MiniPay sign-in to a disabled merged account (#4336 review round 1 F7)', () => {
+  it.each(['off', 'on'] as const)(
+    'with the read canary %s, a disabled closed account is refused before it is forwarded, and nothing is written',
+    async (canary) => {
+      setReadCanary(canary);
+      const harness = makeHarness();
+
+      const error = await refusal(signInWith(harness, WALLET_MERGED_DISABLED));
+
+      expect(error.getStatus()).toBe(401);
+      expect(harness.update).not.toHaveBeenCalled();
+      expect(harness.jwtSign).not.toHaveBeenCalled();
     },
   );
 });

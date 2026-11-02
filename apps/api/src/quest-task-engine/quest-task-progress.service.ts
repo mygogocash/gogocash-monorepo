@@ -20,6 +20,11 @@ import {
   type LinkedBrandNames,
 } from 'src/offer/customer-offer-names';
 import { User } from 'src/user/schemas/user.schema';
+import {
+  MergedAccountUnresolvedError,
+  rawMergeLinkLoader,
+  resolveMergedUserId,
+} from 'src/user/merged-account';
 import { ReferralClaim } from 'src/user/schemas/referral-claim.schema';
 import { attributionRestsOnInviterWord } from 'src/user/referral-claim-settle';
 import {
@@ -1185,8 +1190,24 @@ export class QuestTaskProgressService {
       createdAt?: unknown;
       referral_window_days?: number;
     } | null;
-    const beneficiaryId = objectId(referee?.referred_by);
-    if (!beneficiaryId || beneficiaryId.equals(userId)) return null;
+    const inviterId = objectId(referee?.referred_by);
+    if (!inviterId) return null;
+    // #4336 review round 1 money L3: an inviter merged into another account
+    // is that account (read raw), before the self check: a kept account
+    // invited by its own closed account earns nothing on its own purchase,
+    // and no points land on an account nobody can sign in to. A merge link
+    // that cannot be followed pays no half (fail closed).
+    let beneficiaryId: Types.ObjectId;
+    try {
+      beneficiaryId = await resolveMergedUserId(
+        inviterId,
+        rawMergeLinkLoader(this.userModel, session),
+      );
+    } catch (error) {
+      if (error instanceof MergedAccountUnresolvedError) return null;
+      throw error;
+    }
+    if (beneficiaryId.equals(userId)) return null;
     // The friend has REFERRAL_PURCHASE_WINDOW_DAYS from signing up to buy
     // something that counts. Measured signup → purchase, not signup → cashback
     // approval: a shop can sit on an approval for two months, and the referrer

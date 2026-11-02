@@ -223,6 +223,149 @@ describe('FirebaseAuthGuard and a merged account (#4336 slice C)', () => {
 
       await expect(subjectOf(guard)).resolves.toBe(live._id.toHexString());
     });
+
+    // Review round 1 F7: the second request with the same token is answered
+    // from the 60 s cache, with no read at all, so the cache must hold the
+    // kept account too.
+    it('given the same token twice (the cached path) > then both requests act as the kept account', async () => {
+      const kept = member({ id_firebase: 'uid-kept' });
+      const closed = member({
+        id_firebase: 'uid-closed',
+        merged_into_user_id: kept._id,
+      });
+      const guard = firebaseGuard([closed, kept], { uid: 'uid-closed' });
+      tokenSeq += 1;
+      const token = `firebase-token-${tokenSeq}`;
+
+      const first = contextFor(token);
+      await guard.canActivate(first.context);
+      const second = contextFor(token);
+      await guard.canActivate(second.context);
+
+      expect(verifyWithProject).toHaveBeenCalledTimes(1);
+      expect((first.request.user as { sub: string }).sub).toBe(
+        kept._id.toHexString(),
+      );
+      expect((second.request.user as { sub: string }).sub).toBe(
+        kept._id.toHexString(),
+      );
+      expect((second.request.user as { userId: string }).userId).toBe(
+        kept._id.toHexString(),
+      );
+    });
+
+    // Review round 1 F7: the closed account's own refusals still run before
+    // forwarding. The kept account here passes every check of its own.
+    it('given a password login the closed account retired (#3664) > then refused', async () => {
+      const kept = member({ id_firebase: 'uid-kept' });
+      const closed = member({
+        id_firebase: 'uid-closed',
+        provider: 'google.com',
+        retired_password_uids: ['uid-closed'],
+        merged_into_user_id: kept._id,
+      });
+      await refused(
+        firebaseGuard([closed, kept], {
+          uid: 'uid-closed',
+          firebase: { sign_in_provider: 'password' },
+        }),
+      );
+    });
+
+    it('given a phone login whose number the closed account moved off (#2816) > then refused', async () => {
+      const kept = member({ id_firebase: 'uid-kept' });
+      const closed = member({
+        id_firebase: 'uid-closed-phone',
+        provider: 'phone',
+        verified_phone_e164: '+66844444444',
+        merged_into_user_id: kept._id,
+      });
+      await refused(
+        firebaseGuard([closed, kept], {
+          uid: 'uid-closed-phone',
+          phone_number: '+66855555555',
+          firebase: { sign_in_provider: 'phone' },
+        }),
+      );
+    });
+
+    // Review round 1 F1 (founder answer 1 A): the kept account's own #2816
+    // and #3664 checks run on a forwarded login too.
+    describe('the kept account own checks (review round 1 F1)', () => {
+      const OLD = '+66811111111';
+      const NEW = '+66822222222';
+
+      it('given the closed account old number, and the kept account holds another verified phone > then refused', async () => {
+        const kept = member({
+          id_firebase: 'uid-new-phone',
+          provider: 'phone',
+          verified_phone_e164: NEW,
+        });
+        const closed = member({
+          id_firebase: 'uid-old-phone',
+          provider: 'phone',
+          verified_phone_e164: OLD,
+          merged_into_user_id: kept._id,
+        });
+        await refused(
+          firebaseGuard([closed, kept], {
+            uid: 'uid-old-phone',
+            phone_number: OLD,
+            firebase: { sign_in_provider: 'phone' },
+          }),
+        );
+      });
+
+      it('given the closed account old number, and the kept account has no verified phone > then the kept account', async () => {
+        const kept = member({ id_firebase: 'uid-kept' });
+        const closed = member({
+          id_firebase: 'uid-old-phone',
+          provider: 'phone',
+          verified_phone_e164: OLD,
+          merged_into_user_id: kept._id,
+        });
+        const guard = firebaseGuard([closed, kept], {
+          uid: 'uid-old-phone',
+          phone_number: OLD,
+          firebase: { sign_in_provider: 'phone' },
+        });
+
+        await expect(subjectOf(guard)).resolves.toBe(kept._id.toHexString());
+      });
+
+      it('given the closed account password login, and the kept account has its own > then refused', async () => {
+        const kept = member({
+          id_firebase: 'uid-kept',
+          id_password: 'uid-kept-password',
+        });
+        const closed = member({
+          id_firebase: 'uid-closed-password',
+          provider: 'password',
+          merged_into_user_id: kept._id,
+        });
+        await refused(
+          firebaseGuard([closed, kept], {
+            uid: 'uid-closed-password',
+            firebase: { sign_in_provider: 'password' },
+          }),
+        );
+      });
+
+      it('control, never merged: a phone login whose number is the account verified phone > then its own id', async () => {
+        const live = member({
+          id_firebase: 'uid-phone',
+          provider: 'phone',
+          verified_phone_e164: NEW,
+        });
+        const guard = firebaseGuard([live], {
+          uid: 'uid-phone',
+          phone_number: NEW,
+          firebase: { sign_in_provider: 'phone' },
+        });
+
+        await expect(subjectOf(guard)).resolves.toBe(live._id.toHexString());
+      });
+    });
   });
 
   describe('a backend session', () => {

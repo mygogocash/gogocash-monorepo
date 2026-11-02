@@ -127,7 +127,9 @@ import {
   closedAccountPointsRefusal,
   frozenWalletPointsRefusal,
   isAccountClosed,
+  isAccountMerged,
   isWalletFrozen,
+  mergedAccountCreditRefusal,
 } from 'src/admin/wallets/frozen-wallet-refusal';
 import { QuestEconomicMutationPolicy } from './quest-economic-mutation-policy.service';
 import { activeQuestFilter } from './quest-active-filter';
@@ -930,6 +932,9 @@ export class PointService {
     }
     if (isAccountClosed(member)) {
       throw closedAccountPointsRefusal();
+    }
+    if (isAccountMerged(member)) {
+      throw mergedAccountCreditRefusal('points');
     }
     if (isWalletFrozen(member)) {
       throw frozenWalletPointsRefusal();

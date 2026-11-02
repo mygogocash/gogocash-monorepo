@@ -1609,6 +1609,72 @@ describe('referral points are capped per inviter per quest (#2819)', () => {
     expect(engine.ledger().map((row) => row.point)).toEqual([50, 50]);
   });
 
+  // #4336 review round 1 money L3: the purchased half follows the inviter's
+  // merge pointer before the self check.
+  it('given account+purchase > control: a friend whose inviter was never merged > the purchased half pays the inviter', async () => {
+    const inviter = new Types.ObjectId();
+    const buyer = friend(inviter);
+    const engine = memoryEngine(
+      referralQuest2819({ completionRule: 'first_earning_conversion' }),
+      [buyer, { _id: inviter }],
+    );
+
+    await engine.apply(purchaseOutbox(buyer._id, 'C-control-4336'));
+
+    expect(engine.ledger().map((row) => String(row.user_id))).toEqual([
+      inviter.toHexString(),
+    ]);
+  });
+
+  it('given account+purchase > a kept account invited by its own closed account > its own purchase pays no half (self-referral across the merge)', async () => {
+    const closedId = new Types.ObjectId();
+    const kept = friend(closedId);
+    const closed = { _id: closedId, merged_into_user_id: kept._id };
+    const engine = memoryEngine(
+      referralQuest2819({ completionRule: 'first_earning_conversion' }),
+      [kept, closed],
+    );
+
+    await engine.apply(purchaseOutbox(kept._id, 'C-self-4336'));
+
+    expect(engine.ledger()).toEqual([]);
+  });
+
+  it('given account+purchase > a friend whose inviter was merged into another account > the purchased half pays the kept account, never the closed one', async () => {
+    const keptInviter = new Types.ObjectId();
+    const closedInviter = {
+      _id: new Types.ObjectId(),
+      merged_into_user_id: keptInviter.toHexString(),
+    };
+    const buyer = friend(closedInviter._id);
+    const engine = memoryEngine(
+      referralQuest2819({ completionRule: 'first_earning_conversion' }),
+      [buyer, closedInviter, { _id: keptInviter }],
+    );
+
+    await engine.apply(purchaseOutbox(buyer._id, 'C-forward-4336'));
+
+    expect(engine.ledger().map((row) => String(row.user_id))).toEqual([
+      keptInviter.toHexString(),
+    ]);
+  });
+
+  it('given account+purchase > the inviter merge link is broken > no half is paid (fail closed)', async () => {
+    const closedInviter = {
+      _id: new Types.ObjectId(),
+      merged_into_user_id: 'Somchai',
+    };
+    const buyer = friend(closedInviter._id);
+    const engine = memoryEngine(
+      referralQuest2819({ completionRule: 'first_earning_conversion' }),
+      [buyer, closedInviter],
+    );
+
+    await engine.apply(purchaseOutbox(buyer._id, 'C-broken-4336'));
+
+    expect(engine.ledger()).toEqual([]);
+  });
+
   it('given account+purchase > a friend skipped at sign-up earns no purchased half either', async () => {
     const inviter = new Types.ObjectId();
     const counted = friend(inviter);

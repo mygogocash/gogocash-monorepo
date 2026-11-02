@@ -14,7 +14,9 @@ import type { User } from 'src/user/schemas/user.schema';
 import type { WalletAdjustment } from './schemas/wallet-adjustment.schema';
 import {
   frozenWalletCreditRefusal,
+  isAccountMerged,
   isWalletFrozen,
+  mergedAccountCreditRefusal,
 } from './frozen-wallet-refusal';
 import {
   recordPayoutAfterWrite,
@@ -160,6 +162,12 @@ export async function commitWalletAdjustment(
       // after the replay above and the caller's own checks in beforeWrite, so
       // a key that already paid (here or as a conversion) is never answered
       // "Nothing was credited" (review LOW-1 on #5137).
+      // #4336 review round 1 money L7: a credit to an account merged into
+      // another one is refused, never forwarded. The row is read lean, so a
+      // broken pointer refuses too. A debit still goes through.
+      if (effect.type === 'credit' && isAccountMerged(user)) {
+        throw mergedAccountCreditRefusal('credit');
+      }
       if (effect.type === 'credit' && isWalletFrozen(user)) {
         throw frozenWalletCreditRefusal();
       }

@@ -1,6 +1,7 @@
 import { Types } from 'mongoose';
 
 import { buildReferralBonusHook, resolveReferee } from './referral-bonus-hook';
+import { referralFriendOf } from 'src/withdraw/conversion-user-id.util';
 
 /**
  * #4336 slice C, AC 10: the inviter lookup follows the merge pointer. A bonus
@@ -203,5 +204,122 @@ describe('the referral bonus and a merged inviter (#4336 slice C)', () => {
     });
     expect(conversionModel.updateOne).not.toHaveBeenCalled();
     expect(referralPayoutModel.updateOne).not.toHaveBeenCalled();
+  });
+
+  /**
+   * Review round 1 money M3 (founder rule: a merge pays or takes back no
+   * referral bonus). C was invited by X, K by Y, and C was merged into K. A
+   * purchase made on C before the merge, approved after it, is stored on K
+   * (moved by the merge, or forwarded by ingest) and pinned to C. The callers
+   * hand the hook `referralFriendOf(row, owner)` and the owner.
+   */
+  describe('a purchase made on the closed account before the merge (review round 1 money M3)', () => {
+    function accounts() {
+      const x = member();
+      const y = member();
+      const kept = member({
+        referred_by: y._id.toHexString(),
+        referral_bonus_eligible: true,
+      });
+      const closed = member({
+        referred_by: x._id.toHexString(),
+        referral_bonus_eligible: true,
+        merged_into_user_id: kept._id,
+      });
+      return { x, y, kept, closed };
+    }
+
+    /** The purchase as the callers hand it over. */
+    const movedPurchase = (owner: Row, pinned: Row | null) => ({
+      ...purchaseBy(owner._id),
+      refereeUserId: referralFriendOf(
+        pinned ? { merged_from_user_id: pinned._id } : {},
+        owner._id.toHexString(),
+      ),
+      refereeSameAs: [owner._id.toHexString()],
+    });
+
+    it('control, no merge: the purchase on C pays X', async () => {
+      const { x, closed } = accounts();
+      delete closed.merged_into_user_id;
+      const { hook } = hookOver([x, closed]);
+
+      const result = await hook(movedPurchase(closed, null));
+
+      expect(result).toMatchObject({
+        status: 'paid',
+        referrerId: x._id.toHexString(),
+      });
+    });
+
+    it('merged: the moved purchase pays X exactly as with no merge, and Y gets nothing', async () => {
+      const { x, y, kept, closed } = accounts();
+      const { hook, referralPayoutModel } = hookOver([x, y, kept, closed]);
+
+      const result = await hook(movedPurchase(kept, closed));
+
+      expect(result).toMatchObject({
+        status: 'paid',
+        referrerId: x._id.toHexString(),
+      });
+      expect(referralPayoutModel.updateOne).toHaveBeenCalledTimes(1);
+      const [, update] = referralPayoutModel.updateOne.mock
+        .calls[0] as unknown as [
+        unknown,
+        {
+          $setOnInsert: {
+            referrer_id: Types.ObjectId;
+            referee_id: Types.ObjectId;
+          };
+        },
+      ];
+      expect(update.$setOnInsert.referrer_id.toHexString()).toBe(
+        x._id.toHexString(),
+      );
+      expect(update.$setOnInsert.referee_id.toHexString()).toBe(
+        closed._id.toHexString(),
+      );
+      const credited = (
+        referralPayoutModel.updateOne.mock.calls as unknown as [
+          unknown,
+          { $setOnInsert: { referrer_id: unknown } },
+        ][]
+      ).map(([, write]) => String(write.$setOnInsert.referrer_id));
+      expect(credited).not.toContain(y._id.toHexString());
+    });
+
+    it('merged: C had no inviter > then nothing is paid (no new bonus appears for Y)', async () => {
+      const { y, kept, closed } = accounts();
+      delete closed.referred_by;
+      const { hook, referralPayoutModel } = hookOver([y, kept, closed]);
+
+      const result = await hook(movedPurchase(kept, closed));
+
+      expect(result).toEqual({ status: 'no_referrer' });
+      expect(referralPayoutModel.updateOne).not.toHaveBeenCalled();
+    });
+
+    it('merged: C was invited by K (the member own account) > then self_referral', async () => {
+      const { kept, closed } = accounts();
+      closed.referred_by = kept._id.toHexString();
+      const { hook, referralPayoutModel } = hookOver([kept, closed]);
+
+      const result = await hook(movedPurchase(kept, closed));
+
+      expect(result).toEqual({ status: 'self_referral' });
+      expect(referralPayoutModel.updateOne).not.toHaveBeenCalled();
+    });
+
+    it("merged: a purchase on K's own account still pays Y (unchanged)", async () => {
+      const { x, y, kept, closed } = accounts();
+      const { hook } = hookOver([x, y, kept, closed]);
+
+      const result = await hook(movedPurchase(kept, null));
+
+      expect(result).toMatchObject({
+        status: 'paid',
+        referrerId: y._id.toHexString(),
+      });
+    });
   });
 });

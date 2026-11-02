@@ -1,7 +1,7 @@
 import { Logger, Provider } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { getModelToken } from '@nestjs/mongoose';
-import { Types } from 'mongoose';
+import mongoose, { Types } from 'mongoose';
 import { actorKeyForUserId } from 'src/analytics/actor-key';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { PosthogPersonDeletionService } from 'src/analytics/posthog-person-deletion.service';
@@ -56,6 +56,10 @@ describe('UserService account deletion', () => {
   // #4336 slice C: reads one account by id (a merge chain). No account
   // unless a test says so.
   let findOne: jest.Mock;
+  // Review round 1: raw reads by id (a merge chain, a kept account's state),
+  // and the cancel of the accounts merged into the kept one.
+  let findById: jest.Mock;
+  let updateMany: jest.Mock;
   let updateOne: jest.Mock;
   let exists: jest.Mock;
   let deleteManyQuestActivities: jest.Mock;
@@ -87,8 +91,11 @@ describe('UserService account deletion', () => {
   beforeEach(async () => {
     findOneAndUpdate = jest.fn();
     updateOne = jest.fn().mockResolvedValue({ modifiedCount: 1 });
-    find = jest.fn();
+    // No account matches unless a test says so.
+    find = jest.fn(() => ({ exec: jest.fn().mockResolvedValue([]) }));
     findOne = jest.fn(() => ({ exec: jest.fn().mockResolvedValue(null) }));
+    findById = jest.fn(async () => null);
+    updateMany = jest.fn().mockResolvedValue({ modifiedCount: 0 });
     exists = jest.fn().mockResolvedValue(null);
     deleteManyQuestActivities = jest
       .fn()
@@ -172,7 +179,15 @@ describe('UserService account deletion', () => {
         UserService,
         {
           provide: getModelToken(User.name),
-          useValue: { findOneAndUpdate, find, findOne, updateOne, exists },
+          useValue: {
+            findOneAndUpdate,
+            find,
+            findOne,
+            findById,
+            updateOne,
+            updateMany,
+            exists,
+          },
         },
         { provide: getModelToken(UserMyCashback.name), useValue: {} },
         {
@@ -3043,13 +3058,22 @@ describe('UserService account deletion', () => {
   });
 
   /**
-   * #4336 slice C (#5165 L8): a closed (merged) account and the account it
-   * was merged into are one person, so erasure follows the link both ways.
+   * #4336 slice C, review round 1 (money M2, L4, L8) and the founder's answer
+   * 3 B of 1 Nov 2026: erasing the kept account erases the accounts merged
+   * into it, after it and never before it; deleting a closed account erases
+   * only it; a cancel on the kept account cancels both; a broken link fails
+   * closed.
    */
   describe('purgeDueAccountDeletions > merged accounts (#4336 slice C)', () => {
     type Account = Record<string, unknown> & { _id: Types.ObjectId };
     const NOW = new Date('2026-11-20T03:00:00Z');
+    const NEXT_NIGHT = new Date('2026-11-21T03:00:00Z');
     let accounts: Account[];
+    /** The night the fake's due read compares against. */
+    let NOW_OF_RUN = NOW;
+    /** Return full Mongoose documents from the due read, as production. */
+    let hydrateDue: boolean;
+    const HydratingUserModel = mongoose.model('ErasureSpecUser', UserSchema);
 
     /**
      * Ids the merged-account lookup asks for, in both stored forms; null for
@@ -3070,34 +3094,87 @@ describe('UserService account deletion', () => {
       ]);
     }
 
+    const byId = (id: unknown) =>
+      accounts.find((row) => String(row._id) === String(id)) ?? null;
+
     beforeEach(() => {
       accounts = [];
+      hydrateDue = false;
       find.mockImplementation((filter: Record<string, unknown>) => ({
         exec: jest.fn(async () => {
           if (filter.deletion_scheduled_for) {
-            return accounts.filter(
+            const rows = accounts.filter(
               (row) =>
                 row.deletion_scheduled_for instanceof Date &&
-                row.deletion_scheduled_for <= NOW &&
+                row.deletion_scheduled_for <= NOW_OF_RUN &&
                 !row.anonymized_at,
             );
+            return hydrateDue
+              ? rows.map((row) => HydratingUserModel.hydrate({ ...row }))
+              : rows;
+          }
+          // The raw (lean) read of the due accounts' merge links.
+          const ids = (filter._id as { $in?: unknown[] } | undefined)?.$in;
+          if (ids) {
+            return ids
+              .map((id) => byId(id))
+              .filter((row): row is Account => row !== null)
+              .map((row) => ({
+                _id: row._id,
+                merged_into_user_id: row.merged_into_user_id,
+              }));
           }
           const wanted = askedFor(filter);
           if (!wanted) return [];
+          // Only the filter decides which erased accounts are left out (money
+          // review L8: the fake used to drop them itself).
           return accounts.filter(
             (row) =>
-              !row.anonymized_at &&
+              (filter.anonymized_at !== null || !row.anonymized_at) &&
               row.merged_into_user_id != null &&
               wanted.has(String(row.merged_into_user_id).toLowerCase()),
           );
         }),
       }));
-      findOne.mockImplementation((filter: { _id: Types.ObjectId }) => ({
-        exec: jest.fn(
-          async () =>
-            accounts.find((row) => row._id.equals(filter._id)) ?? null,
-        ),
-      }));
+      // Raw reads by id (a merge chain, a kept account's state).
+      findById.mockImplementation(async (id: unknown) => {
+        const row = byId(id);
+        return row ? { ...row } : null;
+      });
+      // The stamps and the anonymizing write land on the rows.
+      updateOne.mockImplementation(
+        async (
+          filter: { _id: Types.ObjectId },
+          update: { $set?: Record<string, unknown> },
+        ) => {
+          const row = byId(filter._id);
+          if (row && update?.$set) Object.assign(row, update.$set);
+          return { modifiedCount: row ? 1 : 0 };
+        },
+      );
+      updateMany.mockImplementation(
+        async (
+          filter: { _id: { $in: Types.ObjectId[] } },
+          update: { $set: Record<string, unknown> },
+        ) => {
+          for (const id of filter._id.$in) {
+            const row = byId(id);
+            if (row && !row.anonymized_at) Object.assign(row, update.$set);
+          }
+          return { modifiedCount: filter._id.$in.length };
+        },
+      );
+      findOneAndUpdate.mockImplementation(
+        async (
+          filter: { _id: Types.ObjectId },
+          update: Record<string, unknown>,
+        ) => {
+          const row = byId(filter._id);
+          if (row && !row.anonymized_at) Object.assign(row, update);
+          return row;
+        },
+      );
+      NOW_OF_RUN = NOW;
     });
 
     const account = (fields: Record<string, unknown> = {}): Account => {
@@ -3112,17 +3189,37 @@ describe('UserService account deletion', () => {
       return row;
     };
 
+    const due = (fields: Record<string, unknown> = {}) =>
+      account({
+        deletion_requested_at: new Date('2026-10-21T00:00:00Z'),
+        deletion_scheduled_for: new Date('2026-11-20T00:00:00Z'),
+        ...fields,
+      });
+
     /** The ids the anonymizing write ran for. */
     const anonymized = () =>
       updateOne.mock.calls
-        .filter(([, update]) => update?.$set?.anonymized_at === NOW)
+        .filter(([, update]) => update?.$set?.anonymized_at instanceof Date)
         .map(([filter]) => String(filter._id));
 
-    it('given the kept account is due > then the account merged into it is erased in the same run, its deletion stamped due first', async () => {
-      const kept = account({
-        deletion_requested_at: new Date('2026-10-21T00:00:00Z'),
-        deletion_scheduled_for: new Date('2026-11-20T00:00:00Z'),
-      });
+    /** Fails one account's first erasure step (the quest telemetry wipe). */
+    const failStepFor = (...rows: Account[]) => {
+      const keys = new Set(
+        rows.map((row) => actorKeyForUserId(String(row._id))),
+      );
+      deleteManyQuestActivities.mockImplementation(
+        async (filter: { actor_key: string }) => {
+          if (keys.has(filter.actor_key)) throw new Error('outage');
+          return { deletedCount: 0 };
+        },
+      );
+    };
+
+    const silenceErrors = () =>
+      jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+
+    it('given the kept account is due > then the account merged into it is stamped due first, and erased in the same run AFTER the kept account', async () => {
+      const kept = due();
       const closed = account({ merged_into_user_id: kept._id });
 
       const purged = await service.purgeDueAccountDeletions(NOW);
@@ -3141,7 +3238,6 @@ describe('UserService account deletion', () => {
       expect(stamp?.[1]).toEqual({
         $set: { deletion_requested_at: NOW, deletion_scheduled_for: NOW },
       });
-      // Stamped before anything is erased, so a failed step retries it.
       const stampOrder =
         updateOne.mock.invocationCallOrder[
           updateOne.mock.calls.indexOf(stamp!)
@@ -3151,24 +3247,22 @@ describe('UserService account deletion', () => {
       );
     });
 
-    it('given a chain A into B, then B into the due account C (one pointer stored as a string) > then A and B are erased with C', async () => {
-      const c = account({
-        deletion_scheduled_for: new Date('2026-11-19T00:00:00Z'),
-      });
+    it('given a chain A into B, then B into the due account C (one pointer stored as a string) > then A and B are erased after C', async () => {
+      const c = due();
       const b = account({ merged_into_user_id: c._id.toHexString() });
       const a = account({ merged_into_user_id: b._id });
 
       await service.purgeDueAccountDeletions(NOW);
 
-      expect(anonymized().sort()).toEqual(
-        [a, b, c].map((row) => row._id.toHexString()).sort(),
+      const order = anonymized();
+      expect(order[0]).toBe(c._id.toHexString());
+      expect(order.slice(1).sort()).toEqual(
+        [a, b].map((row) => row._id.toHexString()).sort(),
       );
     });
 
-    it('given a merged account was already erased > then it is not erased again', async () => {
-      const kept = account({
-        deletion_scheduled_for: new Date('2026-11-19T00:00:00Z'),
-      });
+    it('given a merged account was already erased > then it is not erased again (the lookup filter leaves it out)', async () => {
+      const kept = due();
       account({
         merged_into_user_id: kept._id,
         anonymized_at: new Date('2026-11-01T00:00:00Z'),
@@ -3177,51 +3271,159 @@ describe('UserService account deletion', () => {
       await service.purgeDueAccountDeletions(NOW);
 
       expect(anonymized()).toEqual([kept._id.toHexString()]);
+      const lookup = find.mock.calls.find(([filter]) => askedFor(filter));
+      expect(lookup?.[0]).toMatchObject({ anonymized_at: null });
     });
 
-    it('given a merged account that is due itself > then the kept account deletion starts with the usual 30 days, and the merged one is erased now', async () => {
-      const kept = account();
-      const closed = account({
-        merged_into_user_id: kept._id,
-        deletion_scheduled_for: new Date('2026-11-19T00:00:00Z'),
+    // Review round 1 money M2, scenario 1.
+    it('given the kept account erasure fails tonight > then the merged account is NOT erased, and stays due for the next run', async () => {
+      const errors = silenceErrors();
+      const warns = jest
+        .spyOn(Logger.prototype, 'warn')
+        .mockImplementation(() => undefined);
+      const kept = due();
+      const closed = account({ merged_into_user_id: kept._id });
+      failStepFor(kept);
+
+      const purged = await service.purgeDueAccountDeletions(NOW);
+
+      expect(purged).toBe(0);
+      expect(anonymized()).toEqual([]);
+      expect(closed.anonymized_at).toBeNull();
+      expect(closed.deletion_scheduled_for).toEqual(NOW);
+      errors.mockRestore();
+      warns.mockRestore();
+    });
+
+    it('given the kept account failed last night and succeeds tonight > then both are erased, the kept account first', async () => {
+      const errors = silenceErrors();
+      const warns = jest
+        .spyOn(Logger.prototype, 'warn')
+        .mockImplementation(() => undefined);
+      const kept = due();
+      const closed = account({ merged_into_user_id: kept._id });
+      failStepFor(kept);
+      await service.purgeDueAccountDeletions(NOW);
+      updateOne.mockClear();
+      deleteManyQuestActivities.mockReset();
+      deleteManyQuestActivities.mockResolvedValue({ deletedCount: 0 });
+
+      NOW_OF_RUN = NEXT_NIGHT;
+      const purged = await service.purgeDueAccountDeletions(NEXT_NIGHT);
+
+      expect(purged).toBe(2);
+      expect(anonymized()).toEqual([
+        kept._id.toHexString(),
+        closed._id.toHexString(),
+      ]);
+      errors.mockRestore();
+      warns.mockRestore();
+    });
+
+    // Review round 1 money M2, scenario 2 (the money reviewer's PROBE2).
+    it('given both fail tonight and the member cancels on the kept account > then the next run erases neither, and starts no new 30-day clock', async () => {
+      const errors = silenceErrors();
+      const warns = jest
+        .spyOn(Logger.prototype, 'warn')
+        .mockImplementation(() => undefined);
+      const kept = due();
+      const closed = account({ merged_into_user_id: kept._id });
+      failStepFor(kept, closed);
+      await service.purgeDueAccountDeletions(NOW);
+      expect(closed.deletion_scheduled_for).toEqual(NOW);
+
+      await service.cancelAccountDeletion(kept._id.toHexString());
+      expect(kept.deletion_scheduled_for).toBeNull();
+      expect(closed.deletion_scheduled_for).toBeNull();
+      expect(closed.deletion_requested_at).toBeNull();
+
+      updateOne.mockClear();
+      findOneAndUpdate.mockClear();
+      deleteManyQuestActivities.mockReset();
+      deleteManyQuestActivities.mockResolvedValue({ deletedCount: 0 });
+      NOW_OF_RUN = NEXT_NIGHT;
+      const purged = await service.purgeDueAccountDeletions(NEXT_NIGHT);
+
+      expect(purged).toBe(0);
+      expect(anonymized()).toEqual([]);
+      expect(findOneAndUpdate).not.toHaveBeenCalled();
+      expect(kept.deletion_scheduled_for).toBeNull();
+      errors.mockRestore();
+      warns.mockRestore();
+    });
+
+    it('given the kept account deletion is cancelled while the run stamps its merged account > then the stamp is taken back and neither is erased', async () => {
+      const warns = jest
+        .spyOn(Logger.prototype, 'warn')
+        .mockImplementation(() => undefined);
+      const kept = due();
+      const closed = account({ merged_into_user_id: kept._id });
+      // The cancel lands between the due read and the re-check.
+      findById.mockImplementation(async (id: unknown) => {
+        const row = byId(id);
+        if (row === kept) {
+          kept.deletion_requested_at = null;
+          kept.deletion_scheduled_for = null;
+        }
+        return row ? { ...row } : null;
       });
-      findOneAndUpdate.mockResolvedValue({ _id: kept._id });
+
+      const purged = await service.purgeDueAccountDeletions(NOW);
+
+      expect(purged).toBe(0);
+      expect(anonymized()).toEqual([]);
+      expect(closed.deletion_scheduled_for).toBeNull();
+      expect(closed.deletion_requested_at).toBeNull();
+      warns.mockRestore();
+    });
+
+    // Founder answer 3 B: deleting the closed account erases only it.
+    it('given a merged account that is due on its own > then only it is erased, and the kept account is never scheduled', async () => {
+      const kept = account();
+      const closed = due({ merged_into_user_id: kept._id });
 
       await service.purgeDueAccountDeletions(NOW);
 
       expect(anonymized()).toEqual([closed._id.toHexString()]);
-      expect(findOneAndUpdate).toHaveBeenCalledWith(
-        { _id: kept._id, deletion_requested_at: null },
-        {
-          deletion_requested_at: NOW,
-          deletion_scheduled_for: new Date(NOW.getTime() + 30 * DAY_MS),
-        },
-        { returnDocument: 'after' },
-      );
+      expect(findOneAndUpdate).not.toHaveBeenCalled();
+      expect(kept.deletion_scheduled_for).toBeNull();
+      expect(kept.deletion_requested_at).toBeNull();
     });
 
+    it('given a merged account due on its own while its kept account is due too > then it is erased after the kept account', async () => {
+      const kept = due();
+      const closed = due({ merged_into_user_id: kept._id });
+      // The due read returns the closed account first.
+      accounts.reverse();
+
+      await service.purgeDueAccountDeletions(NOW);
+
+      expect(anonymized()).toEqual([
+        kept._id.toHexString(),
+        closed._id.toHexString(),
+      ]);
+    });
+
+    // Review round 1 money L4: the pointer is read raw, and a broken one
+    // fails closed.
     it.each([
-      ['a malformed pointer', 'Somchai'],
-      ['a pointer to no account', new Types.ObjectId()],
+      ['a malformed pointer', () => 'Somchai'],
+      ['a pointer to no account', () => new Types.ObjectId()],
     ])(
-      'given a due merged account holds %s > then it is still erased, and the broken link is logged as an error',
+      'given a due merged account holds %s > then it is NOT erased, the broken link is logged as an error, and nothing else is scheduled',
       async (_label, pointer) => {
-        const errors = jest
-          .spyOn(Logger.prototype, 'error')
-          .mockImplementation(() => undefined);
-        const closed = account({
-          merged_into_user_id: pointer,
-          deletion_scheduled_for: new Date('2026-11-19T00:00:00Z'),
-        });
+        const errors = silenceErrors();
+        const closed = due({ merged_into_user_id: pointer() });
 
-        await service.purgeDueAccountDeletions(NOW);
+        const purged = await service.purgeDueAccountDeletions(NOW);
 
-        expect(anonymized()).toEqual([closed._id.toHexString()]);
+        expect(purged).toBe(0);
+        expect(anonymized()).toEqual([]);
         expect(findOneAndUpdate).not.toHaveBeenCalled();
         expect(
           errors.mock.calls.some(([message]) =>
             String(message).includes(
-              `Merged account ${closed._id.toHexString()} is erased, but its kept account could not be found`,
+              `Merged account ${closed._id.toHexString()} is not erased: its merge link cannot be followed`,
             ),
           ),
         ).toBe(true);
@@ -3229,13 +3431,26 @@ describe('UserService account deletion', () => {
       },
     );
 
+    it('given the due read returns full Mongoose documents and a merged account holds a malformed pointer > then it is still refused (the document drops the pointer, the raw read does not)', async () => {
+      const errors = silenceErrors();
+      hydrateDue = true;
+      const closed = due({ merged_into_user_id: 'Somchai' });
+      const doc = HydratingUserModel.hydrate({ ...closed });
+      expect(
+        (doc as unknown as { merged_into_user_id?: unknown })
+          .merged_into_user_id,
+      ).toBeUndefined();
+
+      const purged = await service.purgeDueAccountDeletions(NOW);
+
+      expect(purged).toBe(0);
+      expect(anonymized()).toEqual([]);
+      errors.mockRestore();
+    });
+
     it('given the merged-account lookup fails > then the due account is still erased', async () => {
-      const errors = jest
-        .spyOn(Logger.prototype, 'error')
-        .mockImplementation(() => undefined);
-      const kept = account({
-        deletion_scheduled_for: new Date('2026-11-19T00:00:00Z'),
-      });
+      const errors = silenceErrors();
+      const kept = due();
       const table = find.getMockImplementation()!;
       find.mockImplementation((filter: Record<string, unknown>) =>
         askedFor(filter)
@@ -3251,9 +3466,7 @@ describe('UserService account deletion', () => {
     });
 
     it('given no account was merged into the due one > then no extra write is made', async () => {
-      const kept = account({
-        deletion_scheduled_for: new Date('2026-11-19T00:00:00Z'),
-      });
+      const kept = due();
 
       await service.purgeDueAccountDeletions(NOW);
 
@@ -3264,6 +3477,50 @@ describe('UserService account deletion', () => {
         ),
       ).toHaveLength(0);
       expect(findOneAndUpdate).not.toHaveBeenCalled();
+    });
+
+    describe('cancelAccountDeletion', () => {
+      it('given accounts merged into the kept one (straight and along a chain) > then their pending deletion is cancelled with it; an erased one is left alone', async () => {
+        const kept = due();
+        const closed = account({
+          merged_into_user_id: kept._id,
+          deletion_requested_at: NOW,
+          deletion_scheduled_for: NOW,
+        });
+        const closedOfClosed = account({
+          merged_into_user_id: closed._id.toHexString(),
+          deletion_requested_at: NOW,
+          deletion_scheduled_for: NOW,
+        });
+        const erasedAt = new Date('2026-11-01T00:00:00Z');
+        const erased = account({
+          merged_into_user_id: kept._id,
+          deletion_scheduled_for: erasedAt,
+          anonymized_at: erasedAt,
+        });
+
+        await service.cancelAccountDeletion(kept._id.toHexString());
+
+        for (const row of [kept, closed, closedOfClosed]) {
+          expect(row.deletion_requested_at).toBeNull();
+          expect(row.deletion_scheduled_for).toBeNull();
+        }
+        expect(erased.deletion_scheduled_for).toEqual(erasedAt);
+        for (const [filter] of updateMany.mock.calls) {
+          expect(filter).toMatchObject({ anonymized_at: null });
+        }
+      });
+
+      it('given the merged-account lookup fails > then the cancel fails, so the member can send it again', async () => {
+        const kept = due();
+        find.mockReturnValue({
+          exec: jest.fn().mockRejectedValue(new Error('mongo down')),
+        });
+
+        await expect(
+          service.cancelAccountDeletion(kept._id.toHexString()),
+        ).rejects.toThrow('mongo down');
+      });
     });
   });
 });

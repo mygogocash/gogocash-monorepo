@@ -49,6 +49,7 @@ import {
   parseUserIdFromAffSub1,
 } from 'src/withdraw/conversion-user-id.util';
 import {
+  MergedAccountUnresolvedError,
   resolveMergedUserId,
   storedObjectId,
   type MergeLinkRow,
@@ -476,6 +477,9 @@ const INTERNAL_ATTRIBUTION_FIELDS = [
   'catalog_currency',
   'catalog_policy_version',
   'user_id',
+  // #4336 review round 1 money M3: the merge pin decides who the inviter
+  // bonus is for. Only `forwardMergedOwner` (and the merge itself) sets it.
+  'merged_from_user_id',
   // #2845: the upsize Max cap decision is ours, written once after ingest by
   // `stampUpsizeMaxCapSnapshot`. No feed or replay may set or overwrite it.
   'upsize_window_matched',
@@ -982,18 +986,23 @@ function memberClaimUserOf(row: Record<string, unknown>): string | null {
  * member is no receipt for a named one (as in `findMemberClaimAttachment`). A
  * partner row that names no member is not checked against the stored one.
  * Trusts `hold_release` alone, never `raw`.
+ *
+ * #4336 review round 1 money M1: "the same member" is judged after merges
+ * (`sameMember`). A merge moves the stored row to the kept account while the
+ * partner still tags the closed one; a raw comparison held every re-pull of
+ * such an order again.
  */
-function releaseReceiptFor(
+async function releaseReceiptFor(
   stored: StoredTrustState | null,
   claimedUserId: string | null,
-): HoldReleaseReceipt | null {
+  sameMember: (claimed: string, stored: string) => Promise<boolean>,
+): Promise<HoldReleaseReceipt | null> {
   const receipt = holdReleaseOf(stored);
   if (!receipt || !stored) return null;
   const storedUserId = storedUserIdOf(stored);
   if (
     claimedUserId !== null &&
-    (storedUserId === null ||
-      claimedUserId.toLowerCase() !== storedUserId.toLowerCase())
+    (storedUserId === null || !(await sameMember(claimedUserId, storedUserId)))
   ) {
     return null;
   }
@@ -1938,7 +1947,9 @@ export class ConversionIngestService {
     const stored = predecessorRead ?? null;
     const releaseReceipt =
       lifecycleOptions.adapter === 'authoritative_pull'
-        ? releaseReceiptFor(stored, claimedUserId)
+        ? await releaseReceiptFor(stored, claimedUserId, (claimed, owner) =>
+            this.sameMemberAfterMerges(claimed, owner),
+          )
         : null;
     if (releaseReceipt) {
       matched = true;
@@ -2734,10 +2745,13 @@ export class ConversionIngestService {
     // #4336 slice C: after the click is linked to the account that made it,
     // a row for a closed (merged) account is re-owned by the kept account,
     // before its market is stamped and before anything is persisted.
+    const forwarded = await this.forwardMergedOwnerOrRefuse(
+      enrichConversionWithUserId(linked),
+      lifecycleOptions.adapter,
+    );
+    if (forwarded === null) return null;
     const enriched = await this.stampTapSnapshot(
-      await this.stampRowMarket(
-        await this.forwardMergedOwner(enrichConversionWithUserId(linked)),
-      ),
+      await this.stampRowMarket(forwarded),
     );
 
     // M0.2 (SEA expansion): the ledger prices THB/USD only. Local-currency
@@ -3329,9 +3343,13 @@ export class ConversionIngestService {
    *
    * Reads one `users` row by `_id` per attributed row, and one more per merge
    * followed. An owner with no account is left as it is. A merge link that
-   * cannot be followed throws (#5165 L4): the write is refused, so a pull
-   * retries it next cycle and a postback answers 5xx, rather than land money
-   * on a closed account or on a guess.
+   * cannot be followed throws (#5165 L4); the store refuses that one row
+   * ({@link forwardMergedOwnerOrRefuse}) rather than land money on a closed
+   * account or on a guess.
+   *
+   * A forwarded row is pinned to the account whose tag or click made it
+   * (`merged_from_user_id`, review round 1 money M3): the referral bonus is
+   * decided by that account, so a merge pays or takes back no bonus.
    */
   private async forwardMergedOwner<
     T extends Record<string, unknown> & { user_id?: Types.ObjectId },
@@ -3355,6 +3373,66 @@ export class ConversionIngestService {
       ...conversion,
       ...mergedConversionAttribution(conversion, from, kept),
     };
+  }
+
+  /**
+   * #4336 review round 1 money L2: {@link forwardMergedOwner}, where an owner
+   * whose merge link cannot be followed fails THIS row alone, as the pricing
+   * refusal does. The pull and admin adapters skip it (the next pull reads it
+   * again) and carry on with the rest of the batch; a postback is
+   * acknowledged, so a partner is never answered 5xx on every resend and
+   * never disables the postback URL. `conversion_owner_unresolved` is the
+   * line to alert on. No member id is logged: the conversion id is the
+   * network's.
+   */
+  private async forwardMergedOwnerOrRefuse<
+    T extends Record<string, unknown> & { user_id?: Types.ObjectId },
+  >(conversion: T, adapter: string): Promise<T | null> {
+    try {
+      return await this.forwardMergedOwner(conversion);
+    } catch (error) {
+      if (!(error instanceof MergedAccountUnresolvedError)) throw error;
+      this.logger.error(
+        `conversion_owner_unresolved conversion_id=${String(conversion.conversion_id)} adapter=${adapter} reason=${error.reason}`,
+      );
+      return null;
+    }
+  }
+
+  /**
+   * #4336 review round 1 money M1: whether two member ids name the same
+   * person after merges. Equal ids answer without a read. Otherwise both are
+   * followed to the end of their merge chains (raw reads), so a row the
+   * merge moved to the kept account and a partner tag that still names the
+   * closed one match, whichever side was moved. A link that cannot be
+   * followed is no match (fail closed: the row is held, never released on a
+   * guess). Click lookups (mint, activation) keep the raw closed id.
+   */
+  private async sameMemberAfterMerges(
+    claimed: string,
+    stored: string,
+  ): Promise<boolean> {
+    if (claimed.trim().toLowerCase() === stored.trim().toLowerCase()) {
+      return true;
+    }
+    const a = storedObjectId(claimed.trim());
+    const b = storedObjectId(stored.trim());
+    if (!a || !b) return false;
+    const load = async (id: Types.ObjectId) =>
+      (await this.userModel
+        .findById(id, { _id: 1, merged_into_user_id: 1 })
+        .lean()
+        .exec()) as MergeLinkRow | null;
+    try {
+      const [keptA, keptB] = await Promise.all([
+        resolveMergedUserId(a, load),
+        resolveMergedUserId(b, load),
+      ]);
+      return keptA.equals(keptB);
+    } catch (error) {
+      if (error instanceof MergedAccountUnresolvedError) return false;
+      throw error;
+    }
   }
 
   /**
@@ -3796,7 +3874,9 @@ export class ConversionIngestService {
       !policy ||
       !claimedUserId ||
       !storedUserId ||
-      claimedUserId !== storedUserId ||
+      // #4336 review round 1 money M1: the same member after merges (a
+      // moved manual-offer order keeps its receipt).
+      !(await this.sameMemberAfterMerges(claimedUserId, storedUserId)) ||
       !OBJECT_ID_HEX_24.test(storedActivationId) ||
       (activationId !== undefined && storedActivationId !== activationId) ||
       existing.attribution_source !== MANUAL_OFFER_ACTIVATION_SOURCE ||
@@ -4557,7 +4637,13 @@ export class ConversionIngestService {
     if (!stored) return null;
     const userId = memberClaimUserOf(stored);
     if (!userId) return null;
-    if (claimedUserId !== null && claimedUserId.toLowerCase() !== userId) {
+    // #4336 review round 1 money M1: the same member after merges, so a
+    // claim-attached row the merge moved still stands for the closed
+    // account's tag.
+    if (
+      claimedUserId !== null &&
+      !(await this.sameMemberAfterMerges(claimedUserId, userId))
+    ) {
       return null;
     }
     return { userId, record: claimAttachRecordOf(stored.raw) };
