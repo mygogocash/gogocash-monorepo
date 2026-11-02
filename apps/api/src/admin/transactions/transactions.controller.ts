@@ -12,6 +12,8 @@ import {
 } from '@nestjs/common';
 import { Request, Response } from 'express';
 import { requireAdminActor } from '../activity/admin-activity.actor';
+import { recordAdminRead } from '../activity/admin-activity-read';
+import { AdminActivityService } from '../activity/admin-activity.service';
 import { ApiBearerAuth, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import { AuthAdminGuard } from '../jwt-auth-admin.guard';
 import { RolesGuard } from '../roles.guard';
@@ -19,7 +21,7 @@ import { Roles } from '../roles.decorator';
 import { RequirePermission } from '../permissions.decorator';
 import { AdminScopeService } from '../scope/admin-scope.service';
 import { HQ_ACCESS } from '../scope/admin-geo-scope';
-import { TransactionsService } from './transactions.service';
+import { TransactionsService, memberIdOfSearch } from './transactions.service';
 import {
   TransactionQueryDto,
   FlagTransactionDto,
@@ -33,6 +35,7 @@ import {
 export class TransactionsController {
   constructor(
     private readonly transactionsService: TransactionsService,
+    private readonly adminActivity: AdminActivityService,
     @Optional() private readonly adminScope?: AdminScopeService,
   ) {}
 
@@ -42,13 +45,34 @@ export class TransactionsController {
       : Promise.resolve(HQ_ACCESS);
   }
 
+  /**
+   * #5303 (founder decision, 2 Nov 2026): a search by a member's whole User ID
+   * is a personal-data read, like opening the member's page. It writes one
+   * access-log entry naming the admin and the member id, with the page, size,
+   * count and kind of search, and none of the rows. Other searches and plain
+   * list reads write none. A failed read writes nothing; if the entry cannot
+   * be written, the search fails.
+   */
   @Roles('viewer')
   @Get()
   async findAll(@Query() query: TransactionQueryDto, @Req() req?: Request) {
-    return this.transactionsService.findAll(
+    const result = await this.transactionsService.findAll(
       query,
       await this.resolveAccess(req),
     );
+    const memberId = memberIdOfSearch(query.search);
+    if (memberId) {
+      await recordAdminRead(this.adminActivity, req, {
+        action: 'transaction.member_searched',
+        entity_type: 'user',
+        entity_id: memberId,
+        summary: 'Searched transactions by User ID',
+        search: query.search,
+        // buildReadMetadata reads `pagination`; no row goes in the entry.
+        result: { data: [], pagination: result.meta },
+      });
+    }
+    return result;
   }
 
   // Bulk financial-PII export — restrict to support+ (not read-only viewers).

@@ -21,6 +21,7 @@ import { escapeRegexLiteral } from 'src/common/escape-regex';
 import { GLOBAL_VALIDATION_PIPE_OPTIONS } from 'src/common/validation-pipe.options';
 
 import { dashboardRange } from '../dashboard/dashboard-range';
+import { AdminActivityService } from '../activity/admin-activity.service';
 import { AdminScopeService } from '../scope/admin-scope.service';
 import { HQ_ACCESS, type AdminGeoAccess } from '../scope/admin-geo-scope';
 import { TransactionsController } from './transactions.controller';
@@ -784,6 +785,12 @@ describe('TransactionsController scope for the list and the export (#4195 BE-31)
       asked === req ? TH_ACCESS : HQ_ACCESS,
     ),
   });
+  /** No query here searches by a User ID, so none writes a read (#5303). */
+  const noReads = () => ({
+    appendRead: jest.fn(async () => {
+      throw new Error('no read entry expected');
+    }),
+  });
 
   it('the list reads the scope from this request and gives the service that scope and the query as sent', async () => {
     const service = {
@@ -792,6 +799,7 @@ describe('TransactionsController scope for the list and the export (#4195 BE-31)
     const adminScope = scopeAnswering();
     const controller = new TransactionsController(
       service as never,
+      noReads() as never,
       adminScope as never,
     );
     const query = { range: '7d', flagged: 'true' };
@@ -812,6 +820,7 @@ describe('TransactionsController scope for the list and the export (#4195 BE-31)
     const adminScope = scopeAnswering();
     const controller = new TransactionsController(
       service as never,
+      noReads() as never,
       adminScope as never,
     );
     const res = { setHeader: jest.fn(), send: jest.fn() };
@@ -833,6 +842,7 @@ describe('TransactionsController scope for the list and the export (#4195 BE-31)
     );
     const controller = new TransactionsController(
       service,
+      noReads() as never,
       scopeAnswering() as never,
     );
     const page = await controller.findAll(
@@ -887,6 +897,8 @@ describe('GET /admin/transactions and /export HTTP boundary (#4195 BE-31)', () =
         Reflector,
         { provide: TransactionsService, useValue: service },
         { provide: AdminScopeService, useValue: scope },
+        // #5303: these probes never search by a User ID, so none writes a read.
+        { provide: AdminActivityService, useValue: { appendRead: jest.fn() } },
       ],
     })
       .overrideGuard(AuthAdminGuard)

@@ -72,16 +72,27 @@ function adminFlagNoteOf(doc: { admin_flag_reason?: unknown }): {
 const MEMBER_ID_HEX = /^[0-9a-f]{24}$/;
 
 /**
+ * The member a search names by a whole User ID, trimmed and lower-cased; null
+ * when the search is not one. #5303: the list's controller reads the same
+ * rule, so the personal-data read is written exactly when the list finds a
+ * member's rows by `user_id`.
+ */
+export function memberIdOfSearch(search: string | undefined): string | null {
+  const candidate = String(search ?? '')
+    .trim()
+    .toLowerCase();
+  return MEMBER_ID_HEX.test(candidate) ? candidate : null;
+}
+
+/**
  * #4195 BE-31b: the clause a search adds to find a member's rows by a whole
  * User ID, `user_id` matched exactly; none when the search is not one. Part
  * of an id, or a longer value, adds nothing, so it never finds a row by its
  * member. Email and username are never searched.
  */
 function memberIdClauses(search: string): { user_id: Types.ObjectId }[] {
-  const candidate = search.trim().toLowerCase();
-  return MEMBER_ID_HEX.test(candidate)
-    ? [{ user_id: new Types.ObjectId(candidate) }]
-    : [];
+  const memberId = memberIdOfSearch(search);
+  return memberId ? [{ user_id: new Types.ObjectId(memberId) }] : [];
 }
 
 /**
