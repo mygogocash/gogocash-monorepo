@@ -3,11 +3,7 @@
  * MyCashback users (tab 24, #4210): one render test per drawn board 1A to 1E,
  * the permission rules, and the parts that wait on the server.
  */
-import {
-  QueryClient,
-  QueryClientProvider,
-  focusManager,
-} from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   act,
   cleanup,
@@ -70,6 +66,8 @@ vi.mock("@/hooks/usePermissions", () => ({
       perms.role === "viewer" ? permission.endsWith(":view") : true,
   }),
 }));
+
+import { makeQueryClient } from "@/lib/query/queryClient";
 
 import MyCashbackUsersPage from "./MyCashbackUsersPage";
 
@@ -152,10 +150,13 @@ function apiError(status: number, message: string) {
   return { response: { status, data: { statusCode: status, message } } };
 }
 
+/**
+ * The app's own query client, as production builds it: a 2 minute
+ * `staleTime`, no read on mount or on window focus, a 30 minute `gcTime`, and
+ * a retry of transient errors that each of this page's reads turns off itself.
+ */
 function renderPage(seed?: (client: QueryClient) => void) {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
+  const client = makeQueryClient();
   seed?.(client);
   const tree = () => (
     <QueryClientProvider client={client}>
@@ -186,6 +187,18 @@ function valueOf(scope: HTMLElement, label: string) {
   return (term.nextElementSibling?.textContent ?? "").trim();
 }
 
+/** The classes of the value a KeyValueList shows next to `label`. */
+function valueClass(scope: HTMLElement, label: string) {
+  const term = within(scope).getByText(label, { selector: "dt" });
+  return term.nextElementSibling?.querySelector("span > span")?.className ?? "";
+}
+
+function searchBox() {
+  return screen.getByRole("searchbox", {
+    name: "Search MyCashback accounts",
+  }) as HTMLInputElement;
+}
+
 /** Every control a viewer must never see: edits and decisions. */
 const EDIT_CONTROL =
   /ban|unban|link|unlink|edit|save|delete|remove|approve|reject|adjust|pay/i;
@@ -206,7 +219,6 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.unstubAllEnvs();
-  focusManager.setFocused(undefined);
 });
 
 describe("1A MyCashback users", () => {
@@ -392,6 +404,12 @@ describe("1A MyCashback users", () => {
   });
 
   it("each frame filters the list, and a second press shows every account", async () => {
+    api.listMyCashbackUsers.mockReset().mockImplementation((query) => {
+      const status = (query as { status?: string }).status;
+      if (status === "unlinked") return Promise.resolve(listOf([JIRAPA]));
+      if (status === "banned") return Promise.resolve(listOf([CHANIDA]));
+      return Promise.resolve(listOf([JIRAPA, SOMSAK, CHANIDA]));
+    });
     const user = userEvent.setup();
     renderPage();
     await table();
@@ -414,9 +432,26 @@ describe("1A MyCashback users", () => {
     expect(banned.getAttribute("aria-pressed")).toBe("true");
     expect(notLinked.getAttribute("aria-pressed")).toBe("false");
 
+    await waitFor(() =>
+      expect(
+        within(screen.getByRole("table")).getAllByRole("row"),
+      ).toHaveLength(2),
+    );
+
     await user.click(banned);
-    await waitFor(() => expect(lastListQuery().status).toBeUndefined());
     expect(banned.getAttribute("aria-pressed")).toBe("false");
+    // Every account again, from the read made a moment ago: the app's client
+    // keeps a read fresh for 2 minutes, so going back reads nothing.
+    await waitFor(() =>
+      expect(
+        within(screen.getByRole("table")).getAllByRole("row"),
+      ).toHaveLength(4),
+    );
+    expect(
+      api.listMyCashbackUsers.mock.calls.map(
+        (call) => (call[0] as { status?: string }).status,
+      ),
+    ).toEqual([undefined, "unlinked", "banned"]);
 
     // A frame never re-asks the counts: they ignore the frame's own filter.
     const summaryCalls = api.getMyCashbackUsersSummary.mock.calls;
@@ -635,6 +670,70 @@ describe("1A MyCashback users", () => {
     expect(screen.getByText("Loading the account counts")).toBeTruthy();
   });
 
+  it("releasing a pressed frame while the counts for a new search load keeps the frames, and the focus on it", async () => {
+    // The counts can take up to 5s (maxTimeMS) over 1.41M accounts.
+    api.getMyCashbackUsersSummary
+      .mockReset()
+      .mockImplementation((query: { search?: string }) =>
+        query.search ? new Promise(() => {}) : Promise.resolve(SUMMARY),
+      );
+    const user = userEvent.setup();
+    renderPage();
+    await table();
+    await user.click(
+      await screen.findByRole("button", { name: /Banned\s*118/ }),
+    );
+    await user.type(searchBox(), "aom");
+    await waitFor(() =>
+      expect(api.getMyCashbackUsersSummary).toHaveBeenLastCalledWith({
+        search: "aom",
+      }),
+    );
+    const banned = screen.getByRole("button", { name: /^Banned/ });
+    banned.focus();
+    await user.keyboard("{Enter}");
+    await waitFor(() =>
+      expect(lastListQuery()).toEqual({
+        page: 1,
+        limit: 10,
+        search: "aom",
+        sort: "newest",
+      }),
+    );
+    // The frame stays where the keyboard is, released, with a dash.
+    expect(banned.isConnected).toBe(true);
+    expect(document.activeElement).toBe(banned);
+    expect(banned.getAttribute("aria-pressed")).toBe("false");
+    expect(banned.textContent).not.toMatch(/118/);
+    expect(screen.getByText("Loading the account counts")).toBeTruthy();
+  });
+
+  it("marks the list busy while a frame's read runs, with the last rows still on screen", async () => {
+    let answer: (value: unknown) => void = () => {};
+    api.listMyCashbackUsers.mockReset().mockImplementation((query) =>
+      (query as { status?: string }).status === "banned"
+        ? new Promise((resolve) => {
+            answer = resolve;
+          })
+        : Promise.resolve(listOf([JIRAPA, SOMSAK, CHANIDA])),
+    );
+    const user = userEvent.setup();
+    renderPage();
+    await table();
+    const region = screen.getByRole("region", { name: "MyCashback accounts" });
+    await waitFor(() => expect(region.getAttribute("aria-busy")).toBe("false"));
+
+    await user.click(
+      await screen.findByRole("button", { name: /Banned\s*118/ }),
+    );
+    await waitFor(() => expect(region.getAttribute("aria-busy")).toBe("true"));
+    expect(within(await table()).getAllByRole("row")).toHaveLength(4);
+
+    act(() => answer(listOf([CHANIDA])));
+    await waitFor(() => expect(region.getAttribute("aria-busy")).toBe("false"));
+    expect(within(await table()).getAllByRole("row")).toHaveLength(2);
+  });
+
   it("the counts' Try again reads the counts again, not the list", async () => {
     api.getMyCashbackUsersSummary
       .mockReset()
@@ -654,17 +753,36 @@ describe("1A MyCashback users", () => {
   });
 
   it("counts that fail to refresh show a dash beside the error, never the numbers it could not confirm", async () => {
-    renderPage();
-    await table();
-    await screen.findByRole("button", { name: /Banned\s*118\s*accounts/ });
-    // Coming back to the tab reads the counts again; this time they fail.
+    // The counts for every account, read 3 minutes ago: the page shows them
+    // without a read (the app's client reads nothing on mount), and going
+    // back to them after a search reads them again, past the 2 minute
+    // staleTime. That read fails.
     api.getMyCashbackUsersSummary
       .mockReset()
-      .mockRejectedValue(apiError(500, "Counting timed out"));
-    act(() => {
-      focusManager.setFocused(false);
-      focusManager.setFocused(true);
-    });
+      .mockImplementation((query: { search?: string }) =>
+        query.search
+          ? Promise.resolve(SUMMARY)
+          : Promise.reject(apiError(500, "Counting timed out")),
+      );
+    renderPage((client) =>
+      client.setQueryData(["mycashback-users", "v2", "summary", {}], SUMMARY, {
+        updatedAt: Date.now() - 3 * 60_000,
+      }),
+    );
+    await table();
+    await screen.findByRole("button", { name: /Banned\s*118\s*accounts/ });
+    expect(api.getMyCashbackUsersSummary).not.toHaveBeenCalled();
+
+    fireEvent.change(searchBox(), { target: { value: "aom" } });
+    await waitFor(() =>
+      expect(api.getMyCashbackUsersSummary).toHaveBeenLastCalledWith({
+        search: "aom",
+      }),
+    );
+    fireEvent.change(searchBox(), { target: { value: "" } });
+    await waitFor(() =>
+      expect(api.getMyCashbackUsersSummary).toHaveBeenLastCalledWith({}),
+    );
     expect(
       await screen.findByText("Could not load the account counts"),
     ).toBeTruthy();
@@ -710,6 +828,7 @@ describe("1B One account opened", () => {
     expect(valueOf(panel, "Name")).toBe("Somsak Thongdee");
     expect(valueOf(panel, "Email")).toBe("somsak.t@hotmail.com");
     expect(valueOf(panel, "Phone")).toBe("089 552 1043");
+    expect(valueClass(panel, "Phone")).not.toContain("text-ggc-ink-muted");
     expect(valueOf(panel, "Status")).toBe("Linked");
     expect(valueOf(panel, "Registered")).toBe("11/06/2020 · 18:42");
 
@@ -737,6 +856,7 @@ describe("1B One account opened", () => {
       name: "somsak88",
     });
     expect(member.getAttribute("href")).toBe(href);
+    expect(within(card).getByText("Opens the member profile.")).toBeTruthy();
     expect(valueOf(card, "User ID")).toBe("64b0c0ffee0000000000a001");
     expect(
       within(card).getByRole("button", {
@@ -809,6 +929,8 @@ describe("1B One account opened", () => {
       await within(card).findByText("Could not load the linked member"),
     ).toBeTruthy();
     expect(within(card).getByText("Member summary timed out")).toBeTruthy();
+    // Nothing here opens a profile.
+    expect(within(card).queryByText("Opens the member profile.")).toBeNull();
     // Open member still works without it.
     expect(
       within(panel).getByRole("link", { name: "Open member" }),
@@ -834,6 +956,7 @@ describe("1B One account opened", () => {
     });
     const card = within(panel).getByRole("group", { name: "Linked member" });
     expect(within(card).getByText("Loading the linked member")).toBeTruthy();
+    expect(within(card).queryByText("Opens the member profile.")).toBeNull();
     expect(
       within(panel).getByRole("link", { name: "Open member" }),
     ).toBeTruthy();
@@ -935,6 +1058,7 @@ describe("1B One account opened", () => {
       ),
     ).toBeTruthy();
     expect(within(card).queryByRole("link")).toBeNull();
+    expect(within(card).queryByText("Opens the member profile.")).toBeNull();
     // The footer agrees with the card: the page opens the account alone.
     expect(within(panel).queryByRole("link", { name: "Open member" })).toBe(
       null,
@@ -957,6 +1081,15 @@ describe("1B One account opened", () => {
     api.listMyCashbackUsers.mockReset().mockResolvedValue(listOf([bare]));
     renderPage();
     const list = await table();
+    const cells = within(within(list).getAllByRole("row")[1]).getAllByRole(
+      "cell",
+    );
+    // Email, Phone and Balance in the list.
+    expect(cells.slice(1, 4).map((cell) => cell.textContent)).toEqual([
+      "—",
+      "—",
+      "—",
+    ]);
     await user.click(
       within(list).getByRole("button", {
         name: "View MyCashback account of Niran",
@@ -967,6 +1100,10 @@ describe("1B One account opened", () => {
     expect(valueOf(panel, "Registered")).toBe("—");
     expect(valueOf(panel, "Phone")).toBe("—");
     expect(valueOf(panel, "Balance")).toBe("—");
+    // A dash is greyed, never read as a value.
+    for (const label of ["Email", "Registered", "Phone", "Balance"]) {
+      expect(valueClass(panel, label)).toContain("text-ggc-ink-muted");
+    }
   });
 
   it("Copy MyCashback ID puts the ID on the clipboard and says so", async () => {
@@ -991,7 +1128,12 @@ describe("1B One account opened", () => {
       within(panel).getByRole("button", { name: "Copy MyCashback ID" }),
     );
     await waitFor(() => expect(writeText).toHaveBeenCalledWith(SOMSAK._id));
-    expect(await screen.findByText("MyCashback ID copied")).toBeTruthy();
+    const toast = (
+      await screen.findByText("MyCashback ID copied")
+    ).closest<HTMLElement>('[role="status"]');
+    expect(toast).not.toBeNull();
+    // The toast says which ID it copied.
+    expect(within(toast as HTMLElement).getByText(SOMSAK._id)).toBeTruthy();
   });
 
   it("a copy the browser refuses says so and shows the ID to copy by hand", async () => {
@@ -1017,6 +1159,72 @@ describe("1B One account opened", () => {
     expect(await screen.findByText("Could not copy")).toBeTruthy();
     expect(screen.getByText(`Copy it by hand: ${SOMSAK._id}`)).toBeTruthy();
     expect(screen.queryByText("MyCashback ID copied")).toBeNull();
+  });
+
+  it("two balance lines in one currency each get a row of their own", async () => {
+    const user = userEvent.setup();
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      api.listMyCashbackUsers.mockReset().mockResolvedValue(
+        listOf([
+          {
+            ...JIRAPA,
+            // A blank currency is THB, as the server reads it.
+            balance: [
+              { amount: 10, currency: "THB", lastUpdated: "", _id: "b5" },
+              { amount: 5, currency: "", lastUpdated: "", _id: "b6" },
+            ],
+          },
+        ]),
+      );
+      renderPage();
+      const list = await table();
+      await user.click(
+        within(list).getByRole("button", {
+          name: "View MyCashback account of Jirapa Kaewmanee",
+        }),
+      );
+      const panel = await screen.findByRole("dialog", {
+        name: "Jirapa Kaewmanee",
+      });
+      expect(valueOf(panel, "THB")).toBe("10.00");
+      expect(valueOf(panel, "THB (2)")).toBe("5.00");
+      expect(
+        errors.mock.calls.filter((call) =>
+          call.some((part) => String(part).includes("same key")),
+        ),
+      ).toEqual([]);
+    } finally {
+      errors.mockRestore();
+    }
+  });
+
+  it("opening another account while the panel is open moves focus into it again", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const list = await table();
+    await user.click(
+      within(list).getByRole("button", {
+        name: "View MyCashback account of Somsak Thongdee",
+      }),
+    );
+    const first = await screen.findByRole("dialog", {
+      name: "Somsak Thongdee",
+    });
+    expect(document.activeElement).toBe(first);
+    expect(
+      within(first).getByRole("button", { name: "Close MyCashback account" }),
+    ).toBeTruthy();
+
+    await user.click(
+      within(list).getByRole("button", {
+        name: "View MyCashback account of Jirapa Kaewmanee",
+      }),
+    );
+    const second = await screen.findByRole("dialog", {
+      name: "Jirapa Kaewmanee",
+    });
+    expect(document.activeElement).toBe(second);
   });
 
   it("Esc closes the panel and focus returns to View", async () => {
@@ -1216,13 +1424,15 @@ describe("1C No match", () => {
 
   it("Clear search keeps a pressed frame, which stays pressed on screen", async () => {
     const user = userEvent.setup();
-    api.listMyCashbackUsers
-      .mockReset()
-      .mockImplementation((query) =>
-        Promise.resolve(
-          (query as { search: string }).search ? listOf([]) : listOf([CHANIDA]),
-        ),
+    api.listMyCashbackUsers.mockReset().mockImplementation((query) => {
+      const { search, status } = query as { search: string; status?: string };
+      if (search) return Promise.resolve(listOf([]));
+      return Promise.resolve(
+        status === "banned"
+          ? listOf([CHANIDA])
+          : listOf([JIRAPA, SOMSAK, CHANIDA]),
       );
+    });
     renderPage();
     await table();
     const banned = await screen.findByRole("button", { name: /Banned\s*118/ });
@@ -1234,9 +1444,94 @@ describe("1C No match", () => {
     await user.click(
       await screen.findByRole("button", { name: "Clear search" }),
     );
-    await table();
-    expect(lastListQuery()).toMatchObject({ search: "", status: "banned" });
+    // The banned list again (read a moment ago, so the app's client reads
+    // nothing), not every account.
+    const list = await table();
+    expect(within(list).getAllByRole("row")).toHaveLength(2);
+    expect(within(list).getByText("Chanida Aom")).toBeTruthy();
     expect(banned.getAttribute("aria-pressed")).toBe("true");
+    expect(searchBox().value).toBe("");
+  });
+
+  it("a search that matches only outside the pressed frame names both, and Show every status keeps the search", async () => {
+    const user = userEvent.setup();
+    // Support pressed Linked, then searched for an account that is not linked.
+    api.listMyCashbackUsers.mockReset().mockImplementation((query) => {
+      const { search, status } = query as { search: string; status?: string };
+      if (search !== "gmail") {
+        return Promise.resolve(listOf([JIRAPA, SOMSAK, CHANIDA]));
+      }
+      return Promise.resolve(status ? listOf([]) : listOf([JIRAPA]));
+    });
+    renderPage();
+    await table();
+    const linked = await screen.findByRole("button", {
+      name: /^Linked to a GoGoCash member/,
+    });
+    await user.click(linked);
+    await user.type(searchBox(), "gmail");
+    expect(
+      await screen.findByText(
+        'Nothing for "gmail" among linked accounts. Show every status to search every account.',
+      ),
+    ).toBeTruthy();
+    // Never "nothing for gmail" at all: the search did match, elsewhere.
+    expect(
+      screen.queryByText(/in name, email, phone or MyCashback ID/),
+    ).toBeNull();
+    expect(screen.getByRole("button", { name: "Clear search" })).toBeTruthy();
+
+    await user.click(screen.getByRole("button", { name: "Show every status" }));
+    const list = await table();
+    expect(within(list).getByText("Jirapa Kaewmanee")).toBeTruthy();
+    expect(lastListQuery()).toEqual({
+      page: 1,
+      limit: 10,
+      search: "gmail",
+      sort: "newest",
+    });
+    expect(linked.getAttribute("aria-pressed")).toBe("false");
+    expect(searchBox().value).toBe("gmail");
+  });
+
+  it("while the read for every status runs, the last read's empty words do not speak for it", async () => {
+    const user = userEvent.setup();
+    let answer: (value: unknown) => void = () => {};
+    api.listMyCashbackUsers.mockReset().mockImplementation((query) => {
+      const { search, status } = query as { search: string; status?: string };
+      if (search !== "gmail") {
+        return Promise.resolve(listOf([JIRAPA, SOMSAK, CHANIDA]));
+      }
+      if (status) return Promise.resolve(listOf([]));
+      return new Promise((resolve) => {
+        answer = resolve;
+      });
+    });
+    renderPage();
+    await table();
+    await user.click(
+      await screen.findByRole("button", {
+        name: /^Linked to a GoGoCash member/,
+      }),
+    );
+    await user.type(searchBox(), "gmail");
+    await user.click(
+      await screen.findByRole("button", { name: "Show every status" }),
+    );
+    await waitFor(() =>
+      expect(lastListQuery()).toEqual({
+        page: 1,
+        limit: 10,
+        search: "gmail",
+        sort: "newest",
+      }),
+    );
+    // No "Nothing for gmail" before the read for every status answers.
+    expect(screen.queryByText(/Nothing for "gmail"/)).toBeNull();
+    expect(screen.getByText("Loading MyCashback accounts")).toBeTruthy();
+
+    act(() => answer(listOf([JIRAPA])));
+    expect(within(await table()).getByText("Jirapa Kaewmanee")).toBeTruthy();
   });
 
   it("a frame with no accounts offers Clear filters, which lets go of the frame", async () => {
@@ -1260,8 +1555,9 @@ describe("1C No match", () => {
       ),
     ).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Clear filters" }));
-    await table();
-    expect(lastListQuery().status).toBeUndefined();
+    // Every account again, from the read made a moment ago.
+    const list = await table();
+    expect(within(list).getAllByRole("row")).toHaveLength(3);
     expect(banned.getAttribute("aria-pressed")).toBe("false");
   });
 

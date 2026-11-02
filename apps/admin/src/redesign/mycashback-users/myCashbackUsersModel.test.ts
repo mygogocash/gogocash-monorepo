@@ -149,8 +149,13 @@ describe("balances", () => {
     // `amount` is the panel's value next to the currency label (board 1B:
     // "THB 980.00"), so the code is never shown twice.
     expect(lines).toEqual([
-      { currency: "THB", text: "24.95 THB", amount: "24.95" },
-      { currency: "USD", text: "1,240.50 USD", amount: "1,240.50" },
+      { currency: "THB", label: "THB", text: "24.95 THB", amount: "24.95" },
+      {
+        currency: "USD",
+        label: "USD",
+        text: "1,240.50 USD",
+        amount: "1,240.50",
+      },
     ]);
   });
 
@@ -166,7 +171,9 @@ describe("balances", () => {
         },
       ],
     });
-    expect(lines).toEqual([{ currency: "THB", text: "—", amount: "—" }]);
+    expect(lines).toEqual([
+      { currency: "THB", label: "THB", text: "—", amount: "—" },
+    ]);
   });
 
   it("lists only the currencies that hold money, or the first when none do", () => {
@@ -201,7 +208,52 @@ describe("balances", () => {
         ...ROW,
         balance: [{ amount: 10, currency: " ", lastUpdated: "", _id: "a" }],
       }),
-    ).toEqual([{ currency: "THB", text: "10.00 THB", amount: "10.00" }]);
+    ).toEqual([
+      { currency: "THB", label: "THB", text: "10.00 THB", amount: "10.00" },
+    ]);
+  });
+
+  it("reads an amount the server sends as a decimal string, cut the same way", () => {
+    const lines = accountBalanceLines({
+      ...ROW,
+      balance: [
+        {
+          amount: " 1240.509 " as unknown as number,
+          currency: "THB",
+          lastUpdated: "",
+          _id: "a",
+        },
+        {
+          amount: "-12.5" as unknown as number,
+          currency: "USD",
+          lastUpdated: "",
+          _id: "b",
+        },
+      ],
+    });
+    expect(lines.map((line) => line.text)).toEqual([
+      "1,240.50 THB",
+      "-12.50 USD",
+    ]);
+  });
+
+  it("gives a second line in the same currency a label of its own, so no two panel rows share one", () => {
+    // A blank currency is THB, so the first three are all THB.
+    const lines = accountBalanceLines({
+      ...ROW,
+      balance: [
+        { amount: 10, currency: "THB", lastUpdated: "", _id: "a" },
+        { amount: 5, currency: "", lastUpdated: "", _id: "b" },
+        { amount: 1, currency: "thb", lastUpdated: "", _id: "c" },
+        { amount: 2, currency: "USD", lastUpdated: "", _id: "d" },
+      ],
+    });
+    expect(lines.map((line) => [line.label, line.amount])).toEqual([
+      ["THB", "10.00"],
+      ["THB (2)", "5.00"],
+      ["THB (3)", "1.00"],
+      ["USD", "2.00"],
+    ]);
   });
 });
 
@@ -237,7 +289,11 @@ describe("frames", () => {
     // What the server enforces on a ban: a claim never links the account.
     // It does not stop a linked member withdrawing its balance.
     expect(types[2].sub).toBe("Cannot be claimed by a member");
-    expect(types[1].title).toBe("Show only accounts not linked");
+    expect(types.map((type) => type.title)).toEqual([
+      "Show only linked accounts",
+      "Show only accounts not linked",
+      "Show only banned accounts",
+    ]);
     expect(types[1].pressedTitle).toBe("Show every account");
   });
 
@@ -295,7 +351,31 @@ describe("emptyCopy", () => {
       text: 'Nothing for "somchai.j@" in name, email, phone or MyCashback ID.',
       // Board 1C's way out: "Clear search".
       clear: "search",
+      showEveryStatus: false,
     });
+  });
+
+  it("a search under a pressed frame names both, and offers every status beside Clear search", () => {
+    // The search can match accounts outside the frame: the frames' counts
+    // show it, so the words must not say the search found nothing at all.
+    expect(
+      emptyCopy({ ...NO_FILTERS, search: "gmail", status: "linked" }),
+    ).toEqual({
+      title: "No MyCashback account matches",
+      text: 'Nothing for "gmail" among linked accounts. Show every status to search every account.',
+      clear: "search",
+      showEveryStatus: true,
+    });
+    expect(
+      emptyCopy({ ...NO_FILTERS, search: "gmail", status: "unlinked" }).text,
+    ).toBe(
+      'Nothing for "gmail" among accounts not linked. Show every status to search every account.',
+    );
+    expect(
+      emptyCopy({ ...NO_FILTERS, search: "gmail", status: "banned" }).text,
+    ).toBe(
+      'Nothing for "gmail" among banned accounts. Show every status to search every account.',
+    );
   });
 
   it("a frame with no accounts says so", () => {
@@ -303,7 +383,14 @@ describe("emptyCopy", () => {
       title: "No MyCashback account matches",
       text: "No account is banned. Clear the filters to see every account.",
       clear: "filters",
+      showEveryStatus: false,
     });
+    expect(emptyCopy({ ...NO_FILTERS, status: "linked" }).text).toBe(
+      "No account is linked to a GoGoCash member. Clear the filters to see every account.",
+    );
+    expect(emptyCopy({ ...NO_FILTERS, status: "unlinked" }).text).toBe(
+      "Every account is linked to a GoGoCash member. Clear the filters to see every account.",
+    );
   });
 
   it("no filters and no rows: nothing to show yet", () => {
@@ -311,6 +398,7 @@ describe("emptyCopy", () => {
       title: "No MyCashback accounts yet",
       text: "Accounts from the old MyCashback app show here.",
       clear: null,
+      showEveryStatus: false,
     });
   });
 });

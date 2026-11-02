@@ -115,6 +115,12 @@ export function accountStatuses(row: McbRow): McbStatus[] {
 
 export type McbBalanceLine = {
   currency: string;
+  /**
+   * The panel's row label: the currency, with "(2)" on a second line in the
+   * same currency, so no two rows share a label (a blank currency is THB, so
+   * `THB` and `""` are two THB lines).
+   */
+  label: string;
   /** `980.00 THB`, for a line that does not name the currency already. */
   text: string;
   /** `980.00`, beside a label that names the currency (board 1B). */
@@ -137,15 +143,20 @@ function amountOf(value: unknown): number | null {
  */
 export function accountBalanceLines(row: McbRow): McbBalanceLine[] {
   const lines = Array.isArray(row.balance) ? row.balance : [];
+  const seen = new Map<string, number>();
   return lines.map((line) => {
     const currency = text(line?.currency).toUpperCase() || "THB";
+    const nth = (seen.get(currency) ?? 0) + 1;
+    seen.set(currency, nth);
+    const label = nth === 1 ? currency : `${currency} (${nth})`;
     const amount = amountOf(line?.amount);
     if (amount === null) {
-      return { currency, text: EMPTY_VALUE, amount: EMPTY_VALUE };
+      return { currency, label, text: EMPTY_VALUE, amount: EMPTY_VALUE };
     }
     const cut = cutMoney2(amount);
     return {
       currency,
+      label,
       text: formatMoney(cut, currency),
       // The guide's number with no code after it: `formatMoney` puts the code
       // after one space, so an empty code leaves only that space to trim.
@@ -318,6 +329,13 @@ const FRAME_EMPTY: Record<McbFrame, string> = {
   banned: "No account is banned.",
 };
 
+/** The accounts a pressed frame shows: "Nothing for X among <these>." */
+const FRAME_AMONG: Record<McbFrame, string> = {
+  linked: "linked accounts",
+  unlinked: "accounts not linked",
+  banned: "banned accounts",
+};
+
 export type McbEmptyCopy = {
   title: string;
   text: string;
@@ -327,15 +345,32 @@ export type McbEmptyCopy = {
    * (the frame), null for a list with no accounts at all.
    */
   clear: "search" | "filters" | null;
+  /**
+   * A search under a pressed frame: "Show every status" lets go of the frame
+   * and keeps the search, since the search can match accounts the frame
+   * hides. It shows beside Clear search.
+   */
+  showEveryStatus: boolean;
 };
 
 /** Board 1C, or the list with no accounts at all. */
 export function emptyCopy(filters: McbFilters): McbEmptyCopy {
+  if (filters.search && filters.status) {
+    // The frames count the search over every status, so "nothing for X" here
+    // would contradict them: name the frame that hides the rest.
+    return {
+      title: "No MyCashback account matches",
+      text: `Nothing for "${filters.search}" among ${FRAME_AMONG[filters.status]}. Show every status to search every account.`,
+      clear: "search",
+      showEveryStatus: true,
+    };
+  }
   if (filters.search) {
     return {
       title: "No MyCashback account matches",
       text: `Nothing for "${filters.search}" in name, email, phone or MyCashback ID.`,
       clear: "search",
+      showEveryStatus: false,
     };
   }
   if (filters.status) {
@@ -343,11 +378,13 @@ export function emptyCopy(filters: McbFilters): McbEmptyCopy {
       title: "No MyCashback account matches",
       text: `${FRAME_EMPTY[filters.status]} Clear the filters to see every account.`,
       clear: "filters",
+      showEveryStatus: false,
     };
   }
   return {
     title: "No MyCashback accounts yet",
     text: "Accounts from the old MyCashback app show here.",
     clear: null,
+    showEveryStatus: false,
   };
 }

@@ -59,8 +59,9 @@ type MemberDetail = Awaited<
  * customer withdrawal summary" row each time, for a card that shows two
  * fields. So an answer in the shared cache is used as it is: opening the
  * account again, or after the member page read it, reads nothing until the
- * cache lets it go (5 minutes unused). Try again reads again; the member page
- * itself always reads again. Only a linked account reads at all.
+ * cache lets it go (30 minutes unused, the app client's `gcTime`). Try again
+ * reads again; the member page itself always reads again. Only a linked
+ * account reads at all.
  */
 function useLinkedMember(mcbId: string, linked: boolean) {
   return useQuery({
@@ -101,29 +102,39 @@ function LinkedMember({
     );
   } else {
     const member = linkedMemberOf(detailQ.data);
+    // The caption sits only beside the link it describes: never above the
+    // grey lines, the error or the "no member" words, where nothing opens.
     body = member ? (
-      <KeyValueList
-        parts={[
-          {
-            items: [
-              {
-                label: "Member",
-                value: (
-                  <ButtonLink variant="text" href={href}>
-                    {member.name}
-                  </ButtonLink>
-                ),
-              },
-              {
-                label: "User ID",
-                value: member.id,
-                mono: true,
-                copy: { text: member.id, label: `Copy user ID ${member.id}` },
-              },
-            ],
-          },
-        ]}
-      />
+      <>
+        <p className="text-ggc-caption text-ggc-ink-muted m-0">
+          Opens the member profile.
+        </p>
+        <KeyValueList
+          parts={[
+            {
+              items: [
+                {
+                  label: "Member",
+                  value: (
+                    <ButtonLink variant="text" href={href}>
+                      {member.name}
+                    </ButtonLink>
+                  ),
+                },
+                {
+                  label: "User ID",
+                  value: member.id,
+                  mono: true,
+                  copy: {
+                    text: member.id,
+                    label: `Copy user ID ${member.id}`,
+                  },
+                },
+              ],
+            },
+          ]}
+        />
+      </>
     ) : (
       <p className="text-ggc-body text-ggc-ink-muted m-0">
         The server finds no GoGoCash member linked to this account now.
@@ -137,9 +148,6 @@ function LinkedMember({
       aria-label="Linked member"
       className="flex flex-col gap-2"
     >
-      <p className="text-ggc-caption text-ggc-ink-muted m-0">
-        Opens the member profile.
-      </p>
       {body}
     </div>
   );
@@ -211,7 +219,7 @@ export default function MyCashbackAccountPanel({
   const balances = accountBalanceLines(row);
   const balanceItems: KeyValueItem[] =
     balances.length > 0
-      ? balances.map((line) => ({ label: line.currency, value: line.amount }))
+      ? balances.map((line) => ({ label: line.label, value: line.amount }))
       : [{ label: "Balance", value: EMPTY_VALUE, tone: "muted" }];
   balanceItems.push({
     label: "Can be withdrawn in GoGoCash",

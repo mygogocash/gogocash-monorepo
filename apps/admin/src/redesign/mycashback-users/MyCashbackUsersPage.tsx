@@ -241,42 +241,47 @@ export default function MyCashbackUsersPage() {
     },
   ];
 
+  const pressed = pressedFrame(filters.status);
+  const countsLoading = !countsQ.data && !countsQ.isError;
+  // The frames are the page's only status filter, so once drawn they stay on
+  // screen, pressable, whatever the counts do: with a dash (never 0, never
+  // the last search's numbers) while they load or after they fail. Board 1D's
+  // grey frames show only before the frames are first drawn, so a frame the
+  // keyboard is on is never swapped for a skeleton under it.
+  const [framesDrawn, setFramesDrawn] = useState(false);
+  const framesLoading = countsLoading && !pressed && !framesDrawn;
+  if (canFetch && !framesLoading && !framesDrawn) {
+    setFramesDrawn(true);
+  }
+
   let frames: ReactNode = null;
   if (canFetch) {
-    const pressed = pressedFrame(filters.status);
-    const countsLoading = !countsQ.data && !countsQ.isError;
-    // The frames are the page's only status filter, so a pressed frame stays
-    // on screen, pressed and pressable, whatever the counts do: with a dash
-    // (never 0, never the last search's numbers) while they load or after
-    // they fail. Only a load with no frame pressed draws board 1D's grey
-    // frames, which hide no filter.
-    const counts =
-      countsLoading && !pressed ? (
-        <StateBlock
-          variant="loading"
-          shape="frames"
-          count={3}
-          label="Loading the account counts"
+    const counts = framesLoading ? (
+      <StateBlock
+        variant="loading"
+        shape="frames"
+        count={3}
+        label="Loading the account counts"
+      />
+    ) : (
+      <>
+        <SummaryFrames
+          totals={[]}
+          types={frameTypes(
+            countsQ.isError ? null : (countsQ.data?.summary?.counts ?? null),
+          )}
+          pressedKey={pressed}
+          onToggle={(key) =>
+            pickFrame(filters.status === key ? "" : (key as McbFrame))
+          }
         />
-      ) : (
-        <>
-          <SummaryFrames
-            totals={[]}
-            types={frameTypes(
-              countsQ.isError ? null : (countsQ.data?.summary?.counts ?? null),
-            )}
-            pressedKey={pressed}
-            onToggle={(key) =>
-              pickFrame(filters.status === key ? "" : (key as McbFrame))
-            }
-          />
-          {countsLoading ? (
-            <span role="status" className="sr-only">
-              Loading the account counts
-            </span>
-          ) : null}
-        </>
-      );
+        {countsLoading ? (
+          <span role="status" className="sr-only">
+            Loading the account counts
+          </span>
+        ) : null}
+      </>
+    );
     frames = (
       <div className="flex flex-col gap-2">
         {counts}
@@ -323,7 +328,12 @@ export default function MyCashbackUsersPage() {
         text="Accounts from the old MyCashback app have no country, so only a head office admin sees them."
       />
     );
-  } else if (listQ.isPending) {
+  } else if (
+    listQ.isPending ||
+    // An empty list kept from the last read while the next one runs: its
+    // "nothing for X" would speak for filters the server has not answered.
+    (listQ.isPlaceholderData && rows.length === 0)
+  ) {
     body = (
       <StateBlock
         variant="loading"
@@ -350,12 +360,21 @@ export default function MyCashbackUsersPage() {
         text={copy.text}
         onClearFilters={copy.clear === "filters" ? clearFilters : undefined}
         // Board 1C says "Clear search"; the kit's own button says "Clear
-        // filters", so the drawn words go in its action slot.
+        // filters", so the drawn words go in its action slot. Under a pressed
+        // frame, "Show every status" comes first: it keeps the search and
+        // lets go of the frame that may hide the account.
         action={
           copy.clear === "search" ? (
-            <Button variant="secondary" onClick={clearSearch}>
-              Clear search
-            </Button>
+            <>
+              {copy.showEveryStatus ? (
+                <Button variant="secondary" onClick={() => pickFrame("")}>
+                  Show every status
+                </Button>
+              ) : null}
+              <Button variant="secondary" onClick={clearSearch}>
+                Clear search
+              </Button>
+            </>
           ) : undefined
         }
       />
