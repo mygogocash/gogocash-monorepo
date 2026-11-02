@@ -15,6 +15,7 @@ import {
   joinNames,
   listCutNote,
   modeForLabel,
+  offConsequence,
   offCountriesLabel,
   productCountries,
   withMode,
@@ -274,6 +275,21 @@ describe("everyoneConsequence", () => {
         false,
       ),
     ).not.toContain(brake);
+  });
+});
+
+// Founder decision, 2 Nov 2026 (#4215 item 5): Everyone to Off asks first.
+describe("offConsequence", () => {
+  it("given GoGoSpend > then every member loses access, and the list stays", () => {
+    expect(offConsequence("spend")).toBe(
+      "Every member loses access to GoGoSpend at once. Nobody can use it until it is switched back on here. The member list stays saved.",
+    );
+  });
+
+  it("given GoGoCompare > then visitors who are not signed in lose it too", () => {
+    expect(offConsequence("compare")).toBe(
+      "Every member loses access to GoGoCompare at once, and so do visitors who are not signed in. Nobody can use it until it is switched back on here. The member list stays saved.",
+    );
   });
 });
 

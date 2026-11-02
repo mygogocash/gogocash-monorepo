@@ -32,12 +32,15 @@ import {
   grantsKey,
   listCutNote,
 } from "./productAccessModel";
+import { useGateSeat, type QuestionGate } from "./questionGate";
 
 type Props = {
   product: ProductAccessProduct;
   /** The server's count of members on the list. */
   listCount: number;
   canEdit: boolean;
+  /** The page's one-question-at-a-time gate. */
+  gate: QuestionGate;
   onDone: (message: ToastMessage) => void;
 };
 
@@ -67,10 +70,12 @@ export default function ProductAccessList({
   product,
   listCount,
   canEdit,
+  gate,
   onDone,
 }: Props) {
   const queryClient = useQueryClient();
   const name = PRODUCT_NAME[product];
+  const seat = useGateSeat(gate);
   const [text, setText] = useState("");
   const [member, setMember] = useState<AdminV2MemberLookupHit | null>(null);
   const [addError, setAddError] = useState<string | null>(null);
@@ -145,6 +150,7 @@ export default function ProductAccessList({
     onSuccess: async (_reply, grant) => {
       setRemoving(null);
       setRemoveError(null);
+      seat.release();
       onDone({
         title: `Removed from ${name}`,
         text: grantLabel(grant) ?? grant.user_id,
@@ -220,6 +226,8 @@ export default function ProductAccessList({
           aria-label={`Remove ${grantLabel(grant) ?? grant.user_id} from ${name}`}
           disabled={removeMutation.isPending}
           onClick={() => {
+            // One question at a time on the page (review r4 L1).
+            if (!seat.claim()) return;
             setRemoveError(null);
             setRemoving(grant);
           }}
@@ -352,6 +360,7 @@ export default function ProductAccessList({
         onCancel={() => {
           setRemoving(null);
           setRemoveError(null);
+          seat.release();
         }}
       />
     </div>

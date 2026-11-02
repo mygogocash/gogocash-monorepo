@@ -25,6 +25,7 @@ import {
   brakeWord,
   everyoneConsequence,
   modeForLabel,
+  offConsequence,
   offCountriesLabel,
   productCountries,
   statusOf,
@@ -39,6 +40,7 @@ import {
   reachRead,
   type ReachReply,
 } from "./productAccessReads";
+import { useGateSeat, type QuestionGate } from "./questionGate";
 
 type Props = {
   product: ProductAccessProduct;
@@ -50,18 +52,61 @@ type Props = {
   apiBrakeOn?: boolean;
   /** Super Admin: the API refuses every write to anyone else. */
   canEdit: boolean;
+  /** The page's one-question-at-a-time gate. */
+  gate: QuestionGate;
+  /** The page's own reads have failed and show their note above. */
+  readFailing: boolean;
   onDone: (message: ToastMessage) => void;
 };
 
 const SAVE_FALLBACK = "Who can use it could not be changed.";
 const READ_FALLBACK = "The server did not answer. Try again in a moment.";
 
-/** The 1B question as it was asked: one opening's countries and count. */
-type Question = {
-  countriesOn: string[];
-  reach: Reach;
-  apiBrakeOn?: boolean;
-};
+/**
+ * The question as it was asked. Everyone (1B): one opening's countries and
+ * count. Off from Everyone (founder decision, 2 Nov 2026): Off cuts every
+ * member off, so it asks first too.
+ */
+type Question =
+  | {
+      next: "everyone";
+      countriesOn: string[];
+      reach: Reach;
+      apiBrakeOn?: boolean;
+    }
+  | { next: "off" };
+
+/** A mode save, and whether it was sent from a question. */
+type Save = { next: ProductAccessMode; asked: boolean };
+
+/** The kit dialog's words for the question that is open. */
+function questionWords(
+  product: ProductAccessProduct,
+  question: Question | null,
+) {
+  const name = PRODUCT_NAME[product];
+  if (question?.next === "off") {
+    return {
+      title: `Switch off ${name}?`,
+      consequence: offConsequence(product),
+      confirmLabel: `Switch off ${name}`,
+      tone: "danger" as const,
+    };
+  }
+  return {
+    title: `Open ${name} to everyone?`,
+    consequence: question
+      ? everyoneConsequence(
+          product,
+          question.countriesOn,
+          question.reach,
+          question.apiBrakeOn,
+        )
+      : "",
+    confirmLabel: "Open to everyone",
+    tone: "primary" as const,
+  };
+}
 
 /** The count's outcome as the 1B question words it (BE-02, #4906). */
 function reachOf(
@@ -85,7 +130,7 @@ function reachOf(
 /**
  * One product's block (board 1A): who can use it, the countries where it is
  * on, and the member list while the list is in use. Everyone asks first with
- * the reach (1B).
+ * the reach (1B), and so does Off from Everyone.
  */
 export default function ProductAccessSection({
   product,
@@ -94,23 +139,46 @@ export default function ProductAccessSection({
   countries,
   apiBrakeOn,
   canEdit,
+  gate,
+  readFailing,
   onDone,
 }: Props) {
   const queryClient = useQueryClient();
   const headingId = useId();
   const name = PRODUCT_NAME[product];
+  const seat = useGateSeat(gate);
+  // A save sent at once (no question) that the server refused.
   const [modeError, setModeError] = useState<string | null>(null);
+  // The 1B question's reads failed, so it was not asked.
+  const [readError, setReadError] = useState<string | null>(null);
+  // Said in the status line under the choice.
+  const [notice, setNotice] = useState<string | null>(null);
   const [question, setQuestion] = useState<Question | null>(null);
   const [preparing, setPreparing] = useState(false);
-  const [everyoneError, setEveryoneError] = useState<string | null>(null);
+  const [questionError, setQuestionError] = useState<string | null>(null);
+
+  // Review r4 L3: the page's Try again reads the same data again. Once the
+  // page's reads land, the reason under the choice is old news.
+  const [wasFailing, setWasFailing] = useState(readFailing);
+  if (readFailing !== wasFailing) {
+    setWasFailing(readFailing);
+    if (!readFailing) setReadError(null);
+  }
+  // The "another admin" line holds only while the product stays on Everyone.
+  const [drawnMode, setDrawnMode] = useState(mode);
+  if (mode !== drawnMode) {
+    setDrawnMode(mode);
+    if (mode !== "everyone") setNotice(null);
+  }
 
   const modeMutation = useMutation({
-    mutationFn: (next: ProductAccessMode) =>
+    mutationFn: ({ next }: Save) =>
       apiClient.updateProductAccessMode(product, next),
-    onSuccess: async (_reply, next) => {
+    onSuccess: async (_reply, { next }) => {
       setModeError(null);
-      setEveryoneError(null);
+      setQuestionError(null);
       setQuestion(null);
+      seat.release();
       onDone({
         title: "Product access saved",
         text: `${name}: ${MODE_LABEL[next]}`,
@@ -129,9 +197,10 @@ export default function ProductAccessSection({
         exact: true,
       });
     },
-    onError: (error, next) => {
+    onError: (error, { asked }) => {
+      // A question that was sent stays open with the server's words.
       const words = getApiErrorMessage(error, SAVE_FALLBACK);
-      if (next === "everyone") setEveryoneError(words);
+      if (asked) setQuestionError(words);
       else setModeError(words);
     },
   });
@@ -144,6 +213,7 @@ export default function ProductAccessSection({
   // shows before the count. The count is read only here (BE-02, #4906).
   async function openQuestion() {
     setPreparing(true);
+    let asked = false;
     // A count the server refuses or lacks still asks, with its words.
     const counted = Promise.allSettled([
       queryClient.query({ ...reachRead, staleTime: 0 }),
@@ -154,15 +224,21 @@ export default function ProductAccessSection({
         queryClient.query({ ...countriesRead, staleTime: 0 }),
       ]);
       const [count] = await counted;
-      // Another admin has opened it to everyone: the choice now shows it.
-      if (access[product].mode === "everyone") return;
+      // Another admin has opened it to everyone: the choice now shows it,
+      // and says why it moved without a question (review r4 L2).
+      if (access[product].mode === "everyone") {
+        setNotice(`Another admin has already opened ${name} to everyone.`);
+        return;
+      }
       setQuestion({
+        next: "everyone",
         countriesOn: productCountries(chrome.chrome, product).on,
         reach: reachOf(product, count),
         apiBrakeOn: apiBrakeFor(access, product),
       });
+      asked = true;
     } catch (error) {
-      setModeError(
+      setReadError(
         `Could not read product access again before asking. ${getApiErrorMessage(
           error,
           READ_FALLBACK,
@@ -170,31 +246,55 @@ export default function ProductAccessSection({
       );
     } finally {
       setPreparing(false);
+      if (!asked) seat.release();
     }
   }
 
+  // The choice that stands, for focus after a pick that is not taken.
+  const choiceRef = useRef<HTMLDivElement>(null);
+  function focusStanding() {
+    choiceRef.current
+      ?.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]')
+      ?.focus();
+  }
+
+  const asking = question !== null;
+  const busy = modeMutation.isPending || preparing;
+
   function choose(label: ModeChoice) {
-    if (!canEdit || modeMutation.isPending || preparing) return;
+    if (!canEdit || busy || asking) return;
     const next = modeForLabel(label);
     if (next === mode) return;
+    // Everyone asks first, and so does Off from Everyone, which cuts every
+    // member off at once (founder decision, 2 Nov 2026).
+    const asks = next === "everyone" || (next === "off" && mode === "everyone");
+    if (asks && !seat.claim()) {
+      // The other product's question is being prepared or is open: one
+      // question at a time (review r4 L1).
+      focusStanding();
+      return;
+    }
     setModeError(null);
+    setReadError(null);
+    setNotice(null);
+    setQuestionError(null);
     if (next === "everyone") {
-      setEveryoneError(null);
       void openQuestion();
       return;
     }
-    modeMutation.mutate(next);
+    if (asks) {
+      setQuestion({ next: "off" });
+      return;
+    }
+    modeMutation.mutate({ next, asked: false });
   }
 
   // The kit's choice moves an arrow key from the checked option, and focus
-  // can sit on another one: Everyone after its question closes unsaved or is
-  // not asked, or a pick made while a save or the question's reads ran. Once
-  // nothing is open or running, focus goes to the choice that stands, so the
-  // next arrow key moves from what the admin sees. This runs after the
-  // dialog has handed focus back to Everyone.
-  const choiceRef = useRef<HTMLDivElement>(null);
-  const asking = question !== null;
-  const busy = modeMutation.isPending || preparing;
+  // can sit on another one: the option of a question that closes unsaved or
+  // is not asked, or a pick made while a save or the question's reads ran.
+  // Once nothing is open or running, focus goes to the choice that stands,
+  // so the next arrow key moves from what the admin sees. This runs after
+  // the dialog has handed focus back to the option it was opened from.
   useEffect(() => {
     const choice = choiceRef.current;
     const focused = document.activeElement;
@@ -214,6 +314,8 @@ export default function ProductAccessSection({
   }, [asking, busy, mode]);
 
   const offLabel = offCountriesLabel(countries);
+  // At most one is set: each pick clears both.
+  const sectionError = modeError ?? readError;
 
   return (
     <section
@@ -260,7 +362,7 @@ export default function ProductAccessSection({
                 role="status"
                 className="text-ggc-caption text-ggc-ink-muted"
               >
-                {preparing ? COUNTING : null}
+                {preparing ? COUNTING : notice}
               </span>
             </>
           ) : (
@@ -302,9 +404,9 @@ export default function ProductAccessSection({
         </div>
       </div>
 
-      {modeError ? (
+      {sectionError ? (
         <p role="alert" className="text-ggc-body text-ggc-danger m-0">
-          {modeError}
+          {sectionError}
         </p>
       ) : null}
 
@@ -321,32 +423,25 @@ export default function ProductAccessSection({
           product={product}
           listCount={listCount}
           canEdit={canEdit}
+          gate={gate}
           onDone={onDone}
         />
       ) : null}
 
       <ConfirmDialog
         open={asking}
-        title={`Open ${name} to everyone?`}
-        consequence={
-          question
-            ? everyoneConsequence(
-                product,
-                question.countriesOn,
-                question.reach,
-                question.apiBrakeOn,
-              )
-            : ""
-        }
-        confirmLabel="Open to everyone"
+        {...questionWords(product, question)}
         busy={modeMutation.isPending}
-        error={everyoneError}
+        error={questionError}
         onConfirm={() => {
-          if (canEdit) modeMutation.mutate("everyone");
+          if (canEdit && question) {
+            modeMutation.mutate({ next: question.next, asked: true });
+          }
         }}
         onCancel={() => {
           setQuestion(null);
-          setEveryoneError(null);
+          setQuestionError(null);
+          seat.release();
         }}
       />
     </section>

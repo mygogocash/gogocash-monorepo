@@ -238,3 +238,17 @@ export function everyoneConsequence(
   );
   return parts.join(" ");
 }
+
+/**
+ * The question before Everyone becomes Off (founder decision, 2 Nov 2026,
+ * #4215 item 5): Off cuts every member off at once. On Off the API lets
+ * nobody in, so GoGoCompare's visitors who are not signed in lose it too.
+ */
+export function offConsequence(product: ProductAccessProduct): string {
+  const name = PRODUCT_NAME[product];
+  const who =
+    product === "compare"
+      ? `Every member loses access to ${name} at once, and so do visitors who are not signed in.`
+      : `Every member loses access to ${name} at once.`;
+  return `${who} Nobody can use it until it is switched back on here. The member list stays saved.`;
+}

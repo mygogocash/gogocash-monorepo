@@ -19,6 +19,7 @@ import {
   statusOf,
 } from "./productAccessModel";
 import { accessRead, countriesRead } from "./productAccessReads";
+import { useQuestionGate } from "./questionGate";
 
 const SUBTITLE =
   "Who can use GoGoSpend and GoGoCompare. A country must be switched on in Markets, and the member must be allowed here. An empty list means nobody.";
@@ -43,6 +44,8 @@ export default function ProductAccessPage() {
   // of Super Admin passes, and a custom role is refused.
   const canEdit = meetsApiRoleFloor(apiRole, "superadmin");
   const [toast, setToast] = useState<ToastMessage | null>(null);
+  // Both products' questions and the Remove questions take turns.
+  const questionGate = useQuestionGate();
 
   // The browser client keeps reads 30 minutes and does not read again on
   // mount or on focus. The countries change on Markets, one link away, so
@@ -115,6 +118,8 @@ export default function ProductAccessPage() {
             countries={productCountries(chrome, product)}
             apiBrakeOn={apiBrakeFor(access, product)}
             canEdit={canEdit}
+            gate={questionGate}
+            readFailing={Boolean(failure)}
             onDone={setToast}
           />
         ))}
