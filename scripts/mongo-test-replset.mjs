@@ -13,20 +13,24 @@
  *
  * WHAT IT DOES.
  *   1. Picks the official build for this host (macOS arm64 or x86_64, Ubuntu
- *      24.04 x86_64 or aarch64), downloaded only from fastdl.mongodb.org.
+ *      24.04 x86_64 or aarch64), downloaded only from fastdl.mongodb.org, with
+ *      redirects refused, a size cap and a time limit.
  *   2. Before extracting anything, checks the archive's SHA-256 against
  *      MongoDB's published `.sha256` file AND against the hash pinned below.
  *      Either mismatch refuses, deletes the download and exits 1.
- *   3. Caches `mongod` under `.cache/mongodb/<version>/<build>/` (gitignored),
- *      or under MONGO_TEST_CACHE_DIR when that is set, so worktrees can share
- *      one copy.
+ *   3. Extracts only `<top>/bin/mongod`, checks it is a regular file whose
+ *      SHA-256 equals the binary hash pinned below, and caches it under
+ *      `.cache/mongodb/<version>/<build>/` (gitignored), or under
+ *      MONGO_TEST_CACHE_DIR. The cache folders must belong to this user and be
+ *      writable by nobody else, and the cached binary's hash is checked again
+ *      on every run, before it is started.
  *   4. Starts a single-node replica set `rs0` on a free 127.0.0.1 port, no
  *      auth (loopback only), with a temporary data folder and a 256 MB
  *      WiredTiger cache, and exports MONGO_TEST_URI.
  *   5. Runs `npm test -- --no-watchman <args>` in apps/api (the canonical
  *      invocation). With no args it runs every `*.mongo.integration.spec.ts`.
- *   6. Always stops mongod and deletes the data folder, on success, on a test
- *      failure, and on Ctrl-C.
+ *   6. Always stops mongod and deletes the data folder and any partial
+ *      download, on success, on a test failure, and on Ctrl-C (exit 130).
  *
  * USAGE (from the repo root):
  *   npm run test:mongo -w gogocash-api
@@ -42,19 +46,21 @@ import {
   createReadStream,
   createWriteStream,
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
   renameSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { createRequire } from "node:module";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
-import { Readable } from "node:stream";
+import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -62,7 +68,7 @@ export const MONGODB_VERSION = "8.3.7";
 const DOWNLOAD_ORIGIN = "https://fastdl.mongodb.org/";
 
 /**
- * SHA-256 of each official build, as published next to it on
+ * SHA-256 of each official archive, as published next to it on
  * fastdl.mongodb.org and cross-checked against downloads.mongodb.org/full.json
  * on 2 Nov 2026. A changed archive under the same name is refused.
  */
@@ -76,6 +82,29 @@ export const PINNED_SHA256 = {
   [`linux/mongodb-linux-aarch64-ubuntu2404-${MONGODB_VERSION}.tgz`]:
     "3a3d0c81944cb1ef9b2d8b6e5e8c2ca0d66f939b30b66c8ff90839f34f5ef51b",
 };
+
+/**
+ * SHA-256 of `bin/mongod` inside each archive above, taken from the verified
+ * archives on 2 Nov 2026. Checked at extraction and again before every start,
+ * so a binary swapped in the cache is never run.
+ */
+export const PINNED_MONGOD_SHA256 = {
+  [`osx/mongodb-macos-arm64-${MONGODB_VERSION}.tgz`]:
+    "1e0eb908091b2a9b6d55b4ff7cec7fc8eb175fd65b36ef100c8a3762d45f078b",
+  [`osx/mongodb-macos-x86_64-${MONGODB_VERSION}.tgz`]:
+    "70626b8d1f92ae83080a0a1ef1126e83e0633caca164ebb66790b5be639af09e",
+  [`linux/mongodb-linux-x86_64-ubuntu2404-${MONGODB_VERSION}.tgz`]:
+    "0baeea6576e24c8b309aafa65d8cb1f79fb822b5dea7ccf3884313a5ca4d51d6",
+  [`linux/mongodb-linux-aarch64-ubuntu2404-${MONGODB_VERSION}.tgz`]:
+    "abe08a08eedab1d032c1469721019d5005e27abf05df424462ef94e03c5e78a3",
+};
+
+/** The official archives are 80 to 130 MB; anything far larger is refused. */
+const MAX_DOWNLOAD_BYTES = 512 * 1024 * 1024;
+const DOWNLOAD_TIMEOUT_MS = 15 * 60_000;
+/** The one archive entry extracted: `<top folder>/bin/mongod`, no `..`. */
+const MONGOD_ENTRY = /^[A-Za-z0-9._-]+\/bin\/mongod$/;
+const DOWNLOAD_PREFIX = ".download-";
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(SCRIPT_DIR, "..");
@@ -149,73 +178,187 @@ export async function sha256OfFile(file) {
   return hash.digest("hex");
 }
 
-async function fetchStrict(url) {
-  // Only fastdl.mongodb.org: a redirect elsewhere is refused, not followed.
-  const response = await fetch(url, { redirect: "error" });
+/** GET that refuses any redirect (only the pinned origin is ever read). */
+export async function fetchStrict(url, { fetchImpl = fetch, signal } = {}) {
+  const response = await fetchImpl(url, { redirect: "error", signal });
   if (!response.ok) {
     throw new Error(`GET ${url} answered ${response.status}`);
   }
   return response;
 }
 
-/** Downloads, verifies and caches `mongod`; returns its path. */
-async function ensureMongod(buildPath) {
-  const cacheRoot = path.resolve(
+async function downloadTo(url, file, { fetchImpl, signal, maxBytes }) {
+  const response = await fetchStrict(url, { fetchImpl, signal });
+  const declared = Number(response.headers.get("content-length"));
+  if (Number.isFinite(declared) && declared > maxBytes) {
+    throw new Error(`${url} is larger than ${maxBytes} bytes; refused`);
+  }
+  let received = 0;
+  const cap = new Transform({
+    transform(chunk, _encoding, callback) {
+      received += chunk.length;
+      if (received > maxBytes) {
+        callback(new Error(`${url} is larger than ${maxBytes} bytes; refused`));
+        return;
+      }
+      callback(null, chunk);
+    },
+  });
+  await pipeline(Readable.fromWeb(response.body), cap, createWriteStream(file));
+}
+
+/** Refuses a folder that is not this user's, or that others can write to. */
+export function assertPrivateDir(dir) {
+  const stat = statSync(dir);
+  const uid = process.getuid?.();
+  if (!stat.isDirectory()) throw new Error(`${dir} is not a folder`);
+  if (uid !== undefined && stat.uid !== uid) {
+    throw new Error(`refused: ${dir} belongs to another user`);
+  }
+  if ((stat.mode & 0o022) !== 0) {
+    throw new Error(
+      `refused: ${dir} is writable by other users (run: chmod go-w "${dir}")`,
+    );
+  }
+}
+
+function processIsAlive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return error?.code === "EPERM";
+  }
+}
+
+/** Removes partial downloads whose run has ended (Ctrl-C, a crash). */
+function sweepAbandonedDownloads(cacheRoot) {
+  for (const name of readdirSync(cacheRoot)) {
+    const match = /^\.download-(\d+)-/.exec(name);
+    if (match && !processIsAlive(Number(match[1]))) {
+      rmSync(path.join(cacheRoot, name), { recursive: true, force: true });
+    }
+  }
+}
+
+async function assertBinary(file, pinned, label) {
+  const stat = lstatSync(file);
+  const uid = process.getuid?.();
+  if (!stat.isFile()) throw new Error(`refused: ${label} is not a regular file`);
+  if (uid !== undefined && stat.uid !== uid) {
+    throw new Error(`refused: ${label} belongs to another user`);
+  }
+  const actual = await sha256OfFile(file);
+  if (actual !== pinned) {
+    throw new Error(
+      `refused: ${label} SHA-256 is ${actual}, the script pins ${pinned}. ` +
+        `Delete ${path.dirname(file)} to download it again.`,
+    );
+  }
+}
+
+function defaultTar(args) {
+  return execFileSync("tar", args, {
+    encoding: "utf8",
+    maxBuffer: 64 * 1024 * 1024,
+  });
+}
+
+function defaultCacheRoot() {
+  return path.resolve(
     process.env.MONGO_TEST_CACHE_DIR || path.join(REPO_ROOT, ".cache", "mongodb"),
   );
+}
+
+/**
+ * Downloads, verifies and caches `mongod`, or verifies the cached one;
+ * returns its path. The dependencies are injectable for the unit test.
+ */
+export async function ensureMongod(buildPath, deps = {}) {
+  const {
+    cacheRoot = defaultCacheRoot(),
+    fetchImpl = fetch,
+    runTar = defaultTar,
+    archivePins = PINNED_SHA256,
+    mongodPins = PINNED_MONGOD_SHA256,
+    maxBytes = MAX_DOWNLOAD_BYTES,
+    signal,
+    report = log,
+  } = deps;
+  const archivePin = archivePins[buildPath];
+  const mongodPin = mongodPins[buildPath];
+  if (!archivePin || !mongodPin) {
+    throw new Error(`no SHA-256 is pinned for ${buildPath} in the script`);
+  }
+
+  mkdirSync(cacheRoot, { recursive: true, mode: 0o700 });
+  assertPrivateDir(cacheRoot);
+  sweepAbandonedDownloads(cacheRoot);
   const archiveName = path.basename(buildPath);
-  const finalDir = path.join(
-    cacheRoot,
-    MONGODB_VERSION,
-    archiveName.replace(/\.tgz$/, ""),
-  );
+  const versionDir = path.join(cacheRoot, MONGODB_VERSION);
+  const finalDir = path.join(versionDir, archiveName.replace(/\.tgz$/, ""));
   const mongodPath = path.join(finalDir, "mongod");
+
   if (existsSync(mongodPath)) {
-    log(`using the cached mongod ${MONGODB_VERSION} (${finalDir})`);
+    assertPrivateDir(versionDir);
+    assertPrivateDir(finalDir);
+    await assertBinary(mongodPath, mongodPin, "the cached mongod");
+    report(`using the cached mongod ${MONGODB_VERSION}, SHA-256 verified (${finalDir})`);
     return mongodPath;
   }
 
-  mkdirSync(cacheRoot, { recursive: true });
-  const work = mkdtempSync(path.join(cacheRoot, ".download-"));
+  const work = mkdtempSync(
+    path.join(cacheRoot, `${DOWNLOAD_PREFIX}${process.pid}-`),
+  );
   try {
     const url = `${DOWNLOAD_ORIGIN}${buildPath}`;
     const archive = path.join(work, archiveName);
-    log(`downloading ${url}`);
-    const response = await fetchStrict(url);
-    await pipeline(Readable.fromWeb(response.body), createWriteStream(archive));
-
-    const published = parsePublishedSha256(
-      await (await fetchStrict(`${url}.sha256`)).text(),
-      archiveName,
-    );
+    const timed = AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS);
+    const fetchSignal = signal ? AbortSignal.any([signal, timed]) : timed;
+    report(`downloading ${url}`);
+    await downloadTo(url, archive, { fetchImpl, signal: fetchSignal, maxBytes });
+    const sums = await fetchStrict(`${url}.sha256`, {
+      fetchImpl,
+      signal: fetchSignal,
+    });
+    const published = parsePublishedSha256(await sums.text(), archiveName);
     const actual = await sha256OfFile(archive);
-    assertArchiveHash({ actual, published, pinned: PINNED_SHA256[buildPath] });
-    log(`SHA-256 verified (published and pinned): ${actual}`);
+    assertArchiveHash({ actual, published, pinned: archivePin });
+    report(`archive SHA-256 verified (published and pinned): ${actual}`);
 
-    // Extract only after the hash holds, into this run's own empty folder.
+    // Only after both hashes hold: list, then extract the one mongod entry
+    // into this run's own empty folder.
+    const entries = String(runTar(["-tzf", archive]))
+      .split("\n")
+      .map((entry) => entry.trim())
+      .filter((entry) => MONGOD_ENTRY.test(entry));
+    if (entries.length !== 1) {
+      throw new Error(`expected one <top>/bin/mongod entry, found ${entries.length}`);
+    }
     const extracted = path.join(work, "extracted");
     mkdirSync(extracted);
-    execFileSync("tar", ["-xzf", archive, "-C", extracted], { stdio: "inherit" });
-    const top = readdirSync(extracted).find((name) =>
-      existsSync(path.join(extracted, name, "bin", "mongod")),
-    );
-    if (!top) throw new Error("the archive has no bin/mongod");
+    runTar(["-xzf", archive, "-C", extracted, entries[0]]);
+    const binary = path.join(extracted, entries[0]);
+    await assertBinary(binary, mongodPin, "the extracted mongod");
 
     const staged = path.join(work, "staged");
-    mkdirSync(staged);
-    renameSync(path.join(extracted, top, "bin", "mongod"), path.join(staged, "mongod"));
+    mkdirSync(staged, { mode: 0o700 });
+    renameSync(binary, path.join(staged, "mongod"));
     writeFileSync(
       path.join(staged, "SOURCE.txt"),
-      `${url}\nsha256 ${actual}\nverified ${new Date().toISOString()}\n`,
+      `${url}\narchive sha256 ${actual}\nmongod sha256 ${mongodPin}\nverified ${new Date().toISOString()}\n`,
     );
-    mkdirSync(path.dirname(finalDir), { recursive: true });
+    mkdirSync(versionDir, { recursive: true, mode: 0o700 });
+    assertPrivateDir(versionDir);
     try {
       renameSync(staged, finalDir);
     } catch (error) {
-      // Another run cached the same build first; use that one.
+      // Another run cached the same build first; it is verified below.
       if (!existsSync(mongodPath)) throw error;
     }
-    log(`cached mongod in ${finalDir}`);
+    assertPrivateDir(finalDir);
+    await assertBinary(mongodPath, mongodPin, "the cached mongod");
+    report(`cached mongod in ${finalDir}`);
     return mongodPath;
   } finally {
     rmSync(work, { recursive: true, force: true });
@@ -351,13 +494,16 @@ async function main(argv) {
     return 2;
   }
 
-  const mongodPath = await ensureMongod(buildPath);
-  const dataDir = mkdtempSync(path.join(os.tmpdir(), "gogocash-mongo-test-"));
+  // Handlers go in before the download, so Ctrl-C at any point cleans up and
+  // exits 130 (the download is aborted and its folder removed).
+  const abort = new AbortController();
+  let dataDir;
   let server;
   let tests;
   let interrupted = null;
   const onSignal = (signal) => {
     interrupted = signal;
+    abort.abort();
     tests?.kill(signal);
   };
   const signals = ["SIGINT", "SIGTERM", "SIGHUP"];
@@ -365,11 +511,14 @@ async function main(argv) {
   // Last resort if this process dies before `finally` runs.
   const onExit = () => {
     if (server?.child.exitCode === null) server.child.kill("SIGKILL");
-    rmSync(dataDir, { recursive: true, force: true });
+    if (dataDir) rmSync(dataDir, { recursive: true, force: true });
   };
   process.on("exit", onExit);
 
   try {
+    const mongodPath = await ensureMongod(buildPath, { signal: abort.signal });
+    if (interrupted) return 130;
+    dataDir = mkdtempSync(path.join(os.tmpdir(), "gogocash-mongo-test-"));
     server = await startReplicaSet(mongodPath, dataDir);
     const uri = `mongodb://127.0.0.1:${server.port}/?replicaSet=${REPLICA_SET}`;
     log(`MongoDB ${server.version} replica set ${REPLICA_SET} is primary at ${uri}`);
@@ -389,10 +538,18 @@ async function main(argv) {
     });
     if (interrupted || signal) return 130;
     return code ?? 1;
+  } catch (error) {
+    if (interrupted) {
+      log(`interrupted (${interrupted}): ${error?.message ?? error}`);
+      return 130;
+    }
+    throw error;
   } finally {
     await stopReplicaSet(server);
-    rmSync(dataDir, { recursive: true, force: true });
-    log(`removed the data folder ${dataDir}`);
+    if (dataDir) {
+      rmSync(dataDir, { recursive: true, force: true });
+      log(`removed the data folder ${dataDir}`);
+    }
     process.off("exit", onExit);
     for (const signal of signals) process.off(signal, onSignal);
   }

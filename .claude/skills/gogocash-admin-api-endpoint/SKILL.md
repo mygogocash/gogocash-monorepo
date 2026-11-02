@@ -35,18 +35,21 @@ Running tests: `gogocash-api-testing`. The page side: `gogocash-admin`.
 - Rank (`roleHasAccess`, `admin/user-admin/schemas/user-admin.schema.ts`):
   `viewer` < `support` < `approver` < `superadmin`. UI names map onto it
   (`super_admin`, `admin`, `editor`, `viewer`). `accountant` ranks as viewer.
-  A missing or unknown role fails closed to viewer.
+  A missing role counts as viewer; an unknown or custom role id ranks -1, so
+  it fails even `@Roles('viewer')`.
 - `RolesGuard` with no `@Roles` fails open. Declare a tier on every route,
   `viewer` for reads.
-- A custom role id fails rank; only `@RequirePermission(...)` lets its catalog
-  permission through. A built-in rank never skips `@Roles` with a permission.
+- A custom role passes only through `@RequirePermission(...)`, and only on a
+  route whose `@Roles` floor is `approver` or lower (#4262): a
+  `@Roles('superadmin')` route never admits one. A built-in rank never skips
+  `@Roles` with a permission.
 - Money approval routes carry `@MoneyApproval()` (`admin/money-approval.ts`).
   With `WITHDRAW_APPROVAL_ACCOUNTANT_ONLY=1` only `withdraw:approve` holders
   pass, a Super Admin included.
 - Rank is not scope: `@Roles('superadmin')` admits a country-scoped Super
-  Admin. Section 2 and 3 are separate checks.
-- `@AdminMcpRead()` / `@AdminMcpWrite()` (`admin/admin-mcp-write.ts`) only when
-  the ticket asks. MCP writes stay off in production.
+  Admin. Sections 2 and 3 are separate checks.
+- `@AdminMcpRead()` / `@AdminMcpWrite()` only when the ticket asks. MCP writes
+  stay off in production.
 
 ## 2. Market and country scope
 
@@ -65,14 +68,18 @@ helpers in `admin/scope/admin-geo-scope.ts`:
 
 ## 3. Global settings are head office only
 
-Founder, 2 Nov 2026 (#5301, #5287): a setting that applies to every country
-(membership tiers, the referral offer card, product access mode, credit-score
-weights and tiers, the fee rate, categories, banners, legal documents) is
+Founder, 2 Nov 2026 (#5301, #5287): a setting that applies to every country is
 changed only by head office. Country admins, Super Admins included, read it.
 
-- Server: `assertCanMutateGlobal(access)` before the write, 403 "Country teams
-  cannot change worldwide brand settings." It uses `canMutateGlobalBrand`,
-  which today passes `hq` and `region` scopes.
+- Server today: `assertCanMutateGlobal(access)` (the fee rate, categories,
+  banners, catalog, legal documents), 403 "Country teams cannot change
+  worldwide brand settings." Its `canMutateGlobalBrand` also passes a
+  `region` scope: wider than "head office only".
+- Not enforced yet: the #5301 writes (referral offer card, product access
+  mode, credit-score set-up) and the #5287 tier writes have no server check on
+  main; both issues are open, and whether region passes is for #5301 to settle.
+  Do not claim head-office-only enforcement in a PR until #5301 lands, and do
+  not change `canMutateGlobalBrand` in a feature PR.
 - Admin: the redesign hides the control with `usePermissions().canMutateGlobal`,
   the same rule. The page is never the only guard.
 - Minting quests, rewards or points: `assertMintingIsHq(access)`.
@@ -82,9 +89,8 @@ changed only by head office. Country admins, Super Admins included, read it.
 ## 4. RBAC and route-inventory pins
 
 Pin every new or changed route in the same PR:
-- `apps/api/src/admin/admin-rbac-guards.spec.ts`: guards, `@Roles`,
-  permissions and rate limit. Money and sensitive controllers also go in
-  `admin-rbac-controllers.spec.ts`.
+- `apps/api/src/admin/admin-rbac-guards.spec.ts` (guards, `@Roles`, permissions,
+  rate limit); money controllers also in `admin-rbac-controllers.spec.ts`.
 - `apps/api/src/audit/api-route-inventory.spec.ts`:
   - a classify test: `findRoute(inventory, 'GET', '/admin/...')` with
     `toMatchObject({ classification: 'role-gated', guards: [...], roles: [...] })`;
@@ -94,9 +100,9 @@ Pin every new or changed route in the same PR:
   - one dated comment line: route, tier, scope, MCP or not, read log.
 
 **Count conflict after another route merged (the #5282 case).** Merge
-`origin/main`, take main's numbers, add only your own deltas, keep both comment
-lines, then run the spec. Never take either side whole. #5282 plus #4361
-slice 3 became 695 total, 603 paths and 436 role_gated.
+`origin/main`, take main's numbers, add only your own deltas (#5282: +1
+`total`, +1 `paths`, +1 `role_gated`), keep both comment lines, then run the
+spec. Never take either side whole, and never copy numbers from a skill.
 
 ## 5. Error codes the client can act on
 
@@ -108,9 +114,9 @@ slice 3 became 695 total, 603 paths and 436 role_gated.
 - Two refusals with the same status on one route need different codes (a
   merged-account 409 next to a key-clash 409, #5199 round 3 L3).
 - 403 is final (the page offers no Try again); 503 means retry, nothing refused.
-- DTOs: `ValidationPipe({ transform: true, whitelist: true,
-  forbidNonWhitelisted: true })` and a type decorator on every field. An array
-  sent for a string answers 400, not 500. Pin it (#5213 L4).
+- DTOs: `ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, ... })`
+  and a type decorator on every field, so an array sent for a string is 400,
+  not 500. Pin it (#5213 L4).
 
 ## 6. Activity, audit and personal-data reads
 
@@ -122,8 +128,8 @@ slice 3 became 695 total, 603 paths and 436 role_gated.
   sent. Register the action in `ADMIN_READ_ACTIONS`
   (`admin/activity/admin-activity-read.ts`). Metadata comes only from its
   allowlist (`result_count`, `page`, `limit`, `query_kind`, `query_len`,
-  `subject_ids`, `market`; `classifyAdminSearch(search)` for a search). Rows
-  are kept 365 days. Plain list reads and other searches write none.
+  `subject_ids`, `market`; `classifyAdminSearch(search)` for a search), kept
+  365 days. A list that shows no member data (counts, settings) writes none.
 - Logs carry a reason and a currency code, never a member id, email or phone.
 
 ## 7. Rate limits and exports
@@ -131,7 +137,9 @@ slice 3 became 695 total, 603 paths and 436 role_gated.
 - `@UseGuards(RateLimitGuard)` with `@RateLimit({ windowMs: 60_000, max: 10 })`
   (`auth/rate-limit.guard.ts`, `auth/rate-limit.decorator.ts`) on exports, bulk
   reads and any read that loads a whole ledger into memory (#5229 L4). The
-  budget is per IP unless you set `key`.
+  default bucket is per client IP and per route; `key` only merges routes into
+  one bucket, still per IP. Admins behind one office NAT share it: for a
+  per-admin budget add `authenticatedPrincipal: { maxPerClient }`.
 - Exports: `support` floor, a row cap that refuses instead of truncating,
   money cut not rounded, and a file date that matches the admin's Bangkok-day
   file names (#5213 L5).
@@ -147,19 +155,17 @@ slice 3 became 695 total, 603 paths and 436 role_gated.
 
 ## 9. Kill switches
 
-A new `*_ENABLED` switch is read in one place and gets a row in
-`knowledge/delivery/kill-switches.md` (what off does, the default).
-`apps/api/src/audit/kill-switch-inventory.spec.ts` fails a switch missing from
-that table; a flag that is not a kill switch goes into its `NOT_A_KILL_SWITCH`
-list with a reason. State the default and the rollout order in the PR body.
+A new `*_ENABLED` switch gets a row in `knowledge/delivery/kill-switches.md`
+(what off does, the default); `apps/api/src/audit/kill-switch-inventory.spec.ts`
+fails one missing there. A flag that is not a kill switch goes into its
+`NOT_A_KILL_SWITCH` list with a reason. State the default in the PR body.
 
 ## 10. Live regression first on shared read paths
 
-Ask before anything else: does this run on every request, including members
-and admins the feature never touches? #5196 ran an unindexed `$or`/`$expr`
-scan of `users` on every account-deletion cancel. #5296 ran a `$lookup` per
-order inside `$facet`, with no `maxTimeMS`, on the dashboard read that pages 7
-and 10 share.
+First ask: does this run on every request, for users the feature never
+touches? #5196 ran an unindexed `$or`/`$expr` scan of `users` on every
+account-deletion cancel; #5296 ran a `$lookup` per order in `$facet`, with no
+`maxTimeMS`, on the dashboard read pages 7 and 10 share.
 
 - Bound every query: an indexed filter, `.limit()`, and `.maxTimeMS(...)`
   (see `REWARDS_READ_MAX_TIME_MS`). A timeout fails; it never answers empty or 0.
@@ -168,10 +174,8 @@ and 10 share.
   realistic range (`all` and `30d`) from a local or preview copy.
 - `$lookup` after the page cut, not per row before it.
 - Stable paging: sort on a unique tail, `{ createdAt: -1, _id: -1 }`.
-- Indexes are migration-owned (`autoIndex: false`, a `migrate:*` script); a
-  deploy never builds them.
-- For the untouched: the same status, message and query count as main, with
-  the evidence in the PR.
+- Indexes are migration-owned (`autoIndex: false`, a `migrate:*` script).
+- For the untouched: the same status, message and query count as main, shown.
 
 ## Before review
 

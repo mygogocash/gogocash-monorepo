@@ -54,9 +54,8 @@ if (!member) {
 ## 2. Refuse in a fixed order: missing, closed, frozen
 
 On the locked row, before any write:
-1. The lock matched nothing. Merged: 409 `mergedAccountRefusal()` (plain
-   message on main; #5196 adds the code `MEMBER_ACCOUNT_MERGED`). Otherwise
-   missing: the site's existing 400 or 404.
+1. The lock matched nothing. Merged: 409 `MEMBER_ACCOUNT_MERGED`, thrown by
+   `mergedAccountRefusal()`. Otherwise missing: the site's existing 400 or 404.
 2. Closed (`isAccountClosed`: anonymized or deletion scheduled): 403
    `MEMBER_ACCOUNT_CLOSED`. The reward contract's `adminV2RewardAccountClosed`
    also counts the merge pointer.
@@ -64,31 +63,36 @@ On the locked row, before any write:
    debit (a take-back) still goes through. Quest rank prizes skip only this
    check until founder batch question 5 is answered.
 
-- Both codes are in `FEATURE_ERROR_CODES`. Every refusal writes nothing, and
-  any stored pointer (`''`, `0`, `{}` included) reads as merged.
+- All three codes are in `FEATURE_ERROR_CODES`. Every refusal writes nothing,
+  and any stored pointer (`''`, `0`, `{}` included) reads as merged.
 - A replay of a paid key wins over closed and frozen: run the key check
   (section 3) first, so a paid retry never gets a 403 (#5137 LOW-1).
-- Pin the order with a member who is both closed and frozen (#5197 round 2
-  L1).
+- Pin the order with a member both closed and frozen (#5197 round 2 L1).
 
 ## 3. Idempotency key and stored effect hash
 
+Model: `commitWalletAdjustment` (`admin/wallets/wallet-adjustment-command.ts`).
+Not `createConversionReward`, which reads its key before the lock, so there a
+paid replay wins even over the merged refusal.
 - One key per intent, resent on every retry (a new key after Cancel then Apply
   let a month run twice, #5191). Unique per member (`walletadjustments`:
   `{ user_id: 1, idempotency_key: 1 }`), read in the transaction after the
-  lock, never before it (#5197 round 3 L2).
-- Same key and hash: replay the stored answer. Same key, other hash: 409 with
-  a code (`IDEMPOTENCY_KEY_EFFECT_MISMATCH`; a settled record that cannot
-  serve a new request: `IDEMPOTENCY_KEY_ALREADY_SETTLED`, both in
-  `withdraw/withdraw-command-replay.ts`).
+  lock (#5197 round 3 L2).
+- Same key and hash: replay the stored answer. Same key, other hash: 409.
+  Any 409 on a keyed money write is final for that key: the client shows the
+  message and never sends a new key for the same intent.
+- Of the key codes, only `IDEMPOTENCY_KEY_ALREADY_SETTLED` reaches a client.
+  `SanitisedExceptionFilter` strips the rest (the withdraw path's
+  `IDEMPOTENCY_KEY_EFFECT_MISMATCH`, `REWARD_KEY_ALREADY_GRANTED_AS_RECORD`),
+  so the client gets the message only. To branch on one, add it to
+  `FEATURE_ERROR_CODES` in the same PR with a spec through the filter; a mock
+  never sends a code the server strips.
 - The hash covers every field that changes what is paid, in a fixed key
   order: amount, currency, credit or debit, reason, reward kind, reference,
   the compensated order, and for a scheduled payout `pay_at`, `scheduled_id`
-  and `late` (#5197 round 2 L5). Model: `walletAdjustmentEffectHash` in
-  `admin/wallets/wallet-adjustment-command.ts`. The admin computes the same
-  string in `apps/admin/src/lib/walletAdjustmentCommandStorage.ts`; change both.
-- A new field must leave the old hash unchanged when it is absent, or retries
-  staged by an older build stop matching.
+  and `late` (#5197 round 2 L5), as `walletAdjustmentEffectHash` does; the
+  admin's twin is `apps/admin/src/lib/walletAdjustmentCommandStorage.ts`.
+  Change both, and keep the old hash when a new field is absent.
 
 ## 4. Amounts: minor units, cut, per currency
 
@@ -171,10 +175,12 @@ npm run test:mongo -w gogocash-api -- src/admin/member-merge/member-merge-write.
 ```
 
 `scripts/mongo-test-replset.mjs` fetches MongoDB 8.3.7 (the restore drill's
-version) only from fastdl.mongodb.org, checks its SHA-256 against MongoDB's
-published file and the script's pin before extracting, caches `mongod` in
+version) only from fastdl.mongodb.org, checks the archive's SHA-256 against
+MongoDB's published file and the script's pin before extracting only
+`bin/mongod`, whose own pinned hash is checked on every run. It caches it in
 `.cache/mongodb/` (gitignored; `MONGO_TEST_CACHE_DIR` shares one copy across
-worktrees), starts a single-node replica set on a free 127.0.0.1 port, runs
-`npm test -- --no-watchman <args>` in apps/api with `MONGO_TEST_URI` set, and
-always stops mongod and deletes its data. Hosts: macOS, Ubuntu 24.04. Its own
-test: `node --test scripts/mongo-test-replset.test.mjs`.
+worktrees, and a folder other users can write to is refused), starts a
+single-node replica set on a free 127.0.0.1 port, runs `npm test --
+--no-watchman <args>` in apps/api with `MONGO_TEST_URI` set, and always stops
+mongod and deletes its data. Hosts: macOS, Ubuntu 24.04. Its unit test runs
+in CI's `test:delivery-scripts`.
