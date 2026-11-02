@@ -1,0 +1,927 @@
+/**
+ * What the redesigned Executive overview (page 10, approved 24 Oct 2026,
+ * #4274) shows, worked out from `GET /admin/dashboard/insights`. Pure
+ * functions, so every rule on the page is tested without a browser. Boards:
+ * the canvas tab "Home · pages 7, 10, 11", files Exec*.dc.html.
+ *
+ * Money follows D22 (#3679): each currency on its own line, never added
+ * together and never converted. A figure the server does not send shows
+ * "Not available yet" (board 1E), never 0.
+ */
+import type {
+  AdminV2DashboardCurrencyMoney,
+  AdminV2DashboardRange,
+} from "@gogocash/contracts";
+
+import type { AdminV2DashboardInsightsAnswer } from "@/lib/api/adminV2MoneyHomeApi";
+import { toCsv } from "@/lib/csvExport";
+import { lastMonthRange, thisMonthRange } from "@/lib/insightRange";
+import type { DashboardAlert, DashboardStatisticsBundle } from "@/types/api";
+
+import {
+  buildKpiFrames,
+  currencyUnit,
+  dashboardMoney,
+  deltaLabel,
+  formatCount,
+  type DashboardRangeLabel,
+  type Delta,
+  type KpiLine,
+} from "../dashboard/dashboardModel";
+import { EMPTY_VALUE, formatDateTimeParts, formatMoney } from "../format";
+import type { StatusTone } from "../ui/statusTones";
+
+type Answer = AdminV2DashboardInsightsAnswer;
+type Money = Pick<AdminV2DashboardCurrencyMoney, "currency" | "gmv" | "payout">;
+
+/* ------------------------------------------------------------------ */
+/* Periods                                                             */
+/* ------------------------------------------------------------------ */
+
+/**
+ * The period control: the board's windows plus All (Ready check, 1 Nov
+ * 2026). A free custom range waits for the period picker of #4350.
+ */
+export const EXEC_PERIODS = [
+  "7D",
+  "30D",
+  "90D",
+  "All",
+  "This month",
+  "Last month",
+] as const;
+export type ExecPeriod = (typeof EXEC_PERIODS)[number];
+
+const PRESET_RANGE = {
+  "7D": "7d",
+  "30D": "30d",
+  "90D": "90d",
+  All: "all",
+} as const;
+
+/**
+ * What the API is asked for. This month and Last month are calendar windows
+ * (`custom:<from>:<to>`), which the API reads as Bangkok days with both days
+ * included, and compares with the same number of days before.
+ */
+export function periodRange(
+  period: ExecPeriod,
+  now: Date,
+): AdminV2DashboardRange {
+  if (period === "This month" || period === "Last month") {
+    const { from, to } =
+      period === "This month" ? thisMonthRange(now) : lastMonthRange(now);
+    return `custom:${from}:${to}`;
+  }
+  return PRESET_RANGE[period];
+}
+
+const PERIOD_WORDS: Record<ExecPeriod, string> = {
+  "7D": "the last 7 days",
+  "30D": "the last 30 days",
+  "90D": "the last 90 days",
+  All: "all time",
+  "This month": "this month",
+  "Last month": "last month",
+};
+
+/** Board 1C, before the server has named the dates. */
+export function loadingSentence(period: ExecPeriod): string {
+  return `Loading the numbers for ${PERIOD_WORDS[period]}.`;
+}
+
+/** "The last 30 days.": the period while there are no numbers to date it. */
+export function periodSentence(period: ExecPeriod): string {
+  const words = PERIOD_WORDS[period];
+  return `${words.charAt(0).toUpperCase()}${words.slice(1)}.`;
+}
+
+const MS_DAY = 86_400_000;
+
+function day(value: string): string {
+  return formatDateTimeParts(value).date;
+}
+
+/** "16/09 to 15/10/2026": the first year is left out when both share it. */
+function span(
+  period: { from: string; to: string },
+  joiner: "to" | "and",
+): string {
+  const from = day(period.from);
+  const to = day(period.to);
+  const sameYear =
+    from.length === 10 && to.length === 10 && from.slice(6) === to.slice(6);
+  return `${sameYear ? from.slice(0, 5) : from} ${joiner} ${to}`;
+}
+
+function daysIn(period: { from: string; to: string }): number | null {
+  const ms = Date.parse(period.to) - Date.parse(period.from);
+  if (!Number.isFinite(ms) || ms <= 0) return null;
+  return Math.max(1, Math.round(ms / MS_DAY));
+}
+
+const PICK = "Pick a number to chart it.";
+
+/** "16/09 to 15/10/2026, against the 30 days before. Pick a number to chart it." */
+export function scorecardSentence(
+  period: ExecPeriod,
+  answer: Pick<Answer, "period" | "kpis">,
+): string {
+  if (period === "All") return `All time, to ${day(answer.period.to)}. ${PICK}`;
+  const days = daysIn(answer.period);
+  const before =
+    answer.kpis.prior && days
+      ? `, against the ${days === 1 ? "day" : `${days} days`} before`
+      : "";
+  return `${span(answer.period, "to")}${before}. ${PICK}`;
+}
+
+/* ------------------------------------------------------------------ */
+/* Scorecard                                                           */
+/* ------------------------------------------------------------------ */
+
+export const NOT_YET = "Not available yet";
+const NO_SALES = "No sales";
+
+export type CardKey =
+  | "sales"
+  | "commission"
+  | "conversions"
+  | "approved"
+  | "members"
+  | "newMembers"
+  | "liveBrands"
+  | "fees";
+
+/** The cards that have a series to chart. */
+export type ChartKey = "sales" | "commission" | "conversions" | "newMembers";
+
+/**
+ * Board 1A's eight cards in its order. The board's second card was drawn as
+ * "Cashback to members" from the classic page's "Cashback issued", which is
+ * really the commission the partners pay GoGoCash (Ready check, 1 Nov 2026),
+ * so the card says so; member cashback and GoGoCash's share wait on #4366.
+ */
+export const CARD_LABELS = {
+  sales: "Sales through GoGoCash",
+  commission: "Commission from partners",
+  conversions: "Conversions",
+  approved: "Approved by partners",
+  members: "Members",
+  newMembers: "New members",
+  liveBrands: "Live brands",
+  fees: "Withdrawal fees kept",
+} as const satisfies Record<CardKey, string>;
+
+/** The commission's parts the server does not send yet (#4366). */
+const COMMISSION_PARTS = ["Cashback to members", "GoGoCash's share"] as const;
+
+export type CardLine = KpiLine;
+
+export type ScoreCard = {
+  key: CardKey;
+  label: string;
+  /** One line; money has one per currency (D22). Empty: not sent (1E). */
+  lines: CardLine[];
+  /** Said where a change would be: "No sales", "All time", "Right now". */
+  note: string | null;
+  /** Parts of the figure the server does not send yet. */
+  notYetParts: readonly string[];
+  /** What picking the card charts; null when it has no series. */
+  chart: ChartKey | null;
+  /** The trend line's values, oldest first; null when there is no series. */
+  trend: number[] | null;
+};
+
+/**
+ * dashboardModel reads its range only to know that All has no period
+ * before; a calendar month compares like any other window.
+ */
+const FRAME_RANGE: Record<ExecPeriod, DashboardRangeLabel> = {
+  "7D": "7D",
+  "30D": "30D",
+  "90D": "90D",
+  All: "All",
+  "This month": "30D",
+  "Last month": "30D",
+};
+
+function isNumber(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value);
+}
+
+const PCT = new Intl.NumberFormat("en-US", {
+  minimumFractionDigits: 1,
+  maximumFractionDigits: 1,
+});
+
+/** The number part of a money figure: "6,240.00". */
+function moneyNumber(amount: number): string {
+  return formatMoney(amount, "").trimEnd();
+}
+
+type SeriesName = "Conversions" | "Sale Amount" | "Estimated Earnings";
+
+function seriesOf(
+  bundle: Pick<DashboardStatisticsBundle, "categories" | "series"> | undefined,
+  name: SeriesName,
+) {
+  return bundle?.series.find((s) => s.name === name);
+}
+
+/** A trend line needs at least two points. */
+function trend(values: readonly unknown[] | undefined): number[] | null {
+  const points = (values ?? []).filter(isNumber);
+  return points.length >= 2 ? points : null;
+}
+
+function notYetCard(key: CardKey): ScoreCard {
+  return {
+    key,
+    label: CARD_LABELS[key],
+    lines: [],
+    note: null,
+    notYetParts: [],
+    chart: null,
+    trend: null,
+  };
+}
+
+function oneLine(
+  key: CardKey,
+  value: string,
+  unit: string,
+  delta: Delta | null,
+  note: string | null,
+): ScoreCard {
+  return {
+    ...notYetCard(key),
+    lines: [{ key, value, unit, delta }],
+    note,
+  };
+}
+
+function approvedCard(answer: Answer): ScoreCard {
+  const health = answer.conversionHealth;
+  const rate = health?.approvedRatePct;
+  if (!health || (rate !== null && !isNumber(rate))) {
+    return notYetCard("approved");
+  }
+  if (rate === null) {
+    return oneLine("approved", EMPTY_VALUE, "", null, "No conversions to rate");
+  }
+  return oneLine("approved", `${PCT.format(rate)}%`, "", null, null);
+}
+
+export function buildCards(answer: Answer, period: ExecPeriod): ScoreCard[] {
+  const range = FRAME_RANGE[period];
+  const money = dashboardMoney({
+    range,
+    market: "",
+    kpis: answer.kpis,
+    currencyBreakdown: answer.currencyBreakdown,
+    priorCurrencyBreakdown: answer.priorCurrencyBreakdown,
+  });
+  const frames = new Map(
+    buildKpiFrames(answer.kpis, range, money).map((f) => [f.key, f.lines]),
+  );
+  const prior = period === "All" ? null : answer.kpis.prior;
+  const noSales = answer.kpis.current.conversionCount === 0;
+  // With no sale there is nothing to compare: the card says "No sales".
+  const sold = (lines: KpiLine[] = []) =>
+    noSales ? lines.map((line) => ({ ...line, delta: null })) : lines;
+  const counted = (lines: KpiLine[] = []) =>
+    lines.map((line) => ({ ...line, unit: "" }));
+  const salesNote = noSales ? NO_SALES : null;
+  const daily = answer.statistics?.day;
+
+  const members = answer.kpis.current.gogocashUsers;
+  const catalog = answer.catalogHealth;
+  const fees = answer.withdrawQueue?.feesCollected;
+
+  return [
+    {
+      ...notYetCard("sales"),
+      lines: sold(frames.get("sales")),
+      note: salesNote,
+      chart: "sales",
+      trend: trend(seriesOf(daily, "Sale Amount")?.data),
+    },
+    {
+      ...notYetCard("commission"),
+      lines: sold(frames.get("payout")),
+      note: salesNote,
+      notYetParts: COMMISSION_PARTS,
+      chart: "commission",
+      trend: trend(seriesOf(daily, "Estimated Earnings")?.data),
+    },
+    {
+      ...notYetCard("conversions"),
+      lines: sold(counted(frames.get("conversions"))),
+      note: salesNote,
+      chart: "conversions",
+      trend: trend(seriesOf(daily, "Conversions")?.data),
+    },
+    approvedCard(answer),
+    isNumber(members)
+      ? oneLine(
+          "members",
+          formatCount(members),
+          "",
+          deltaLabel(members, prior?.gogocashUsers),
+          null,
+        )
+      : notYetCard("members"),
+    {
+      ...notYetCard("newMembers"),
+      lines: counted(frames.get("members")),
+      chart: "newMembers",
+      trend: trend(answer.growth?.registrations.map((r) => r.users)),
+    },
+    // The catalogue as it is now: the period does not narrow it.
+    catalog && isNumber(catalog.liveOffers) && isNumber(catalog.totalOffers)
+      ? oneLine(
+          "liveBrands",
+          formatCount(catalog.liveOffers),
+          `of ${formatCount(catalog.totalOffers)}`,
+          null,
+          "Right now",
+        )
+      : notYetCard("liveBrands"),
+    // Fees on every approved THB withdrawal: the API does not narrow them
+    // to the period.
+    isNumber(fees)
+      ? oneLine("fees", moneyNumber(fees), "THB", null, "All time")
+      : notYetCard("fees"),
+  ];
+}
+
+/* ------------------------------------------------------------------ */
+/* The picked number's chart                                           */
+/* ------------------------------------------------------------------ */
+
+export type ChartBar = {
+  key: string;
+  label: string;
+  value: number;
+  /** The figure over the bar: "1,240,160". */
+  text: string;
+  /** 0 to 100, against the tallest bar. */
+  heightPct: number;
+};
+
+export type ChartView = {
+  title: string;
+  sentence: string;
+  bars: ChartBar[];
+  /** Figures over the bars only while they fit. */
+  showValues: boolean;
+  /** Nothing in the period (board 1F). */
+  empty: { title: string; text: string } | null;
+  /** The server sends no series for it (board 1E). */
+  notYet: boolean;
+  /** The chart's accessible name. */
+  summary: string;
+};
+
+/** Windows of a month or less are drawn by day; longer ones by month. */
+const BY_DAY: ReadonlySet<ExecPeriod> = new Set([
+  "7D",
+  "This month",
+  "Last month",
+]);
+const MONTHS_SHOWN = 6;
+const MAX_DAYS = 62;
+const MAX_VALUES_SHOWN = 12;
+
+const CHART_SERIES: Record<Exclude<ChartKey, "newMembers">, SeriesName> = {
+  sales: "Sale Amount",
+  commission: "Estimated Earnings",
+  conversions: "Conversions",
+};
+
+const EMPTY_TITLE: Record<ChartKey, string> = {
+  sales: "No sales in this period",
+  commission: "No sales in this period",
+  conversions: "No conversions in this period",
+  newMembers: "No new members in this period",
+};
+
+const BANGKOK = "Asia/Bangkok";
+
+/** The calendar day in Bangkok as "YYYY-MM-DD", the server's bucket key. */
+function bangkokDay(date: Date): string {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat("en-GB", {
+      timeZone: BANGKOK,
+      day: "2-digit",
+      month: "2-digit",
+      year: "numeric",
+    })
+      .formatToParts(date)
+      .map((part) => [part.type, part.value]),
+  );
+  return `${parts.year}-${parts.month}-${parts.day}`;
+}
+
+/** Every day of the window, a day the server skipped as 0. */
+function fillDays(
+  period: { from: string; to: string },
+  points: Map<string, number>,
+): [string, number][] {
+  const from = Date.parse(period.from);
+  const to = Date.parse(period.to);
+  if (!Number.isFinite(from) || !Number.isFinite(to) || to < from) {
+    return [...points.entries()].sort(([a], [b]) => a.localeCompare(b));
+  }
+  const days: [string, number][] = [];
+  const last = bangkokDay(new Date(to));
+  for (let t = from; days.length < MAX_DAYS; t += MS_DAY) {
+    const key = bangkokDay(new Date(t));
+    days.push([key, points.get(key) ?? 0]);
+    if (key >= last) break;
+  }
+  return days;
+}
+
+const MONTH_SHORT = new Intl.DateTimeFormat("en-US", {
+  month: "short",
+  timeZone: "UTC",
+});
+const MONTH_LONG = new Intl.DateTimeFormat("en-US", {
+  month: "long",
+  timeZone: "UTC",
+});
+
+function monthDate(key: string): Date {
+  return new Date(`${key}-01T00:00:00.000Z`);
+}
+
+/** The window's last month when the window stops before that month ends. */
+function partialMonth(to: string): string | null {
+  const at = Date.parse(to);
+  if (!Number.isFinite(at)) return null;
+  const end = bangkokDay(new Date(at));
+  const [year, month, date] = end.split("-").map(Number);
+  const lastDate = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  return date < lastDate ? end.slice(0, 7) : null;
+}
+
+const WHOLE = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
+
+/** Money over a bar in whole units, cut, never rounded up. */
+function wholeMoney(amount: number): string {
+  return WHOLE.format(Math.trunc(amount));
+}
+
+function hasOtherMoney(answer: Answer): boolean {
+  return (answer.currencyBreakdown ?? []).some(
+    (line) =>
+      line.currency.trim().toUpperCase() !== "THB" &&
+      (line.gmv !== 0 || line.payout !== 0),
+  );
+}
+
+/** "Conversions by month": the chart's title, also drawn while it loads. */
+export function chartTitle(period: ExecPeriod, key: ChartKey): string {
+  return `${CARD_LABELS[key]} by ${BY_DAY.has(period) ? "day" : "month"}`;
+}
+
+export function buildChart(
+  answer: Answer,
+  period: ExecPeriod,
+  key: ChartKey,
+): ChartView {
+  const byDay = BY_DAY.has(period);
+  const title = chartTitle(period, key);
+  const isMoney = key === "sales" || key === "commission";
+
+  const points = new Map<string, number>();
+  let sent: boolean;
+  if (key === "newMembers") {
+    const registrations = answer.growth?.registrations;
+    sent = Array.isArray(registrations);
+    for (const row of registrations ?? []) {
+      if (!isNumber(row.users) || typeof row.date !== "string") continue;
+      const bucket = byDay ? row.date.slice(0, 10) : row.date.slice(0, 7);
+      points.set(bucket, (points.get(bucket) ?? 0) + row.users);
+    }
+  } else {
+    const bundle = byDay ? answer.statistics?.day : answer.statistics?.month;
+    const series = seriesOf(bundle, CHART_SERIES[key]);
+    sent = Boolean(bundle && series);
+    (bundle?.categories ?? []).forEach((category, index) => {
+      const value = series?.data[index];
+      points.set(String(category), isNumber(value) ? value : 0);
+    });
+  }
+
+  let entries: [string, number][];
+  if (byDay) {
+    entries = fillDays(answer.period, points);
+  } else {
+    entries = [...points.entries()].sort(([a], [b]) => a.localeCompare(b));
+    if (period === "All") entries = entries.slice(-MONTHS_SHOWN);
+  }
+
+  const partial = byDay ? null : partialMonth(answer.period.to);
+  const max = Math.max(0, ...entries.map(([, value]) => value));
+  const bars: ChartBar[] = entries.map(([bucket, value]) => {
+    const label = byDay
+      ? `${bucket.slice(8, 10)}/${bucket.slice(5, 7)}`
+      : `${MONTH_SHORT.format(monthDate(bucket))}${bucket === partial ? " so far" : ""}`;
+    return {
+      key: bucket,
+      label,
+      value,
+      text: isMoney ? wholeMoney(value) : formatCount(value),
+      heightPct: max > 0 ? Math.max(0, (value / max) * 100) : 0,
+    };
+  });
+
+  const to = day(answer.period.to);
+  let sentence: string;
+  if (byDay) sentence = `${day(answer.period.from)} to ${to}.`;
+  else if (period === "All") sentence = `The last ${bars.length} months.`;
+  else sentence = `${day(answer.period.from)} to ${to}.`;
+  const lastBar = bars[bars.length - 1];
+  if (partial && lastBar?.key === partial) {
+    sentence += ` ${MONTH_LONG.format(monthDate(partial))} runs to ${to}.`;
+  }
+  if (isMoney) {
+    sentence += hasOtherMoney(answer)
+      ? " Amounts in THB; other currencies are not in this chart."
+      : " Amounts in THB.";
+  }
+
+  const empty =
+    sent && !bars.some((bar) => bar.value !== 0)
+      ? {
+          title: EMPTY_TITLE[key],
+          text:
+            key === "newMembers"
+              ? `No one joined between ${span(answer.period, "and")}.`
+              : `No partner sent a sale between ${span(answer.period, "and")}.`,
+        }
+      : null;
+
+  return {
+    title,
+    sentence,
+    bars: sent ? bars : [],
+    showValues: bars.length <= MAX_VALUES_SHOWN,
+    empty,
+    notYet: !sent,
+    summary: `${title}: ${bars.map((bar) => `${bar.label} ${bar.text}`).join(", ")}.`,
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* By partner and Top brands                                           */
+/* ------------------------------------------------------------------ */
+
+/** One currency's figure, with its share of the same currency's sales. */
+export type ShareLine = {
+  key: string;
+  value: string;
+  unit: string;
+  share: string;
+};
+
+export type PartnerRow = {
+  key: string;
+  name: string;
+  initials: string;
+  lines: ShareLine[];
+};
+
+export type PartnerList = {
+  rows: PartnerRow[];
+  /** The page's sales, one line per currency, as the server totals them. */
+  total: Omit<ShareLine, "share">[];
+};
+
+function currencyKey(currency: string): string {
+  return currency.trim().toUpperCase();
+}
+
+/**
+ * A row's money in each currency. A server from before #4416 sends no
+ * `moneyByCurrency`: its `gmv` and `payout` are THB only.
+ */
+function rowMoney(row: {
+  gmv: number;
+  payout: number;
+  moneyByCurrency?: readonly Money[];
+}): readonly Money[] {
+  return row.moneyByCurrency?.length
+    ? row.moneyByCurrency
+    : [{ currency: "THB", gmv: row.gmv, payout: row.payout }];
+}
+
+/** The page's sales per currency: the server's lines, else its THB totals. */
+function pageMoney(answer: Answer): readonly Money[] {
+  if (answer.currencyBreakdown?.length) return answer.currencyBreakdown;
+  return [
+    {
+      currency: "THB",
+      gmv: answer.kpis.current.conversionTotalSaleAmount,
+      payout: answer.kpis.current.conversionTotalPayout,
+    },
+  ];
+}
+
+function salesShare(
+  line: Money,
+  totals: ReadonlyMap<string, number>,
+  digits: 0 | 1,
+): string {
+  const total = totals.get(currencyKey(line.currency)) ?? 0;
+  if (!(total > 0) || !isNumber(line.gmv)) return "";
+  const pct = (line.gmv / total) * 100;
+  const text = digits === 0 ? `${Math.round(pct)}%` : `${pct.toFixed(1)}%`;
+  return totals.size > 1 ? `${text} of ${currencyUnit(line.currency)}` : text;
+}
+
+/** Each currency's sales, keyed for pairing; only currencies with sales count. */
+function salesTotals(answer: Answer): Map<string, number> {
+  return new Map(
+    pageMoney(answer)
+      .filter((line) => isNumber(line.gmv) && line.gmv !== 0)
+      .map((line) => [currencyKey(line.currency), line.gmv]),
+  );
+}
+
+/** Words split on spaces and on a capital inside a word ("AccessTrade"). */
+function nameParts(name: string): string[] {
+  return name
+    .replace(/([a-z])([A-Z])/g, "$1 $2")
+    .split(/\s+/)
+    .filter(Boolean);
+}
+
+function partnerInitials(name: string): string {
+  const parts = nameParts(name.trim());
+  if (parts.length === 0) return "?";
+  const letters =
+    parts.length > 1 ? parts[0][0] + parts[1][0] : parts[0].slice(0, 2);
+  return letters.toUpperCase();
+}
+
+export function buildPartners(answer: Answer): PartnerList {
+  const totals = salesTotals(answer);
+  return {
+    rows: answer.networkBreakdown.map((network) => ({
+      key: network.networkId,
+      name: network.networkName,
+      initials: partnerInitials(network.networkName),
+      lines: rowMoney(network).map((line) => {
+        const share = salesShare(line, totals, 0);
+        return {
+          key: line.currency,
+          value: moneyNumber(line.gmv),
+          unit: currencyUnit(line.currency),
+          share: share
+            ? `${share}${totals.size > 1 ? " sales" : " of sales"}`
+            : "",
+        };
+      }),
+    })),
+    total: pageMoney(answer).map((line) => ({
+      key: line.currency,
+      value: moneyNumber(line.gmv),
+      unit: currencyUnit(line.currency),
+    })),
+  };
+}
+
+export type BrandRow = {
+  key: string;
+  name: string;
+  initial: string;
+  /** The catalogue's https logo, else null and the initial is drawn. */
+  logoUrl: string | null;
+  /** Sales per currency, each with its share of that currency's sales. */
+  sales: ShareLine[];
+  /** "30,580.00 THB", one per currency. */
+  commission: string[];
+  conversions: string;
+};
+
+/** The board draws five brands; "View all" opens the rest. */
+const BRAND_ROWS = 5;
+
+function safeLogoUrl(url: string | null | undefined): string | null {
+  if (!url) return null;
+  try {
+    return new URL(url).protocol === "https:" ? url : null;
+  } catch {
+    return null;
+  }
+}
+
+function thbSales(row: Parameters<typeof rowMoney>[0]): number {
+  const thb = rowMoney(row).find(
+    (line) => currencyKey(line.currency) === "THB",
+  );
+  return thb && isNumber(thb.gmv) ? thb.gmv : 0;
+}
+
+/**
+ * The server sends its eight brands with the most conversions; the board
+ * ranks them by sales, so they are put in order of their THB sales (each
+ * currency's money is never compared with another's) and the top five kept.
+ */
+export function buildBrands(answer: Answer): BrandRow[] {
+  const totals = salesTotals(answer);
+  return [...answer.topOffers]
+    .sort((a, b) => thbSales(b) - thbSales(a) || b.conversions - a.conversions)
+    .slice(0, BRAND_ROWS)
+    .map((offer) => {
+      const name = offer.offerName.trim();
+      const money = rowMoney(offer);
+      return {
+        key: `${offer.networkId}:${offer.providerAccount}:${offer.offerId}`,
+        name,
+        initial: (nameParts(name)[0]?.[0] ?? "?").toUpperCase(),
+        logoUrl: safeLogoUrl(offer.logoUrl),
+        sales: money.map((line) => {
+          const share = salesShare(line, totals, 1);
+          return {
+            key: line.currency,
+            value: moneyNumber(line.gmv),
+            unit: currencyUnit(line.currency),
+            share: share && totals.size > 1 ? `${share} sales` : share,
+          };
+        }),
+        commission: money.map((line) =>
+          formatMoney(line.payout, currencyUnit(line.currency)),
+        ),
+        conversions: formatCount(offer.conversions),
+      };
+    });
+}
+
+/* ------------------------------------------------------------------ */
+/* Risks to look at                                                    */
+/* ------------------------------------------------------------------ */
+
+export type RiskRow = {
+  key: string;
+  severity: "High" | "Medium" | "Low";
+  tone: StatusTone;
+  area: string;
+  title: string;
+  body: string;
+  link: { href: string; label: string } | null;
+};
+
+const SEVERITY: Record<
+  DashboardAlert["severity"],
+  { label: RiskRow["severity"]; tone: StatusTone }
+> = {
+  high: { label: "High", tone: "danger" },
+  medium: { label: "Medium", tone: "warning" },
+  low: { label: "Low", tone: "neutral" },
+};
+
+/** The admin page a risk opens, its area tag and its menu name. */
+const RISK_PAGES = [
+  { path: "/withdraw", area: "Money", name: "Withdraw requests" },
+  { path: "/conversion", area: "Conversions", name: "Conversion lists" },
+  { path: "/brands", area: "Brands", name: "Brands" },
+  { path: "/quest", area: "Quests", name: "Quest list" },
+] as const;
+
+const CATEGORY_AREA: Record<NonNullable<DashboardAlert["category"]>, string> = {
+  commercial: "Conversions",
+  withdrawals: "Money",
+  catalog: "Brands",
+  "data-quality": "Data",
+};
+
+/**
+ * The server's risks, in its order (most severe first), in its own words.
+ * A risk links only to an admin page the admin may open, never off the admin.
+ */
+export function buildRisks(
+  alerts: readonly DashboardAlert[],
+  mayOpen: (path: string) => boolean,
+): RiskRow[] {
+  return alerts.map((alert) => {
+    const href = typeof alert.href === "string" ? alert.href : "";
+    const internal = href.startsWith("/") && !href.startsWith("//");
+    const path = internal ? href.split(/[?#]/)[0] : "";
+    const page = RISK_PAGES.find(
+      (p) => path === p.path || path.startsWith(`${p.path}/`),
+    );
+    const severity = SEVERITY[alert.severity] ?? SEVERITY.low;
+    return {
+      key: alert.id,
+      severity: severity.label,
+      tone: severity.tone,
+      area:
+        page?.area ??
+        (alert.category ? CATEGORY_AREA[alert.category] : "Other"),
+      title: alert.title,
+      body: alert.body,
+      link:
+        page && mayOpen(page.path)
+          ? { href, label: `Open ${page.name}` }
+          : null,
+    };
+  });
+}
+
+/* ------------------------------------------------------------------ */
+/* Export                                                              */
+/* ------------------------------------------------------------------ */
+
+/** "executive-overview-16-09-2026-to-15-10-2026.csv" (board 1G). */
+export function exportFileName(period: { from: string; to: string }): string {
+  const dashed = (value: string) => day(value).replace(/\//g, "-");
+  return `executive-overview-${dashed(period.from)}-to-${dashed(period.to)}.csv`;
+}
+
+const CSV_COLUMNS = [
+  { key: "section", header: "Section" },
+  { key: "item", header: "Item" },
+  { key: "value", header: "Value" },
+  { key: "unit", header: "Unit" },
+  { key: "note", header: "Change or note" },
+] as const;
+
+type CsvRow = Record<(typeof CSV_COLUMNS)[number]["key"], string>;
+
+/** A figure as a spreadsheet reads it: no thousands commas. */
+function plain(value: string): string {
+  return value.replace(/,/g, "");
+}
+
+/**
+ * Every number the page shows, as shown: one line per currency, a figure
+ * the server does not send as "Not available yet", never 0.
+ */
+export function buildExportCsv(input: {
+  period: { from: string; to: string };
+  cards: readonly ScoreCard[];
+  partners: PartnerList;
+  brands: readonly BrandRow[];
+}): string {
+  const rows: CsvRow[] = [
+    {
+      section: "Period",
+      item: `${day(input.period.from)} to ${day(input.period.to)}`,
+      value: "",
+      unit: "",
+      note: "",
+    },
+  ];
+  const add = (
+    section: string,
+    item: string,
+    value: string,
+    unit = "",
+    note = "",
+  ) => rows.push({ section, item, value, unit, note });
+
+  for (const card of input.cards) {
+    if (card.lines.length === 0) add("Scorecard", card.label, NOT_YET);
+    for (const line of card.lines) {
+      add(
+        "Scorecard",
+        card.label,
+        line.value === EMPTY_VALUE ? "" : plain(line.value),
+        line.unit,
+        line.delta?.text ?? card.note ?? "",
+      );
+    }
+    for (const part of card.notYetParts) add("Scorecard", part, NOT_YET);
+  }
+  for (const row of input.partners.rows) {
+    for (const line of row.lines) {
+      add("By partner", row.name, plain(line.value), line.unit, line.share);
+    }
+  }
+  for (const line of input.partners.total) {
+    add("By partner", "Total", plain(line.value), line.unit);
+  }
+  const brands = "Top brands by sales";
+  for (const brand of input.brands) {
+    for (const line of brand.sales) {
+      add(
+        brands,
+        `${brand.name}: sales`,
+        plain(line.value),
+        line.unit,
+        line.share,
+      );
+    }
+    for (const line of brand.commission) {
+      const [value, ...unit] = line.split(" ");
+      add(brands, `${brand.name}: commission`, plain(value), unit.join(" "));
+    }
+    add(brands, `${brand.name}: conversions`, plain(brand.conversions));
+  }
+  return toCsv(rows, CSV_COLUMNS);
+}
