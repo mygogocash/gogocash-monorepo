@@ -23,7 +23,6 @@ import type {
   AdminV2QuestLiveScoring,
   AdminV2ReferralPayoutsSummary,
   AdminV2RewardsSummary,
-  AdminV2SubscriptionsSummary,
   AdminV2SummaryQuery,
   AdminV2SummaryResponse,
 } from "@gogocash/contracts";
@@ -85,15 +84,6 @@ export async function getMembershipSummary(
   const { data } = await client.get<
     AdminV2SummaryResponse<AdminV2MembershipSummary>
   >(ADMIN_V2_SUMMARY_PATHS.membership, { params: query });
-  return data;
-}
-
-export async function getSubscriptionsSummary(
-  query: AdminV2SummaryQuery = {},
-): Promise<AdminV2SummaryResponse<AdminV2SubscriptionsSummary>> {
-  const { data } = await client.get<
-    AdminV2SummaryResponse<AdminV2SubscriptionsSummary>
-  >(ADMIN_V2_SUMMARY_PATHS.subscriptions, { params: query });
   return data;
 }
 

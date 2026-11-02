@@ -23,6 +23,7 @@ import {
   type CashbackActivationLastStage,
   type GoLinkPasteStatus,
   type GoLinkUnmatchedReason,
+  type MintRetryStage,
 } from "@gogocash/analytics-schema";
 
 import { setAnalyticsLoginState } from "@mobile/analytics/analyticsAmbient";
@@ -265,6 +266,49 @@ export function trackAffiliateLinkOpened(
     brandName: args.brandName,
     openMethod: args.openMethod,
   });
+}
+
+const MINT_RETRY_REASON = /^[a-z0-9_]{1,64}$/;
+
+/** Stage and a short reason code. Anything else becomes `unspecified`. */
+function mintRetryProperties(args: { stage: MintRetryStage; reason: string }): {
+  stage: MintRetryStage;
+  reason: string;
+} {
+  return {
+    stage: args.stage,
+    reason: MINT_RETRY_REASON.test(args.reason) ? args.reason : "unspecified",
+  };
+}
+
+export function trackMintRetryAttempted(
+  _client: MobileAnalyticsClient | null | undefined,
+  args: { stage: MintRetryStage; reason: string },
+): void {
+  trackClientEvent(
+    ANALYTICS_EVENTS.mintRetryAttempted,
+    mintRetryProperties(args),
+  );
+}
+
+export function trackMintRetrySucceeded(
+  _client: MobileAnalyticsClient | null | undefined,
+  args: { stage: MintRetryStage; reason: string },
+): void {
+  trackClientEvent(
+    ANALYTICS_EVENTS.mintRetrySucceeded,
+    mintRetryProperties(args),
+  );
+}
+
+export function trackMintRetryFailed(
+  _client: MobileAnalyticsClient | null | undefined,
+  args: { stage: MintRetryStage; reason: string },
+): void {
+  trackClientEvent(
+    ANALYTICS_EVENTS.mintRetryFailed,
+    mintRetryProperties(args),
+  );
 }
 
 export function trackAffiliateLinkFailed(

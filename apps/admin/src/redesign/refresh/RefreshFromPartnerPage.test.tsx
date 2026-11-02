@@ -120,6 +120,13 @@ const REASON = "Involve fixed the October approvals (ticket IA-88213).";
 const NO_ANSWER =
   "We did not hear back from the server. The refresh may still be running; check Platform activity before you apply again.";
 
+/** Board 1B's words for FIXTURE_SUMMARY's 5 held rows (#5191 review M1). */
+const HELD_5 =
+  "5 held conversions go to our checks, which can release them with Involve Asia's status, so some can become approved. Their commission is not in this preview.";
+
+/** The "Will become approved" foot's words for those 5 held rows. */
+const HELD_5_FOOT = "Not counted here: 5 held, which can still become approved";
+
 /** The request id each apply carried, in order. */
 function applyKeys(): string[] {
   return api.applyPartnerRefresh.mock.calls.map(
@@ -233,7 +240,7 @@ describe("RefreshFromPartnerPage: drawn states (#4207)", () => {
     const frame = (label: string) =>
       screen.getByText(label).parentElement?.textContent;
     expect(frame("Will become approved")).toBe(
-      "Will become approved312conversionsCommission 14,880.40 THB; members can withdraw their share once it is payable",
+      `Will become approved312conversionsCommission 14,880.40 THB; members can withdraw their share once it is payable. ${HELD_5_FOOT}`,
     );
     expect(frame("Other changes")).toBe(
       "Other changes53conversionsRejected or newly found",
@@ -290,7 +297,7 @@ describe("RefreshFromPartnerPage: drawn states (#4207)", () => {
     ).toBeTruthy();
     expect(
       within(dialog).getByText(
-        "312 conversions become approved, with 14,880.40 THB commission; members can withdraw their share once it is payable. 53 other changes. Partner: Involve Asia. Statuses move forward only, and members see the change at once.",
+        `312 conversions become approved, with 14,880.40 THB commission; members can withdraw their share once it is payable. ${HELD_5} 53 other changes. Partner: Involve Asia. Statuses move forward only, and members see the change at once.`,
       ),
     ).toBeTruthy();
     expect(within(dialog).getByText("Saved to Platform activity")).toBeTruthy();
@@ -931,7 +938,7 @@ describe("RefreshFromPartnerPage: guards (#4207)", () => {
     const frame = (label: string) =>
       screen.getByText(label).parentElement?.textContent;
     expect(frame("Will become approved")).toBe(
-      "Will become approved312conversionsin the first 5,000 rowsCommission 14,880.40 THB in those rows; members can withdraw their share once it is payable",
+      `Will become approved312conversionsin the first 5,000 rowsCommission 14,880.40 THB in those rows; members can withdraw their share once it is payable. ${HELD_5_FOOT}`,
     );
     expect(frame("Other changes")).toBe(
       "Other changes53conversionsin the first 5,000 rowsRejected or newly found",
@@ -951,7 +958,7 @@ describe("RefreshFromPartnerPage: guards (#4207)", () => {
     const dialog = await screen.findByRole("dialog");
     expect(
       within(dialog).getByText(
-        `${capWords} In those rows, 312 conversions become approved, with 14,880.40 THB commission; members can withdraw their share once it is payable. 53 other changes. Partner: Involve Asia. Statuses move forward only, and members see the change at once.`,
+        `${capWords} In those rows, 312 conversions become approved, with 14,880.40 THB commission; members can withdraw their share once it is payable. ${HELD_5} 53 other changes. Partner: Involve Asia. Statuses move forward only, and members see the change at once.`,
       ),
     ).toBeTruthy();
   });
@@ -1436,6 +1443,7 @@ describe("RefreshFromPartnerPage: review round 3 (#4207)", () => {
       ...FIXTURE_PREVIEW,
       summary: {
         ...FIXTURE_SUMMARY,
+        held_rows: 0,
         transitions: {
           "pending→rejected": {
             count: 41,
@@ -1463,6 +1471,7 @@ describe("RefreshFromPartnerPage: review round 3 (#4207)", () => {
       ...FIXTURE_PREVIEW_CAPPED,
       summary: {
         ...FIXTURE_PREVIEW_CAPPED.summary,
+        held_rows: 0,
         transitions: {
           "pending→rejected": {
             count: 41,
@@ -1505,9 +1514,85 @@ describe("RefreshFromPartnerPage: review round 3 (#4207)", () => {
     );
     expect(
       within(dialog).getByText(
-        "312 conversions become approved, with 14,880.40 THB commission; members can withdraw their share once it is payable. 93 other changes. Of them, 40 approved conversions are now rejected by Involve Asia, with 2,400.50 THB commission: the members' cashback on them is taken back. Partner: Involve Asia. Statuses move forward only, and members see the change at once.",
+        `312 conversions become approved, with 14,880.40 THB commission; members can withdraw their share once it is payable. ${HELD_5} 93 other changes. Of them, 40 approved conversions are now rejected by Involve Asia, with 2,400.50 THB commission: the members' cashback on them is taken back. Partner: Involve Asia. Statuses move forward only, and members see the change at once.`,
       ),
     ).toBeTruthy();
+  });
+
+  it("1A and 1B > given only held rows differ > then the frame and the confirm say they can become approved, never that nothing does (#5191 review M1)", async () => {
+    api.previewPartnerRefresh.mockResolvedValue({
+      ...FIXTURE_PREVIEW_NOTHING,
+      summary: {
+        ...FIXTURE_PREVIEW_NOTHING.summary,
+        unchanged: 18412,
+        held_rows: 5,
+      },
+    });
+    const user = userEvent.setup();
+    renderPage();
+    const dialog = await openConfirm(user);
+    expect(frame("Will become approved")).toBe(
+      `Will become approved0conversions${HELD_5_FOOT}`,
+    );
+    expect(
+      within(dialog).getByText(
+        `${HELD_5} 0 other changes. Partner: Involve Asia. Statuses move forward only, and members see the change at once.`,
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText(/No conversion becomes approved/)).toBeNull();
+    expect(screen.queryByText(/Nothing becomes approved/)).toBeNull();
+  });
+
+  it("1A and 1B > given nothing moves to approved but rows are held > then the held words, never 'No conversion becomes approved' (#5191 review M1)", async () => {
+    api.previewPartnerRefresh.mockResolvedValue({
+      ...FIXTURE_PREVIEW,
+      summary: {
+        ...FIXTURE_SUMMARY,
+        transitions: {
+          "pending→rejected": {
+            count: 41,
+            payout_by_currency: { THB: "1920" },
+          },
+        },
+        newly_approved: { count: 0, payout_by_currency: {} },
+      },
+    });
+    const user = userEvent.setup();
+    renderPage();
+    const dialog = await openConfirm(user);
+    expect(frame("Will become approved")).toBe(
+      `Will become approved0conversions${HELD_5_FOOT}`,
+    );
+    expect(
+      within(dialog).getByText(
+        `${HELD_5} 53 other changes. Partner: Involve Asia. Statuses move forward only, and members see the change at once.`,
+      ),
+    ).toBeTruthy();
+  });
+
+  it("1A > given a capped preview where nothing becomes approved but rows are held > then the frame names the held rows, never 'Nothing in those rows becomes approved' (#5254 review L2)", async () => {
+    api.previewPartnerRefresh.mockResolvedValue({
+      ...FIXTURE_PREVIEW_CAPPED,
+      summary: {
+        ...FIXTURE_PREVIEW_CAPPED.summary,
+        transitions: {
+          "pending→rejected": {
+            count: 41,
+            payout_by_currency: { THB: "1920" },
+          },
+        },
+        newly_approved: { count: 0, payout_by_currency: {} },
+      },
+    });
+    const user = userEvent.setup();
+    renderPage();
+    await previewOctober(user);
+    await screen.findByRole("button", {
+      name: "Apply refresh for October 2026",
+    });
+    expect(frame("Will become approved")).toBe(
+      `Will become approved0conversionsin the first 5,000 rows${HELD_5_FOOT}`,
+    );
   });
 
   it("while the session loads, for a Super Admin > then no IDs box yet (L3)", () => {

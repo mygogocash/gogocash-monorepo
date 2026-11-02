@@ -361,8 +361,9 @@ export type MemberProfileModel = {
 };
 
 /**
- * The name General information already shows: `fullName`, otherwise first and
- * last. #3667 has not chosen a source, so nothing else is consulted.
+ * Name card fields the mock still carries for the profile board. D3 / #3667
+ * decided the member *cell* uses the username; these optional mock fields are
+ * not a live personal-data source.
  */
 export function memberFullName(user: MemberUser | null | undefined): string {
   if (!user) return "";

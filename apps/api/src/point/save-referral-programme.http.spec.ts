@@ -20,6 +20,7 @@ import { QuestMediaQaService } from './quest-media-qa.service';
 import { QuestRevisionService } from './quest-revision.service';
 import { QuestTaskCatalogService } from './quest-task-catalog.service';
 import { ReferralProgrammeService } from './referral-programme.service';
+import { isInsideBonusPeriod } from './referral-bonus-launch';
 import { TasksService } from './tasksService';
 
 /**
@@ -126,7 +127,8 @@ const PERIOD = {
 };
 
 const STORED_PERIOD = {
-  bonus_period_starts_at: new Date('2026-11-01T00:00:00.000Z'),
+  // 00:00 Bangkok time on 1 Nov: what a date-only 2026-11-01 saves (#5239).
+  bonus_period_starts_at: new Date('2026-10-31T17:00:00.000Z'),
   bonus_period_ends_at: new Date('2026-11-30T16:59:59.999Z'),
   bonus_period_max_conversions: 25,
   bonus_period_max_cap: 200.5,
@@ -223,6 +225,9 @@ describe('PATCH /point/admin-referral-programme through the real pipe (#5239)', 
       .patch('/point/admin-referral-programme')
       .send(body);
 
+  const get = () =>
+    request(app.getHttpServer()).get('/point/admin-referral-programme');
+
   describe('the special bonus period', () => {
     it('given all four period fields > then it saves them and answers the period back', async () => {
       const { store } = arrange();
@@ -232,8 +237,8 @@ describe('PATCH /point/admin-referral-programme through the real pipe (#5239)', 
       expect(response.status).toBe(200);
       expect(store.state.doc).toMatchObject(STORED_PERIOD);
       expect(response.body.reward).toMatchObject({
-        bonus_period_starts_at: '2026-11-01T00:00:00.000Z',
-        bonus_period_ends_at: '2026-11-30T16:59:59.999Z',
+        bonus_period_starts_at: '2026-11-01T00:00:00.000+07:00',
+        bonus_period_ends_at: '2026-11-30T23:59:59.999+07:00',
         bonus_period_max_conversions: 25,
         bonus_period_max_cap: 200.5,
       });
@@ -243,7 +248,7 @@ describe('PATCH /point/admin-referral-programme through the real pipe (#5239)', 
       [
         'bonus_period_starts_at',
         '2026-11-15',
-        new Date('2026-11-15T00:00:00.000Z'),
+        new Date('2026-11-14T17:00:00.000Z'),
       ],
       [
         'bonus_period_ends_at',
@@ -436,16 +441,177 @@ describe('PATCH /point/admin-referral-programme through the real pipe (#5239)', 
         {
           field: 'bonus_period_starts_at',
           from: null,
-          to: '2026-11-01T00:00:00.000Z',
+          to: '2026-11-01T00:00:00.000+07:00',
         },
         {
           field: 'bonus_period_ends_at',
           from: null,
-          to: '2026-11-30T16:59:59.999Z',
+          to: '2026-11-30T23:59:59.999+07:00',
         },
         { field: 'bonus_period_max_conversions', from: null, to: 25 },
         { field: 'bonus_period_max_cap', from: null, to: 200.5 },
       ]);
+    });
+  });
+
+  describe('a period covers whole Bangkok days (#5239 slice 2)', () => {
+    const NOVEMBER = {
+      bonus_period_starts_at: '2026-11-01',
+      bonus_period_ends_at: '2026-11-30',
+    };
+    const MID_NOVEMBER = '2026-11-15T12:00:00+07:00';
+
+    /*
+     * The engine's own answer for a friend who joined at `joined` and a
+     * purchase approved at `approved`, from the settings the save left: the
+     * hook hands rewardSettings() to isInsideBonusPeriod as they are.
+     */
+    const counts = async (joined: string, approved: string) => {
+      const settings = await current.service.rewardSettings();
+      return isInsideBonusPeriod({
+        friendJoinedAt: new Date(joined),
+        approvedAt: new Date(approved),
+        period: {
+          startsAt: settings.bonus_period_starts_at,
+          endsAt: settings.bonus_period_ends_at,
+        },
+      });
+    };
+
+    it('given 1 to 30 Nov > then a friend who joins and buys at 00:00:00 Bangkok time on 1 Nov counts', async () => {
+      arrange();
+      expect((await patch(NOVEMBER)).status).toBe(200);
+
+      expect(
+        await counts('2026-11-01T00:00:00+07:00', '2026-11-01T00:00:00+07:00'),
+      ).toBe(true);
+      expect(await counts('2026-11-01T00:00:00+07:00', MID_NOVEMBER)).toBe(
+        true,
+      );
+    });
+
+    it('PIN: given 1 to 30 Nov > then 23:59:59 Bangkok time on 31 Oct does not count', async () => {
+      arrange();
+      expect((await patch(NOVEMBER)).status).toBe(200);
+
+      expect(await counts('2026-10-31T23:59:59+07:00', MID_NOVEMBER)).toBe(
+        false,
+      );
+      expect(
+        await counts('2026-10-31T23:59:59+07:00', '2026-10-31T23:59:59+07:00'),
+      ).toBe(false);
+    });
+
+    it('given 1 to 30 Nov > then a purchase approved at 23:59:59 Bangkok time on 30 Nov counts', async () => {
+      arrange();
+      expect((await patch(NOVEMBER)).status).toBe(200);
+
+      expect(await counts(MID_NOVEMBER, '2026-11-30T23:59:59+07:00')).toBe(
+        true,
+      );
+      expect(await counts(MID_NOVEMBER, '2026-11-30T23:59:59.999+07:00')).toBe(
+        true,
+      );
+      expect(
+        await counts('2026-11-30T23:59:59+07:00', '2026-11-30T23:59:59+07:00'),
+      ).toBe(true);
+    });
+
+    it('PIN: given 1 to 30 Nov > then 00:00:00 Bangkok time on 1 Dec does not count', async () => {
+      arrange();
+      expect((await patch(NOVEMBER)).status).toBe(200);
+
+      expect(await counts(MID_NOVEMBER, '2026-12-01T00:00:00+07:00')).toBe(
+        false,
+      );
+    });
+
+    it('given the same start and end day > then that whole Bangkok day counts, and only that day', async () => {
+      arrange();
+      expect(
+        (
+          await patch({
+            bonus_period_starts_at: '2026-11-15',
+            bonus_period_ends_at: '2026-11-15',
+          })
+        ).status,
+      ).toBe(200);
+
+      expect(
+        await counts('2026-11-15T00:00:00+07:00', '2026-11-15T00:00:00+07:00'),
+      ).toBe(true);
+      expect(
+        await counts(
+          '2026-11-15T00:00:00+07:00',
+          '2026-11-15T23:59:59.999+07:00',
+        ),
+      ).toBe(true);
+      expect(
+        await counts(
+          '2026-11-14T23:59:59.999+07:00',
+          '2026-11-15T12:00:00+07:00',
+        ),
+      ).toBe(false);
+      expect(
+        await counts('2026-11-15T12:00:00+07:00', '2026-11-16T00:00:00+07:00'),
+      ).toBe(false);
+    });
+
+    it('PIN: given dates with their zone > then each is kept as that exact instant', async () => {
+      const { store } = arrange();
+      expect(
+        (
+          await patch({
+            bonus_period_starts_at: '2026-11-01T09:30:00+07:00',
+            bonus_period_ends_at: '2026-11-30T18:00:00+07:00',
+          })
+        ).status,
+      ).toBe(200);
+
+      expect(store.state.doc).toMatchObject({
+        bonus_period_starts_at: new Date('2026-11-01T02:30:00.000Z'),
+        bonus_period_ends_at: new Date('2026-11-30T11:00:00.000Z'),
+      });
+      expect(await counts('2026-11-01T09:29:59.999+07:00', MID_NOVEMBER)).toBe(
+        false,
+      );
+      expect(await counts('2026-11-01T09:30:00+07:00', MID_NOVEMBER)).toBe(
+        true,
+      );
+      expect(await counts(MID_NOVEMBER, '2026-11-30T18:00:00+07:00')).toBe(
+        true,
+      );
+      expect(await counts(MID_NOVEMBER, '2026-11-30T18:00:00.001+07:00')).toBe(
+        false,
+      );
+    });
+
+    it('given a date-only period saved > then a GET answers the days the admin typed, in Bangkok time', async () => {
+      arrange();
+      expect((await patch(NOVEMBER)).status).toBe(200);
+
+      const response = await get();
+
+      expect(response.status).toBe(200);
+      expect(response.body.reward).toMatchObject({
+        bonus_period_starts_at: '2026-11-01T00:00:00.000+07:00',
+        bonus_period_ends_at: '2026-11-30T23:59:59.999+07:00',
+      });
+    });
+
+    it('PIN: given an end day before the start day > then it is still refused in the slice 1 words', async () => {
+      const { store } = arrange();
+
+      const response = await patch({
+        bonus_period_starts_at: '2026-11-02',
+        bonus_period_ends_at: '2026-11-01',
+      });
+
+      expect(response.status).toBe(400);
+      expect(response.body.message).toBe(
+        `${NOT_SAVED} The period cannot end before it starts.`,
+      );
+      expect(store.updateOne).not.toHaveBeenCalled();
     });
   });
 
@@ -607,6 +773,231 @@ describe('PATCH /point/admin-referral-programme through the real pipe (#5239)', 
       expect(store.state.doc).toMatchObject({
         referral_bonus_paused: true,
         inviter_max_cap: 5,
+      });
+    });
+  });
+
+  describe('a save writes only the fields it carries (#5239 slice 2, review round 2)', () => {
+    /*
+     * Holds the NEXT write of the record until `release` is called, the way a
+     * save that has finished its reads waits on the database. Another save can
+     * read and commit in between, as two operators can.
+     */
+    function holdNextWrite(store: Arranged['store']) {
+      const applyWrite = store.updateOne.getMockImplementation() as (
+        filter: Doc,
+        update: Update,
+        options?: Doc,
+      ) => Promise<{ acknowledged: boolean }>;
+      const reached = deferred();
+      const released = deferred();
+      store.updateOne.mockImplementationOnce(
+        async (filter, update, options) => {
+          reached.resolve();
+          await released.promise;
+          return applyWrite(filter, update, options);
+        },
+      );
+      return { reached: reached.promise, release: released.resolve };
+    }
+
+    it('given a Pause that read the rules before a rules save committed > then its write does not restore the old rules', async () => {
+      const { store, audit } = arrange({
+        referral_bonus_paused: false,
+        inviter_reward_percent: 10,
+        inviter_max_cap: 0,
+      });
+      const held = holdNextWrite(store);
+
+      const pause = current.service.save(
+        { referral_bonus_paused: true } as never,
+        ACTOR_LABEL,
+      );
+      await Promise.race([held.reached, pause]);
+      await current.service.save(
+        { inviter_reward_percent: 12, inviter_max_cap: 50 } as never,
+        ACTOR_LABEL,
+      );
+      held.release();
+      await pause;
+
+      // The trail still lists only what each save moved.
+      const [pauseEvent] = audit.appendRequired.mock.calls[1] as [
+        { metadata: { changes: unknown[] } },
+      ];
+      expect(pauseEvent.metadata.changes).toEqual([
+        { field: 'referral_bonus_paused', from: false, to: true },
+      ]);
+      expect(store.state.doc).toMatchObject({
+        referral_bonus_paused: true,
+        inviter_reward_percent: 12,
+        inviter_max_cap: 50,
+      });
+    });
+
+    it('given a rules save that read a period before a Clear committed > then its write does not bring the period back', async () => {
+      const { store } = arrange({
+        ...STORED_PERIOD,
+        inviter_reward_percent: 10,
+      });
+      const held = holdNextWrite(store);
+
+      const rules = current.service.save(
+        { inviter_reward_percent: 12 } as never,
+        ACTOR_LABEL,
+      );
+      await Promise.race([held.reached, rules]);
+      await current.service.save(
+        {
+          bonus_period_starts_at: null,
+          bonus_period_ends_at: null,
+          bonus_period_max_conversions: null,
+          bonus_period_max_cap: null,
+        } as never,
+        ACTOR_LABEL,
+      );
+      held.release();
+      await rules;
+
+      expect(store.state.doc).toEqual({
+        inviter_reward_percent: 12,
+        updated_by: ACTOR_LABEL,
+      });
+    });
+
+    it('given a wording save that read the bonus switched off before it was switched on > then its write leaves it on', async () => {
+      const { store } = arrange({ referral_bonus_enabled: false });
+      const held = holdNextWrite(store);
+
+      const wording = current.service.save(
+        { cash_tag_en: 'Always earning', cash_tag_th: 'ได้ตลอด' } as never,
+        ACTOR_LABEL,
+      );
+      await Promise.race([held.reached, wording]);
+      await current.service.save(
+        { referral_bonus_enabled: true } as never,
+        ACTOR_LABEL,
+      );
+      held.release();
+      await wording;
+
+      const written = store.updateOne.mock.calls[0]?.[1] as Update | undefined;
+      expect(written?.$set?.referral_bonus_enabled).toBeUndefined();
+      expect(store.state.doc).toMatchObject({
+        referral_bonus_enabled: true,
+        cash_tag_en: 'Always earning',
+      });
+    });
+
+    it('given a rules save through the API > then the write names only that rule and who saved it', async () => {
+      const { store } = arrange({
+        referral_bonus_enabled: true,
+        inviter_bonus_started_at: new Date('2026-09-22T14:27:00.000Z'),
+        inviter_max_cap: 0,
+      });
+
+      const response = await patch({ inviter_max_cap: 5 });
+
+      expect(response.status).toBe(200);
+      expect(store.updateOne).toHaveBeenCalledTimes(1);
+      expect(store.updateOne.mock.calls[0]?.[1]).toEqual({
+        $set: { inviter_max_cap: 5, updated_by: ACTOR_LABEL },
+      });
+    });
+
+    describe('the period dates are one unit (review L1)', () => {
+      it("given one save sends only a new start and another only a new end, interleaved > then the stored pair is the held save's complete pair", async () => {
+        const { store } = arrange({ ...STORED_PERIOD });
+        const held = holdNextWrite(store);
+
+        const startSave = current.service.save(
+          { bonus_period_starts_at: '2026-11-05' } as never,
+          ACTOR_LABEL,
+        );
+        await Promise.race([held.reached, startSave]);
+        await current.service.save(
+          { bonus_period_ends_at: '2026-11-20' } as never,
+          ACTOR_LABEL,
+        );
+        held.release();
+        await startSave;
+
+        // The start save's own pair: 5 Nov from its write, and the end it read.
+        expect(store.state.doc).toMatchObject({
+          bonus_period_starts_at: new Date('2026-11-04T17:00:00.000Z'),
+          bonus_period_ends_at: new Date('2026-11-30T16:59:59.999Z'),
+        });
+      });
+
+      it("given the same two saves the other way round > then the stored pair is the held save's complete pair", async () => {
+        const { store } = arrange({ ...STORED_PERIOD });
+        const held = holdNextWrite(store);
+
+        const endSave = current.service.save(
+          { bonus_period_ends_at: '2026-11-20' } as never,
+          ACTOR_LABEL,
+        );
+        await Promise.race([held.reached, endSave]);
+        await current.service.save(
+          { bonus_period_starts_at: '2026-11-05' } as never,
+          ACTOR_LABEL,
+        );
+        held.release();
+        await endSave;
+
+        // The end save's own pair: the start it read, and 20 Nov from its write.
+        expect(store.state.doc).toMatchObject({
+          bonus_period_starts_at: new Date('2026-10-31T17:00:00.000Z'),
+          bonus_period_ends_at: new Date('2026-11-20T16:59:59.999Z'),
+        });
+      });
+    });
+
+    describe('a save with no period field is never refused by the stored period (review B)', () => {
+      it.each<[string, Doc]>([
+        [
+          'an inverted period',
+          {
+            ...STORED_PERIOD,
+            bonus_period_starts_at: new Date('2026-12-01T00:00:00.000Z'),
+            bonus_period_ends_at: new Date('2026-11-15T00:00:00.000Z'),
+          },
+        ],
+        [
+          'a half period',
+          { bonus_period_starts_at: new Date('2026-11-01T00:00:00.000Z') },
+        ],
+      ])(
+        'given %s stored > then a Pause saved alone is saved, and so is a rules save with no period field',
+        async (_case, stored) => {
+          const { store } = arrange(stored);
+
+          const pause = await patch({ referral_bonus_paused: true });
+          expect(pause.status).toBe(200);
+          expect(store.state.doc).toMatchObject({
+            referral_bonus_paused: true,
+          });
+
+          const rules = await patch({ inviter_max_cap: 5 });
+          expect(rules.status).toBe(200);
+          expect(store.state.doc).toMatchObject({ inviter_max_cap: 5 });
+        },
+      );
+
+      it('PIN: given a save that carries a period field > then the stored period is still judged', async () => {
+        const { store } = arrange({
+          ...STORED_PERIOD,
+          bonus_period_starts_at: new Date('2026-12-01T00:00:00.000Z'),
+          bonus_period_ends_at: new Date('2026-11-15T00:00:00.000Z'),
+        });
+
+        const response = await patch({ bonus_period_max_cap: 10 });
+
+        expect(response.status).toBe(400);
+        expect(response.body.message).toBe(
+          `${NOT_SAVED} The period cannot end before it starts.`,
+        );
+        expect(store.updateOne).not.toHaveBeenCalled();
       });
     });
   });

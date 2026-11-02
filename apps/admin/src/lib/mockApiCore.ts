@@ -108,11 +108,13 @@ import { tryMockAdminV2SettingsInboxStoreRequest } from "@/lib/mockAdminV2Settin
 import { tryMockAdminV2BrandsMarketingRequest } from "@/lib/mockAdminV2BrandsMarketing";
 import { tryMockProgrammeRulesRequest } from "@/lib/mockProgrammeRules";
 import { tryMockShopLinksRequest } from "@/lib/mockShopLinks";
+import { tryMockBulkAttachTrackingRequest } from "@/lib/mockBulkAttachTracking";
 import { tryMockHeldConversionsRequest } from "@/lib/mockHeldConversions";
 import { tryMockLinkedRecordsRequest } from "@/lib/mockLinkedRecords";
 import { tryMockInviteClaimsRequest } from "@/lib/mockInviteClaims";
 import { tryMockReferralProgramRequest } from "@/lib/mockReferralProgram";
 import { tryMockInviteFunnelRequest } from "@/lib/mockInviteFunnel";
+import { tryMockCampaignsRequest } from "@/lib/mockCampaigns";
 import { deriveQuestStatus } from "@/lib/questStatus";
 import {
   APP_OPEN_POPUP_DURATIONS,
@@ -137,6 +139,7 @@ import {
   type AuthProviderId,
   type CountryRecord,
   type HomeLayoutModule,
+  BANGKOK_UTC_OFFSET_MS,
   isSettledWithdrawStatus,
   sumMoneyLines,
 } from "@gogocash/contracts";
@@ -6271,7 +6274,11 @@ async function handleMockPATCH(
       if (field.startsWith("bonus_period_")) {
         if (value === null) delete mockReferralCampaign[field];
         else if (typeof value === "string") {
-          mockReferralCampaign[field] = new Date(value).toISOString();
+          // #5239: a day is the whole Bangkok day, answered in Bangkok time.
+          mockReferralCampaign[field] = mockBonusPeriodInstant(
+            field === "bonus_period_starts_at" ? "start" : "end",
+            value,
+          );
         } else mockReferralCampaign[field] = value as number;
         continue;
       }
@@ -6459,8 +6466,16 @@ function mockBonusPeriodRuleRefusal(
   const dateAfter = (
     field: "bonus_period_starts_at" | "bonus_period_ends_at",
   ) => {
-    const value = field in body ? body[field] : mockReferralCampaign[field];
-    return typeof value === "string" ? new Date(value).getTime() : null;
+    const value =
+      body[field] !== undefined ? body[field] : mockReferralCampaign[field];
+    return typeof value === "string"
+      ? Date.parse(
+          mockBonusPeriodInstant(
+            field === "bonus_period_starts_at" ? "start" : "end",
+            value,
+          ),
+        )
+      : null;
   };
   const from = dateAfter("bonus_period_starts_at");
   const to = dateAfter("bonus_period_ends_at");
@@ -6471,6 +6486,22 @@ function mockBonusPeriodRuleRefusal(
     return `${MOCK_BONUS_PERIOD_NOT_SAVED} The period cannot end before it starts.`;
   }
   return null;
+}
+
+/**
+ * #5239: a period date as the API stores and answers it. A day alone is the
+ * whole Bangkok day: 00:00 Bangkok time for a start, 23:59:59.999 for an end.
+ * A date-time with its zone is that instant. Written in Bangkok time, as the
+ * API's GET writes it (2026-11-01T00:00:00.000+07:00).
+ */
+function mockBonusPeriodInstant(edge: "start" | "end", value: string): string {
+  const ms = /^\d{4}-\d{2}-\d{2}$/.test(value)
+    ? Date.parse(
+        `${value}T${edge === "start" ? "00:00:00.000" : "23:59:59.999"}+07:00`,
+      )
+    : Date.parse(value);
+  if (Number.isNaN(ms)) return value;
+  return `${new Date(ms + BANGKOK_UTC_OFFSET_MS).toISOString().slice(0, -1)}+07:00`;
 }
 
 /**
@@ -7384,6 +7415,11 @@ export async function handleMockApiRequest(
   const shopLinksHit = tryMockShopLinksRequest(input);
   if (shopLinksHit) return shopLinksHit;
 
+  // #4231: Bulk attach Impact links dry run and apply (Super Admin), with
+  // empty / error / refused via NEXT_PUBLIC_ADMIN_V2_MOCK=bulk-attach:<state>.
+  const bulkAttachHit = tryMockBulkAttachTrackingRequest(input);
+  if (bulkAttachHit) return bulkAttachHit;
+
   // #4202: Held conversions board, empty, error and refused states for the
   // redesign page (NEXT_PUBLIC_ADMIN_V2_MOCK=held-conversions:<state>).
   const heldConversionsHit = tryMockHeldConversionsRequest(input);
@@ -7408,6 +7444,13 @@ export async function handleMockApiRequest(
   // for the classic page, and before the core's own programme handlers.
   const referralProgramHit = tryMockReferralProgramRequest(input);
   if (referralProgramHit) return referralProgramHit;
+
+  // #4239: Campaigns and email, the drawn states for the redesign page
+  // (NEXT_PUBLIC_ADMIN_V2_MOCK=campaigns:<state>): the campaign list with its
+  // switches, Approve, and the boards' writes. Before the core's own campaign
+  // handler, which answers the classic page.
+  const campaignsPageHit = tryMockCampaignsRequest(input);
+  if (campaignsPageHit) return campaignsPageHit;
 
   const adminFeatureHit = tryMockAdminFeaturesRequest(input);
   if (adminFeatureHit) return adminFeatureHit;

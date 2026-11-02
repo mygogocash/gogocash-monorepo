@@ -34,6 +34,11 @@ import {
   validateInviterRewardPatch,
   type InviterRewardSettings,
 } from './referral-reward-settings';
+import {
+  bonusPeriodDateForAdmin,
+  bonusPeriodEndsAt,
+  bonusPeriodStartsAt,
+} from './referral-bonus-period-days';
 
 export interface ReferralProgrammeForApp {
   referral_bonus_percent: number;
@@ -128,11 +133,24 @@ function holdSentWithOtherSettings(input: object | null | undefined): boolean {
   );
 }
 
+/**
+ * The resolved reward as the admin reads it. The special bonus period's two
+ * dates are ISO instants written in Bangkok time, so the date part is the day
+ * an operator typed (#5239). The engine keeps reading Dates.
+ */
+export type ReferralRewardForAdmin = Omit<
+  InviterRewardSettings,
+  'bonus_period_starts_at' | 'bonus_period_ends_at'
+> & {
+  bonus_period_starts_at: string | null;
+  bonus_period_ends_at: string | null;
+};
+
 export interface ReferralProgrammeForAdmin {
   referral_bonus_percent: number;
   copy: ReferralProgrammeCopy;
   /** The three numbers, resolved — what the engine will actually run on. */
-  reward: InviterRewardSettings;
+  reward: ReferralRewardForAdmin;
   /** Stored sentences the app is currently refusing to serve, and why. */
   errors: ReferralCopyError[];
 }
@@ -484,7 +502,17 @@ export class ReferralProgrammeService implements OnModuleInit {
     return {
       referral_bonus_percent: reward.inviter_reward_percent,
       copy,
-      reward,
+      reward: {
+        ...reward,
+        // #5239: written in Bangkok time, so the date part is the Bangkok day
+        // the operator typed, never the UTC one.
+        bonus_period_starts_at: bonusPeriodDateForAdmin(
+          reward.bonus_period_starts_at,
+        ),
+        bonus_period_ends_at: bonusPeriodDateForAdmin(
+          reward.bonus_period_ends_at,
+        ),
+      },
       errors: validateReferralProgrammeCopy(copy),
     };
   }
@@ -532,6 +560,16 @@ export class ReferralProgrammeService implements OnModuleInit {
       });
     }
 
+    /*
+     * A hold saved alone (the check above refuses it beside anything else) is
+     * not judged on the stored wording or numbers: a rule that tightened after
+     * they were saved must never block the emergency brake (#5241 review M1).
+     * The period is judged only when a save carries it, and the write below
+     * names only what a save carries, so a hold moves the hold and nothing
+     * else.
+     */
+    const holdOnly = typeof input?.referral_bonus_paused === 'boolean';
+
     const trimmed: ReferralProgrammeCopy = {};
     const cleared: ReferralCopyField[] = [];
     for (const field of REFERRAL_COPY_FIELDS) {
@@ -559,12 +597,19 @@ export class ReferralProgrammeService implements OnModuleInit {
     for (const field of cleared) delete merged[field];
 
     const errors = validateReferralProgrammeCopy(merged);
-    if (errors.length) {
+    if (errors.length && !holdOnly) {
       throw new BadRequestException({
         message: 'The referral card wording was not saved.',
         errors,
       });
     }
+
+    /*
+     * #5239 (review round 2): the settings this save carries, each with the
+     * value it takes. Only these, the copy above and who saved it are written;
+     * the merged records below are for judging the save and for the trail.
+     */
+    const carried: Record<string, unknown> = {};
 
     /*
      * The numbers, judged the same way as the sentences: against the record the
@@ -595,16 +640,22 @@ export class ReferralProgrammeService implements OnModuleInit {
       // numeric branch they would never be stored, so flipping one would
       // appear to save and change nothing.
       if (REFERRAL_REWARD_BOOLEAN_FIELDS.has(field)) {
-        if (typeof value === 'boolean') mergedRewardFields[field] = value;
+        if (typeof value === 'boolean') {
+          mergedRewardFields[field] = value;
+          carried[field] = value;
+        }
         continue;
       }
-      if (typeof value === 'number') mergedRewardFields[field] = value;
+      if (typeof value === 'number') {
+        mergedRewardFields[field] = value;
+        carried[field] = value;
+      }
     }
     // Judged on the record the save would LEAVE, but only over the fields it
     // would actually hold — an absent one is answered by the fallback chain,
     // not by a rejection.
     const rewardErrors = validateInviterRewardPatch(mergedReward);
-    if (rewardErrors.length) {
+    if (rewardErrors.length && !holdOnly) {
       throw new BadRequestException({
         message: 'The inviter reward was not saved.',
         errors: rewardErrors,
@@ -632,7 +683,13 @@ export class ReferralProgrammeService implements OnModuleInit {
         continue;
       }
       if (REFERRAL_CAMPAIGN_DATE_FIELDS.has(field)) {
-        const parsed = readStoredDate(value);
+        // #5239: a date alone is a whole Bangkok day: the start at 00:00 and
+        // the end at 23:59:59.999 Bangkok time, because the engine compares
+        // both ends inclusively. A date-time with its zone is kept exactly.
+        const parsed =
+          field === 'bonus_period_starts_at'
+            ? bonusPeriodStartsAt(value)
+            : bonusPeriodEndsAt(value);
         if (!parsed) {
           campaignErrors.push({
             field,
@@ -641,16 +698,31 @@ export class ReferralProgrammeService implements OnModuleInit {
           continue;
         }
         mergedCampaign[field] = parsed;
+        carried[field] = parsed;
         continue;
       }
-      if (typeof value === 'number') mergedCampaign[field] = value;
+      if (typeof value === 'number') {
+        mergedCampaign[field] = value;
+        carried[field] = value;
+      }
     }
 
-    campaignErrors.push(
-      ...validateBonusPeriodPatch(
-        mergedCampaign as Partial<InviterRewardSettings>,
-      ),
+    /*
+     * #5239 (review B): the period is judged only when this save carries one of
+     * its fields. A save with none (a Pause, a rules save) is never refused by a
+     * stored period that a racing save left half or inverted, so the payouts
+     * hold can always be saved.
+     */
+    const carriesPeriod = REFERRAL_CAMPAIGN_FIELDS.some(
+      (field) => (input as Record<string, unknown>)[field] !== undefined,
     );
+    if (carriesPeriod) {
+      campaignErrors.push(
+        ...validateBonusPeriodPatch(
+          mergedCampaign as Partial<InviterRewardSettings>,
+        ),
+      );
+    }
     if (campaignErrors.length) {
       throw new BadRequestException({
         // The global filter passes `message` alone to the admin, so the
@@ -668,18 +740,46 @@ export class ReferralProgrammeService implements OnModuleInit {
      * for the app's own words back, and a stored empty string would render as a
      * blank line on the card instead.
      */
+    /*
+     * #5239 (review round 2): the write names ONLY the fields this save
+     * carries (`trimmed` and `carried`) plus who saved it. Writing the merged
+     * records back would also write every field this save did not send, as it
+     * read them, so a save that read before another one committed would undo
+     * it: a Pause would restore stale rules, and a rules save would bring back
+     * a cleared period or switch the bonus back off. The payouts hold follows
+     * the same rule; the review L2 lines below stay as an explicit guard.
+     */
     const set: Record<string, unknown> = {
       ...trimmed,
-      ...mergedReward,
-      ...mergedCampaign,
+      ...carried,
       updated_by: updatedBy.trim(),
     };
     const unset = [...cleared, ...clearedCampaign];
     /*
-     * #5239: `storedReward()` also reads the period, so `mergedReward` carries
-     * the stored campaign values. A field being cleared must leave `$set`:
-     * Mongo refuses an update that names one path in both `$set` and `$unset`
-     * ("would create a conflict"), so switching a period off failed outright.
+     * #5239 (review L1): the two dates are one unit. A save that carries or
+     * clears either one writes both from the merged record, so two racing saves
+     * can never leave half a period or an inverted pair: the stored pair is
+     * always one save's validated pair. A date this save did not send is the
+     * stored instant itself, never a re-parsed day, so its zone is kept.
+     */
+    const periodDates = [
+      'bonus_period_starts_at',
+      'bonus_period_ends_at',
+    ] as const;
+    const carriesEitherDate = periodDates.some(
+      (field) => (input as Record<string, unknown>)[field] !== undefined,
+    );
+    if (carriesEitherDate) {
+      for (const field of periodDates) {
+        const at = mergedCampaign[field];
+        if (at instanceof Date) set[field] = at;
+        else if (!unset.includes(field)) unset.push(field);
+      }
+    }
+    /*
+     * #5239: Mongo refuses an update that names one path in both `$set` and
+     * `$unset` ("would create a conflict"). `set` and `unset` never share a
+     * field now; this line keeps it so.
      */
     for (const field of unset) delete set[field];
     /*
@@ -711,6 +811,8 @@ export class ReferralProgrammeService implements OnModuleInit {
     }) as unknown as Record<string, unknown>;
     const changes: ReferralProgrammeChange[] = [];
     for (const field of REFERRAL_REWARD_FIELDS) {
+      // A hold saved alone writes only the hold, so the trail records only it.
+      if (holdOnly && field !== 'referral_bonus_paused') continue;
       const from = resolvedBefore[field];
       const to = mergedRewardFields[field] ?? from;
       if (to !== from) changes.push({ field, from, to });
@@ -807,8 +909,11 @@ export interface ReferralProgrammeChange {
   to: unknown;
 }
 
-/** Dates as ISO strings so the log compares and reads the same everywhere. */
+/**
+ * Dates as ISO strings so the log compares and reads the same everywhere,
+ * written in Bangkok time so a period's day reads as the day typed (#5239).
+ */
 function auditValue(value: unknown): unknown {
-  if (value instanceof Date) return value.toISOString();
+  if (value instanceof Date) return bonusPeriodDateForAdmin(value);
   return value ?? null;
 }

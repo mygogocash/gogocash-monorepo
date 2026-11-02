@@ -5,7 +5,7 @@
  * the same types.
  *
  * - BE-01 (#3667): the member name on member cells (D3: the username).
- * - BE-02 (#4361): one summary block (counts and totals) for 12 pages' lists.
+ * - BE-02 (#4361): one summary block (counts and totals) for 11 pages' lists.
  * - BE-03 (#3960): before and after values on Platform activity events.
  * - BE-04 (#4362): six more switches on `GET /admin/feature-status`.
  * - BE-05 (#4363): member lookup by email, phone or member ID.
@@ -52,10 +52,10 @@ export interface AdminV2SharedErrorBody {
 /* ---------- BE-01 (#3667): the member name ---------- */
 
 /**
- * Where a member's display name comes from. D3 (#4348) is open, so this build
- * uses option 3, the account's username, and adds no personal data. Option 1
- * (first and last name) would add "profile_name" here without changing
- * `AdminV2MemberName`.
+ * Where a member's display name comes from. D3 (#4348) decided option 3
+ * (31 Oct 2026): the account's username, with no new personal data. Pages
+ * build the name with `adminV2MemberName`. Option 1 (first and last name)
+ * would add "profile_name" here without changing `AdminV2MemberName`.
  */
 export const ADMIN_V2_MEMBER_NAME_SOURCES = ["username"] as const;
 export type AdminV2MemberNameSource =
@@ -91,6 +91,12 @@ export function adminV2MemberName(username: unknown): AdminV2MemberName {
  * country scope always applies. Money is cut to 2 decimals, never rounded.
  * Pages 33 and 38 share the category summary. The rewards summary (page 4,
  * #4177) takes no filters: its frames are fixed Bangkok periods.
+ *
+ * Page 27 (Subscription) has no summary and no route: its "On a free trial"
+ * frame shows "Not available" (decided 1 Nov 2026, owner question 5, option
+ * A). Subscription records carry no trial marker and no code creates them,
+ * so there is nothing to count. The page (#4213) draws that frame without a
+ * request.
  */
 export const ADMIN_V2_SUMMARY_PATHS = {
   customerInbox: "/admin/customer-inbox/summary",
@@ -99,7 +105,6 @@ export const ADMIN_V2_SUMMARY_PATHS = {
   myCashbackUsers: "/admin/list-mycashback-users/summary",
   creditScores: "/admin/credit-scores/summary",
   membership: "/admin/membership/users/summary",
-  subscriptions: "/admin/subscription/subscriptions/summary",
   productAccess: "/admin/product-access/summary",
   categories: "/offer/admin/category/list/summary",
   feeCoupons: "/admin/withdraw-fee-coupons/summary",
@@ -278,18 +283,6 @@ export interface AdminV2MembershipCounts {
 
 export interface AdminV2MembershipSummary {
   counts: AdminV2MembershipCounts;
-  totals: AdminV2SummaryNone;
-  items: AdminV2SummaryNone;
-  asOf: string;
-}
-
-/** Page 27: active subscriptions still on a free trial. `superadmin`. */
-export interface AdminV2SubscriptionsCounts {
-  free_trial: number;
-}
-
-export interface AdminV2SubscriptionsSummary {
-  counts: AdminV2SubscriptionsCounts;
   totals: AdminV2SummaryNone;
   items: AdminV2SummaryNone;
   asOf: string;

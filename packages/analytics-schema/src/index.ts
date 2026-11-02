@@ -518,6 +518,22 @@ export interface AffiliateLinkFailedProps {
   journey_id?: string;
 }
 
+/**
+ * One automatic mint retry. Stage and reason codes only — no brand name,
+ * destination URL, or account identifier.
+ */
+export const MINT_RETRY_STAGES = [
+  "affiliate_link_failed",
+  "redirect_stalled",
+] as const;
+
+export type MintRetryStage = (typeof MINT_RETRY_STAGES)[number];
+
+export interface MintRetryProps {
+  stage: MintRetryStage;
+  reason: string;
+}
+
 export interface CashbackActivationConfirmedProps {
   brand_id: string;
   confirmation_method?: string;
@@ -1569,6 +1585,9 @@ export interface EventPayloadMap {
   affiliate_deeplink_generated: AffiliateDeeplinkGeneratedProps;
   affiliate_link_opened: AffiliateLinkOpenedProps;
   affiliate_link_failed: AffiliateLinkFailedProps;
+  mint_retry_attempted: MintRetryProps;
+  mint_retry_succeeded: MintRetryProps;
+  mint_retry_failed: MintRetryProps;
   live_activity_started: LiveActivityStartedProps;
   live_activity_ended: LiveActivityEndedProps;
   live_activity_blocked: LiveActivityBlockedProps;
@@ -1780,6 +1799,9 @@ export const EVENT_ROUTING_POLICY: Record<EventName, EventDestination[]> = {
   live_activity_ended: ["PH"],
   live_activity_blocked: ["PH"],
   affiliate_link_failed: ["PH"],
+  mint_retry_attempted: ["PH"],
+  mint_retry_succeeded: ["PH"],
+  mint_retry_failed: ["PH"],
   cashback_activation_confirmed: ["PH"],
   cashback_activation_abandoned: ["PH"],
   store_return_detected: ["PH"],

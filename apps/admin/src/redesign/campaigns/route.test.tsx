@@ -7,6 +7,25 @@ import NotificationsPage from "@/app/(admin)/(others-pages)/notifications/page";
 import PageBreadcrumb from "@/components/common/PageBreadCrumb";
 import NotificationsHub from "@/components/notification/NotificationsHub";
 
+const search = vi.hoisted(() => ({ tab: null as string | null }));
+
+vi.mock("next/navigation", () => ({
+  useSearchParams: () => ({
+    get: (key: string) => (key === "tab" ? search.tab : null),
+  }),
+  usePathname: () => "/notifications",
+}));
+
+vi.mock("./CampaignsPage", () => ({
+  default: () => <div data-testid="campaigns-page" />,
+}));
+vi.mock("@/redesign/alert-routing/AlertRoutingPage", () => ({
+  default: () => <div data-testid="alert-routing-page" />,
+}));
+vi.mock("@/redesign/transactional-emails/TransactionalEmailsPage", () => ({
+  default: () => <div data-testid="transactional-emails-page" />,
+}));
+
 import CampaignsRoute from "./route";
 
 const props = {
@@ -36,12 +55,18 @@ function treeOf(node: ReactNode): ReactNode {
   return (node.type as (props: object) => ReactNode)(node.props as object);
 }
 
+function routeAt(tab: string | null) {
+  search.tab = tab;
+  return render(<CampaignsRoute legacy={<p>today&apos;s tab</p>} />);
+}
+
 afterEach(() => {
   cleanup();
   vi.unstubAllEnvs();
+  search.tab = null;
 });
 
-describe("/notifications: the design-mix switch for campaigns (#4357)", () => {
+describe("/notifications: the design-mix switch for campaigns (#4239)", () => {
   it("given NEXT_PUBLIC_ADMIN_DESIGN_MIX=campaigns > then the tab route wraps today's page", async () => {
     vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", "frame,campaigns");
     const route = findElement(await NotificationsPage(props), CampaignsRoute);
@@ -59,11 +84,6 @@ describe("/notifications: the design-mix switch for campaigns (#4357)", () => {
     ).toBeNull();
   });
 
-  it("given the stub > then today's tab renders unchanged", () => {
-    render(<CampaignsRoute legacy={<p>today's tab</p>} />);
-    expect(screen.getByText("today's tab")).toBeTruthy();
-  });
-
   it("given every piece of this route off > then the page is today's page, untouched", async () => {
     vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", "frame");
     const page = (await NotificationsPage(props)) as ReactElement;
@@ -76,5 +96,48 @@ describe("/notifications: the design-mix switch for campaigns (#4357)", () => {
     expect(
       (crumb?.props as { pageTitle?: string } | undefined)?.pageTitle,
     ).toBe("Notifications");
+  });
+
+  it("given no tab, tab=campaigns or an unknown tab > then the redesigned page, not today's tab", () => {
+    for (const tab of [null, "campaigns", "anything"]) {
+      routeAt(tab);
+      expect(screen.getByTestId("campaigns-page")).toBeTruthy();
+      expect(screen.queryByText("today's tab")).toBeNull();
+      cleanup();
+    }
+  });
+
+  it("given tab=ops or tab=catalog > then today's page stays, for the tab routes of pages 78 and 79", () => {
+    for (const tab of ["ops", "catalog"]) {
+      routeAt(tab);
+      expect(screen.getByText("today's tab")).toBeTruthy();
+      expect(screen.queryByTestId("campaigns-page")).toBeNull();
+      cleanup();
+    }
+  });
+
+  it("given tab=members (slice 1) > then today's Member emails tab stays", () => {
+    routeAt("members");
+    expect(screen.getByText("today's tab")).toBeTruthy();
+    expect(screen.queryByTestId("campaigns-page")).toBeNull();
+  });
+
+  it("given every piece of /notifications on > then ops and catalog reach their own pages, and no tab reaches this one", async () => {
+    vi.stubEnv(
+      "NEXT_PUBLIC_ADMIN_DESIGN_MIX",
+      "frame,campaigns,alert-routing,transactional-emails",
+    );
+    search.tab = "ops";
+    render(await NotificationsPage(props));
+    expect(screen.getByTestId("alert-routing-page")).toBeTruthy();
+    cleanup();
+    search.tab = "catalog";
+    render(await NotificationsPage(props));
+    expect(screen.getByTestId("transactional-emails-page")).toBeTruthy();
+    cleanup();
+    search.tab = null;
+    render(await NotificationsPage(props));
+    expect(screen.getByTestId("campaigns-page")).toBeTruthy();
+    expect(screen.queryByTestId("alert-routing-page")).toBeNull();
   });
 });

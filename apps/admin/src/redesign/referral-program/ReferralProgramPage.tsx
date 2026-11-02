@@ -34,6 +34,8 @@ const NOT_RESUMED =
 const RESUME_CONSEQUENCE =
   "Held bonuses are paid on the first nightly run, and new bonuses are paid as usual.";
 const RESUME_CHECK = "I checked that held bonuses should be paid now.";
+const WORDING_REFUSED =
+  "The referral card wording breaks today's wording rules, so saving how inviters earn is refused until it is fixed on Referral offer. Pause and Resume still work.";
 
 type Panel =
   | { kind: "referral"; row: Referral }
@@ -113,6 +115,9 @@ export default function ReferralProgramPage() {
         </Notice>
       ) : null}
       <PerformanceFrames />
+      {programme?.wordingRefused ? (
+        <Notice tone="rule">{WORDING_REFUSED}</Notice>
+      ) : null}
       <ProgrammeCards
         programme={programme}
         pending={programmeQ.isPending}

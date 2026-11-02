@@ -20,6 +20,7 @@ import {
   batchDoneWords,
   changeRows,
   confirmConsequence,
+  heldFoot,
   idFailureWords,
   monthOptions,
   monthWords,
@@ -39,6 +40,10 @@ import {
 afterEach(() => {
   vi.restoreAllMocks();
 });
+
+/** Board 1B's words for FIXTURE_SUMMARY's 5 held rows (#5191 review M1). */
+const HELD_5 =
+  "5 held conversions go to our checks, which can release them with Involve Asia's status, so some can become approved. Their commission is not in this preview.";
 
 describe("refreshModel: months (#4207)", () => {
   it("utcMonth > then the server's own month, in UTC", () => {
@@ -146,7 +151,7 @@ describe("refreshModel: the preview (#4207)", () => {
   it("confirmConsequence > never says members can withdraw at once: an approved row is withdrawable only once it is payable (#3107)", () => {
     const words = confirmConsequence(FIXTURE_SUMMARY);
     expect(words).toBe(
-      "312 conversions become approved, with 14,880.40 THB commission; members can withdraw their share once it is payable. 53 other changes. Partner: Involve Asia. Statuses move forward only, and members see the change at once.",
+      `312 conversions become approved, with 14,880.40 THB commission; members can withdraw their share once it is payable. ${HELD_5} 53 other changes. Partner: Involve Asia. Statuses move forward only, and members see the change at once.`,
     );
     expect(words).not.toMatch(/withdraw[^.]*at once/);
   });
@@ -657,13 +662,35 @@ describe("refreshModel: review round 3 (#4207)", () => {
 
   it("confirmConsequence > given a capped preview > then it says so first, and gives the counts as the first rows' only, never as what Apply does (M1)", () => {
     expect(confirmConsequence(CAPPED)).toBe(
-      `${CAP_WORDS} In those rows, 312 conversions become approved, with 14,880.40 THB commission; members can withdraw their share once it is payable. 53 other changes. ${TAIL}`,
+      `${CAP_WORDS} In those rows, 312 conversions become approved, with 14,880.40 THB commission; members can withdraw their share once it is payable. ${HELD_5} 53 other changes. ${TAIL}`,
     );
   });
 
   it("confirmConsequence > given nothing becomes approved > then it says so, and in a capped preview only for the rows read (L3)", () => {
-    expect(confirmConsequence(NONE_APPROVED)).toBe(
+    const none = { ...NONE_APPROVED, held_rows: 0 };
+    expect(confirmConsequence(none)).toBe(
       `No conversion becomes approved. 53 other changes. ${TAIL}`,
+    );
+    expect(
+      confirmConsequence({
+        ...none,
+        partner_rows: 5000,
+        pages_read: 50,
+        truncated: true,
+      }),
+    ).toBe(
+      `${CAP_WORDS} In those rows, no conversion becomes approved. 53 other changes. ${TAIL}`,
+    );
+  });
+
+  it("confirmConsequence > given held rows and nothing else approved > then the held rows can become approved, never 'No conversion becomes approved' (#5191 review M1)", () => {
+    expect(confirmConsequence(NONE_APPROVED)).toBe(
+      `${HELD_5} 53 other changes. ${TAIL}`,
+    );
+    expect(
+      confirmConsequence({ ...FIXTURE_PREVIEW_NOTHING.summary, held_rows: 1 }),
+    ).toBe(
+      `1 held conversion goes to our checks, which can release it with Involve Asia's status, so it can become approved. Its commission is not in this preview. 0 other changes. ${TAIL}`,
     );
     expect(
       confirmConsequence({
@@ -672,9 +699,17 @@ describe("refreshModel: review round 3 (#4207)", () => {
         pages_read: 50,
         truncated: true,
       }),
-    ).toBe(
-      `${CAP_WORDS} In those rows, no conversion becomes approved. 53 other changes. ${TAIL}`,
+    ).toBe(`${CAP_WORDS} In those rows, ${HELD_5} 53 other changes. ${TAIL}`);
+  });
+
+  it("heldFoot > then the approved frame's words for held rows, which its count leaves out; null when none (#5191 review M1)", () => {
+    expect(heldFoot(FIXTURE_SUMMARY)).toBe(
+      "Not counted here: 5 held, which can still become approved",
     );
+    expect(heldFoot({ ...FIXTURE_SUMMARY, held_rows: 1 })).toBe(
+      "Not counted here: 1 held, which can still become approved",
+    );
+    expect(heldFoot({ ...FIXTURE_SUMMARY, held_rows: 0 })).toBeNull();
   });
 
   it("previewFrames and confirmConsequence > given approved conversions the partner now rejects > then they are named as take-backs, with their commission (L1)", () => {
@@ -690,7 +725,7 @@ describe("refreshModel: review round 3 (#4207)", () => {
     };
     expect(previewFrames(summary)).toMatchObject({ other: 93, takenBack: 40 });
     expect(confirmConsequence(summary)).toBe(
-      `312 conversions become approved, with 14,880.40 THB commission; members can withdraw their share once it is payable. 93 other changes. Of them, 40 approved conversions are now rejected by Involve Asia, with 2,400.50 THB commission: the members' cashback on them is taken back. ${TAIL}`,
+      `312 conversions become approved, with 14,880.40 THB commission; members can withdraw their share once it is payable. ${HELD_5} 93 other changes. Of them, 40 approved conversions are now rejected by Involve Asia, with 2,400.50 THB commission: the members' cashback on them is taken back. ${TAIL}`,
     );
   });
 

@@ -7,7 +7,6 @@ import {
   cardPreview,
   changedLines,
   draftFromCopy,
-  lineErrorsFrom,
   lineMessage,
   otherPageLines,
   parseReferralOffer,
@@ -16,9 +15,10 @@ import {
   recordAfterSave,
   saveBody,
   saveProblems,
+  unchangedHalves,
   wordingHelper,
   type ReferralDraft,
-  type ReferralRefusal,
+  type UnchangedHalf,
 } from "./referralOfferModel";
 
 /** lineMessage's context, with the numbers the read carried. */
@@ -26,16 +26,16 @@ function context(
   draft: ReferralDraft,
   saved: ReferralDraft,
   problems: ReturnType<typeof saveProblems>,
-  refusal: ReferralRefusal | null = null,
   readErrors: { field: string; reason: string }[] = [],
+  halves: UnchangedHalf[] = [],
 ) {
   return {
     draft,
     saved,
     problems,
-    refusal,
     readErrors,
     numbers: { percent: 15, limit: 10 },
+    halves,
   };
 }
 
@@ -374,35 +374,177 @@ describe("saveProblems and lineMessage", () => {
     const saved = draftFromCopy(stored);
     const readErrors = [{ field: "cash_tag_en", reason: "Server says no." }];
     expect(
-      lineMessage("cash_tag_en", context(saved, saved, {}, null, readErrors)),
+      lineMessage("cash_tag_en", context(saved, saved, {}, readErrors)),
     ).toBe("Server says no.");
     const edited = { ...saved, cash_tag_en: "Always on" };
     expect(
-      lineMessage("cash_tag_en", context(edited, saved, {}, null, readErrors)),
+      lineMessage("cash_tag_en", context(edited, saved, {}, readErrors)),
     ).toBeNull();
   });
 
-  it("a refused save's reason shows until that box changes", () => {
+  it("the box left as it opened beside a changed one says what its readers will read, until the line is ticked (M1)", () => {
+    const read = parseReferralOffer({ copy: {}, errors: [] });
     const saved = draftFromCopy({});
-    const draft = { ...saved, cash_lead_en: "of your friend's cashback" };
-    const refusal = {
-      draft,
-      errors: [{ field: "cash_lead_en", reason: "Too long for the card." }],
+    const draft = { ...saved, cash_lead_en: "of what your friend earns back" };
+    const halves = unchangedHalves(draft, read, {});
+    expect(
+      lineMessage("cash_lead_th", context(draft, saved, {}, [], halves)),
+    ).toBe(
+      "The Thai was not changed. Thai members will keep reading the app's sentence.",
+    );
+    // The changed box itself says nothing.
+    expect(
+      lineMessage("cash_lead_en", context(draft, saved, {}, [], halves)),
+    ).toBeNull();
+    const ticked = unchangedHalves(draft, read, {
+      cash_lead_en: halves[0].words,
+    });
+    expect(
+      lineMessage("cash_lead_th", context(draft, saved, {}, [], ticked)),
+    ).toBeNull();
+  });
+
+  it("the server's reason on that box comes before the warning", () => {
+    const stored = { cash_tag_en: "Always", cash_tag_th: "เสมอ" };
+    const read = parseReferralOffer({
+      copy: stored,
+      errors: [{ field: "cash_tag_en", reason: "Server says no." }],
+    });
+    const saved = draftFromCopy(stored);
+    const draft = { ...saved, cash_tag_th: "ทุกครั้ง" };
+    const halves = unchangedHalves(draft, read, {});
+    expect(halves.map((half) => half.field)).toEqual(["cash_tag_en"]);
+    expect(
+      lineMessage(
+        "cash_tag_en",
+        context(draft, saved, {}, read.errors, halves),
+      ),
+    ).toBe("Server says no.");
+  });
+});
+
+describe("unchangedHalves (M1: one language changed, the other as it opened)", () => {
+  const read = (
+    copy: Record<string, string> = {},
+    errors: { field: string; reason: string }[] = [],
+  ) => parseReferralOffer({ copy, errors });
+
+  it("an English-only change on a line with nothing stored names the Thai: Thai members keep the app's sentence", () => {
+    const draft = {
+      ...draftFromCopy({}),
+      cash_lead_en: "of what your friend earns back",
+    };
+    expect(unchangedHalves(draft, read(), {})).toEqual([
+      {
+        line: "cash_lead_en",
+        field: "cash_lead_th",
+        warning:
+          "The Thai was not changed. Thai members will keep reading the app's sentence.",
+        tick: "The Thai still says the same",
+        words: JSON.stringify([
+          "of what your friend earns back",
+          REFERRAL_SHIPPED_COPY.cash_lead_th,
+        ]),
+        ticked: false,
+      },
+    ]);
+  });
+
+  it("a Thai-only change names the English, the other direction", () => {
+    const draft = {
+      ...draftFromCopy({}),
+      cash_tag_th: "ทุกครั้ง",
+    };
+    const [half] = unchangedHalves(draft, read(), {});
+    expect(half.field).toBe("cash_tag_en");
+    expect(half.warning).toBe(
+      "The English was not changed. English members will keep reading the app's sentence.",
+    );
+    expect(half.tick).toBe("The English still says the same");
+  });
+
+  it("a stored pair: the other language keeps the stored sentence", () => {
+    const stored = { cash_tag_en: "Every time", cash_tag_th: "ทุกครั้ง" };
+    const draft = { ...draftFromCopy(stored), cash_tag_en: "Every day" };
+    expect(unchangedHalves(draft, read(stored), {})[0].warning).toBe(
+      "The Thai was not changed. Thai members will keep reading the stored sentence.",
+    );
+  });
+
+  it("a stored line the app does not serve today: the other language starts reading the stored sentence", () => {
+    // Half a pair: the missing Thai written, the stored English left alone.
+    const half = { cash_tag_en: "Every time" };
+    const completed = { ...draftFromCopy(half), cash_tag_th: "ทุกครั้ง" };
+    expect(unchangedHalves(completed, read(half), {})[0].warning).toBe(
+      "The English was not changed. English members will read the stored sentence instead of the app's.",
+    );
+    // A whole pair the server refuses: the refused English fixed, the Thai left alone.
+    const refused = {
+      cash_lead_en: "of what they spend",
+      cash_lead_th: "ของเงินคืนเพื่อน",
+    };
+    const fixed = {
+      ...draftFromCopy(refused),
+      cash_lead_en: "of what your friend earns back",
     };
     expect(
-      lineMessage("cash_lead_en", context(draft, saved, {}, refusal)),
-    ).toBe("Too long for the card.");
-    const edited = { ...draft, cash_lead_en: "of their cashback" };
+      unchangedHalves(
+        fixed,
+        read(refused, [{ field: "cash_lead_en", reason: "Spend wording." }]),
+        {},
+      )[0].warning,
+    ).toBe(
+      "The Thai was not changed. Thai members will read the stored sentence instead of the app's.",
+    );
+  });
+
+  it("says nothing on a line where both boxes changed, or neither", () => {
+    const saved = draftFromCopy({});
+    expect(unchangedHalves(saved, read(), {})).toEqual([]);
+    const both = {
+      ...saved,
+      cash_lead_en: "of what your friend earns back",
+      cash_lead_th: "ของเงินคืนเพื่อน ทุกครั้งที่ซื้อ",
+    };
+    expect(unchangedHalves(both, read(), {})).toEqual([]);
+  });
+
+  it("says nothing on a line with a problem in either box: the problem asks for an edit first", () => {
+    const saved = draftFromCopy({});
+    const spend = { ...saved, cash_lead_en: "of what your friend spends" };
+    expect(unchangedHalves(spend, read(), {})).toEqual([]);
+    // A paste that lost {percent} in the Thai: the English is not named.
+    const lost = { ...saved, cash_body_th: "คุณได้ส่วนแบ่งของเงินคืนเพื่อน" };
+    expect(unchangedHalves(lost, read(), {})).toEqual([]);
+  });
+
+  it("says nothing on a line the save would clear: an emptied box beside the app's sentence", () => {
+    const draft = { ...draftFromCopy({}), cash_tag_en: "" };
+    expect(recordAfterSave(draft, {}).cash_tag_th).toBe("");
+    expect(unchangedHalves(draft, read(), {})).toEqual([]);
+  });
+
+  it("a tick holds only for the words it was given: any later edit to the line takes it away", () => {
+    const draft = {
+      ...draftFromCopy({}),
+      cash_lead_en: "of what your friend earns back",
+    };
+    const [half] = unchangedHalves(draft, read(), {});
+    const ticks = { cash_lead_en: half.words };
+    expect(unchangedHalves(draft, read(), ticks)[0].ticked).toBe(true);
+    const rewritten = { ...draft, cash_lead_en: "of their cashback" };
+    expect(unchangedHalves(rewritten, read(), ticks)[0].ticked).toBe(false);
+    // A tick for another line does not count here.
     expect(
-      lineMessage("cash_lead_en", context(edited, saved, {}, refusal)),
-    ).toBeNull();
+      unchangedHalves(draft, read(), { cash_tag_en: half.words })[0].ticked,
+    ).toBe(false);
   });
 });
 
 describe("wordingHelper", () => {
   it("says how to get the app's own sentence back while nothing needs fixing", () => {
     const record = recordAfterSave(draftFromCopy({}), {});
-    expect(wordingHelper(saveProblems(record), record)).toBe(
+    expect(wordingHelper(saveProblems(record), record, [])).toBe(
       "Leave both boxes of a line empty to use the app's own sentence.",
     );
   });
@@ -413,7 +555,7 @@ describe("wordingHelper", () => {
       cash_body_th: "คุณได้ส่วนแบ่งของเงินคืนเพื่อน",
     };
     const record = recordAfterSave(draft, {});
-    expect(wordingHelper(saveProblems(record), record)).toBe(
+    expect(wordingHelper(saveProblems(record), record, [])).toBe(
       "Save stays off until every line has its number.",
     );
   });
@@ -425,22 +567,42 @@ describe("wordingHelper", () => {
       cash_lead_en: "of what your friend spends",
     };
     const record = recordAfterSave(draft, {});
-    expect(wordingHelper(saveProblems(record), record)).toBe(
+    expect(wordingHelper(saveProblems(record), record, [])).toBe(
       "Save stays off until every line is fixed.",
     );
   });
-});
 
-describe("lineErrorsFrom", () => {
-  it("reads the server's per-line reasons off a refused save", () => {
+  it("says Save stays off until every changed line is checked in English and Thai while a line waits for its tick (M1)", () => {
+    const read = parseReferralOffer({ copy: {}, errors: [] });
+    const draft = {
+      ...draftFromCopy({}),
+      cash_lead_en: "of what your friend earns back",
+    };
+    const record = recordAfterSave(draft, {});
+    const halves = unchangedHalves(draft, read, {});
+    expect(wordingHelper(saveProblems(record), record, halves)).toBe(
+      "Save stays off until every changed line is checked in English and Thai.",
+    );
+    // Ticked, the line goes as it is.
+    const ticked = unchangedHalves(draft, read, {
+      cash_lead_en: halves[0].words,
+    });
+    expect(wordingHelper(saveProblems(record), record, ticked)).toBe(
+      "Leave both boxes of a line empty to use the app's own sentence.",
+    );
+    // With a lost number on another line too, the line is not only a number.
+    const both = {
+      ...draft,
+      cash_body_th: "คุณได้ส่วนแบ่งของเงินคืนเพื่อน",
+    };
+    const bothRecord = recordAfterSave(both, {});
     expect(
-      lineErrorsFrom({
-        message: "The referral card wording was not saved.",
-        errors: [{ field: "cash_body_th", reason: "Keep {percent}." }],
-      }),
-    ).toEqual([{ field: "cash_body_th", reason: "Keep {percent}." }]);
-    expect(lineErrorsFrom(new Error("offline"))).toEqual([]);
-    expect(lineErrorsFrom({ errors: { cash_tag_en: ["x"] } })).toEqual([]);
+      wordingHelper(
+        saveProblems(bothRecord),
+        bothRecord,
+        unchangedHalves(both, read, {}),
+      ),
+    ).toBe("Save stays off until every line is fixed.");
   });
 });
 

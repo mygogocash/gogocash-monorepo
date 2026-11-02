@@ -26,7 +26,6 @@ import {
   cardPreview,
   changedLines,
   draftFromCopy,
-  lineErrorsFrom,
   lineMessage,
   otherPageLines,
   parseReferralOffer,
@@ -35,13 +34,13 @@ import {
   recordAfterSave,
   saveBody,
   saveProblems,
+  unchangedHalves,
   wordingHelper,
   type ReferralCardText,
   type ReferralDraft,
-  type ReferralLineError,
   type ReferralOfferRead,
-  type ReferralRefusal,
   type ReferralSaveBody,
+  type ReferralTicks,
 } from "./referralOfferModel";
 
 const QUERY_KEY = ["admin", "referral-programme"] as const;
@@ -95,10 +94,14 @@ export default function ReferralOfferPage() {
   });
 
   const [edits, setEdits] = useState<ReferralDraft | null>(null);
+  // Per line, the words its tick confirmed (`unchangedHalves`). They go with
+  // the edits on Save and on Discard.
+  const [ticks, setTicks] = useState<ReferralTicks>({});
   const [language, setLanguage] = useState<PreviewLanguage>("English");
-  const [refusal, setRefusal] = useState<
-    (ReferralRefusal & { message: string }) | null
-  >(null);
+  // A refused save is one message. The API's global filter
+  // (SanitisedExceptionFilter) passes `message` and drops the service's
+  // per-line `errors`, so no line reason ever reaches the page.
+  const [refusal, setRefusal] = useState<string | null>(null);
   const [toast, setToast] = useState<ToastMessage | null>(null);
   // Save and Discard take their own button away; focus goes here instead.
   const wordingHeading = useRef<HTMLHeadingElement>(null);
@@ -111,31 +114,22 @@ export default function ReferralOfferPage() {
   const draft = edits ?? saved;
 
   const saveMutation = useMutation({
-    mutationFn: async (input: {
-      body: ReferralSaveBody;
-      draft: ReferralDraft;
-    }) =>
-      parseReferralOffer(
-        await apiClient.saveReferralProgramme<unknown>(input.body),
-      ),
+    mutationFn: async (body: ReferralSaveBody) =>
+      parseReferralOffer(await apiClient.saveReferralProgramme<unknown>(body)),
     onSuccess: (next) => {
       queryClient.setQueryData(QUERY_KEY, next);
       setEdits(null);
+      setTicks({});
       wordingHeading.current?.focus();
       setToast({
         title: "Wording saved",
         text: "Members read it on the referral screen from their next app open.",
       });
     },
-    onError: (error, input) => {
-      setRefusal({
-        message: getApiErrorMessage(
-          error,
-          "The referral card wording was not saved.",
-        ),
-        errors: lineErrorsFrom(error),
-        draft: input.draft,
-      });
+    onError: (error) => {
+      setRefusal(
+        getApiErrorMessage(error, "The referral card wording was not saved."),
+      );
     },
     onSettled: () => {
       saveInFlight.current = false;
@@ -186,14 +180,19 @@ export default function ReferralOfferPage() {
         saving={saveMutation.isPending}
         refusal={refusal}
         language={language}
+        ticks={ticks}
         wordingHeading={wordingHeading}
         onLanguage={setLanguage}
         onEdit={(next) => {
           setEdits(next);
           setToast(null);
         }}
+        onTick={(line, words) =>
+          setTicks((current) => ({ ...current, [line]: words ?? undefined }))
+        }
         onDiscard={() => {
           setEdits(null);
+          setTicks({});
           setRefusal(null);
           wordingHeading.current?.focus();
         }}
@@ -202,7 +201,7 @@ export default function ReferralOfferPage() {
           saveInFlight.current = true;
           // Clears a refused save's words as the next save starts.
           if (refusal) setRefusal(null);
-          saveMutation.mutate({ body: sendBody, draft });
+          saveMutation.mutate(sendBody);
         }}
       />
     );
@@ -228,11 +227,15 @@ type OfferBodyProps = {
   draft: ReferralDraft;
   canEdit: boolean;
   saving: boolean;
-  refusal: (ReferralRefusal & { message: string }) | null;
+  /** A refused save's message: the API sends no per-line reasons. */
+  refusal: string | null;
   language: PreviewLanguage;
+  ticks: ReferralTicks;
   wordingHeading: RefObject<HTMLHeadingElement | null>;
   onLanguage: (language: PreviewLanguage) => void;
   onEdit: (draft: ReferralDraft) => void;
+  /** The line's words to tick, or null to untick. */
+  onTick: (line: ReferralCopyField, words: string | null) => void;
   onDiscard: () => void;
   onSave: (body: ReferralSaveBody) => void;
 };
@@ -245,9 +248,11 @@ function OfferBody({
   saving,
   refusal,
   language,
+  ticks,
   wordingHeading,
   onLanguage,
   onEdit,
+  onTick,
   onDiscard,
   onSave,
 }: OfferBodyProps) {
@@ -257,26 +262,28 @@ function OfferBody({
   // save sends only the changed lines.
   const after = recordAfterSave(draft, read.copy);
   const problems = saveProblems(after);
-  const blocked = Object.values(problems).some(Boolean);
+  // A line changed in one language keeps Save off until its other box is
+  // edited or its tick is set.
+  const halves = unchangedHalves(draft, read, ticks);
+  const blocked =
+    Object.values(problems).some(Boolean) ||
+    halves.some((half) => !half.ticked);
   const canSave = canEdit && changes > 0 && !blocked && !saving;
   const numbers = { percent: read.percent, limit: read.firstPurchases };
   const lineContext = {
     draft,
     saved,
     problems,
-    refusal,
     readErrors: read.errors,
     numbers,
+    halves,
   };
 
-  // A reason the server gave for a field that is not one of the eight boxes.
+  // A reason the read gave for a field that is not one of the eight boxes.
   const known = new Set<string>(
     REFERRAL_COPY_ROWS.flatMap((row) => [row.en, row.th]),
   );
-  const otherErrors: ReferralLineError[] = [
-    ...read.errors,
-    ...(refusal?.errors ?? []),
-  ].filter((error) => !known.has(error.field));
+  const otherErrors = read.errors.filter((error) => !known.has(error.field));
 
   const previewCode = language === "ไทย" ? "th" : "en";
   const shown = previewWords(draft, saved, read);
@@ -306,7 +313,7 @@ function OfferBody({
                 Card wording
               </h2>
               <p className="text-ggc-body text-ggc-ink-muted m-0">
-                {wordingHelper(problems, after)}
+                {wordingHelper(problems, after, halves)}
               </p>
             </div>
 
@@ -315,7 +322,7 @@ function OfferBody({
                 role="alert"
                 className="text-ggc-body text-ggc-danger m-0 pb-3"
               >
-                {refusal.message}
+                {refusal}
               </p>
             ) : null}
             {otherErrors.map((error) => (
@@ -332,6 +339,9 @@ function OfferBody({
                 en: draft[row.en],
                 th: draft[row.th],
               };
+              const half = halves.find(
+                (candidate) => candidate.line === row.en,
+              );
               return (
                 <div
                   key={row.en}
@@ -359,6 +369,29 @@ function OfferBody({
                       })
                     }
                   />
+                  {half ? (
+                    // The warning sits on the box that was not changed; the
+                    // tick lets the line go as it is. Named with its line, as
+                    // two lines can ask the same.
+                    <label className="flex cursor-pointer items-start gap-2.5 pt-3">
+                      <input
+                        type="checkbox"
+                        checked={half.ticked}
+                        disabled={saving}
+                        onChange={(event) =>
+                          onTick(
+                            row.en,
+                            event.target.checked ? half.words : null,
+                          )
+                        }
+                        className="accent-ggc-accent mt-px size-4.5 shrink-0 cursor-pointer disabled:cursor-not-allowed"
+                      />
+                      <span className="text-ggc-body text-ggc-ink">
+                        {half.tick}
+                        <span className="sr-only">{` (${row.label})`}</span>
+                      </span>
+                    </label>
+                  ) : null}
                 </div>
               );
             })}

@@ -197,6 +197,28 @@ describe('ReferralProgrammeService > audit trail (#2598)', () => {
     ]);
   });
 
+  it("given stored numbers and a period that fail today's rules > a hold saved alone still saves, writes only the hold, and audits only the hold (#5241)", async () => {
+    const { prog, updateOne } = transactionalProgramme({
+      // A ceiling the rules refuse today, and a period that ends before it
+      // starts: either one alone would refuse any other save.
+      inviter_max_conversions: 0,
+      bonus_period_starts_at: new Date('2026-11-10T00:00:00.000Z'),
+      bonus_period_ends_at: new Date('2026-11-01T00:00:00.000Z'),
+    });
+    const audit = activity();
+
+    await build(prog, audit).save({ referral_bonus_paused: true }, ACTOR);
+
+    const [, update] = updateOne.mock.calls[0];
+    expect(update.$set).toEqual({
+      referral_bonus_paused: true,
+      updated_by: ACTOR.label,
+    });
+    expect(firstEvent(audit)[0].metadata.changes).toEqual([
+      { field: 'referral_bonus_paused', from: false, to: true },
+    ]);
+  });
+
   it('given the Referral bonus switch is turned on > records who did it, from off to on (#3101)', async () => {
     const { prog, updateOne } = transactionalProgramme(null);
     const audit = activity();

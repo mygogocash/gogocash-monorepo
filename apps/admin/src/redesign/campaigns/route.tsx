@@ -1,16 +1,27 @@
 "use client";
 
+import { useSearchParams } from "next/navigation";
 import type { ReactNode } from "react";
 
+import CampaignsPage from "./CampaignsPage";
+
 /**
- * Tab 50, Campaigns and email (#4239): `/notifications` with any `?tab=`
- * except `ops` and `catalog` (today's Campaigns and Member emails tabs;
- * NotificationsHub sends no tab, `campaigns` and unknown tabs to Campaigns)
- * with the `campaigns` design-mix piece on. Pre-wired by #4357: until #4239 builds the
- * page, this stub hands back today's page (`legacy`) for every tab of the
- * route. The page ticket replaces this file; the switch line in the route's
- * page.tsx stays.
+ * Tabs of /notifications this route hands back to today's page: `ops` (page
+ * 78) and `catalog` (page 79) have their own tab routes, and `members` stays
+ * today's Member emails tab until slice 2 builds board 1E.
+ */
+const LEGACY_TABS = new Set(["ops", "catalog", "members"]);
+
+/**
+ * Tab 50, Campaigns and email (#4239): `/notifications` with the `campaigns`
+ * design-mix piece on. No tab, `campaigns` and any unknown tab are this page.
+ * It has no Suspense of its own: the route page holds one with no fallback,
+ * and a fallback that drew `legacy` could mount today's Member emails list,
+ * which reads member emails on mount. The switch line in
+ * notifications/page.tsx stays.
  */
 export default function CampaignsRoute({ legacy }: { legacy: ReactNode }) {
-  return <>{legacy}</>;
+  const tab = useSearchParams().get("tab");
+  if (tab !== null && LEGACY_TABS.has(tab)) return <>{legacy}</>;
+  return <CampaignsPage />;
 }
