@@ -1,6 +1,6 @@
 /**
  * Page 43 · Bulk attach Impact links (#4231): the request bodies the page
- * sends. The page tests mock this wrapper, so these pin the one line that
+ * sends. The page tests mock this wrapper, so these pin the one flag that
  * keeps live shop addresses unchanged without the 1B tick.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -30,6 +30,17 @@ describe("bulkAttachApi: what goes to the server", () => {
     expect(preview).toHaveBeenCalledWith({
       rows: FIXTURE_FILE_ROWS,
       confirm_visible_slug_overwrite: false,
+    });
+  });
+
+  it("the 1B pop-up asks the dry run again with the tick on", async () => {
+    const preview = vi
+      .spyOn(apiClient, "previewBulkAttachTracking")
+      .mockResolvedValue(FIXTURE_PREVIEW);
+    await previewImpactFile(FIXTURE_FILE_ROWS, true);
+    expect(preview).toHaveBeenCalledWith({
+      rows: FIXTURE_FILE_ROWS,
+      confirm_visible_slug_overwrite: true,
     });
   });
 

@@ -17,15 +17,19 @@ const asServerRows = (rows: ImpactFileRow[]) => rows as BulkAttachTrackingRow[];
 
 /**
  * The dry run: `POST /brand/bulk-attach-tracking/preview` (Super Admin on the
- * server). Nothing is saved. It always asks without the live-address tick, so
- * the answer lists every live shop address the file would change.
+ * server). Nothing is saved. Step 2 asks without the live-address tick, so the
+ * answer lists every live shop address the file would change. The 1B pop-up
+ * asks again with the tick on (`changeLiveAddresses`), because the server then
+ * gives each live shop its new address in file order and can skip a later row
+ * that asks for the same one.
  */
 export function previewImpactFile(
   rows: ImpactFileRow[],
+  changeLiveAddresses = false,
 ): Promise<BulkAttachTrackingPreviewResponse> {
   return apiClient.previewBulkAttachTracking({
     rows: asServerRows(rows),
-    confirm_visible_slug_overwrite: false,
+    confirm_visible_slug_overwrite: changeLiveAddresses,
   });
 }
 

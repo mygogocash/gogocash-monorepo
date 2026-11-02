@@ -20,9 +20,17 @@ export type LiveAddressDialogProps = {
   addresses: readonly LiveAddress[];
   /**
    * Names the result for the tick's state: "Link 42 brands and update 8
-   * rates". Empty with the tick off when nothing else in the file is saved.
+   * rates". Empty with the tick off when nothing else in the file is saved,
+   * and with it on until the tick-on dry run answers.
    */
   labelFor: (changeAddresses: boolean) => string;
+  /**
+   * The dry run asked again with the tick on (`tickedOutcome`): still
+   * running, why it failed, and the rows the tick would skip ("" for none).
+   */
+  check: { pending: boolean; error: string | null; note: string };
+  /** Asks the tick-on dry run again after it failed. */
+  onCheckAgain: () => void;
   /** Under the tick, what happens with it off (`liveTickCaption`). */
   caption: string;
   busy?: boolean;
@@ -64,6 +72,8 @@ export default function LiveAddressDialog(props: LiveAddressDialogProps) {
 function OpenLiveAddressDialog({
   addresses,
   labelFor,
+  check,
+  onCheckAgain,
   caption,
   busy = false,
   error,
@@ -128,8 +138,17 @@ function OpenLiveAddressDialog({
   }
 
   const count = addresses.length;
+  // With the tick on, the button waits for the server's own count: its
+  // label stays empty until the tick-on dry run answers.
+  const checking = changeAddresses && check.pending;
+  const checkFailed = changeAddresses && !check.pending && check.error !== null;
   const label = labelFor(changeAddresses);
   const blocked = busy || label === "";
+  const confirmText = checking
+    ? "Checking the addresses…"
+    : checkFailed
+      ? "Could not check the addresses"
+      : label || "Nothing to apply";
   // "too" only when the apply saves something else beside the addresses.
   const too = labelFor(false) === "" ? "" : " too";
   const these =
@@ -201,8 +220,34 @@ function OpenLiveAddressDialog({
               <span className="text-ggc-caption text-ggc-ink-muted">
                 {caption}
               </span>
+              {check.note ? (
+                <span className="text-ggc-caption text-ggc-warning">
+                  {check.note}
+                </span>
+              ) : null}
             </span>
           </label>
+          {checkFailed ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <p role="alert" className="text-ggc-body text-ggc-danger m-0">
+                {`Could not check what the tick changes. ${check.error}`}
+              </p>
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={busy}
+                onClick={() => {
+                  // This button goes while the check runs: focus waits on the tick.
+                  dialogRef.current
+                    ?.querySelector<HTMLElement>("input")
+                    ?.focus();
+                  onCheckAgain();
+                }}
+              >
+                Check again
+              </Button>
+            </div>
+          ) : null}
           {error ? (
             <p role="alert" className="text-ggc-body text-ggc-danger m-0">
               {error}
@@ -220,7 +265,7 @@ function OpenLiveAddressDialog({
               if (!blocked) onConfirm(changeAddresses);
             }}
           >
-            {label || "Nothing to apply"}
+            {confirmText}
           </Button>
         </div>
       </div>

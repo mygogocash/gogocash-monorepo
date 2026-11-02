@@ -36,6 +36,7 @@ import {
   liveTickCaption,
   nothingToApplyLine,
   readImpactFile,
+  tickedOutcome,
   type ImpactFile,
   type ImpactFileRow,
   type LineTone,
@@ -57,13 +58,14 @@ const TONE_CLASSES: Record<LineTone, string> = {
 const unit = (count: number, one: string, many: string) =>
   count === 1 ? one : many;
 
-/** A refusal (403) reads the same on a second try, so it gets no Try again. */
+/**
+ * A refusal reads the same on a second try, so it gets no Try again: 403 (the
+ * role) or 400 (the server's DTO refused the file as a whole).
+ */
 function isRefusal(error: unknown): boolean {
-  return (
-    typeof error === "object" &&
-    error !== null &&
-    (error as { status?: unknown }).status === 403
-  );
+  if (typeof error !== "object" || error === null) return false;
+  const { status } = error as { status?: unknown };
+  return status === 400 || status === 403;
 }
 
 /**
@@ -73,12 +75,14 @@ function isRefusal(error: unknown): boolean {
  * Boards: 1A the file read, the dry run and Apply; 1B live shop addresses
  * would change (a tick, off by default); 1C applied; 1D wrong columns (named
  * before anything is sent); 1E nothing to apply. The dry run and the apply
- * are Super Admin on the server: other roles are told so before they choose
- * a file, never see Apply, and a refused dry run shows the server's words.
+ * are Super Admin on the server: other roles are told so, cannot choose a
+ * file and never see Apply, and a refused dry run shows the server's words.
  */
 export default function BulkAttachPage() {
   const { apiRole, ready } = usePermissions();
   const mayApply = isSuperadminApiRole(apiRole);
+  /** Nothing is read or sent until the role is known to be Super Admin. */
+  const mayChoose = ready && mayApply;
   const inputRef = useRef<HTMLInputElement>(null);
   /** The button that chooses a file, wherever it is drawn (step 1 or 1E). */
   const chooserRef = useRef<HTMLButtonElement>(null);
@@ -95,6 +99,14 @@ export default function BulkAttachPage() {
 
   const preview = useMutation({
     mutationFn: (rows: ImpactFileRow[]) => previewImpactFile(rows),
+  });
+  /**
+   * 1B asks the dry run again with the tick on, so its button names what the
+   * apply would then write: a live shop takes its new address in file order,
+   * and a later row asking for the same address is skipped.
+   */
+  const ticked = useMutation({
+    mutationFn: (rows: ImpactFileRow[]) => previewImpactFile(rows, true),
   });
   const apply = useMutation({
     mutationFn: (input: {
@@ -119,6 +131,14 @@ export default function BulkAttachPage() {
     [preview.data, rows],
   );
   const nothingToApply = Boolean(view?.nothingToApply);
+  const tickedView = useMemo(
+    () =>
+      // Reset with each new file, so its answer is always for these rows.
+      view && rows && ticked.data
+        ? tickedOutcome(view, buildPreviewView(ticked.data, rows))
+        : null,
+    [view, rows, ticked.data],
+  );
 
   // 1D or 1E replaces the button that had focus; focus goes to the button
   // that chooses the next file, not to the page's body.
@@ -129,14 +149,14 @@ export default function BulkAttachPage() {
   }, [file, nothingToApply]);
 
   function chooseFile() {
-    inputRef.current?.click();
+    if (mayChoose) inputRef.current?.click();
   }
 
   async function onFileChosen(event: ChangeEvent<HTMLInputElement>) {
     const picked = event.target.files?.[0];
     // Cleared so choosing the same file again still fires a change.
     event.target.value = "";
-    if (!picked) return;
+    if (!picked || !mayChoose) return;
     const read = readImpactFile(picked.name, await picked.text());
     rowsOnScreen.current = read.kind === "read" ? read.rows : null;
     setFile(read);
@@ -144,6 +164,7 @@ export default function BulkAttachPage() {
     setApplyError(null);
     setDialogOpen(false);
     preview.reset();
+    ticked.reset();
     apply.reset();
     if (read.kind === "read") preview.mutate(read.rows);
   }
@@ -153,6 +174,8 @@ export default function BulkAttachPage() {
     setApplyError(null);
     if (view.liveAddresses.length > 0) {
       setDialogOpen(true);
+      // Asked once per file; a failed answer has Check again in the pop-up.
+      if (ticked.variables !== rows) ticked.mutate(rows);
       return;
     }
     apply.mutate({ rows, changeLiveAddresses: false });
@@ -205,6 +228,7 @@ export default function BulkAttachPage() {
             onChoose={chooseFile}
             buttonRef={chooserRef}
             busy={apply.isPending}
+            locked={!mayChoose}
           />
         ),
       },
@@ -250,26 +274,32 @@ export default function BulkAttachPage() {
         title: "Apply",
         state: view ? "current" : "todo",
         content: view ? (
-          <div className="flex flex-col gap-2">
+          // The apply runs row by row on the server; step 3 says it is busy.
+          <div
+            className="flex flex-col gap-2"
+            aria-busy={apply.isPending || undefined}
+          >
             <div className="flex flex-wrap items-center gap-3">
-              {mayApply ? (
+              {mayChoose ? (
                 <Button
                   variant="primary"
                   disabled={apply.isPending}
                   onClick={onApply}
                 >
-                  {baseLabel ||
-                    applyLabel({
-                      link: 0,
-                      rate: 0,
-                      address: view.liveAddresses.length,
-                    })}
+                  {apply.isPending
+                    ? "Applying…"
+                    : baseLabel ||
+                      applyLabel({
+                        link: 0,
+                        rate: 0,
+                        address: view.liveAddresses.length,
+                      })}
                 </Button>
-              ) : (
+              ) : ready ? (
                 <span className="text-ggc-body text-ggc-ink-muted">
                   Only a Super Admin can apply these changes.
                 </span>
-              )}
+              ) : null}
               <span className="text-ggc-body text-ggc-ink-muted">
                 Skipped rows are left as they are.
               </span>
@@ -318,16 +348,18 @@ export default function BulkAttachPage() {
         addresses={view?.liveAddresses ?? []}
         caption={view ? liveTickCaption(view) : ""}
         labelFor={(changeAddresses) =>
-          view
-            ? applyLabel({
-                link: view.linkCount,
-                rate: view.rateCount,
-                address:
-                  view.addressCount +
-                  (changeAddresses ? view.liveAddresses.length : 0),
-              })
-            : ""
+          changeAddresses ? (tickedView?.label ?? "") : baseLabel
         }
+        check={{
+          pending: ticked.isPending,
+          error: ticked.isError
+            ? getApiErrorMessage(ticked.error, "The server did not answer.")
+            : null,
+          note: tickedView?.note ?? "",
+        }}
+        onCheckAgain={() => {
+          if (rows) ticked.mutate(rows);
+        }}
         busy={apply.isPending}
         error={applyError}
         onConfirm={(changeLiveAddresses) => {
@@ -350,12 +382,15 @@ function FileStep({
   onChoose,
   buttonRef,
   busy,
+  locked,
 }: {
   file: ImpactFile | null;
   onChoose: () => void;
   buttonRef: Ref<HTMLButtonElement>;
   /** An apply is running: the file cannot change under it. */
   busy: boolean;
+  /** Not a Super Admin, or the role is still loading: no file is read. */
+  locked: boolean;
 }) {
   if (file?.kind === "problem") {
     return (
@@ -370,7 +405,12 @@ function FileStep({
             <span>{file.problem}</span>
           </span>
         </div>
-        <Button ref={buttonRef} variant="primary" onClick={onChoose}>
+        <Button
+          ref={buttonRef}
+          variant="primary"
+          disabled={locked}
+          onClick={onChoose}
+        >
           Choose another file
         </Button>
       </div>
@@ -393,7 +433,7 @@ function FileStep({
             ref={buttonRef}
             variant="secondary"
             size="sm"
-            disabled={busy}
+            disabled={busy || locked}
             onClick={onChoose}
           >
             Choose another file
@@ -404,7 +444,12 @@ function FileStep({
           <span className="text-ggc-body text-ggc-ink-muted flex-[1_1_260px]">
             No file chosen yet.
           </span>
-          <Button ref={buttonRef} variant="primary" onClick={onChoose}>
+          <Button
+            ref={buttonRef}
+            variant="primary"
+            disabled={locked}
+            onClick={onChoose}
+          >
             Choose a CSV file
           </Button>
         </>
@@ -593,6 +638,9 @@ function AppliedSection({
     result.addressesChanged > 0
       ? `Changed ${result.addressesChanged} shop ${unit(result.addressesChanged, "address", "addresses")}. `
       : "";
+  // Every row the apply tried failed or was skipped: no success is claimed.
+  const saved =
+    result.linked + result.ratesUpdated + result.addressesChanged > 0;
   return (
     <section className="flex flex-col gap-4" aria-labelledby={headingId}>
       <div className="flex flex-wrap items-center gap-3">
@@ -602,16 +650,18 @@ function AppliedSection({
           tabIndex={-1}
           className="text-ggc-card-title text-ggc-ink m-0 flex-[1_1_280px] font-bold outline-none"
         >
-          Applied
+          {saved ? "Applied" : "Nothing was saved"}
         </h2>
         <Button variant="secondary" size="header" onClick={onChooseAnother}>
           Choose another file
         </Button>
       </div>
       <SummaryFrames totals={totals} />
-      <Notice tone="confirmation">
-        {`${addresses}Saved in Platform activity. Linked brands show on Brands now.`}
-      </Notice>
+      {saved ? (
+        <Notice tone="confirmation">
+          {`${addresses}Saved in Platform activity. Linked brands show on Brands now.`}
+        </Notice>
+      ) : null}
       {result.errors.length > 0 ? (
         <Notice tone="rule">
           <p className="font-ggc text-ggc-body text-ggc-ink m-0 font-medium">

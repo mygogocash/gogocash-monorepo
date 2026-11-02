@@ -261,6 +261,33 @@ export const FIXTURE_LINKED_LIVE_PREVIEW: BulkAttachTrackingPreviewResponse =
     ],
   });
 
+/** A shop address that is not live (Nike TH: nike → nike-th) changes on Apply. */
+const HIDDEN_NIKE_ADDRESS = row(0, "matched", {
+  brand_id: "b-nike",
+  current_shop_slug: "nike",
+  proposed_shop_slug: "nike-th",
+  shop_visible: false,
+  will_update_slug: true,
+});
+
+/** 1A: the file only changes a shop address that is not live. */
+export const FIXTURE_ADDRESS_PREVIEW: BulkAttachTrackingPreviewResponse =
+  preview({ matched: [HIDDEN_NIKE_ADDRESS] });
+
+/** 1B: a shop address that is not live changes, and a live one waits on the tick. */
+export const FIXTURE_ADDRESS_AND_LIVE_PREVIEW: BulkAttachTrackingPreviewResponse =
+  preview({
+    matched: [HIDDEN_NIKE_ADDRESS],
+    slug_blocked_visible: [LIVE_UNIQLO],
+  });
+
+/**
+ * The server marks a rate on a row that only changes the address of a brand
+ * with no Impact link, but its apply has no link to write the rate on.
+ */
+export const FIXTURE_RATE_WITHOUT_LINK_PREVIEW: BulkAttachTrackingPreviewResponse =
+  preview({ matched: [{ ...HIDDEN_NIKE_ADDRESS, ...percent(6) }] });
+
 /** Two skips with their own words: an address twice in the file, and a rate for a brand with no Impact link. */
 export const FIXTURE_SKIP_REASONS_PREVIEW: BulkAttachTrackingPreviewResponse =
   preview({
@@ -275,6 +302,109 @@ export const FIXTURE_SKIP_REASONS_PREVIEW: BulkAttachTrackingPreviewResponse =
       row(1, "unmatched", {
         reason: "no_existing_impact_for_commission_update",
       }),
+    ],
+  });
+
+/**
+ * The same dry run asked with the 1B tick on, when no address clashes: each
+ * live shop moves to `matched` with its address change, keeping what its row
+ * already did (a link, a rate on its Impact link), as the server does.
+ */
+export function tickedOn(
+  off: BulkAttachTrackingPreviewResponse,
+): BulkAttachTrackingPreviewResponse {
+  const live = new Map(off.slug_blocked_visible.map((r) => [r.row_index, r]));
+  const others = (list: BulkAttachTrackingPreviewRow[]) =>
+    list.filter((r) => !live.has(r.row_index));
+  const earlier = [
+    ...off.matched,
+    ...off.already_has_link,
+    ...off.commission_update,
+  ];
+  const moved = [...live.values()].map(
+    (blocked): BulkAttachTrackingPreviewRow => ({
+      ...blocked,
+      ...earlier.find((r) => r.row_index === blocked.row_index),
+      status: "matched",
+      reason: undefined,
+      current_shop_slug: blocked.current_shop_slug,
+      proposed_shop_slug: blocked.proposed_shop_slug,
+      will_update_slug: true,
+    }),
+  );
+  return preview({
+    matched: [...others(off.matched), ...moved],
+    already_has_link: others(off.already_has_link),
+    commission_update: others(off.commission_update),
+    unmatched: off.unmatched,
+    invalid: off.invalid,
+    slug_conflict: off.slug_conflict,
+  });
+}
+
+/**
+ * 1B with a clash the tick causes: Samsonite (live) and Nike TH (not live)
+ * both ask for the address bags. With the tick off, Nike TH gets it and
+ * Samsonite waits on the tick.
+ */
+export const FIXTURE_CLASH_PREVIEW: BulkAttachTrackingPreviewResponse = preview(
+  {
+    matched: [
+      {
+        ...row(1, "matched", {
+          brand_id: "b-nike",
+          current_shop_slug: "nike",
+          proposed_shop_slug: "bags",
+          shop_visible: false,
+          will_update_slug: true,
+        }),
+        brand_name: "Nike TH",
+      },
+    ],
+    slug_blocked_visible: [
+      {
+        ...row(0, "slug_blocked_visible", {
+          brand_id: "b-samsonite",
+          current_shop_slug: "samsonite",
+          proposed_shop_slug: "bags",
+          shop_visible: true,
+          reason: "visible_shop_requires_confirm_visible_slug_overwrite",
+        }),
+        brand_name: "Samsonite",
+      },
+    ],
+  },
+);
+
+/**
+ * The same file asked with the tick on: Samsonite comes first in the file and
+ * takes bags, so the server skips Nike TH as an address in the file twice.
+ */
+export const FIXTURE_CLASH_TICKED_PREVIEW: BulkAttachTrackingPreviewResponse =
+  preview({
+    matched: [
+      {
+        ...row(0, "matched", {
+          brand_id: "b-samsonite",
+          current_shop_slug: "samsonite",
+          proposed_shop_slug: "bags",
+          shop_visible: true,
+          will_update_slug: true,
+        }),
+        brand_name: "Samsonite",
+      },
+    ],
+    slug_conflict: [
+      {
+        ...row(1, "slug_conflict", {
+          brand_id: "b-nike",
+          current_shop_slug: "nike",
+          proposed_shop_slug: "bags",
+          shop_visible: false,
+          reason: "duplicate_slug_in_csv_batch",
+        }),
+        brand_name: "Nike TH",
+      },
     ],
   });
 

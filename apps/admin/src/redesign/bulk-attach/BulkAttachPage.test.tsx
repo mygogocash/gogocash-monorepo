@@ -25,6 +25,7 @@ const api = vi.hoisted(() => ({
 const perms = vi.hoisted(() => ({
   apiRole: "superadmin" as string | undefined,
   role: "super_admin" as string,
+  ready: true,
 }));
 
 vi.mock("./bulkAttachApi", () => ({
@@ -38,7 +39,7 @@ vi.mock("@/hooks/usePermissions", () => ({
     canMutateGlobal: true,
     apiRole: perms.apiRole,
     role: perms.role,
-    ready: true,
+    ready: perms.ready,
   }),
 }));
 
@@ -52,15 +53,20 @@ vi.mock("next/link", () => ({
 
 import BulkAttachPage from "./BulkAttachPage";
 import {
+  FIXTURE_ADDRESS_AND_LIVE_PREVIEW,
+  FIXTURE_ADDRESS_PREVIEW,
   FIXTURE_ALL_INVALID_PREVIEW,
   FIXTURE_ALL_UNMATCHED_PREVIEW,
   FIXTURE_APPLIED,
+  FIXTURE_CLASH_PREVIEW,
+  FIXTURE_CLASH_TICKED_PREVIEW,
   FIXTURE_CSV,
   FIXTURE_FILE_ROWS,
   FIXTURE_LIVE_ADDRESS_PREVIEW,
   FIXTURE_LIVE_ONLY_PREVIEW,
   FIXTURE_NOTHING_PREVIEW,
   FIXTURE_PREVIEW,
+  tickedOn,
 } from "./bulkAttachFixtures";
 import type { BulkAttachTrackingPreviewResponse } from "@/lib/api";
 
@@ -71,10 +77,27 @@ function renderPage() {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
-  return render(
+  const tree = () => (
     <QueryClientProvider client={client}>
       <BulkAttachPage />
-    </QueryClientProvider>,
+    </QueryClientProvider>
+  );
+  const result = render(tree());
+  /** Draws the page again, as a new answer about the session or role does. */
+  return { ...result, redraw: () => result.rerender(tree()) };
+}
+
+/**
+ * The server's two dry runs: step 2 asks with the tick off, and the 1B pop-up
+ * asks again with it on (by default, the same file with no address clash).
+ */
+function serve(
+  off: BulkAttachTrackingPreviewResponse,
+  on: BulkAttachTrackingPreviewResponse = tickedOn(off),
+) {
+  api.previewImpactFile.mockImplementation(
+    (_rows: unknown, changeLiveAddresses?: boolean) =>
+      Promise.resolve(changeLiveAddresses ? on : off),
   );
 }
 
@@ -91,6 +114,7 @@ async function dryRunShown() {
 beforeEach(() => {
   perms.apiRole = "superadmin";
   perms.role = "super_admin";
+  perms.ready = true;
   api.previewImpactFile.mockResolvedValue(FIXTURE_PREVIEW);
   api.applyImpactFile.mockResolvedValue(FIXTURE_APPLIED);
 });
@@ -216,7 +240,7 @@ describe("BulkAttachPage: drawn states", () => {
   });
 
   it("1B Confirm address changes: lists the live addresses, tick off by default", async () => {
-    api.previewImpactFile.mockResolvedValue(FIXTURE_LIVE_ADDRESS_PREVIEW);
+    serve(FIXTURE_LIVE_ADDRESS_PREVIEW);
     renderPage();
     chooseFile(FIXTURE_CSV);
     await dryRunShown();
@@ -258,7 +282,7 @@ describe("BulkAttachPage: drawn states", () => {
   });
 
   it("1B: the tick changes the addresses too, and the button says so", async () => {
-    api.previewImpactFile.mockResolvedValue(FIXTURE_LIVE_ADDRESS_PREVIEW);
+    serve(FIXTURE_LIVE_ADDRESS_PREVIEW);
     renderPage();
     chooseFile(FIXTURE_CSV);
     await dryRunShown();
@@ -279,8 +303,271 @@ describe("BulkAttachPage: drawn states", () => {
     });
   });
 
+  it.each([
+    { tick: false, confirm: "Link 1 brand" },
+    { tick: true, confirm: "Link 1 brand and change 2 shop addresses" },
+  ])(
+    "1B to 1C: confirming with the tick $tick closes the pop-up, shows Applied and sends one apply",
+    async ({ tick, confirm }) => {
+      serve(FIXTURE_LIVE_ADDRESS_PREVIEW);
+      renderPage();
+      chooseFile(FIXTURE_CSV);
+      await dryRunShown();
+      await userEvent.click(
+        screen.getByRole("button", { name: "Link 1 brand" }),
+      );
+      const dialog = screen.getByRole("dialog");
+      if (tick) await userEvent.click(within(dialog).getByRole("checkbox"));
+      await userEvent.click(
+        within(dialog).getByRole("button", { name: confirm }),
+      );
+
+      expect(
+        await screen.findByRole("heading", { level: 2, name: "Applied" }),
+      ).toBeTruthy();
+      // The pop-up is gone with its confirm, so no second apply can be sent.
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(screen.queryByRole("button", { name: confirm })).toBeNull();
+      expect(api.applyImpactFile).toHaveBeenCalledTimes(1);
+      expect(api.applyImpactFile).toHaveBeenCalledWith(FIXTURE_FILE_ROWS, tick);
+    },
+  );
+
+  it("1B: with the tick on, the button counts what the server would then write, and names the row it skips", async () => {
+    serve(FIXTURE_CLASH_PREVIEW, FIXTURE_CLASH_TICKED_PREVIEW);
+    renderPage();
+    chooseFile(FIXTURE_CSV);
+    await dryRunShown();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Change 1 shop address" }),
+    );
+    const dialog = screen.getByRole("dialog", {
+      name: "1 live shop address would change",
+    });
+    // The pop-up asks the dry run again with the tick on.
+    expect(api.previewImpactFile).toHaveBeenLastCalledWith(
+      FIXTURE_FILE_ROWS,
+      true,
+    );
+    expect(
+      await within(dialog).findByText(
+        "With the tick on, 1 row is skipped: Nike TH (Address clash: bags is in the file twice).",
+      ),
+    ).toBeTruthy();
+    await userEvent.click(within(dialog).getByRole("checkbox"));
+    // Not "Change 2 shop addresses": Samsonite takes bags, so Nike TH is skipped.
+    expect(
+      within(dialog).queryByRole("button", { name: "Change 2 shop addresses" }),
+    ).toBeNull();
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Change 1 shop address" }),
+    );
+    await waitFor(() => {
+      expect(api.applyImpactFile).toHaveBeenCalledWith(FIXTURE_FILE_ROWS, true);
+    });
+  });
+
+  it("1B: the tick-on dry run is asked once per file, not on every opening", async () => {
+    serve(FIXTURE_LIVE_ADDRESS_PREVIEW);
+    renderPage();
+    chooseFile(FIXTURE_CSV);
+    await dryRunShown();
+    const apply = screen.getByRole("button", { name: "Link 1 brand" });
+    await userEvent.click(apply);
+    await userEvent.click(
+      within(screen.getByRole("dialog")).getByRole("button", {
+        name: "Cancel",
+      }),
+    );
+    await userEvent.click(apply);
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    expect(api.previewImpactFile).toHaveBeenCalledTimes(2);
+    expect(api.previewImpactFile).toHaveBeenNthCalledWith(
+      2,
+      FIXTURE_FILE_ROWS,
+      true,
+    );
+  });
+
+  it("1B: until the tick-on dry run answers, the ticked button waits", async () => {
+    let answer: (value: BulkAttachTrackingPreviewResponse) => void = () => {};
+    api.previewImpactFile.mockImplementation(
+      (_rows: unknown, changeLiveAddresses?: boolean) =>
+        changeLiveAddresses
+          ? new Promise<BulkAttachTrackingPreviewResponse>((resolve) => {
+              answer = resolve;
+            })
+          : Promise.resolve(FIXTURE_LIVE_ADDRESS_PREVIEW),
+    );
+    renderPage();
+    chooseFile(FIXTURE_CSV);
+    await dryRunShown();
+    await userEvent.click(screen.getByRole("button", { name: "Link 1 brand" }));
+    const dialog = screen.getByRole("dialog");
+    const tick = within(dialog).getByRole("checkbox");
+    await userEvent.click(tick);
+    expect(
+      within(dialog).getByRole("button", { name: "Checking the addresses…" }),
+    ).toBeDisabled();
+    // With the tick off, the button does not wait.
+    await userEvent.click(tick);
+    expect(
+      within(dialog).getByRole("button", { name: "Link 1 brand" }),
+    ).toBeEnabled();
+    await userEvent.click(tick);
+    answer(tickedOn(FIXTURE_LIVE_ADDRESS_PREVIEW));
+    expect(
+      await within(dialog).findByRole("button", {
+        name: "Link 1 brand and change 2 shop addresses",
+      }),
+    ).toBeEnabled();
+  });
+
+  it("1B: a tick-on dry run that failed says so, and Check again asks it again", async () => {
+    let tickOnCalls = 0;
+    api.previewImpactFile.mockImplementation(
+      (_rows: unknown, changeLiveAddresses?: boolean) => {
+        if (!changeLiveAddresses) {
+          return Promise.resolve(FIXTURE_LIVE_ADDRESS_PREVIEW);
+        }
+        tickOnCalls += 1;
+        return tickOnCalls === 1
+          ? Promise.reject({ message: "Internal server error", status: 500 })
+          : Promise.resolve(tickedOn(FIXTURE_LIVE_ADDRESS_PREVIEW));
+      },
+    );
+    renderPage();
+    chooseFile(FIXTURE_CSV);
+    await dryRunShown();
+    await userEvent.click(screen.getByRole("button", { name: "Link 1 brand" }));
+    const dialog = screen.getByRole("dialog");
+    const tick = within(dialog).getByRole("checkbox");
+    await userEvent.click(tick);
+    const alert = await within(dialog).findByRole("alert");
+    expect(alert.textContent).toBe(
+      "Could not check what the tick changes. Internal server error",
+    );
+    expect(
+      within(dialog).getByRole("button", {
+        name: "Could not check the addresses",
+      }),
+    ).toBeDisabled();
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Check again" }),
+    );
+    expect(
+      await within(dialog).findByRole("button", {
+        name: "Link 1 brand and change 2 shop addresses",
+      }),
+    ).toBeEnabled();
+    expect(within(dialog).queryByRole("alert")).toBeNull();
+    // The button that had focus is gone: focus goes back to the tick.
+    expect(document.activeElement).toBe(tick);
+    expect(tickOnCalls).toBe(2);
+  });
+
+  it("1B: focus starts on the tick, and Tab and Shift+Tab stay inside the pop-up", async () => {
+    serve(FIXTURE_LIVE_ADDRESS_PREVIEW);
+    renderPage();
+    chooseFile(FIXTURE_CSV);
+    await dryRunShown();
+    await userEvent.click(screen.getByRole("button", { name: "Link 1 brand" }));
+    const dialog = screen.getByRole("dialog");
+    expect(document.activeElement).toBe(within(dialog).getByRole("checkbox"));
+
+    const close = within(dialog).getByRole("button", { name: "Close" });
+    const confirm = within(dialog).getByRole("button", {
+      name: "Link 1 brand",
+    });
+    confirm.focus();
+    await userEvent.tab();
+    expect(document.activeElement).toBe(close);
+    await userEvent.tab({ shift: true });
+    expect(document.activeElement).toBe(confirm);
+  });
+
+  it("1B: the pop-up is described by its line, and a press on the backdrop does not close it", async () => {
+    serve(FIXTURE_LIVE_ADDRESS_PREVIEW);
+    renderPage();
+    chooseFile(FIXTURE_CSV);
+    await dryRunShown();
+    await userEvent.click(screen.getByRole("button", { name: "Link 1 brand" }));
+    const dialog = screen.getByRole("dialog");
+    expect(dialog).toHaveAccessibleDescription(
+      "These brands are live; members may have their shop page saved.",
+    );
+    fireEvent.mouseDown(dialog.parentElement!);
+    fireEvent.click(dialog.parentElement!);
+    expect(screen.getByRole("dialog")).toBe(dialog);
+    expect(api.applyImpactFile).not.toHaveBeenCalled();
+  });
+
+  it("1B: while the apply runs, focus holds on the pop-up itself", async () => {
+    serve(FIXTURE_LIVE_ADDRESS_PREVIEW);
+    api.applyImpactFile.mockReturnValue(new Promise(() => {}));
+    renderPage();
+    chooseFile(FIXTURE_CSV);
+    await dryRunShown();
+    await userEvent.click(screen.getByRole("button", { name: "Link 1 brand" }));
+    const dialog = screen.getByRole("dialog");
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Link 1 brand" }),
+    );
+    await waitFor(() => expect(document.activeElement).toBe(dialog));
+    expect(dialog).toHaveAttribute("aria-busy", "true");
+  });
+
+  it("1B: an address that is not live changes with the tick off, and the tick adds the live one", async () => {
+    serve(FIXTURE_ADDRESS_AND_LIVE_PREVIEW);
+    renderPage();
+    chooseFile(FIXTURE_CSV);
+    await dryRunShown();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Change 1 shop address" }),
+    );
+    const dialog = screen.getByRole("dialog", {
+      name: "1 live shop address would change",
+    });
+    expect(
+      within(dialog).getByText(
+        "Leave it off to save the other changes and keep the old addresses.",
+      ),
+    ).toBeTruthy();
+    expect(
+      within(dialog).getByRole("button", { name: "Change 1 shop address" }),
+    ).toBeEnabled();
+    await userEvent.click(
+      within(dialog).getByRole("checkbox", {
+        name: /Change this shop address too/,
+      }),
+    );
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Change 2 shop addresses" }),
+    );
+    await waitFor(() => {
+      expect(api.applyImpactFile).toHaveBeenCalledWith(FIXTURE_FILE_ROWS, true);
+    });
+  });
+
+  it("1A: a file that only changes an address that is not live names it on Apply", async () => {
+    api.previewImpactFile.mockResolvedValue(FIXTURE_ADDRESS_PREVIEW);
+    renderPage();
+    chooseFile(FIXTURE_CSV);
+    await dryRunShown();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Change 1 shop address" }),
+    );
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await waitFor(() => {
+      expect(api.applyImpactFile).toHaveBeenCalledWith(
+        FIXTURE_FILE_ROWS,
+        false,
+      );
+    });
+  });
+
   it("1B: Escape closes the pop-up, sends nothing, and focus returns to Apply", async () => {
-    api.previewImpactFile.mockResolvedValue(FIXTURE_LIVE_ADDRESS_PREVIEW);
+    serve(FIXTURE_LIVE_ADDRESS_PREVIEW);
     renderPage();
     chooseFile(FIXTURE_CSV);
     await dryRunShown();
@@ -294,7 +581,7 @@ describe("BulkAttachPage: drawn states", () => {
   });
 
   it("1B: Close and Cancel each close the pop-up without sending", async () => {
-    api.previewImpactFile.mockResolvedValue(FIXTURE_LIVE_ADDRESS_PREVIEW);
+    serve(FIXTURE_LIVE_ADDRESS_PREVIEW);
     renderPage();
     chooseFile(FIXTURE_CSV);
     await dryRunShown();
@@ -308,7 +595,7 @@ describe("BulkAttachPage: drawn states", () => {
   });
 
   it("1B: a file that only changes live addresses says nothing else is saved", async () => {
-    api.previewImpactFile.mockResolvedValue(FIXTURE_LIVE_ONLY_PREVIEW);
+    serve(FIXTURE_LIVE_ONLY_PREVIEW);
     renderPage();
     chooseFile(FIXTURE_CSV);
     await dryRunShown();
@@ -347,7 +634,7 @@ describe("BulkAttachPage: drawn states", () => {
   });
 
   it("1B: while the apply runs, nothing in the pop-up can change or close it", async () => {
-    api.previewImpactFile.mockResolvedValue(FIXTURE_LIVE_ADDRESS_PREVIEW);
+    serve(FIXTURE_LIVE_ADDRESS_PREVIEW);
     api.applyImpactFile.mockReturnValue(new Promise(() => {}));
     renderPage();
     chooseFile(FIXTURE_CSV);
@@ -374,7 +661,7 @@ describe("BulkAttachPage: drawn states", () => {
   });
 
   it("1B: the pop-up's Close is the 36px close", async () => {
-    api.previewImpactFile.mockResolvedValue(FIXTURE_LIVE_ADDRESS_PREVIEW);
+    serve(FIXTURE_LIVE_ADDRESS_PREVIEW);
     renderPage();
     chooseFile(FIXTURE_CSV);
     await dryRunShown();
@@ -401,6 +688,59 @@ describe("BulkAttachPage: drawn states", () => {
     expect(
       screen.getByRole("button", { name: "Choose another file" }),
     ).toBeDisabled();
+  });
+
+  it("while the apply runs, Apply says Applying… and step 3 is busy", async () => {
+    api.applyImpactFile.mockReturnValue(new Promise(() => {}));
+    renderPage();
+    chooseFile(FIXTURE_CSV);
+    await dryRunShown();
+    const apply = screen.getByRole("button", {
+      name: "Link 2 brands and update 2 rates",
+    });
+    expect(apply.closest("[aria-busy]")).toBeNull();
+    await userEvent.click(apply);
+    await waitFor(() => expect(apply).toHaveAccessibleName("Applying…"));
+    expect(apply).toBeDisabled();
+    expect(apply.closest('[aria-busy="true"]')).not.toBeNull();
+  });
+
+  it("a failed apply that lands after another file was read shows no error on it", async () => {
+    let fail!: (error: unknown) => void;
+    api.applyImpactFile.mockReturnValue(
+      new Promise((_, reject) => {
+        fail = reject;
+      }),
+    );
+    renderPage();
+    chooseFile(FIXTURE_CSV, "a.csv");
+    await dryRunShown();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Link 2 brands and update 2 rates" }),
+    );
+    chooseFile(FIXTURE_CSV, "b.csv");
+    await screen.findByText("b.csv");
+    await dryRunShown();
+    fail({ message: FORBIDDEN, status: 403 });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByText(FORBIDDEN)).toBeNull();
+  });
+
+  it("choosing a file clears the picker, so the same file can be chosen again", async () => {
+    renderPage();
+    const input = screen.getByLabelText("Impact CSV file") as HTMLInputElement;
+    const cleared: unknown[] = [];
+    Object.defineProperty(input, "value", {
+      configurable: true,
+      get: () => "",
+      set: (value: unknown) => {
+        cleared.push(value);
+      },
+    });
+    chooseFile(FIXTURE_CSV);
+    await dryRunShown();
+    expect(cleared).toEqual([""]);
   });
 
   it("an apply that lands after another file was read does not replace its dry run", async () => {
@@ -548,14 +888,55 @@ describe("BulkAttachPage: drawn states", () => {
     ).toBeTruthy();
   });
 
+  it("1C: when every row the apply tried failed, it says nothing was saved", async () => {
+    api.applyImpactFile.mockResolvedValue({
+      ...FIXTURE_APPLIED,
+      attached: [],
+      commission_updated: [],
+      slug_updated: [],
+      errors: [
+        {
+          row_index: 0,
+          brand_id: "b-nike",
+          brand_name: "Nike TH",
+          reason: "The member rate is above the ceiling.",
+        },
+        {
+          row_index: 5,
+          brand_id: "b-puma",
+          brand_name: "Puma TH",
+          reason: "Impact integration not found.",
+        },
+      ],
+    });
+    renderPage();
+    chooseFile(FIXTURE_CSV);
+    await dryRunShown();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Link 2 brands and update 2 rates" }),
+    );
+    const heading = await screen.findByRole("heading", {
+      level: 2,
+      name: "Nothing was saved",
+    });
+    await waitFor(() => expect(document.activeElement).toBe(heading));
+    expect(screen.queryByRole("heading", { name: "Applied" })).toBeNull();
+    expect(screen.queryByText(/Saved in Platform activity/)).toBeNull();
+    expect(screen.getByText("2 rows were not saved")).toBeTruthy();
+    expect(
+      screen.getByText("Nike TH: The member rate is above the ceiling."),
+    ).toBeTruthy();
+    expect(screen.getByRole("table", { name: "Skipped rows" })).toBeTruthy();
+  });
+
   it("1D Wrong columns: names the missing column and sends nothing", async () => {
     renderPage();
-    chooseFile("name,tracking_link\nNike TH,https://x.test/1\n");
+    chooseFile("name,campaign_id,tracking_link\nNike TH,1,https://x.test/1\n");
     const alert = await screen.findByRole("alert");
     expect(within(alert).getByText("This file cannot be read")).toBeTruthy();
     expect(
       within(alert).getByText(
-        'impact-campaigns-oct.csv has no column "brand_name". The file needs brand_name, and tracking_link, slug or default_rate.',
+        'impact-campaigns-oct.csv has no column "brand_name". The file needs brand_name, and tracking_link, slug or default_rate. tracking_link needs campaign_id, and default_rate needs commission_type.',
       ),
     ).toBeTruthy();
     expect(
@@ -652,6 +1033,12 @@ describe("BulkAttachPage: drawn states", () => {
     expect(
       screen.getByRole("navigation", { name: "Dry run pages" }),
     ).toBeTruthy();
+
+    // Page 2, then a larger page size: back to page 1 with every row.
+    await userEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(within(table).getAllByRole("row").slice(1)).toHaveLength(5);
+    await userEvent.selectOptions(screen.getByRole("combobox"), "50");
+    expect(within(table).getAllByRole("row").slice(1)).toHaveLength(30);
   });
 
   it("Choose another file opens the file picker", async () => {
@@ -668,13 +1055,9 @@ describe("BulkAttachPage: drawn states", () => {
 });
 
 describe("BulkAttachPage: who may apply, and the server's words", () => {
-  it("a viewer loads the page, and a refused dry run shows the server's words", async () => {
+  it("a viewer loads the page, is told who can run it, and cannot choose a file", async () => {
     perms.apiRole = "support";
     perms.role = "viewer";
-    api.previewImpactFile.mockRejectedValue({
-      message: FORBIDDEN,
-      status: 403,
-    });
     renderPage();
     expect(
       screen.getByRole("heading", {
@@ -688,6 +1071,22 @@ describe("BulkAttachPage: who may apply, and the server's words", () => {
         "Only a Super Admin can run the dry run and apply. Ask one to link these brands.",
       ),
     ).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Choose a CSV file" }),
+    ).toBeDisabled();
+    // Even a file that reaches the picker is not read or sent.
+    chooseFile(FIXTURE_CSV);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(api.previewImpactFile).not.toHaveBeenCalled();
+    expect(screen.queryByText("impact-campaigns-oct.csv")).toBeNull();
+  });
+
+  it("a dry run the server refuses (403) shows its words, with no Try again", async () => {
+    api.previewImpactFile.mockRejectedValue({
+      message: FORBIDDEN,
+      status: 403,
+    });
+    renderPage();
     chooseFile(FIXTURE_CSV);
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toBe(`Could not load the dry run. ${FORBIDDEN}`);
@@ -696,9 +1095,71 @@ describe("BulkAttachPage: who may apply, and the server's words", () => {
     expect(screen.queryByRole("button", { name: /^Link / })).toBeNull();
   });
 
+  it("a file the server refuses whole (400) shows its words, with no Try again", async () => {
+    const refused = "rows.6.tracking_link must be a URL address";
+    api.previewImpactFile.mockRejectedValue({ message: refused, status: 400 });
+    renderPage();
+    chooseFile(FIXTURE_CSV);
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toBe(`Could not load the dry run. ${refused}`);
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+
   it("a Super Admin sees no role notice", async () => {
     renderPage();
     expect(screen.queryByText(/Only a Super Admin/)).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Choose a CSV file" }),
+    ).toBeEnabled();
+  });
+
+  it("while the role loads, no role notice shows and no file can be chosen", async () => {
+    perms.ready = false;
+    perms.apiRole = undefined;
+    renderPage();
+    expect(screen.queryByText(/Only a Super Admin/)).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Choose a CSV file" }),
+    ).toBeDisabled();
+  });
+
+  it("when the role answer is lost after a dry run, Apply, the role line and the chooser wait for it", async () => {
+    const page = renderPage();
+    chooseFile(FIXTURE_CSV);
+    await dryRunShown();
+    expect(
+      screen.getByRole("button", { name: "Choose another file" }),
+    ).toBeEnabled();
+    perms.ready = false;
+    page.redraw();
+    expect(
+      screen.queryByRole("button", {
+        name: "Link 2 brands and update 2 rates",
+      }),
+    ).toBeNull();
+    expect(screen.queryByText(/Only a Super Admin/)).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Choose another file" }),
+    ).toBeDisabled();
+  });
+
+  it("a chooser drawn before the role changed opens no file picker", async () => {
+    const page = renderPage();
+    chooseFile(FIXTURE_CSV);
+    await dryRunShown();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Link 2 brands and update 2 rates" }),
+    );
+    await screen.findByRole("heading", { level: 2, name: "Applied" });
+    perms.apiRole = "support";
+    perms.role = "viewer";
+    page.redraw();
+    const input = screen.getByLabelText("Impact CSV file") as HTMLInputElement;
+    const click = vi.spyOn(input, "click");
+    await userEvent.click(
+      screen.getByRole("button", { name: "Choose another file" }),
+    );
+    expect(click).not.toHaveBeenCalled();
   });
 
   it("a dry run that failed for another reason offers Try again, which sends it again", async () => {
@@ -716,16 +1177,18 @@ describe("BulkAttachPage: who may apply, and the server's words", () => {
     expect(api.previewImpactFile).toHaveBeenLastCalledWith(FIXTURE_FILE_ROWS);
   });
 
-  it("other roles never see Apply, even with a dry run on screen", async () => {
+  it("other roles cannot choose a file, so no dry run or Apply is drawn", async () => {
     perms.apiRole = "approver";
     perms.role = "admin";
     renderPage();
-    chooseFile(FIXTURE_CSV);
-    await dryRunShown();
-    expect(screen.queryByRole("button", { name: /^Link / })).toBeNull();
     expect(
-      screen.getByText("Only a Super Admin can apply these changes."),
-    ).toBeTruthy();
+      screen.getByRole("button", { name: "Choose a CSV file" }),
+    ).toBeDisabled();
+    chooseFile(FIXTURE_CSV);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(api.previewImpactFile).not.toHaveBeenCalled();
+    expect(screen.queryByRole("table", { name: "Dry run" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Link / })).toBeNull();
   });
 
   it("a refused apply shows the server's words and keeps the dry run", async () => {
@@ -743,7 +1206,7 @@ describe("BulkAttachPage: who may apply, and the server's words", () => {
   });
 
   it("a refused apply from the pop-up shows the words inside it", async () => {
-    api.previewImpactFile.mockResolvedValue(FIXTURE_LIVE_ADDRESS_PREVIEW);
+    serve(FIXTURE_LIVE_ADDRESS_PREVIEW);
     api.applyImpactFile.mockRejectedValue({ message: FORBIDDEN, status: 403 });
     renderPage();
     chooseFile(FIXTURE_CSV);
@@ -756,5 +1219,27 @@ describe("BulkAttachPage: who may apply, and the server's words", () => {
     expect((await within(dialog).findByRole("alert")).textContent).toBe(
       FORBIDDEN,
     );
+    // Once, inside the pop-up: not again on the page behind it.
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+  });
+
+  it("Cancel after a refused apply closes the pop-up and clears the words", async () => {
+    serve(FIXTURE_LIVE_ADDRESS_PREVIEW);
+    api.applyImpactFile.mockRejectedValue({ message: FORBIDDEN, status: 403 });
+    renderPage();
+    chooseFile(FIXTURE_CSV);
+    await dryRunShown();
+    await userEvent.click(screen.getByRole("button", { name: "Link 1 brand" }));
+    const dialog = screen.getByRole("dialog");
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Link 1 brand" }),
+    );
+    await within(dialog).findByRole("alert");
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Cancel" }),
+    );
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByText(FORBIDDEN)).toBeNull();
   });
 });

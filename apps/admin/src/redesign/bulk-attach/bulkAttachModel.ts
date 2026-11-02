@@ -4,9 +4,12 @@
  * - `readImpactFile` reads Impact's CSV in the browser and names a missing
  *   column before anything is sent (board 1D). Today's rule, as the classic
  *   page and the server read it: `brand_name`, plus at least one of
- *   `tracking_link`, `slug` or `default_rate`. A number it cannot read exactly
- *   ("1,290", "5,5", "12abc") is named by row too: the server would refuse the
- *   whole file for it, and a lenient read would send a different rate.
+ *   `tracking_link`, `slug` or `default_rate`; `tracking_link` comes with
+ *   `campaign_id` and `default_rate` with `commission_type`, or the server
+ *   refuses every row. A number it cannot read exactly ("1,290", "5,5",
+ *   "12abc"), a value longer than the server's DTO takes, or more rows than
+ *   it takes at once, is named too: the server would refuse the whole file,
+ *   and a lenient read would send a different rate.
  * - `buildPreviewView` turns the server's dry run into the three frames and
  *   one line per file row, in words (board 1A), and lists the live shop
  *   addresses the 1B tick would change.
@@ -41,11 +44,29 @@ type KnownColumn = (typeof KNOWN_COLUMNS)[number];
 
 /** The rule 1D states after naming what is missing. */
 export const FILE_RULE =
-  "The file needs brand_name, and tracking_link, slug or default_rate.";
+  "The file needs brand_name, and tracking_link, slug or default_rate. tracking_link needs campaign_id, and default_rate needs commission_type.";
 
 /** The rule 1D states after naming a number it cannot read. */
 export const NUMBER_RULE =
   "Write rates as plain numbers with a dot for decimals (5.5 or 1290), and campaign_id as a whole number.";
+
+/**
+ * The server's `@MaxLength` on each text column it checks
+ * (`BulkAttachTrackingRowDto`); one longer cell refuses the whole file.
+ */
+const MAX_LENGTH = {
+  brand_name: 200,
+  match_confidence: 40,
+  slug: 120,
+  currency: 8,
+} as const satisfies Partial<Record<KnownColumn, number>>;
+
+/** The rule 1D states after naming a value that is too long. */
+export const LENGTH_RULE =
+  "brand_name takes up to 200 characters, match_confidence 40, slug 120 and currency 8.";
+
+/** The server's `@ArrayMaxSize(2000)`: the most rows one file can send. */
+const MAX_ROWS = 2000;
 
 /**
  * One row as the page sends it. `commission_type` is the file's own word,
@@ -113,8 +134,11 @@ function parseCsv(text: string): CsvRecord[] {
  * no decimal comma and nothing after the number, so "1,290" is never read as 1.
  */
 const DECIMAL = /^-?(?:\d+(?:\.\d+)?|\.\d+)$/;
-/** A campaign ID: digits only, from 1 (the server's `@IsInt() @Min(1)`). */
-const DIGITS = /^\d+$/;
+/**
+ * A campaign ID: a whole number from 1 (the server's `@IsInt() @Min(1)`).
+ * "5001.0", as a spreadsheet saves a whole number, is still 5001.
+ */
+const WHOLE = /^\d+(?:\.0+)?$/;
 /** The server's `@MaxLength(20)` on commission_type; a longer one refuses the file. */
 const TYPE_MAX = 20;
 
@@ -131,13 +155,23 @@ function readRate(raw: string, percent: boolean): NumberCell {
 function readCampaignId(raw: string): NumberCell {
   if (!raw) return {};
   const value = Number(raw);
-  return DIGITS.test(raw) && Number.isSafeInteger(value) && value >= 1
+  return WHOLE.test(raw) && Number.isSafeInteger(value) && value >= 1
     ? { value }
     : { bad: true };
 }
 
-/** A cell 1D names: row 2 (Nike TH) default_rate "1,290". */
-type BadCell = { row: number; name: string; column: KnownColumn; raw: string };
+/**
+ * A cell 1D names: row 2 (Nike TH) default_rate "1,290", or row 3 (Nike TH)
+ * slug (121 characters).
+ */
+type BadCell = {
+  row: number;
+  name: string;
+  column: KnownColumn;
+  raw: string;
+  /** Set when the cell is longer than the server takes, not a bad number. */
+  tooLong?: true;
+};
 
 function toRow(
   record: CsvRecord,
@@ -157,7 +191,7 @@ function toRow(
     ["default_rate", readRate(cell("default_rate"), percent)],
     ["max_rate", readRate(cell("max_rate"), percent)],
   ];
-  const bad = numbers
+  const badNumbers: BadCell[] = numbers
     .filter(([, read]) => read.bad)
     .map(([column]) => ({
       row: record.row,
@@ -165,6 +199,18 @@ function toRow(
       column,
       raw: cell(column),
     }));
+  const tooLong: BadCell[] = (
+    Object.entries(MAX_LENGTH) as [KnownColumn, number][]
+  )
+    .filter(([column, max]) => cell(column).length > max)
+    .map(([column]) => ({
+      row: record.row,
+      name: brandName,
+      column,
+      raw: cell(column),
+      tooLong: true,
+    }));
+  const bad = [...badNumbers, ...tooLong];
   const [campaignId, defaultRate, maxRate] = numbers.map(
     ([, read]) => read.value,
   );
@@ -183,23 +229,52 @@ function toRow(
 }
 
 const SHOWN_BAD_CELLS = 3;
+/** A brand name in 1D's list is cut here, so a 200-character name stays readable. */
+const SHOWN_NAME = 40;
 
-function badCellsProblem(name: string, bad: readonly BadCell[]): string {
+const shownName = (name: string) =>
+  name.length > SHOWN_NAME ? `${name.slice(0, SHOWN_NAME)}…` : name;
+
+function listCells(
+  bad: readonly BadCell[],
+  value: (cell: BadCell) => string,
+): string {
   const shown = bad
     .slice(0, SHOWN_BAD_CELLS)
     .map(
-      (cell) => `row ${cell.row} (${cell.name}) ${cell.column} "${cell.raw}"`,
+      (cell) =>
+        `row ${cell.row} (${shownName(cell.name)}) ${cell.column} ${value(cell)}`,
     );
-  const listed =
-    bad.length > SHOWN_BAD_CELLS
-      ? `${shown.join(", ")} and ${bad.length - SHOWN_BAD_CELLS} more`
-      : shown.join(", ");
-  const what =
-    bad.length === 1
-      ? "a value that is not a number"
-      : "values that are not numbers";
-  return `${name} has ${what}: ${listed}. ${NUMBER_RULE}`;
+  return bad.length > SHOWN_BAD_CELLS
+    ? `${shown.join(", ")} and ${bad.length - SHOWN_BAD_CELLS} more`
+    : shown.join(", ");
 }
+
+/** 1D's sentences for the cells it cannot send: numbers first, then lengths. */
+function badCellsProblem(name: string, bad: readonly BadCell[]): string {
+  const numbers = bad.filter((cell) => !cell.tooLong);
+  const long = bad.filter((cell) => cell.tooLong);
+  const sentences: string[] = [];
+  if (numbers.length > 0) {
+    const what =
+      numbers.length === 1
+        ? "a value that is not a number"
+        : "values that are not numbers";
+    const listed = listCells(numbers, (cell) => `"${cell.raw}"`);
+    sentences.push(`${name} has ${what}: ${listed}. ${NUMBER_RULE}`);
+  }
+  if (long.length > 0) {
+    const what =
+      long.length === 1
+        ? "a value that is too long"
+        : "values that are too long";
+    const listed = listCells(long, (cell) => `(${cell.raw.length} characters)`);
+    sentences.push(`${name} has ${what}: ${listed}. ${LENGTH_RULE}`);
+  }
+  return sentences.join(" ");
+}
+
+const COUNT = new Intl.NumberFormat("en-US");
 
 const quoted = (columns: readonly string[]) =>
   columns.map((column) => `"${column}"`);
@@ -243,6 +318,17 @@ export function readImpactFile(name: string, text: string): ImpactFile {
       `no column ${orList(quoted(["tracking_link", "slug", "default_rate"]))}`,
     );
   }
+  // The server checks a link against its campaign_id, and a rate needs its
+  // type: without the partner column every such row is refused.
+  const pairs: [KnownColumn, KnownColumn][] = [
+    ["tracking_link", "campaign_id"],
+    ["default_rate", "commission_type"],
+  ];
+  for (const [column, partner] of pairs) {
+    if (at.has(column) && !at.has(partner)) {
+      missing.push(`no column "${partner}" beside "${column}"`);
+    }
+  }
   if (missing.length > 0) {
     return {
       kind: "problem",
@@ -260,6 +346,13 @@ export function readImpactFile(name: string, text: string): ImpactFile {
       kind: "problem",
       name,
       problem: `${name} has no rows under its header.`,
+    };
+  }
+  if (read.length > MAX_ROWS) {
+    return {
+      kind: "problem",
+      name,
+      problem: `${name} has ${COUNT.format(read.length)} rows; one file can have up to ${COUNT.format(MAX_ROWS)}. Split it into smaller files.`,
     };
   }
   const bad = read.flatMap((entry) => entry.bad);
@@ -356,6 +449,8 @@ export type SkippedCounts = {
   total: number;
   already: number;
   notFound: number;
+  /** The brand was found, but it has no Impact link to put the rate on. */
+  noLink: number;
   clash: number;
   live: number;
   invalid: number;
@@ -377,12 +472,24 @@ export type PreviewView = {
   nothingToApply: boolean;
 };
 
-const willWrite = (row: BulkAttachTrackingPreviewRow) =>
+/**
+ * The apply writes a rate only onto an Impact link: the one the row attaches
+ * or the one the brand already has (`commitBulkImpactAttach`). The dry run can
+ * mark a rate on a row with neither (an address change for a brand with no
+ * Impact link); that rate is not saved, so it is not counted.
+ */
+const writesRate = (row: BulkAttachTrackingPreviewRow) =>
   Boolean(
-    row.will_attach_tracking ||
-    row.will_update_commission ||
-    row.will_update_slug,
+    row.will_update_commission &&
+    (row.will_attach_tracking || row.existing_integration_id),
   );
+
+/** A rate the dry run marks that the apply has no Impact link to write on. */
+const rateWithoutLink = (row: BulkAttachTrackingPreviewRow) =>
+  Boolean(row.will_update_commission) && !writesRate(row);
+
+const willWrite = (row: BulkAttachTrackingPreviewRow) =>
+  Boolean(row.will_attach_tracking || writesRate(row) || row.will_update_slug);
 
 function joinParts(parts: readonly string[]): string {
   if (parts.length <= 1) return parts.join("");
@@ -393,7 +500,7 @@ function joinParts(parts: readonly string[]): string {
 function writeWords(row: BulkAttachTrackingPreviewRow): string {
   const parts: string[] = [];
   if (row.will_attach_tracking) parts.push("link");
-  if (row.will_update_commission) parts.push("update the rate");
+  if (writesRate(row)) parts.push("update the rate");
   if (row.will_update_slug && row.proposed_shop_slug) {
     parts.push(`change the address to ${row.proposed_shop_slug}`);
   }
@@ -422,6 +529,8 @@ const REASON_WORDS: Record<string, string> = {
 const reasonWords = (reason: string | undefined) =>
   (reason && REASON_WORDS[reason]) || reason || "This row cannot be used";
 
+const NO_LINK_FOR_RATE = "no_existing_impact_for_commission_update";
+
 type Kind = keyof SkippedCounts;
 
 function skipLine(
@@ -433,6 +542,14 @@ function skipLine(
       words: "Live address: changes only with your tick",
       tone: "attention",
       kind: "live",
+    };
+  }
+  // The brand was found; only its Impact link is missing.
+  if (row.reason === NO_LINK_FOR_RATE || rateWithoutLink(row)) {
+    return {
+      words: reasonWords(NO_LINK_FOR_RATE),
+      tone: "attention",
+      kind: "noLink",
     };
   }
   switch (row.status) {
@@ -485,7 +602,7 @@ function brandFound(row: BulkAttachTrackingPreviewRow): boolean | null {
   }
   // The server found the brand before it saw there was no Impact link for
   // the rate, but leaves brand_id off that row.
-  if (row.reason === "no_existing_impact_for_commission_update") return true;
+  if (row.reason === NO_LINK_FOR_RATE) return true;
   return Boolean(row.brand_id);
 }
 
@@ -530,12 +647,18 @@ function linesFrom(
       };
       if (writes) {
         kinds.set(row.row_index, "write");
+        const notes = [
+          liveIndexes.has(row.row_index)
+            ? "Live address: asked before it changes"
+            : "",
+          rateWithoutLink(row)
+            ? "The rate is not saved: the brand has no Impact link"
+            : "",
+        ].filter(Boolean);
         return {
           ...base,
           words: writeWords(row),
-          note: liveIndexes.has(row.row_index)
-            ? "Live address: asked before it changes"
-            : undefined,
+          note: notes.length > 0 ? notes.join(". ") : undefined,
           tone: row.will_attach_tracking ? "link" : "write",
           writes: true,
           createBrand: false,
@@ -562,6 +685,7 @@ function skippedWords(skipped: SkippedCounts): string {
   const parts: string[] = [];
   if (skipped.already) parts.push(`${skipped.already} already linked`);
   if (skipped.notFound) parts.push(`${skipped.notFound} not found`);
+  if (skipped.noLink) parts.push(`${skipped.noLink} with no Impact link`);
   if (skipped.clash) {
     parts.push(plural(skipped.clash, "address clash", "address clashes"));
   }
@@ -585,6 +709,7 @@ export function buildPreviewView(
     total: 0,
     already: 0,
     notFound: 0,
+    noLink: 0,
     clash: 0,
     live: 0,
     invalid: 0,
@@ -603,7 +728,7 @@ export function buildPreviewView(
   return {
     lines,
     linkCount: writing.filter((row) => row.will_attach_tracking).length,
-    rateCount: writing.filter((row) => row.will_update_commission).length,
+    rateCount: writing.filter(writesRate).length,
     addressCount: writing.filter((row) => row.will_update_slug).length,
     liveAddresses,
     skipped,
@@ -659,6 +784,44 @@ export function applyLabel(counts: {
   }
   const text = joinParts(parts);
   return text ? `${text[0]!.toUpperCase()}${text.slice(1)}` : "";
+}
+
+/**
+ * The 1B tick, from a second dry run asked with it on. The server then gives
+ * each live shop its new address in file order, so a later row asking for the
+ * same address is skipped as a clash, its link and rate included. The button
+ * and the note come from that answer, never from adding the live count to the
+ * tick-off one.
+ */
+export function tickedOutcome(
+  off: PreviewView,
+  on: PreviewView,
+): { label: string; note: string } {
+  const label = applyLabel({
+    link: on.linkCount,
+    rate: on.rateCount,
+    address: on.addressCount,
+  });
+  // Rows the tick-off answer writes or asks about, that the tick-on one skips.
+  const counted = new Set([
+    ...off.lines.filter((line) => line.writes).map((line) => line.rowIndex),
+    ...off.liveAddresses.map((address) => address.rowIndex),
+  ]);
+  const lost = on.lines.filter(
+    (line) => !line.writes && counted.has(line.rowIndex),
+  );
+  if (lost.length === 0) return { label, note: "" };
+  const shown = lost
+    .slice(0, SHOWN_BAD_CELLS)
+    .map((line) => `${shownName(line.name)} (${line.words})`);
+  const listed =
+    lost.length > SHOWN_BAD_CELLS
+      ? `${shown.join(", ")} and ${lost.length - SHOWN_BAD_CELLS} more`
+      : joinParts(shown);
+  return {
+    label,
+    note: `With the tick on, ${plural(lost.length, "row is", "rows are")} skipped: ${listed}.`,
+  };
 }
 
 export type AppliedView = {
