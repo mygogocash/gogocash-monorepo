@@ -16,6 +16,7 @@ import {
   draftFrom,
   frameTotals,
   isRefusal,
+  periodBoundaryLine,
   periodLines,
   periodStatus,
   rangeParam,
@@ -385,5 +386,32 @@ describe("referralProgramModel (#4233)", () => {
       "earned_THB",
       "pending_THB",
     ]);
+  });
+});
+
+describe("periodBoundaryLine", () => {
+  it("writes a period boundary in Bangkok time on every machine (#5239)", () => {
+    expect(periodBoundaryLine("2026-10-31T17:00:00.000Z")).toBe(
+      "01/11/2026 · 00:00",
+    );
+    expect(periodBoundaryLine("2026-11-30T23:59:59.999+07:00")).toBe(
+      "30/11/2026 · 23:59",
+    );
+    expect(periodBoundaryLine(null)).toBe(EMPTY_VALUE);
+    expect(periodBoundaryLine("not a date")).toBe(EMPTY_VALUE);
+    expect(
+      periodLines(
+        {
+          startsAt: "2026-10-31T17:00:00.000Z",
+          endsAt: "2026-11-30T16:59:59.999Z",
+          maxConversions: null,
+          maxCap: null,
+        },
+        10,
+      )[0],
+    ).toEqual({
+      label: "When",
+      value: "01/11/2026 · 00:00 to 30/11/2026 · 23:59",
+    });
   });
 });

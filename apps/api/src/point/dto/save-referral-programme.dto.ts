@@ -203,7 +203,7 @@ export class SaveReferralProgrammeDto {
     nullable: true,
     example: '2026-11-01',
     description:
-      'First day of the special bonus period: a date (2026-11-01) or a date and time with its zone (2026-11-01T00:00:00+07:00). Null clears it.',
+      'First day of the special bonus period. A date (2026-11-01) starts at 00:00 Bangkok time that day; a date and time with its zone (2026-11-01T09:30:00+07:00) is kept as that instant. Null clears it.',
   })
   @IsOptional()
   @IsBonusPeriodDate({ message: BONUS_PERIOD_STARTS_WORDS })
@@ -214,7 +214,7 @@ export class SaveReferralProgrammeDto {
     nullable: true,
     example: '2026-11-30',
     description:
-      'Last day of the special bonus period, in the same two shapes. Null clears it.',
+      'Last day of the special bonus period. A date (2026-11-30) includes that whole day, to 23:59:59.999 Bangkok time; a date and time with its zone is kept as that instant. Null clears it.',
   })
   @IsOptional()
   @IsBonusPeriodDate({ message: BONUS_PERIOD_ENDS_WORDS })

@@ -11,10 +11,12 @@ import { devError } from "@/lib/devConsole";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import { usePermissions } from "@/hooks/usePermissions";
 import {
+  bangkokDayEnd,
+  bangkokDayOf,
+  bangkokDayStart,
   describeBonusPeriod,
   formatDay,
   fromDateInput,
-  toDateInput,
 } from "./bonusPeriodStatus";
 import { REFERRAL_SECTION_SCROLL_CLASS } from "@/components/referral/ReferralProgrammeGuide";
 
@@ -62,18 +64,14 @@ interface ProgrammeResponse {
   };
 }
 
-function readDate(value: unknown): Date | null {
-  if (typeof value !== "string" && !(value instanceof Date)) return null;
-  const parsed = value instanceof Date ? value : new Date(value);
-  return Number.isNaN(parsed.getTime()) ? null : parsed;
-}
-
 function draftFrom(reward: ProgrammeResponse["reward"]): PeriodDraft {
   const conversions = reward?.bonus_period_max_conversions;
   const cap = reward?.bonus_period_max_cap;
   return {
-    starts: toDateInput(readDate(reward?.bonus_period_starts_at)),
-    ends: toDateInput(readDate(reward?.bonus_period_ends_at)),
+    // #5239: the Bangkok day of each stored boundary, the day the operator
+    // typed, never the UTC day or the machine's own.
+    starts: bangkokDayOf(reward?.bonus_period_starts_at),
+    ends: bangkokDayOf(reward?.bonus_period_ends_at),
     // Zero is the campaign saying "no limit"; absent is it saying nothing at
     // all, which leaves the everyday number in force inside the window too.
     conversionsMode:
@@ -127,8 +125,10 @@ export default function BonusPeriodSection() {
   const status = useMemo(
     () =>
       describeBonusPeriod({
-        startsAt: fromDateInput(saved.starts),
-        endsAt: fromDateInput(saved.ends),
+        // #5239: whole Bangkok days, as the API stores them, so the period
+        // still runs on its last day until 23:59:59.999 Bangkok time.
+        startsAt: bangkokDayStart(saved.starts),
+        endsAt: bangkokDayEnd(saved.ends),
         now: new Date(),
       }),
     [saved.starts, saved.ends],
@@ -177,8 +177,6 @@ export default function BonusPeriodSection() {
        * string — which would leave yesterday's campaign quietly running.
        */
       const payload: Record<string, unknown> = {
-        bonus_period_starts_at: draft.starts || null,
-        bonus_period_ends_at: draft.ends || null,
         bonus_period_max_conversions:
           draft.conversionsMode === "usual"
             ? null
@@ -187,6 +185,17 @@ export default function BonusPeriodSection() {
               : conversions,
         bonus_period_max_cap: draft.cap === "" ? null : Number(draft.cap),
       };
+      /*
+       * #5239: a day is sent only when the operator changed it. The API turns
+       * a day into the whole Bangkok day, so sending back an unchanged day
+       * would stretch a start or end that was saved with its own time.
+       */
+      if (draft.starts !== saved.starts) {
+        payload.bonus_period_starts_at = draft.starts || null;
+      }
+      if (draft.ends !== saved.ends) {
+        payload.bonus_period_ends_at = draft.ends || null;
+      }
       const res = await apiClient.saveReferralProgramme<ProgrammeResponse>(
         payload as unknown as Record<string, string>,
       );

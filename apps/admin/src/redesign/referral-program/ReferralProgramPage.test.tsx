@@ -64,10 +64,10 @@ vi.mock("next/link", () => ({
   ),
 }));
 
-import { formatDateTimeLine } from "../format";
 import { makeQueryClient } from "@/lib/query/queryClient";
 
 import ReferralProgramPage from "./ReferralProgramPage";
+import { periodBoundaryLine } from "./referralProgramModel";
 
 const NOW = Date.now();
 const DAY = 86_400_000;
@@ -400,7 +400,7 @@ describe("Referral program (#4233)", () => {
     const period = screen.getByRole("region", { name: "Special bonus period" });
     expect(
       await within(period).findByText(
-        `${formatDateTimeLine(starts)} to ${formatDateTimeLine(ends)}`,
+        `${periodBoundaryLine(starts)} to ${periodBoundaryLine(ends)}`,
       ),
     ).toBeInTheDocument();
     expect(within(period).getByText("Running")).toBeInTheDocument();
@@ -576,6 +576,29 @@ describe("Referral program (#4233)", () => {
       screen.queryByRole("dialog", { name: "Plan a bonus period" }),
     ).toBeNull();
     expect(plan).toHaveFocus();
+  });
+
+  it("1C shows a saved period in Bangkok time, still greyed (#5239)", async () => {
+    h.get.mockResolvedValue(
+      programme({
+        bonus_period_starts_at: "2026-10-31T17:00:00.000Z",
+        bonus_period_ends_at: "2026-11-30T16:59:59.999Z",
+      }),
+    );
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(
+      await screen.findByRole("button", { name: "Plan a bonus period" }),
+    );
+    const dialog = screen.getByRole("dialog", { name: "Plan a bonus period" });
+
+    expect(
+      within(dialog).getByDisplayValue("01/11/2026 · 00:00"),
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).getByDisplayValue("30/11/2026 · 23:59"),
+    ).toBeInTheDocument();
+    expect(h.save).not.toHaveBeenCalled();
   });
 
   it("1D Pause payouts: asks first, with what is held and a greyed reason; sends only the pause, after the tick", async () => {
