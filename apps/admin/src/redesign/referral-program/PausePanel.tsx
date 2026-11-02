@@ -4,10 +4,13 @@ import { useState } from "react";
 
 import DetailPanel, { DetailPanelSection } from "../ui/DetailPanel";
 import FormField from "../ui/FormField";
-import Notice from "../ui/Notice";
 import StateBlock from "../ui/StateBlock";
 import TickConfirm from "../ui/TickConfirm";
-import { serverWords, type Programme } from "./referralProgramModel";
+import {
+  saveRefused,
+  serverWords,
+  type Programme,
+} from "./referralProgramModel";
 import { useSaveProgramme } from "./useReferralProgramData";
 
 /** What the hold does, in the server's own terms (referral-reward-settings.ts, the DTO's description). */
@@ -24,38 +27,55 @@ type Props = {
   open: boolean;
   /** A resume save is running: the panel stays open until its answer shows. */
   busy: boolean;
+  /** A programme read is in flight: Pause stays off until it lands (#5244). */
+  reading: boolean;
   onClose: () => void;
   /** The server's answer to the pause, as saved. */
   onDone: (programme: Programme) => void;
+  /** A refusal (4xx), in the server's words. The page shows it whatever panel is open (#5244). */
+  onRefused: (words: string) => void;
+  /** No answer in time, no answer at all, or a 5xx: the pause may still have been saved (#5244). */
+  onUnconfirmed: (error: unknown) => void;
 };
 
 /**
  * Board 1D: Pause payouts asks first. It sends `{ referral_bonus_paused: true }`
  * and nothing else. The drawn reason is greyed: the server saves the switch
- * with no reason until #3960.
+ * with no reason until #3960. The page reports every outcome (#5244), so a
+ * panel that View or Plan replaced mid-save hides nothing.
  */
-export default function PausePanel({ open, busy, onClose, onDone }: Props) {
+export default function PausePanel({
+  open,
+  busy,
+  reading,
+  onClose,
+  onDone,
+  onRefused,
+  onUnconfirmed,
+}: Props) {
   const save = useSaveProgramme();
-  const [failure, setFailure] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
-  // While a save runs, the panel cannot close, so its outcome always shows here.
+  // While a save runs, the panel cannot close.
   const saving = save.isPending || busy;
 
   function close() {
     if (saving) return;
-    setFailure(null);
     onClose();
   }
 
   function pause() {
-    setFailure(null);
     save.mutate(
       { referral_bonus_paused: true },
       {
         onSuccess: (programme) => onDone(programme),
         onError: (error) => {
-          setFailure(serverWords(error));
+          if (!saveRefused(error)) {
+            onUnconfirmed(error);
+            return;
+          }
+          // Untick the box so the admin checks again before retrying.
           setAttempt((value) => value + 1);
+          onRefused(serverWords(error));
         },
       },
     );
@@ -77,7 +97,7 @@ export default function PausePanel({ open, busy, onClose, onDone }: Props) {
           resetKey={`pause|${attempt}`}
           onClear={saving ? undefined : close}
           clearLabel="Cancel"
-          disabled={save.isPending}
+          disabled={save.isPending || reading}
         />
       }
     >
@@ -100,9 +120,6 @@ export default function PausePanel({ open, busy, onClose, onDone }: Props) {
           />
         </StateBlock>
       </DetailPanelSection>
-      {failure ? (
-        <Notice tone="rule">{`Payouts were not paused: ${failure}`}</Notice>
-      ) : null}
     </DetailPanel>
   );
 }

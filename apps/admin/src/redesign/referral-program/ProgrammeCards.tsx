@@ -36,6 +36,8 @@ type Props = {
   /** Super Admin only: the route is `@Roles('superadmin')` (point.controller.ts). */
   canChange: boolean;
   onSaved: () => void;
+  /** The rules save had no answer in time, no answer at all, or a 5xx (#5244). */
+  onRulesUnconfirmed: (error: unknown) => void;
   onPlan: () => void;
   onPause: () => void;
   onResume: () => void;
@@ -84,6 +86,7 @@ export default function ProgrammeCards({
   onRetry,
   canChange,
   onSaved,
+  onRulesUnconfirmed,
   onPlan,
   onPause,
   onResume,
@@ -148,6 +151,10 @@ export default function ProgrammeCards({
             setEditing(false);
             onSaved();
           }}
+          onUnconfirmed={(error) => {
+            setEditing(false);
+            onRulesUnconfirmed(error);
+          }}
         />
       ) : (
         <KeyValueList
@@ -210,6 +217,7 @@ export default function ProgrammeCards({
         variant="secondary"
         size="header"
         icon="calendar"
+        disabled={reading}
         onClick={onPlan}
       >
         Plan a bonus period

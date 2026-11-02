@@ -17,7 +17,13 @@ import PlanBonusPanel from "./PlanBonusPanel";
 import ProgrammeCards from "./ProgrammeCards";
 import ReferralPanel from "./ReferralPanel";
 import ReferralsTable from "./ReferralsTable";
-import { serverWords, type Programme } from "./referralProgramModel";
+import {
+  hasStoredPeriod,
+  saveRefused,
+  serverWords,
+  unconfirmedWords,
+  type Programme,
+} from "./referralProgramModel";
 import { useProgramme, useSaveProgramme } from "./useReferralProgramData";
 
 const SUBTITLE =
@@ -36,6 +42,10 @@ const RESUME_CONSEQUENCE =
 const RESUME_CHECK = "I checked that held bonuses should be paid now.";
 const WORDING_REFUSED =
   "The referral card wording breaks today's wording rules, so saving how inviters earn is refused until it is fixed on Referral offer. Pause and Resume still work.";
+const PERIOD_SAVED = "You saved the special bonus period.";
+const PERIOD_CLEARED = "You cleared the special bonus period.";
+const NOT_CLEARED =
+  "The bonus period was not cleared. The server still reports it.";
 
 type Panel =
   | { kind: "referral"; row: Referral }
@@ -43,7 +53,13 @@ type Panel =
   | { kind: "pause" }
   | null;
 
-type Done = { text: string; tone: "confirmation" | "rule"; n: number };
+type Done = {
+  text: string;
+  tone: "confirmation" | "rule";
+  /** False while a modal dialog that shows the same words keeps focus. */
+  focus: boolean;
+  n: number;
+};
 
 /**
  * Referral program, redesign page 44 (#4233), behind
@@ -51,11 +67,14 @@ type Done = { text: string; tone: "confirmation" | "rule"; n: number };
  *
  * Boards: 1A the page (four frames, How inviters earn, Special bonus period,
  * Referrals); 1B How inviters earn on edit mode; 1C Plan a bonus period
- * (drawn and greyed: the API refuses the period's fields today); 1D Pause
+ * (live since #5239; its rate is greyed, the server has none); 1D Pause
  * payouts; 1E one referral; 1F loading; 1G could not load. The rules, the
  * period and the pause read and save through a Super Admin only route
  * (point.controller.ts); every other role sees the server's refusal there,
- * while the frames, the table and a referral still load.
+ * while the frames, the table and a referral still load. Every save outcome
+ * shows in the notice under the header, whatever panel is open (#5244); the
+ * stored-wording notice under the frames is a standing state of the last read
+ * (#5255), and both can show.
  */
 export default function ReferralProgramPage() {
   const { apiRole } = usePermissions();
@@ -68,18 +87,23 @@ export default function ReferralProgramPage() {
   const [done, setDone] = useState<Done | null>(null);
   const doneRef = useRef<HTMLDivElement>(null);
 
-  // A save closes its panel or edit mode, so focus goes to the message, which also reads it out.
+  // An outcome's message takes focus, which also reads it out.
   useEffect(() => {
-    if (done) doneRef.current?.focus();
+    if (done?.focus) doneRef.current?.focus();
   }, [done]);
 
-  function say(text: string, tone: Done["tone"]) {
-    setDone((previous) => ({ text, tone, n: (previous?.n ?? 0) + 1 }));
+  function say(text: string, tone: Done["tone"], focus = true) {
+    setDone((previous) => ({ text, tone, focus, n: (previous?.n ?? 0) + 1 }));
   }
 
-  function paused(programme: Programme) {
-    setPanel(null);
-    if (programme.paused === true) say(PAUSED_DONE, "confirmation");
+  /** Closes the named panel only while it is still the open one: an answer never closes a panel opened since (#5244). */
+  function closeOnly(kind: "pause" | "plan") {
+    setPanel((current) => (current?.kind === kind ? null : current));
+  }
+
+  function paused(saved: Programme) {
+    closeOnly("pause");
+    if (saved.paused === true) say(PAUSED_DONE, "confirmation");
     else say(NOT_PAUSED, "rule");
   }
 
@@ -88,17 +112,55 @@ export default function ReferralProgramPage() {
     resume.mutate(
       { referral_bonus_paused: false },
       {
-        onSuccess: (programme) => {
+        onSuccess: (saved) => {
           setResumeOpen(false);
-          if (programme.paused === false) say(RESUMED_DONE, "confirmation");
+          if (saved.paused === false) say(RESUMED_DONE, "confirmation");
           else say(NOT_RESUMED, "rule");
         },
-        onError: (error) => setResumeError(serverWords(error)),
+        onError: (error) => {
+          if (!saveRefused(error)) {
+            setResumeOpen(false);
+            say(unconfirmedWords("Resuming payouts", error), "rule");
+            return;
+          }
+          const words = serverWords(error);
+          setResumeError(words);
+          // The dialog keeps focus and shows the words; the page keeps them after Cancel.
+          say(`Payouts were not resumed: ${words}`, "rule", false);
+        },
       },
     );
   }
 
+  function periodSaved(saved: Programme, cleared: boolean) {
+    closeOnly("plan");
+    if (!cleared) say(PERIOD_SAVED, "confirmation");
+    else if (hasStoredPeriod(saved.period)) say(NOT_CLEARED, "rule");
+    else say(PERIOD_CLEARED, "confirmation");
+  }
+
+  function periodRefused(words: string, cleared: boolean) {
+    if (cleared) {
+      // The Clear dialog stays open with the words in it, so it keeps focus.
+      say(`The bonus period was not cleared: ${words}`, "rule", false);
+    } else {
+      say(`The bonus period was not saved: ${words}`, "rule");
+    }
+  }
+
+  function periodUnconfirmed(error: unknown, cleared: boolean) {
+    closeOnly("plan");
+    say(
+      unconfirmedWords(
+        cleared ? "Clearing the bonus period" : "Saving the bonus period",
+        error,
+      ),
+      "rule",
+    );
+  }
+
   const programme = programmeQ.data ?? null;
+  const reading = programmeQ.isFetching;
 
   return (
     <div className="relative flex min-w-0 flex-col gap-6">
@@ -121,11 +183,14 @@ export default function ReferralProgramPage() {
       <ProgrammeCards
         programme={programme}
         pending={programmeQ.isPending}
-        fetching={programmeQ.isFetching}
+        fetching={reading}
         error={programmeQ.isError ? programmeQ.error : null}
         onRetry={() => void programmeQ.refetch()}
         canChange={canChange}
         onSaved={() => say(RULES_DONE, "confirmation")}
+        onRulesUnconfirmed={(error) =>
+          say(unconfirmedWords("Saving the rules", error), "rule")
+        }
         onPlan={() => setPanel({ kind: "plan" })}
         onPause={() => setPanel({ kind: "pause" })}
         onResume={() => {
@@ -146,13 +211,25 @@ export default function ReferralProgramPage() {
           open={panel?.kind === "plan"}
           period={programme?.period ?? null}
           percent={programme?.percent ?? null}
+          reading={reading}
           onClose={() => setPanel(null)}
+          onSaved={periodSaved}
+          onRefused={periodRefused}
+          onUnconfirmed={periodUnconfirmed}
         />
         <PausePanel
           open={panel?.kind === "pause"}
+          busy={resume.isPending}
+          reading={reading}
           onClose={() => setPanel(null)}
           onDone={paused}
-          busy={resume.isPending}
+          onRefused={(words) =>
+            say(`Payouts were not paused: ${words}`, "rule")
+          }
+          onUnconfirmed={(error) => {
+            closeOnly("pause");
+            say(unconfirmedWords("Pausing payouts", error), "rule");
+          }}
         />
       </DetailPanelDock>
       <ConfirmDialog

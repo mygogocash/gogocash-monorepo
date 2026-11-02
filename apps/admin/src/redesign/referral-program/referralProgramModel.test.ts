@@ -9,22 +9,37 @@ import type {
 import { EMPTY_VALUE } from "../format";
 import { FILED_RANGES } from "../ui/RangeToggle";
 import {
+  CLEAR_PERIOD_PAYLOAD,
+  PERIOD_HELP,
   REFERRAL_CSV_COLUMNS,
   RULE_HELP,
+  SAVE_TIMEOUT_MS,
+  SaveNotConfirmedError,
   bonusFacts,
   bonusPaidNotes,
   draftFrom,
   frameTotals,
+  hasStoredPeriod,
   isRefusal,
   periodBoundaryLine,
+  periodChanged,
+  periodDraftFrom,
+  periodEndsHelp,
+  periodErrors,
   periodLines,
+  periodPayload,
+  periodStartsHelp,
   periodStatus,
   rangeParam,
   referralFacts,
   ruleLines,
   rulesErrors,
   rulesPayload,
+  saveRefused,
   toProgramme,
+  unconfirmedWords,
+  type BonusPeriod,
+  type PeriodDraft,
 } from "./referralProgramModel";
 
 /** The live admin on 27 Oct 2026 (#4233), as GET /point/admin-referral-programme sends it. */
@@ -372,7 +387,7 @@ describe("referralProgramModel (#4233)", () => {
       periodLines({ ...period, maxConversions: 0, maxCap: 0 }, null)
         .map((line) => line.value)
         .slice(1),
-    ).toEqual(["Unlimited", "No cap", "The usual rate"]);
+    ).toEqual(["No limit", "No cap", "The usual rate"]);
     expect(
       periodLines({ ...period, maxConversions: 25, maxCap: 500 }, 10)[1].value,
     ).toBe("First 25 approved per friend");
@@ -423,5 +438,220 @@ describe("periodBoundaryLine", () => {
       label: "When",
       value: "01/11/2026 · 00:00 to 30/11/2026 · 23:59",
     });
+  });
+});
+
+describe("board 1C, the bonus period form (#5244)", () => {
+  /** 1 to 30 Nov: the start in the UTC form, the end as the API answers it since #5239. */
+  const STORED: BonusPeriod = {
+    startsAt: "2026-10-31T17:00:00.000Z",
+    endsAt: "2026-11-30T23:59:59.999+07:00",
+    maxConversions: 0,
+    maxCap: 500,
+  };
+  const BLANK: PeriodDraft = {
+    starts: "",
+    ends: "",
+    limit: "usual",
+    count: "",
+    cap: "",
+  };
+  const FILLED: PeriodDraft = {
+    starts: "2026-11-01",
+    ends: "2026-11-30",
+    limit: "number",
+    count: "25",
+    cap: "200.50",
+  };
+
+  it("reads a stored period back as the Bangkok days that were typed, on any machine", () => {
+    expect(periodDraftFrom(STORED)).toEqual({
+      starts: "2026-11-01",
+      ends: "2026-11-30",
+      limit: "none",
+      count: "",
+      cap: "500",
+    });
+    expect(
+      periodDraftFrom({ ...STORED, maxConversions: 25, maxCap: null }),
+    ).toEqual({
+      starts: "2026-11-01",
+      ends: "2026-11-30",
+      limit: "number",
+      count: "25",
+      cap: "",
+    });
+    expect(periodDraftFrom(null)).toEqual(BLANK);
+    expect(
+      periodDraftFrom({
+        startsAt: null,
+        endsAt: null,
+        maxConversions: null,
+        maxCap: null,
+      }),
+    ).toEqual(BLANK);
+  });
+
+  it("refuses, before anything is sent, what the API would refuse", () => {
+    expect(periodErrors(FILLED)).toEqual({});
+    expect(periodErrors({ ...FILLED, ends: "2026-11-01" })).toEqual({});
+    expect(
+      periodErrors({ ...FILLED, starts: "2026-11-30", ends: "2026-11-01" }),
+    ).toEqual({ ends: PERIOD_HELP.endBeforeStart });
+    expect(periodErrors({ ...FILLED, ends: "" })).toEqual({
+      ends: PERIOD_HELP.bothDates,
+    });
+    expect(periodErrors({ ...FILLED, starts: "", ends: "" })).toEqual({
+      starts: PERIOD_HELP.bothDates,
+      ends: PERIOD_HELP.bothDates,
+    });
+    expect(periodErrors({ ...FILLED, starts: "2026-02-30" })).toEqual({
+      starts: PERIOD_HELP.realDate,
+    });
+    for (const count of ["", " ", "0", "2.5", "1001", "-1", "1e3"]) {
+      expect(periodErrors({ ...FILLED, count })).toEqual({
+        count: PERIOD_HELP.count,
+      });
+    }
+    for (const count of ["1", "1000", " 25 "]) {
+      expect(periodErrors({ ...FILLED, count })).toEqual({});
+    }
+    expect(periodErrors({ ...FILLED, limit: "none", count: "" })).toEqual({});
+    for (const cap of [
+      "12.345",
+      "0.001",
+      "100000000.01",
+      "100000001",
+      "-1",
+      "1e5",
+      "12,5",
+      "abc",
+    ]) {
+      expect(periodErrors({ ...FILLED, cap })).toEqual({
+        cap: PERIOD_HELP.cap,
+      });
+    }
+    for (const cap of [
+      "",
+      "0",
+      "0.29",
+      "1.13",
+      "99999999.99",
+      "100000000",
+      "100000000.00",
+      "0012.50",
+    ]) {
+      expect(periodErrors({ ...FILLED, cap })).toEqual({});
+    }
+  });
+
+  it("sends only what changed, both days together as date-only strings, the cap as the number of its checked text, and never the pause", () => {
+    const base = periodDraftFrom(STORED);
+    expect(periodChanged(base, base)).toBe(false);
+    expect(periodPayload(base, base)).toBeNull();
+    expect(periodPayload({ ...base, cap: "300" }, base)).toEqual({
+      bonus_period_max_cap: 300,
+    });
+    expect(periodPayload({ ...base, cap: "0.29" }, base)).toEqual({
+      bonus_period_max_cap: 0.29,
+    });
+    expect(periodPayload({ ...base, cap: "" }, base)).toEqual({
+      bonus_period_max_cap: null,
+    });
+    expect(periodPayload({ ...base, ends: "2026-12-15" }, base)).toEqual({
+      bonus_period_starts_at: "2026-11-01",
+      bonus_period_ends_at: "2026-12-15",
+    });
+    expect(
+      periodPayload({ ...base, limit: "number", count: "25" }, base),
+    ).toEqual({ bonus_period_max_conversions: 25 });
+    expect(periodPayload({ ...base, limit: "usual" }, base)).toEqual({
+      bonus_period_max_conversions: null,
+    });
+    // Refused before sending: an empty count is never sent as 0, and an end before the start never leaves.
+    expect(
+      periodPayload({ ...base, limit: "number", count: "" }, base),
+    ).toBeNull();
+    expect(periodPayload({ ...base, starts: "2026-12-01" }, base)).toBeNull();
+    const fresh = periodPayload(FILLED, BLANK);
+    expect(fresh).toEqual({
+      bonus_period_starts_at: "2026-11-01",
+      bonus_period_ends_at: "2026-11-30",
+      bonus_period_max_conversions: 25,
+      bonus_period_max_cap: 200.5,
+    });
+    expect(Object.keys(fresh ?? {})).not.toContain("referral_bonus_paused");
+    expect(CLEAR_PERIOD_PAYLOAD).toEqual({
+      bonus_period_starts_at: null,
+      bonus_period_ends_at: null,
+      bonus_period_max_conversions: null,
+      bonus_period_max_cap: null,
+    });
+  });
+
+  it("previews each boundary with the page's Bangkok formatter, and knows when the server holds a period", () => {
+    expect(periodStartsHelp("2026-11-01")).toBe(
+      "From 01/11/2026 · 00:00, Bangkok time.",
+    );
+    expect(periodEndsHelp("2026-11-30")).toBe(
+      "Until 30/11/2026 · 23:59, Bangkok time. The last day counts.",
+    );
+    expect(periodStartsHelp("")).toBe(PERIOD_HELP.starts);
+    expect(periodEndsHelp("")).toBe(PERIOD_HELP.ends);
+    expect(hasStoredPeriod(STORED)).toBe(true);
+    expect(
+      hasStoredPeriod({
+        startsAt: null,
+        endsAt: null,
+        maxConversions: null,
+        maxCap: 0,
+      }),
+    ).toBe(true);
+    expect(
+      hasStoredPeriod({
+        startsAt: null,
+        endsAt: null,
+        maxConversions: null,
+        maxCap: null,
+      }),
+    ).toBe(false);
+  });
+});
+
+describe("save outcomes (#5244)", () => {
+  it("only a 4xx is a refusal; no answer, a 5xx or the 30 second deadline is not confirmed, in words that never say not saved", () => {
+    expect(saveRefused(Object.assign(new Error("x"), { status: 400 }))).toBe(
+      true,
+    );
+    expect(saveRefused({ status: 403 })).toBe(true);
+    expect(saveRefused({ status: 499 })).toBe(true);
+    expect(saveRefused(Object.assign(new Error("x"), { status: 500 }))).toBe(
+      false,
+    );
+    expect(saveRefused(Object.assign(new Error("x"), { status: 0 }))).toBe(
+      false,
+    );
+    expect(saveRefused(new SaveNotConfirmedError())).toBe(false);
+    expect(saveRefused(null)).toBe(false);
+    expect(SAVE_TIMEOUT_MS).toBe(30_000);
+    expect(new SaveNotConfirmedError().message).toBe(
+      "The server did not answer within 30 seconds.",
+    );
+    const words = unconfirmedWords(
+      "Pausing payouts",
+      new SaveNotConfirmedError(),
+    );
+    expect(words).toBe(
+      "Pausing payouts is not confirmed. The server did not answer within 30 seconds. It may still have been saved. The cards below show the server's latest answer.",
+    );
+    expect(words).not.toMatch(/not saved|were not/);
+    expect(
+      unconfirmedWords(
+        "Saving the rules",
+        Object.assign(new Error("Internal server error"), { status: 500 }),
+      ),
+    ).toBe(
+      "Saving the rules is not confirmed. Internal server error. It may still have been saved. The cards below show the server's latest answer.",
+    );
   });
 });

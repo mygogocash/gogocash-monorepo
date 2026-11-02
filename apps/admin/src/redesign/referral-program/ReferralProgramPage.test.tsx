@@ -10,6 +10,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   act,
   cleanup,
+  fireEvent,
   render,
   screen,
   waitFor,
@@ -76,6 +77,26 @@ const FORBIDDEN =
 const OUT_OF_SCOPE = "This record is outside your assigned markets.";
 const PAUSE_TICK = /I checked: every referral bonus payment waits/;
 const RULES_TICK = /I checked the new rules/;
+const PERIOD_TICK =
+  /I checked the dates, the conversions that count and the max cap/;
+const CLEAR_TICK = "I checked that this bonus period should be removed.";
+const RESUME_TICK = "I checked that held bonuses should be paid now.";
+const PAUSED_DONE =
+  "You paused referral payouts. Held bonuses are paid when payouts resume.";
+const NO_ANSWER = "The server did not answer within 30 seconds.";
+const MAY_HAVE_SAVED =
+  "It may still have been saved. The cards below show the server's latest answer.";
+/** #5255's stored-wording notice (ReferralProgramPage.tsx WORDING_REFUSED). */
+const WORDING_NOTICE =
+  "The referral card wording breaks today's wording rules, so saving how inviters earn is refused until it is fixed on Referral offer. Pause and Resume still work.";
+
+/** A period the API saved for 1 to 30 Nov, as its GET answers it since #5239. */
+const NOVEMBER = {
+  bonus_period_starts_at: "2026-11-01T00:00:00.000+07:00",
+  bonus_period_ends_at: "2026-11-30T23:59:59.999+07:00",
+  bonus_period_max_conversions: 0,
+  bonus_period_max_cap: 500,
+};
 
 /** GET /point/admin-referral-programme as the API sends it: the live admin on 27 Oct (#4233). */
 function programme(reward: Record<string, unknown> = {}) {
@@ -404,7 +425,7 @@ describe("Referral program (#4233)", () => {
       ),
     ).toBeInTheDocument();
     expect(within(period).getByText("Running")).toBeInTheDocument();
-    expect(within(period).getByText("Unlimited")).toBeInTheDocument();
+    expect(within(period).getByText("No limit")).toBeInTheDocument();
     expect(
       within(period).getByText("500.00 THB on each bonus"),
     ).toBeInTheDocument();
@@ -542,7 +563,356 @@ describe("Referral program (#4233)", () => {
     expect(within(rules).queryByText("15%")).toBeNull();
   });
 
-  it("1C Plan a bonus period: the drawn panel, greyed and waiting on the server; nothing can be sent; Escape returns focus", async () => {
+  async function openPlan(user: ReturnType<typeof userEvent.setup>) {
+    await user.click(
+      await screen.findByRole("button", { name: "Plan a bonus period" }),
+    );
+    return screen.getByRole("dialog", { name: "Plan a bonus period" });
+  }
+
+  function setDay(
+    dialog: HTMLElement,
+    label: "Starts" | "Ends",
+    value: string,
+  ) {
+    fireEvent.change(within(dialog).getByLabelText(label), {
+      target: { value },
+    });
+  }
+
+  async function savePeriod(
+    user: ReturnType<typeof userEvent.setup>,
+    dialog: HTMLElement,
+  ) {
+    await user.click(
+      within(dialog).getByRole("checkbox", { name: PERIOD_TICK }),
+    );
+    await user.click(
+      within(dialog).getByRole("button", { name: "Save bonus period" }),
+    );
+  }
+
+  it("1C Plan a bonus period: the dates, the conversions that count and the max cap can be filled in, only the rate waits on the server, and Save sends date-only days and the numbers after the tick, never the pause (#5244)", async () => {
+    h.save.mockResolvedValue(
+      programme({
+        bonus_period_starts_at: "2026-11-01T00:00:00.000+07:00",
+        bonus_period_ends_at: "2026-11-30T23:59:59.999+07:00",
+        bonus_period_max_conversions: 25,
+        bonus_period_max_cap: 200.5,
+      }),
+    );
+    const user = userEvent.setup();
+    renderPage();
+    const dialog = await openPlan(user);
+    expect(
+      within(dialog).getByText("Waiting on the server"),
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).queryByRole("textbox", { name: "Rate (%)" }),
+    ).toBeNull();
+    expect(
+      within(dialog).queryByRole("button", { name: "Clear bonus period" }),
+    ).toBeNull();
+    expect(
+      within(dialog).getByRole("button", { name: "Save bonus period" }),
+    ).toBeDisabled();
+
+    setDay(dialog, "Starts", "2026-11-01");
+    setDay(dialog, "Ends", "2026-11-30");
+    expect(
+      within(dialog).getByText("From 01/11/2026 · 00:00, Bangkok time."),
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).getByText(
+        "Until 30/11/2026 · 23:59, Bangkok time. The last day counts.",
+      ),
+    ).toBeInTheDocument();
+    await user.selectOptions(
+      within(dialog).getByRole("combobox", { name: "Conversions that count" }),
+      "number",
+    );
+    await user.type(
+      within(dialog).getByRole("textbox", { name: "Number of conversions" }),
+      "25",
+    );
+    await user.type(
+      within(dialog).getByRole("textbox", { name: "Max cap (THB)" }),
+      "200.50",
+    );
+    expect(
+      within(dialog).getByRole("button", { name: "Save bonus period" }),
+    ).toBeDisabled();
+    expect(h.save).not.toHaveBeenCalled();
+
+    await savePeriod(user, dialog);
+    await waitFor(() => expect(h.save).toHaveBeenCalledTimes(1));
+    expect(h.save).toHaveBeenCalledWith({
+      bonus_period_starts_at: "2026-11-01",
+      bonus_period_ends_at: "2026-11-30",
+      bonus_period_max_conversions: 25,
+      bonus_period_max_cap: 200.5,
+    });
+    expect(Object.keys(h.save.mock.calls[0][0] as object)).not.toContain(
+      "referral_bonus_paused",
+    );
+    expect(
+      await screen.findByText("You saved the special bonus period."),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("dialog", { name: "Plan a bonus period" }),
+    ).toBeNull();
+    const period = screen.getByRole("region", { name: "Special bonus period" });
+    expect(
+      within(period).getByText("01/11/2026 · 00:00 to 30/11/2026 · 23:59"),
+    ).toBeInTheDocument();
+    expect(
+      within(period).getByText("First 25 approved per friend"),
+    ).toBeInTheDocument();
+    expect(
+      within(period).getByText("200.50 THB on each bonus"),
+    ).toBeInTheDocument();
+  });
+
+  it("1C reads a saved period back as the same Bangkok days on any machine, and sends only the box that changed (#5239, #5244)", async () => {
+    h.get.mockResolvedValue(
+      programme({
+        ...NOVEMBER,
+        bonus_period_starts_at: "2026-10-31T17:00:00.000Z",
+      }),
+    );
+    h.save.mockResolvedValue(
+      programme({ ...NOVEMBER, bonus_period_max_cap: 300 }),
+    );
+    const user = userEvent.setup();
+    renderPage();
+    const dialog = await openPlan(user);
+    expect(within(dialog).getByLabelText("Starts")).toHaveValue("2026-11-01");
+    expect(within(dialog).getByLabelText("Ends")).toHaveValue("2026-11-30");
+    expect(
+      within(dialog).getByText(
+        "Saved: 01/11/2026 · 00:00 to 30/11/2026 · 23:59",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).getByRole("combobox", { name: "Conversions that count" }),
+    ).toHaveDisplayValue("No limit");
+    const cap = within(dialog).getByRole("textbox", { name: "Max cap (THB)" });
+    expect(cap).toHaveValue("500");
+    await user.clear(cap);
+    await user.type(cap, "300");
+    await savePeriod(user, dialog);
+    await waitFor(() => expect(h.save).toHaveBeenCalledTimes(1));
+    expect(h.save).toHaveBeenCalledWith({ bonus_period_max_cap: 300 });
+  });
+
+  it("1C: changing one day sends both days together, as date-only strings (#5244)", async () => {
+    h.get.mockResolvedValue(programme(NOVEMBER));
+    h.save.mockResolvedValue(
+      programme({
+        ...NOVEMBER,
+        bonus_period_ends_at: "2026-12-15T23:59:59.999+07:00",
+      }),
+    );
+    const user = userEvent.setup();
+    renderPage();
+    const dialog = await openPlan(user);
+    setDay(dialog, "Ends", "2026-12-15");
+    await savePeriod(user, dialog);
+    await waitFor(() => expect(h.save).toHaveBeenCalledTimes(1));
+    expect(h.save).toHaveBeenCalledWith({
+      bonus_period_starts_at: "2026-11-01",
+      bonus_period_ends_at: "2026-12-15",
+    });
+  });
+
+  it("1C: a box the server would refuse is marked and nothing can be sent; equal days, 1000 conversions and 0.29 THB are fine (#5244)", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const dialog = await openPlan(user);
+    const tick = () =>
+      within(dialog).getByRole("checkbox", { name: PERIOD_TICK });
+    setDay(dialog, "Starts", "2026-11-05");
+    expect(within(dialog).getByLabelText("Ends")).toHaveAttribute(
+      "aria-invalid",
+      "true",
+    );
+    expect(
+      within(dialog).getByText(
+        "A special bonus period needs both dates. One on its own does nothing at all.",
+      ),
+    ).toBeInTheDocument();
+    expect(tick()).toBeDisabled();
+    setDay(dialog, "Ends", "2026-11-04");
+    expect(
+      within(dialog).getByText("The period cannot end before it starts."),
+    ).toBeInTheDocument();
+    expect(tick()).toBeDisabled();
+    setDay(dialog, "Ends", "2026-11-05");
+    expect(within(dialog).getByLabelText("Ends")).not.toHaveAttribute(
+      "aria-invalid",
+    );
+    expect(tick()).toBeEnabled();
+
+    await user.selectOptions(
+      within(dialog).getByRole("combobox", { name: "Conversions that count" }),
+      "number",
+    );
+    const count = within(dialog).getByRole("textbox", {
+      name: "Number of conversions",
+    });
+    for (const text of ["", "2.5", "1001", "0"]) {
+      await user.clear(count);
+      if (text) await user.type(count, text);
+      expect(count).toHaveAttribute("aria-invalid", "true");
+      expect(tick()).toBeDisabled();
+    }
+    await user.clear(count);
+    await user.type(count, "1000");
+    expect(count).not.toHaveAttribute("aria-invalid");
+
+    const cap = within(dialog).getByRole("textbox", { name: "Max cap (THB)" });
+    for (const text of ["12.345", "100000000.01", "-1"]) {
+      await user.clear(cap);
+      await user.type(cap, text);
+      expect(cap).toHaveAttribute("aria-invalid", "true");
+      expect(tick()).toBeDisabled();
+    }
+    for (const text of ["100000000", "0", "0.29"]) {
+      await user.clear(cap);
+      await user.type(cap, text);
+      expect(cap).not.toHaveAttribute("aria-invalid");
+    }
+    expect(h.save).not.toHaveBeenCalled();
+
+    h.save.mockResolvedValue(programme());
+    await savePeriod(user, dialog);
+    await waitFor(() => expect(h.save).toHaveBeenCalledTimes(1));
+    expect(h.save).toHaveBeenCalledWith({
+      bonus_period_starts_at: "2026-11-05",
+      bonus_period_ends_at: "2026-11-05",
+      bonus_period_max_conversions: 1000,
+      bonus_period_max_cap: 0.29,
+    });
+  });
+
+  it("1C: a refused save shows the server's words on the page as sent, keeps the boxes and clears the tick (#5244)", async () => {
+    h.save.mockRejectedValue(
+      apiError(400, "bonus_period_max_cap can have at most 2 decimal places"),
+    );
+    const user = userEvent.setup();
+    renderPage();
+    const dialog = await openPlan(user);
+    setDay(dialog, "Starts", "2026-11-01");
+    setDay(dialog, "Ends", "2026-11-30");
+    await user.type(
+      within(dialog).getByRole("textbox", { name: "Max cap (THB)" }),
+      "200.50",
+    );
+    await savePeriod(user, dialog);
+    expect(
+      await screen.findByText(
+        "The bonus period was not saved: bonus_period_max_cap can have at most 2 decimal places",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("dialog", { name: "Plan a bonus period" }),
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).getByRole("textbox", { name: "Max cap (THB)" }),
+    ).toHaveValue("200.50");
+    expect(
+      within(dialog).getByRole("checkbox", { name: PERIOD_TICK }),
+    ).not.toBeChecked();
+    const period = screen.getByRole("region", { name: "Special bonus period" });
+    expect(within(period).getByText("None planned")).toBeInTheDocument();
+    expect(
+      screen.queryByText("You saved the special bonus period."),
+    ).toBeNull();
+  });
+
+  it("1C: nothing reads as saved until the server answers, and the panel cannot be closed meanwhile (#5244)", async () => {
+    let land: (value: unknown) => void = () => {};
+    h.save.mockReturnValueOnce(
+      new Promise((resolve) => {
+        land = resolve;
+      }),
+    );
+    const user = userEvent.setup();
+    renderPage();
+    const dialog = await openPlan(user);
+    setDay(dialog, "Starts", "2026-11-01");
+    setDay(dialog, "Ends", "2026-11-30");
+    await savePeriod(user, dialog);
+    await waitFor(() => expect(h.save).toHaveBeenCalledTimes(1));
+    expect(
+      within(dialog).getByRole("button", { name: "Saving…" }),
+    ).toBeDisabled();
+    expect(
+      screen.queryByText("You saved the special bonus period."),
+    ).toBeNull();
+    const period = screen.getByRole("region", { name: "Special bonus period" });
+    expect(within(period).getByText("None planned")).toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    expect(
+      screen.getByRole("dialog", { name: "Plan a bonus period" }),
+    ).toBeInTheDocument();
+
+    land(
+      programme({
+        bonus_period_starts_at: "2026-11-01T00:00:00.000+07:00",
+        bonus_period_ends_at: "2026-11-30T23:59:59.999+07:00",
+      }),
+    );
+    expect(
+      await screen.findByText("You saved the special bonus period."),
+    ).toBeInTheDocument();
+    expect(
+      within(period).getByText("01/11/2026 · 00:00 to 30/11/2026 · 23:59"),
+    ).toBeInTheDocument();
+  });
+
+  it("1C Clear: after its own tick it sends the four fields as null and nothing else, and the card shows none planned (#5244)", async () => {
+    h.get.mockResolvedValue(programme(NOVEMBER));
+    h.save.mockResolvedValue(programme());
+    const user = userEvent.setup();
+    renderPage();
+    const dialog = await openPlan(user);
+    await user.click(
+      within(dialog).getByRole("button", { name: "Clear bonus period" }),
+    );
+    const confirm = screen.getByRole("dialog", {
+      name: "Clear the special bonus period?",
+    });
+    const clear = within(confirm).getByRole("button", {
+      name: "Clear bonus period",
+    });
+    expect(clear).toBeDisabled();
+    await user.click(
+      within(confirm).getByRole("checkbox", { name: CLEAR_TICK }),
+    );
+    await user.click(clear);
+    await waitFor(() => expect(h.save).toHaveBeenCalledTimes(1));
+    expect(h.save).toHaveBeenCalledWith({
+      bonus_period_starts_at: null,
+      bonus_period_ends_at: null,
+      bonus_period_max_conversions: null,
+      bonus_period_max_cap: null,
+    });
+    expect(
+      await screen.findByText("You cleared the special bonus period."),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("dialog", { name: "Clear the special bonus period?" }),
+    ).toBeNull();
+    expect(
+      screen.queryByRole("dialog", { name: "Plan a bonus period" }),
+    ).toBeNull();
+    const period = screen.getByRole("region", { name: "Special bonus period" });
+    expect(within(period).getByText("None planned")).toBeInTheDocument();
+  });
+
+  it("1C: every control in the panel has an accessible name, and Escape closes it and returns focus to Plan a bonus period", async () => {
+    h.get.mockResolvedValue(programme(NOVEMBER));
     const user = userEvent.setup();
     renderPage();
     const plan = await screen.findByRole("button", {
@@ -550,54 +920,22 @@ describe("Referral program (#4233)", () => {
     });
     await user.click(plan);
     const dialog = screen.getByRole("dialog", { name: "Plan a bonus period" });
-    expect(
-      within(dialog).getByText("Waiting on the server"),
-    ).toBeInTheDocument();
-    for (const label of [
-      "Starts",
-      "Ends",
-      "Rate (%)",
-      "Conversions that count",
-      "Max cap (THB)",
-    ]) {
-      expect(within(dialog).getByText(label)).toBeInTheDocument();
+    await user.selectOptions(
+      within(dialog).getByRole("combobox", { name: "Conversions that count" }),
+      "number",
+    );
+    for (const role of ["button", "combobox", "textbox", "checkbox"] as const) {
+      for (const element of within(dialog).queryAllByRole(role)) {
+        expect(element).toHaveAccessibleName();
+      }
     }
-    expect(within(dialog).queryAllByRole("textbox")).toHaveLength(0);
-    expect(within(dialog).queryAllByRole("combobox")).toHaveLength(0);
-    expect(
-      within(dialog).queryByRole("button", { name: "Save bonus period" }),
-    ).toBeNull();
-    expect(
-      within(dialog).getByRole("button", { name: "Close bonus period" }),
-    ).toBeInTheDocument();
-    expect(h.save).not.toHaveBeenCalled();
+    expect(within(dialog).getByLabelText("Starts")).toBeInTheDocument();
+    expect(within(dialog).getByLabelText("Ends")).toBeInTheDocument();
     await user.keyboard("{Escape}");
     expect(
       screen.queryByRole("dialog", { name: "Plan a bonus period" }),
     ).toBeNull();
     expect(plan).toHaveFocus();
-  });
-
-  it("1C shows a saved period in Bangkok time, still greyed (#5239)", async () => {
-    h.get.mockResolvedValue(
-      programme({
-        bonus_period_starts_at: "2026-10-31T17:00:00.000Z",
-        bonus_period_ends_at: "2026-11-30T16:59:59.999Z",
-      }),
-    );
-    const user = userEvent.setup();
-    renderPage();
-    await user.click(
-      await screen.findByRole("button", { name: "Plan a bonus period" }),
-    );
-    const dialog = screen.getByRole("dialog", { name: "Plan a bonus period" });
-
-    expect(
-      within(dialog).getByDisplayValue("01/11/2026 · 00:00"),
-    ).toBeInTheDocument();
-    expect(
-      within(dialog).getByDisplayValue("30/11/2026 · 23:59"),
-    ).toBeInTheDocument();
     expect(h.save).not.toHaveBeenCalled();
   });
 
@@ -668,14 +1006,14 @@ describe("Referral program (#4233)", () => {
     expect(within(rules).queryByText("Paused")).toBeNull();
   });
 
-  it("1D: a refusal shows the server's words and the panel stays open", async () => {
+  it("1D: a refusal shows the server's words on the page and the panel stays open", async () => {
     h.save.mockRejectedValue(apiError(403, FORBIDDEN));
     const user = userEvent.setup();
     renderPage();
     const rules = await rulesCard();
-    const dialog = await pauseFlow(user, rules);
+    await pauseFlow(user, rules);
     expect(
-      await within(dialog).findByText(`Payouts were not paused: ${FORBIDDEN}`),
+      await screen.findByText(`Payouts were not paused: ${FORBIDDEN}`),
     ).toBeInTheDocument();
     expect(
       screen.getByRole("dialog", { name: "Pause payouts" }),
@@ -1119,7 +1457,7 @@ describe("Referral program (#4233)", () => {
     ).toBeInTheDocument();
   });
 
-  it("F3: while a pause save runs, the Pause panel cannot be closed, and its refusal shows in it", async () => {
+  it("F3: while a pause save runs, the Pause panel cannot be closed, and its refusal shows on the page", async () => {
     let refusePause: (reason: unknown) => void = () => {};
     h.save.mockReturnValueOnce(
       new Promise((_resolve, reject) => {
@@ -1142,7 +1480,7 @@ describe("Referral program (#4233)", () => {
 
     refusePause(apiError(403, FORBIDDEN));
     expect(
-      await within(dialog).findByText(`Payouts were not paused: ${FORBIDDEN}`),
+      await screen.findByText(`Payouts were not paused: ${FORBIDDEN}`),
     ).toBeInTheDocument();
     expect(
       screen.getByRole("dialog", { name: "Pause payouts" }),
@@ -1244,12 +1582,180 @@ describe("Referral program (#4233)", () => {
     h.save.mockRejectedValueOnce(apiError(403, FORBIDDEN));
     const dialog = await pauseFlow(user, rules);
     expect(
-      await within(dialog).findByText(`Payouts were not paused: ${FORBIDDEN}`),
+      await screen.findByText(`Payouts were not paused: ${FORBIDDEN}`),
     ).toBeInTheDocument();
     expect(
       within(dialog).getByRole("checkbox", { name: PAUSE_TICK }),
     ).not.toBeChecked();
   });
+
+  it("Item 1 (#5244): a refused pause still shows its words on the page after View replaced the Pause panel", async () => {
+    let refusePause: (reason: unknown) => void = () => {};
+    h.save.mockReturnValueOnce(
+      new Promise((_resolve, reject) => {
+        refusePause = reject;
+      }),
+    );
+    const user = userEvent.setup();
+    renderPage();
+    const rules = await rulesCard();
+    await pauseFlow(user, rules);
+    await waitFor(() => expect(h.save).toHaveBeenCalledTimes(1));
+    await user.click(
+      await screen.findByRole("button", { name: "View referral of mali.t" }),
+    );
+    expect(screen.getByRole("dialog", { name: "mali.t" })).toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "Pause payouts" })).toBeNull();
+
+    refusePause(apiError(403, FORBIDDEN));
+    expect(
+      await screen.findByText(`Payouts were not paused: ${FORBIDDEN}`),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "mali.t" })).toBeInTheDocument();
+  });
+
+  it("Item 1 (#5244): a pause that lands after Plan replaced the Pause panel closes nothing the admin opened since", async () => {
+    let landPause: (value: unknown) => void = () => {};
+    h.save.mockReturnValueOnce(
+      new Promise((resolve) => {
+        landPause = resolve;
+      }),
+    );
+    const user = userEvent.setup();
+    renderPage();
+    const rules = await rulesCard();
+    await pauseFlow(user, rules);
+    await waitFor(() => expect(h.save).toHaveBeenCalledTimes(1));
+    await user.click(
+      screen.getByRole("button", { name: "Plan a bonus period" }),
+    );
+    expect(
+      screen.getByRole("dialog", { name: "Plan a bonus period" }),
+    ).toBeInTheDocument();
+
+    landPause(programme({ referral_bonus_paused: true }));
+    expect(await screen.findByText(PAUSED_DONE)).toBeInTheDocument();
+    expect(
+      screen.getByRole("dialog", { name: "Plan a bonus period" }),
+    ).toBeInTheDocument();
+    expect(within(rules).getByText("Paused")).toBeInTheDocument();
+  });
+
+  it("Item 1 (#5244): a refused resume also shows on the page, and its words stay there after Cancel", async () => {
+    h.get.mockResolvedValue(programme({ referral_bonus_paused: true }));
+    h.save.mockRejectedValue(apiError(403, FORBIDDEN));
+    const user = userEvent.setup();
+    renderPage();
+    const rules = await rulesCard();
+    await user.click(
+      await within(rules).findByRole("button", { name: "Resume payouts" }),
+    );
+    const dialog = screen.getByRole("dialog", {
+      name: "Resume referral payouts?",
+    });
+    await user.click(
+      within(dialog).getByRole("checkbox", { name: RESUME_TICK }),
+    );
+    await user.click(
+      within(dialog).getByRole("button", { name: "Resume payouts" }),
+    );
+    expect(await within(dialog).findByText(FORBIDDEN)).toBeInTheDocument();
+    expect(
+      screen.getByText(`Payouts were not resumed: ${FORBIDDEN}`),
+    ).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(
+      screen.queryByRole("dialog", { name: "Resume referral payouts?" }),
+    ).toBeNull();
+    expect(
+      screen.getByText(`Payouts were not resumed: ${FORBIDDEN}`),
+    ).toBeInTheDocument();
+  });
+
+  it("Item 1 with #5255: a save's outcome and the stored-wording notice both show, the outcome first (a pin: it passes on f05607ce5 too)", async () => {
+    const refused = [{ field: "cash_lead_en", reason: "Do not quote spend." }];
+    h.get.mockResolvedValue({ ...programme(), errors: refused });
+    h.save.mockResolvedValue({
+      ...programme({ referral_bonus_paused: true }),
+      errors: refused,
+    });
+    const user = userEvent.setup();
+    renderPage();
+    const rules = await rulesCard();
+    await pauseFlow(user, rules);
+    const outcome = await screen.findByText(PAUSED_DONE);
+    const wording = screen.getByText(WORDING_NOTICE);
+    expect(
+      outcome.compareDocumentPosition(wording) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(within(rules).getByText("Paused")).toBeInTheDocument();
+  });
+
+  it("Item 2 (#5244): a pause that outlives the page never lands over the next visit's newer read", async () => {
+    let landSave: (value: unknown) => void = () => {};
+    h.save.mockReturnValueOnce(
+      new Promise((resolve) => {
+        landSave = resolve;
+      }),
+    );
+    const client = makeQueryClient();
+    const visit = () => (
+      <QueryClientProvider client={client}>
+        <ReferralProgramPage />
+      </QueryClientProvider>
+    );
+    const user = userEvent.setup();
+    const first = render(visit());
+    await pauseFlow(user, await rulesCard());
+    await waitFor(() => expect(h.save).toHaveBeenCalledTimes(1));
+    first.unmount();
+
+    // Meanwhile another admin set the share to 12%: the next visit reads that.
+    h.get.mockResolvedValue(
+      programme({ referral_bonus_paused: true, inviter_reward_percent: 12 }),
+    );
+    render(visit());
+    const rules = await rulesCard();
+    expect(await within(rules).findByText("12%")).toBeInTheDocument();
+    expect(h.get).toHaveBeenCalledTimes(2);
+
+    // The old save answers now, with the record as it was when it committed: 10%.
+    landSave(programme({ referral_bonus_paused: true }));
+    await waitFor(() => expect(h.get).toHaveBeenCalledTimes(3));
+    expect(await within(rules).findByText("12%")).toBeInTheDocument();
+    expect(within(rules).queryByText("10%")).toBeNull();
+  });
+
+  it.each([
+    {
+      status: 0,
+      words: "Couldn't reach the server. Check your connection and try again.",
+      notice:
+        "Pausing payouts is not confirmed. Couldn't reach the server. Check your connection and try again. It may still have been saved. The cards below show the server's latest answer.",
+    },
+    {
+      status: 500,
+      words: "Internal server error",
+      notice:
+        "Pausing payouts is not confirmed. Internal server error. It may still have been saved. The cards below show the server's latest answer.",
+    },
+  ])(
+    "Item 3 (#5244): a pause that ends with no HTTP answer, or a 5xx, is not confirmed either, and the page reads again (status $status)",
+    async ({ status, words, notice }) => {
+      h.save.mockRejectedValueOnce(apiError(status, words));
+      const user = userEvent.setup();
+      renderPage();
+      const rules = await rulesCard();
+      await pauseFlow(user, rules);
+      expect(await screen.findByText(notice)).toBeInTheDocument();
+      expect(screen.queryByText(/were not paused/)).toBeNull();
+      await waitFor(() => expect(h.get).toHaveBeenCalledTimes(2));
+      expect(
+        screen.queryByRole("dialog", { name: "Pause payouts" }),
+      ).toBeNull();
+    },
+  );
 });
 
 describe("Referral program: stored card wording that fails today's rules (#5241 review M1)", () => {
@@ -1270,5 +1776,212 @@ describe("Referral program: stored card wording that fails today's rules (#5241 
     renderPage();
     await rulesCard();
     expect(screen.queryByText(WORDING_REFUSED)).toBeNull();
+  });
+});
+
+describe("Item 3 (#5244): a save with no answer in 30 seconds", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /** Lets time pass, then lets every answer that is already there land. */
+  async function flush(ms = 0) {
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(ms);
+    });
+    for (let pass = 0; pass < 4; pass += 1) {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(10);
+      });
+    }
+  }
+
+  function rules() {
+    return screen.getByRole("region", { name: "How inviters earn" });
+  }
+
+  function pauseNow() {
+    fireEvent.click(
+      within(rules()).getByRole("button", { name: "Pause payouts" }),
+    );
+    const dialog = screen.getByRole("dialog", { name: "Pause payouts" });
+    fireEvent.click(within(dialog).getByRole("checkbox", { name: PAUSE_TICK }));
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Pause payouts" }),
+    );
+  }
+
+  it("a Pause with no answer is not confirmed, the page reads the server again, the controls stay off until that read lands, and a later Pause is not stuck", async () => {
+    h.save
+      .mockReturnValueOnce(new Promise(() => {}))
+      .mockResolvedValueOnce(programme({ referral_bonus_paused: true }));
+    renderPage();
+    await flush();
+    pauseNow();
+    await flush();
+    expect(h.save).toHaveBeenCalledTimes(1);
+    expect(h.get).toHaveBeenCalledTimes(1);
+
+    let landRead: (value: unknown) => void = () => {};
+    h.get.mockReturnValueOnce(
+      new Promise((resolve) => {
+        landRead = resolve;
+      }),
+    );
+    await flush(30_000);
+    expect(
+      screen.getByText(
+        `Pausing payouts is not confirmed. ${NO_ANSWER} ${MAY_HAVE_SAVED}`,
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/were not paused/)).toBeNull();
+    expect(screen.queryByRole("dialog", { name: "Pause payouts" })).toBeNull();
+    expect(h.get).toHaveBeenCalledTimes(2);
+    expect(
+      within(rules()).queryByRole("button", { name: "Pause payouts" }),
+    ).toBeNull();
+    expect(
+      within(rules()).getByRole("button", { name: "Edit how inviters earn" }),
+    ).toBeDisabled();
+    expect(
+      screen.getByRole("button", { name: "Plan a bonus period" }),
+    ).toBeDisabled();
+
+    landRead(programme());
+    await flush();
+    expect(
+      within(rules()).getByRole("button", { name: "Pause payouts" }),
+    ).toBeEnabled();
+
+    pauseNow();
+    await flush();
+    expect(h.save).toHaveBeenCalledTimes(2);
+    expect(h.save).toHaveBeenLastCalledWith({ referral_bonus_paused: true });
+    expect(screen.getByText(PAUSED_DONE)).toBeInTheDocument();
+    expect(within(rules()).getByText("Paused")).toBeInTheDocument();
+  });
+
+  it("a save that answers after its 30 seconds makes the page read the server once more, and is never shown as a confirmation", async () => {
+    let landLate: (value: unknown) => void = () => {};
+    h.save.mockReturnValueOnce(
+      new Promise((resolve) => {
+        landLate = resolve;
+      }),
+    );
+    renderPage();
+    await flush();
+    pauseNow();
+    await flush(30_000);
+    expect(h.get).toHaveBeenCalledTimes(2);
+
+    h.get.mockResolvedValue(programme({ referral_bonus_paused: true }));
+    landLate(programme({ referral_bonus_paused: true }));
+    await flush();
+    expect(h.get).toHaveBeenCalledTimes(3);
+    expect(within(rules()).getByText("Paused")).toBeInTheDocument();
+    expect(screen.queryByText(PAUSED_DONE)).toBeNull();
+  });
+
+  it("a Resume with no answer is not confirmed, never 'not resumed', and its dialog closes", async () => {
+    h.get.mockResolvedValue(programme({ referral_bonus_paused: true }));
+    h.save.mockReturnValueOnce(new Promise(() => {}));
+    renderPage();
+    await flush();
+    fireEvent.click(
+      within(rules()).getByRole("button", { name: "Resume payouts" }),
+    );
+    const dialog = screen.getByRole("dialog", {
+      name: "Resume referral payouts?",
+    });
+    fireEvent.click(
+      within(dialog).getByRole("checkbox", { name: RESUME_TICK }),
+    );
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Resume payouts" }),
+    );
+    await flush(30_000);
+    expect(
+      screen.getByText(
+        `Resuming payouts is not confirmed. ${NO_ANSWER} ${MAY_HAVE_SAVED}`,
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/were not resumed/)).toBeNull();
+    expect(
+      screen.queryByRole("dialog", { name: "Resume referral payouts?" }),
+    ).toBeNull();
+    expect(h.get).toHaveBeenCalledTimes(2);
+  });
+
+  it("a bonus period save with no answer is not confirmed, never 'not saved', and its panel closes", async () => {
+    h.save.mockReturnValueOnce(new Promise(() => {}));
+    renderPage();
+    await flush();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Plan a bonus period" }),
+    );
+    const dialog = screen.getByRole("dialog", { name: "Plan a bonus period" });
+    fireEvent.change(within(dialog).getByLabelText("Starts"), {
+      target: { value: "2026-11-01" },
+    });
+    fireEvent.change(within(dialog).getByLabelText("Ends"), {
+      target: { value: "2026-11-30" },
+    });
+    fireEvent.click(
+      within(dialog).getByRole("checkbox", { name: PERIOD_TICK }),
+    );
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Save bonus period" }),
+    );
+    await flush();
+    expect(h.save).toHaveBeenCalledTimes(1);
+    await flush(30_000);
+    expect(
+      screen.getByText(
+        `Saving the bonus period is not confirmed. ${NO_ANSWER} ${MAY_HAVE_SAVED}`,
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/was not saved/)).toBeNull();
+    expect(
+      screen.queryByRole("dialog", { name: "Plan a bonus period" }),
+    ).toBeNull();
+    expect(h.get).toHaveBeenCalledTimes(2);
+  });
+
+  it("a rules save with no answer is not confirmed, never 'not saved', and the editor closes", async () => {
+    h.save.mockReturnValueOnce(new Promise(() => {}));
+    renderPage();
+    await flush();
+    fireEvent.click(
+      within(rules()).getByRole("button", { name: "Edit how inviters earn" }),
+    );
+    fireEvent.change(
+      within(rules()).getByRole("textbox", {
+        name: "Share of the friend's cashback (%)",
+      }),
+      { target: { value: "15" } },
+    );
+    fireEvent.click(
+      within(rules()).getByRole("checkbox", { name: RULES_TICK }),
+    );
+    fireEvent.click(
+      within(rules()).getByRole("button", { name: "Save rules" }),
+    );
+    await flush();
+    expect(h.save).toHaveBeenCalledTimes(1);
+    await flush(30_000);
+    expect(
+      screen.getByText(
+        `Saving the rules is not confirmed. ${NO_ANSWER} ${MAY_HAVE_SAVED}`,
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/The rules were not saved/)).toBeNull();
+    expect(
+      within(rules()).queryByRole("button", { name: "Save rules" }),
+    ).toBeNull();
+    expect(h.get).toHaveBeenCalledTimes(2);
   });
 });

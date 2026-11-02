@@ -14,6 +14,7 @@ import {
   fixedLines,
   rulesErrors,
   rulesPayload,
+  saveRefused,
   serverWords,
   type Programme,
   type RulesDraft,
@@ -65,6 +66,8 @@ type Props = {
   initial: RulesDraft;
   onCancel: () => void;
   onSaved: () => void;
+  /** No answer in time, no answer at all, or a 5xx: the rules may still have been saved (#5244). */
+  onUnconfirmed: (error: unknown) => void;
 };
 
 /**
@@ -77,6 +80,7 @@ export default function RulesEditor({
   initial,
   onCancel,
   onSaved,
+  onUnconfirmed,
 }: Props) {
   const save = useSaveProgramme();
   // The record the draft was made from. The live record can move while the editor is
@@ -94,6 +98,10 @@ export default function RulesEditor({
     save.mutate(payload, {
       onSuccess: () => onSaved(),
       onError: (error) => {
+        if (!saveRefused(error)) {
+          onUnconfirmed(error);
+          return;
+        }
         setFailure(serverWords(error));
         // Untick the box so the admin checks again before retrying.
         setAttempt((value) => value + 1);
