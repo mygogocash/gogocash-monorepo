@@ -1,0 +1,156 @@
+"use client";
+
+import type { ChangeEvent } from "react";
+
+import Button from "../ui/Button";
+import FormField from "../ui/FormField";
+import Notice from "../ui/Notice";
+import StateBlock from "../ui/StateBlock";
+import type { TierDraft, TierDraftField } from "./membershipModel";
+import PopUp from "./PopUp";
+
+const PRICE_RULE =
+  "A new price applies to new members and at each member's next renewal, never mid-period.";
+const SUPER_ADMIN_RULE = "Only a Super Admin can change prices.";
+
+const ON_OFF_OPTIONS = [
+  { value: "on", label: "On: members can buy it in the app" },
+  { value: "off", label: "Off: nobody new can buy it" },
+] as const;
+
+type Props = {
+  /** Null for Add a tier; the tier's name and member count for Edit. */
+  editing: { name: string; members: number | null } | null;
+  draft: TierDraft;
+  onDraftChange: (next: TierDraft) => void;
+  /** Our own checks after Save, by field. */
+  errors: Partial<Record<TierDraftField, string>>;
+  /** The server's refusal, as it came. */
+  serverError: string | null;
+  busy: boolean;
+  onSave: () => void;
+  onClose: () => void;
+};
+
+const NUMBER = new Intl.NumberFormat("en-US");
+
+function subtitle(editing: Props["editing"]): string {
+  if (!editing || editing.members === null) return SUPER_ADMIN_RULE;
+  const members =
+    editing.members === 1
+      ? "1 member is"
+      : `${NUMBER.format(editing.members)} members are`;
+  return `${members} on this tier. ${SUPER_ADMIN_RULE}`;
+}
+
+/**
+ * Board 1B, A tier on edit mode, and Add a tier (the same pop-up, empty).
+ * The API keeps a tier's name, on or off, benefits, monthly price and extra
+ * cashback; the yearly price, the monthly cap and the colour are drawn but
+ * have no server field yet, so they show greyed as "Waiting on the server".
+ */
+export default function TierDialog({
+  editing,
+  draft,
+  onDraftChange,
+  errors,
+  serverError,
+  busy,
+  onSave,
+  onClose,
+}: Props) {
+  function set<K extends keyof TierDraft>(key: K, value: TierDraft[K]) {
+    onDraftChange({ ...draft, [key]: value });
+  }
+
+  return (
+    <PopUp
+      title={editing ? `Edit tier: ${editing.name}` : "Add a tier"}
+      subtitle={subtitle(editing)}
+      width={640}
+      busy={busy}
+      onClose={onClose}
+      footer={
+        <>
+          <Button variant="secondary" disabled={busy} onClick={onClose}>
+            Cancel
+          </Button>
+          <Button disabled={busy} onClick={onSave}>
+            Save tier
+          </Button>
+        </>
+      }
+    >
+      <FormField
+        label="Tier name"
+        value={draft.name}
+        disabled={busy}
+        state={errors.name ? "invalid" : "default"}
+        help={errors.name}
+        onChange={(event: ChangeEvent<HTMLInputElement>) =>
+          set("name", event.target.value)
+        }
+      />
+      <FormField
+        as="select"
+        label="On or off"
+        options={ON_OFF_OPTIONS}
+        value={draft.isOn ? "on" : "off"}
+        disabled={busy}
+        onChange={(event: ChangeEvent<HTMLSelectElement>) =>
+          set("isOn", event.target.value === "on")
+        }
+      />
+      <FormField
+        as="textarea"
+        label="What it gives"
+        optional
+        help="Members read this. One benefit a line."
+        value={draft.gives}
+        disabled={busy}
+        onChange={(event: ChangeEvent<HTMLTextAreaElement>) =>
+          set("gives", event.target.value)
+        }
+      />
+      <div className="grid items-start gap-4 sm:grid-cols-2">
+        <FormField
+          label="Price a month"
+          inputMode="decimal"
+          value={draft.monthlyPrice}
+          disabled={busy}
+          state={errors.monthlyPrice ? "invalid" : "default"}
+          help={errors.monthlyPrice ?? "THB"}
+          onChange={(event: ChangeEvent<HTMLInputElement>) =>
+            set("monthlyPrice", event.target.value)
+          }
+        />
+        <StateBlock variant="waiting">
+          <FormField label="Price a year" value="" help="THB" readOnly />
+        </StateBlock>
+        <FormField
+          label="Extra cashback"
+          inputMode="decimal"
+          value={draft.cashbackPercent}
+          disabled={busy}
+          state={errors.cashbackPercent ? "invalid" : "default"}
+          help={errors.cashbackPercent ?? "Percent on top of the cashback"}
+          onChange={(event: ChangeEvent<HTMLInputElement>) =>
+            set("cashbackPercent", event.target.value)
+          }
+        />
+        <StateBlock variant="waiting">
+          <FormField label="Monthly cap" value="" help="THB" readOnly />
+        </StateBlock>
+        <StateBlock variant="waiting">
+          <FormField label="Colour" value="" readOnly />
+        </StateBlock>
+      </div>
+      <Notice tone="rule">{PRICE_RULE}</Notice>
+      {serverError ? (
+        <p role="alert" className="text-ggc-body text-ggc-danger-strong m-0">
+          {serverError}
+        </p>
+      ) : null}
+    </PopUp>
+  );
+}
