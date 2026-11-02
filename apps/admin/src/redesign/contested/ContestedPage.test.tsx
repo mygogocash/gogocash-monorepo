@@ -165,6 +165,13 @@ function previewsFor(userId: string): unknown[] {
   );
 }
 
+/** The reads of who claims the account (the preview with no member), in order. */
+function claimantReads(): unknown[] {
+  return h.preview.mock.calls.filter(
+    ([params]) => (params as { user_id?: string }).user_id === undefined,
+  );
+}
+
 function renderPage() {
   return render(
     <QueryClientProvider client={makeQueryClient()}>
@@ -1048,5 +1055,92 @@ describe("MyCashback contested, page 14 (#4197, slice 1)", () => {
     ]) {
       expect(within(dialog).queryByText(full)).not.toBeInTheDocument();
     }
+  });
+});
+
+describe("MyCashback contested, after Link gets no answer (#5309)", () => {
+  const NO_ANSWER =
+    "Couldn't reach the server. Check your connection and try again.";
+
+  /** Opens 4410023187, pins B1 and sends Link, which gets no answer. */
+  async function loseTheAnswer(user: User) {
+    h.link.mockRejectedValueOnce(new Error(NO_ANSWER));
+    const dialog = await openAccount(user, "4410023187");
+    await openConfirm(user, dialog, B1);
+    await confirmWith(user, dialog);
+    expect(await within(dialog).findByText(NO_ANSWER)).toBeInTheDocument();
+    return dialog;
+  }
+
+  it("Back to the members reads the page list again once, so a Link that landed is not left on it, and Close then reads nothing more", async () => {
+    const user = userEvent.setup();
+    const refetch = answer({ data: BOARD_LIST });
+    renderPage();
+    const dialog = await loseTheAnswer(user);
+    expect(refetch).not.toHaveBeenCalled();
+    await user.click(
+      within(dialog).getByRole("button", { name: "Back to the members" }),
+    );
+    expect(refetch).toHaveBeenCalledTimes(1);
+    await user.click(within(dialog).getByRole("button", { name: "Close" }));
+    expect(
+      screen.queryByRole("dialog", { name: "Who owns this account" }),
+    ).not.toBeInTheDocument();
+    expect(refetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("Close straight from the confirm step reads the page list again once, and focus goes back to See who claims it", async () => {
+    const user = userEvent.setup();
+    const refetch = answer({ data: BOARD_LIST });
+    renderPage();
+    const dialog = await loseTheAnswer(user);
+    await user.click(within(dialog).getByRole("button", { name: "Close" }));
+    expect(
+      screen.queryByRole("dialog", { name: "Who owns this account" }),
+    ).not.toBeInTheDocument();
+    expect(refetch).toHaveBeenCalledTimes(1);
+    expect(
+      screen.getByRole("button", {
+        name: "See who claims it, account 4410023187",
+      }),
+    ).toHaveFocus();
+  });
+
+  it("Escape straight from the confirm step reads the page list again once", async () => {
+    const user = userEvent.setup();
+    const refetch = answer({ data: BOARD_LIST });
+    renderPage();
+    await loseTheAnswer(user);
+    await user.keyboard("{Escape}");
+    expect(
+      screen.queryByRole("dialog", { name: "Who owns this account" }),
+    ).not.toBeInTheDocument();
+    expect(refetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("Back to the members reads who claims the account again, the preview with no member", async () => {
+    const user = userEvent.setup();
+    answer({ data: BOARD_LIST });
+    renderPage();
+    const dialog = await loseTheAnswer(user);
+    expect(claimantReads()).toHaveLength(1);
+    await user.click(
+      within(dialog).getByRole("button", { name: "Back to the members" }),
+    );
+    await waitFor(() => expect(claimantReads()).toHaveLength(2));
+    expect(claimantReads()[1]).toEqual([{ account_id: A01 }]);
+  });
+
+  it("Close from the confirm step with nothing sent does not read the page list again", async () => {
+    const user = userEvent.setup();
+    const refetch = answer({ data: BOARD_LIST });
+    renderPage();
+    const dialog = await openAccount(user, "4410023187");
+    await openConfirm(user, dialog, B1);
+    await user.click(within(dialog).getByRole("button", { name: "Close" }));
+    expect(
+      screen.queryByRole("dialog", { name: "Who owns this account" }),
+    ).not.toBeInTheDocument();
+    expect(refetch).not.toHaveBeenCalled();
   });
 });

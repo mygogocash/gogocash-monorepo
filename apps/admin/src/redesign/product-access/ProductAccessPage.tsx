@@ -43,7 +43,7 @@ const LOAD_FALLBACK = "The server did not answer. Try again in a moment.";
  * server's own check is #5301, and the list following their countries #5302.
  */
 export default function ProductAccessPage() {
-  const { apiRole, canMutateGlobal, ready } = usePermissions();
+  const { apiRole, canMutateGlobal, isHq, ready } = usePermissions();
   // The API's `@Roles('superadmin')` with no permission: either vocabulary
   // of Super Admin passes, and a custom role is refused.
   const canEdit = meetsApiRoleFloor(apiRole, "superadmin");
@@ -128,6 +128,7 @@ export default function ProductAccessPage() {
             product={product}
             mode={access[product].mode}
             listCount={access[product].grant_count}
+            countsYourCountries={!isHq}
             countries={productCountries(chrome, product)}
             apiBrakeOn={apiBrakeFor(access, product)}
             canEdit={canEdit}

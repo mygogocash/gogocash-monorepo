@@ -103,6 +103,7 @@ import { PlayIntegrityMemberDataService } from 'src/play-integrity/play-integrit
 import { SavedItemsMemberDataService } from 'src/saved/saved-items-member-data.service';
 import { DailyCheckinMemberDataService } from 'src/daily-checkin/daily-checkin-member-data.service';
 import { TrackingTapMemberDataService } from 'src/tracking-tap/tracking-tap-member-data.service';
+import { MemberSignInService } from 'src/member-sign-in/member-sign-in.service';
 import { CampaignInboxMemberDataService } from 'src/notification-campaign/campaign-inbox-member-data.service';
 import { WithdrawMethod } from 'src/withdraw/schemas/withdrawMethod.schema';
 import { SupportInboxService } from 'src/support-inbox/support-inbox.service';
@@ -476,6 +477,13 @@ export class UserService {
      */
     @Optional()
     private readonly userIdentities?: UserIdentityService,
+    /**
+     * #3478: the member's sign-in log rows, erased with the account.
+     * Optional like the rest; the module graph always supplies it (pinned by
+     * member-sign-in.module.spec.ts).
+     */
+    @Optional()
+    private readonly memberSignIns?: MemberSignInService,
   ) {}
 
   /**
@@ -3320,6 +3328,26 @@ export class UserService {
         continue;
       }
 
+      // #3478: the member's sign-in log (`member_sign_in_events`: time, IP,
+      // User-Agent and any app build). Its 90-day expiry is retention, not
+      // erasure, so the rows go with the account. Same retry rule as every
+      // step above. A second, best-effort purge follows the anonymizing
+      // write below.
+      try {
+        const wiped = await this.memberSignIns?.purgeForUser(user._id);
+        if ((wiped?.signIns ?? 0) > 0) {
+          this.deletionLogger.log(
+            `Purged ${wiped?.signIns} sign-in log row(s) for anonymized user ${userIdHex}`,
+          );
+        }
+      } catch (error) {
+        this.deletionLogger.error(
+          `Sign-in log purge failed for user ${userIdHex}, retrying next run`,
+          error instanceof Error ? error.stack : String(error),
+        );
+        continue;
+      }
+
       try {
         await this.userModel.updateOne(
           { _id: user._id },
@@ -3437,6 +3465,25 @@ export class UserService {
           `Released MyCashback link(s) for anonymized user ${String(user._id)}: ${releasedMyCashbackIds
             .map(String)
             .join(', ')}`,
+        );
+      }
+
+      // #3478 review L4: a sign-in that read this account before the
+      // anonymizing write can land its log row after the purge above. The
+      // account is now disabled, so later sign-ins are refused: purge once
+      // more to catch that row. Best effort: the account is already erased,
+      // so a failure is only logged, and the 90-day expiry removes the row.
+      try {
+        const late = await this.memberSignIns?.purgeForUser(user._id);
+        if ((late?.signIns ?? 0) > 0) {
+          this.deletionLogger.log(
+            `Purged ${late?.signIns} late sign-in log row(s) for anonymized user ${userIdHex}`,
+          );
+        }
+      } catch (error) {
+        this.deletionLogger.error(
+          `Second sign-in log purge failed for anonymized user ${userIdHex}; its rows expire within 90 days`,
+          error instanceof Error ? error.stack : String(error),
         );
       }
 

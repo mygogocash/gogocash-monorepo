@@ -2,6 +2,7 @@
 
 import type { AdminV2StrandedAccount } from "@gogocash/contracts";
 import {
+  useCallback,
   useEffect,
   useId,
   useRef,
@@ -124,7 +125,7 @@ type Props = {
   onClose: () => void;
   /** Link went through: the page closes the pop-up, shows these words and reads the list again. */
   onLinked: (message: string) => void;
-  /** The server answered a Link that did not go through: the page reads the list again. */
+  /** The server answered a Link that did not go through, or Link got no answer and may have landed: the page reads the list again. */
   onAnswered: () => void;
 };
 
@@ -184,6 +185,15 @@ function OpenWhoOwnsIt({ account, onClose, onLinked, onAnswered }: Props) {
   );
   const link = useLinkAccount();
 
+  /**
+   * Close and Escape. Straight from the confirm step after Link got no answer
+   * (it may have landed), the page reads its list again first.
+   */
+  const closePopUp = useCallback(() => {
+    if (pinned !== null && attempt > 0) onAnswered();
+    onClose();
+  }, [attempt, onAnswered, onClose, pinned]);
+
   // Opening moves focus into the pop-up; closing hands it back to the opener.
   useEffect(() => {
     const opener =
@@ -214,7 +224,7 @@ function OpenWhoOwnsIt({ account, onClose, onLinked, onAnswered }: Props) {
     function onKeyDown(event: KeyboardEvent) {
       if (event.key === "Escape") {
         event.preventDefault();
-        if (!linking.current) onClose();
+        if (!linking.current) closePopUp();
         return;
       }
       if (event.key !== "Tab") return;
@@ -231,7 +241,7 @@ function OpenWhoOwnsIt({ account, onClose, onLinked, onAnswered }: Props) {
     }
     document.addEventListener("keydown", onKeyDown, true);
     return () => document.removeEventListener("keydown", onKeyDown, true);
-  }, [onClose]);
+  }, [closePopUp]);
 
   // Moving between the members and the confirm puts focus on the new step's heading.
   useEffect(() => {
@@ -271,9 +281,11 @@ function OpenWhoOwnsIt({ account, onClose, onLinked, onAnswered }: Props) {
     if (attempt > 0) {
       // Link went out with no answer, so the pinned token may already have
       // been used: read every member again, so Link is offered only on a
-      // fresh preview, which the next press pins with a new key.
+      // fresh preview, which the next press pins with a new key. The Link
+      // may also have landed, so the page reads its list again.
       setRound((count) => count + 1);
       void claimants.refetch();
+      onAnswered();
     }
     setPinned(null);
     setConfirmProblem(null);
@@ -421,7 +433,7 @@ function OpenWhoOwnsIt({ account, onClose, onLinked, onAnswered }: Props) {
           {body}
         </div>
         <div className="border-ggc-line flex flex-wrap justify-end gap-2 border-t px-6 py-4">
-          <Button variant="secondary" disabled={busy} onClick={onClose}>
+          <Button variant="secondary" disabled={busy} onClick={closePopUp}>
             Close
           </Button>
         </div>

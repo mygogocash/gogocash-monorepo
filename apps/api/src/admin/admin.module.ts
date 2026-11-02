@@ -316,6 +316,7 @@ import { NotificationModule } from 'src/notification/notification.module';
 import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
 import { ProgrammeRulesModule } from 'src/programme-rules/programme-rules.module';
 import { GoGoPassBillingLedgerDataModule } from 'src/customer-billing/gogopass-billing-ledger-data.module';
+import { MemberSignInModule } from 'src/member-sign-in/member-sign-in.module';
 import {
   GoGoPassBillingEvent,
   GoGoPassBillingEventSchema,
@@ -481,6 +482,8 @@ import {
     TrackingTestOrdersModule,
     // #4069: the member page's GoGoPass billing read (MemberActivityService).
     GoGoPassBillingLedgerDataModule,
+    // #3478: the member page's sign-ins read (MemberActivityService).
+    MemberSignInModule,
   ],
   controllers: [
     AdminController,

@@ -71,6 +71,8 @@ import { CrossmintAuthGuard } from './jwt-auth.guard';
 import { isLinkableSocialProvider } from './social-link-policy';
 import { TermsAcceptanceGuard } from 'src/legal-documents/terms-acceptance.guard';
 import { TermsAccess } from 'src/legal-documents/terms-access.decorator';
+import type { AdminV2SignInMethod } from '@gogocash/contracts';
+import { MemberSignInService } from 'src/member-sign-in/member-sign-in.service';
 
 // Route-scoped strict validation for the UNAUTHENTICATED OTP endpoints. These
 // take `email` straight into a Mongo selector (otp.service `findOne({ email })`),
@@ -104,6 +106,12 @@ export class AuthController {
      * sign-in fails.
      */
     @Optional() private readonly users?: UserService,
+    /**
+     * #3478: the member sign-in log. Optional like `users` above; AuthModule
+     * always supplies it (member-sign-in.module.spec.ts). A missing service
+     * records nothing, never fails a sign-in.
+     */
+    @Optional() private readonly memberSignIns?: MemberSignInService,
   ) {}
 
   /**
@@ -249,6 +257,21 @@ export class AuthController {
     }
   }
 
+  /**
+   * #3478: one sign-in log row for a sign-in or registration that just
+   * succeeded (MEMBER_SIGN_IN_LOG_ENABLED). Called beside notifyNewSignIn, not
+   * inside it, because that one returns early for a registration. Not
+   * awaited: `record` catches its own errors, so the log never delays or
+   * fails a sign-in.
+   */
+  private recordSignIn(
+    req: Request,
+    outcome: unknown,
+    authMethod: AdminV2SignInMethod,
+  ): void {
+    void this.memberSignIns?.record(req, outcome, authMethod);
+  }
+
   @Post('sign-in')
   @UseGuards(CrossmintAuthGuard)
   @ApiOperation({
@@ -287,6 +310,7 @@ export class AuthController {
       allowPhoneRegistration: false,
     });
 
+    this.recordSignIn(req, user, 'firebase');
     await this.notifyNewSignIn(user, 'firebase');
 
     // Track login event
@@ -371,6 +395,8 @@ export class AuthController {
       allowPasswordRegistration: true,
     });
 
+    // The sign-in log records registrations too (#3478).
+    this.recordSignIn(req, user, 'firebase');
     // Skips itself when auth_flow is 'register'; this endpoint also serves
     // existing members, who do get the alert.
     await this.notifyNewSignIn(user, 'firebase');
@@ -456,6 +482,7 @@ export class AuthController {
   @ApiResponse({ status: 201, description: 'MiniPay SIWE login successful' })
   async loginMiniPaySiwe(@Req() req: Request, @Body() body: MiniPaySiweDto) {
     const user = await this.auth.signInMiniPaySiwe(body);
+    this.recordSignIn(req, user, 'minipay');
     await this.notifyNewSignIn(user, 'minipay');
     await this.linkPdpaConsentIfPresent(req, user.user?._id?.toString());
     return { message: 'Login successful!', ...user };
@@ -470,6 +497,7 @@ export class AuthController {
     // The global pipe enforces the signed-field allowlist; AuthService verifies
     // the Telegram HMAC and freshness before any account lookup or mutation.
     const user = await this.auth.signInTelegram(body);
+    this.recordSignIn(req, user, 'telegram');
     await this.notifyNewSignIn(user, 'telegram');
     await this.linkPdpaConsentIfPresent(req, user.user?._id?.toString());
     return { message: 'Login successful!', ...user };
@@ -500,6 +528,7 @@ export class AuthController {
       body.market,
       body.referral_id,
     );
+    this.recordSignIn(req, user, 'telegram_miniapp');
     await this.notifyNewSignIn(user, 'telegram_miniapp');
     await this.linkPdpaConsentIfPresent(req, user.user?._id?.toString());
     return { message: 'Login successful!', ...user };
@@ -1076,6 +1105,7 @@ export class AuthController {
     const tempToken = req.headers['x-otp-token'] as string | undefined;
 
     const result = await this.auth.signInLine(body, accessToken, tempToken);
+    this.recordSignIn(req, result, 'line');
     await this.notifyNewSignIn(result, 'line');
     await this.linkPdpaConsentIfPresent(req, result.user?._id?.toString());
     return { message: 'Login successful!', ...result };

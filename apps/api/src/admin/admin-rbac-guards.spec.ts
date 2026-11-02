@@ -32,6 +32,7 @@ import { AdminCatalogController } from 'src/catalog/catalog.controller';
 import { AdminGoGoPassController } from './gogopass/admin-gogopass.controller';
 import { MemberMergeController } from './member-merge/member-merge.controller';
 import { MemberMergeSwitchGuard } from './member-merge/member-merge-switch';
+import { MemberActivityController } from './member-activity/member-activity.controller';
 
 /**
  * Pins the admin-controller authorization contract so a future edit that drops
@@ -1074,6 +1075,82 @@ describe('BE-25 score history carries the audit read guards (#3480)', () => {
           sub: 'custom-1',
           role: 'inbox_reader',
           permissions: ['inbox:view'],
+        }),
+      ).toThrow(ForbiddenException);
+    }
+  });
+});
+
+/**
+ * #3478 (BE-25): the member sign-ins read carries the member billing read's
+ * guards: `viewer` on the handler, AuthAdminGuard and RolesGuard from the
+ * class, and no permission, rate limit or MCP key on either. Checked with
+ * the REAL RolesGuard on the REAL route metadata.
+ */
+describe('BE-25 member sign-ins carry the billing read guards (#3478)', () => {
+  const signIns = 'signIns';
+  const billing = 'billing';
+  const guard = new RolesGuard(new Reflector());
+  const handlerOf = (method: string) =>
+    (MemberActivityController.prototype as unknown as Record<string, object>)[
+      method
+    ];
+  const run = (method: string, user: Record<string, unknown>) =>
+    guard.canActivate({
+      switchToHttp: () => ({ getRequest: () => ({ user }) }),
+      getHandler: () => handlerOf(method),
+      getClass: () => MemberActivityController,
+    } as unknown as ExecutionContext);
+
+  it('GET /admin/members/:userId/sign-ins declares the same roles, permission, guards, MCP keys and rate limit as GET /admin/members/:userId/billing', () => {
+    expect(handlerOf(signIns)).toBeDefined();
+    for (const key of [
+      ROLES_KEY,
+      PERMISSIONS_KEY,
+      GUARDS_METADATA,
+      ADMIN_MCP_READ_KEY,
+      ADMIN_MCP_WRITE_KEY,
+      RATE_LIMIT_KEY,
+    ]) {
+      expect(Reflect.getMetadata(key, handlerOf(signIns))).toEqual(
+        Reflect.getMetadata(key, handlerOf(billing)),
+      );
+    }
+    expect(Reflect.getMetadata(ROLES_KEY, handlerOf(signIns))).toEqual([
+      'viewer',
+    ]);
+    expect(
+      Reflect.getMetadata(ADMIN_MCP_READ_KEY, handlerOf(signIns)),
+    ).toBeUndefined();
+    expect(
+      Reflect.getMetadata(ADMIN_MCP_READ_KEY, MemberActivityController),
+    ).toBeUndefined();
+    expect(
+      Reflect.getMetadata(GUARDS_METADATA, MemberActivityController),
+    ).toEqual([AuthAdminGuard, RolesGuard]);
+  });
+
+  it('lets every built-in admin role read, like the billing read', () => {
+    for (const method of [signIns, billing]) {
+      for (const role of [
+        'viewer',
+        'support',
+        'approver',
+        'superadmin',
+        'accountant',
+      ]) {
+        expect(run(method, { sub: `${role}-1`, role })).toBe(true);
+      }
+    }
+  });
+
+  it('refuses a custom role, whatever it holds, like the billing read', () => {
+    for (const method of [signIns, billing]) {
+      expect(() =>
+        run(method, {
+          sub: 'custom-1',
+          role: 'ops_custom',
+          permissions: ['users:view', 'withdraw:view'],
         }),
       ).toThrow(ForbiddenException);
     }
