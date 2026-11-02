@@ -58,6 +58,10 @@ gh api repos/mygogocash/gogocash-monorepo --jq .permissions.push   # true
   5. `JS-only, OTA` or `needs a native build`;
   6. the flag posture;
   7. `Part of #N`.
+- **`node_modules`:** run `npm ci` in each worktree, and retry it if it fails.
+  Never symlink `node_modules` to another worktree: its workspace links
+  (`@gogocash/contracts -> ../../packages/contracts`) then resolve to that
+  worktree's source, so the gate tests code that is not yours.
 - **Push:** `git push -u origin <branch>` in the background. The pre-push gate
   takes 7-13 minutes for `apps/app` and tests the *working tree*, so do not edit
   while it runs. Do not wait for the load to drop: many agents share this
