@@ -178,7 +178,9 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
-  vi.clearAllMocks();
+  // Reset, not clear: a test that stops early must not leave its queued
+  // answers (mockResolvedValueOnce) for the next test to receive.
+  vi.resetAllMocks();
   vi.useRealTimers();
 });
 
