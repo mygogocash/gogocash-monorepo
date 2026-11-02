@@ -62,6 +62,7 @@ vi.mock("@/lib/csvExport", async (importOriginal) => ({
 }));
 
 import CreditScorePage from "./CreditScorePage";
+import { memberTitle } from "./MemberScorePanel";
 import {
   scoringConfigFromApi,
   type CreditRow,
@@ -1571,5 +1572,70 @@ describe("Credit score (#4211)", () => {
         (id ? document.querySelector(`label[for="${id}"]`)?.textContent : null);
       expect(labelled, field.outerHTML).toBeTruthy();
     }
+  });
+});
+
+describe("D3 (#3667): a member is named by username, else the user ID", () => {
+  it("a member with no username: the Member cell is the kit's user ID alone with Copy user ID, never the email or a placeholder", async () => {
+    renderPage();
+    const rows = within(await membersTable())
+      .getAllByRole("row")
+      .slice(1);
+    const cell = within(rows[2]).getAllByRole("cell")[0];
+    // The ID once, with the kit's own words on its one copy button.
+    expect(within(cell).getAllByText(NO_NAME.userId)).toHaveLength(1);
+    expect(within(cell).getAllByRole("button")).toHaveLength(1);
+    expect(
+      within(cell).getByRole("button", { name: "Copy user ID" }),
+    ).toBeInTheDocument();
+    // No bold name line: no placeholder, no email, and the ID never stands
+    // in for the name.
+    expect(cell.querySelector(".font-bold")).toBeNull();
+    expect(cell.textContent).toBe(NO_NAME.userId);
+    // A member with a username keeps it, in bold over the ID.
+    const named = within(rows[0]).getAllByRole("cell")[0];
+    expect(within(named).getByText("nattaya.s")).toHaveClass("font-bold");
+    expect(
+      within(named).getByRole("button", { name: "Copy user ID of nattaya.s" }),
+    ).toBeInTheDocument();
+  });
+
+  it("the panel of a member with no username is titled by the user ID, and its copy button says Copy user ID", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const panel = await openMember(user, NO_NAME.userId);
+    expect(
+      within(panel).getByRole("heading", { level: 2, name: NO_NAME.userId }),
+    ).toBeInTheDocument();
+    expect(
+      within(panel).getByRole("button", { name: "Copy user ID" }),
+    ).toBeInTheDocument();
+    expect(
+      within(panel).queryByRole("button", { name: /^Copy user ID of / }),
+    ).toBeNull();
+    expect(panel.textContent).not.toContain(NO_NAME.email);
+    expect(panel.textContent).not.toMatch(/username|unknown member/i);
+  });
+
+  it("the panel of a member with a username names it on the title and the copy button", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const panel = await openMember(user, "jaruwat.t");
+    expect(
+      within(panel).getByRole("heading", { level: 2, name: "jaruwat.t" }),
+    ).toBeInTheDocument();
+    expect(
+      within(panel).getByRole("button", { name: "Copy user ID of jaruwat.t" }),
+    ).toBeInTheDocument();
+    expect(panel.textContent).not.toContain(JARUWAT.email);
+  });
+
+  it("the View button and the panel title use the shared words: the username, else the user ID, else 'the member'", () => {
+    expect(memberTitle(JARUWAT)).toBe("jaruwat.t");
+    expect(memberTitle(NO_NAME)).toBe(NO_NAME.userId);
+    // An answer row with no ID is never named by an empty string or its email.
+    expect(memberTitle(row({ userId: "", email: "suda.r@example.com" }))).toBe(
+      "the member",
+    );
   });
 });
