@@ -11,6 +11,7 @@ import { AuthAdminGuard } from '../admin/jwt-auth-admin.guard';
 import { RolesGuard } from '../admin/roles.guard';
 import { AdminRegion } from '../admin/scope/admin-region.schema';
 import { AdminScopeService } from '../admin/scope/admin-scope.service';
+import { ADMIN_V2_SUMMARY_MAX_TIME_MS } from '../admin/summary/admin-v2-summary';
 import { UserAdmin } from '../admin/user-admin/schemas/user-admin.schema';
 import { SanitisedExceptionFilter } from '../common/sanitised-exception.filter';
 import { GLOBAL_VALIDATION_PIPE_OPTIONS } from '../common/validation-pipe.options';
@@ -67,13 +68,21 @@ function matches(row: Row, filter: Row): boolean {
   });
 }
 
-/** A collection that answers find / countDocuments / findOne by filter. */
+/**
+ * A collection that answers find / countDocuments / findOne by filter.
+ * `bounded` records each find's `maxTimeMS`.
+ */
 function store(rows: () => Row[]) {
+  const bounded = jest.fn();
   const query = (filter: Row) => {
     let found = rows().filter((row) => matches(row, filter));
     let cap = Number.POSITIVE_INFINITY;
     const chain = {
       select: () => chain,
+      maxTimeMS: (ms: number) => {
+        bounded(ms);
+        return chain;
+      },
       sort: (spec: Record<string, 1 | -1>) => {
         const [[field, direction]] = Object.entries(spec);
         const at = (row: Row) => (row[field] as Date).getTime();
@@ -102,9 +111,10 @@ function store(rows: () => Row[]) {
           .then((found) => found[0] ?? null),
     })),
     countDocuments: jest.fn(
-      async (filter: Row = {}) =>
+      async (filter: Row = {}, _options?: Row) =>
         rows().filter((row) => matches(row, filter)).length,
     ),
+    bounded,
     exists: jest.fn(),
     updateOne: jest.fn(),
     deleteOne: jest.fn(),
@@ -354,6 +364,62 @@ describe('Product access members follow the admin countries over HTTP (#5302)', 
     expect((await counted()).spend).toBe(210);
   });
 
+  // Review r1 M1: a country admin with more than 200 members in scope. The
+  // list stops at the newest 200 (#4703: no admin gets every email and phone
+  // in one call), and the count still covers all of them.
+  it('a Thailand admin with 205 members in Thailand gets the newest 200, and the count is 207', async () => {
+    const thailand = Array.from({ length: 205 }, (_, i) => ({
+      _id: id(3000 + i),
+      email: `th${i}@example.com`,
+      market: 'TH',
+    }));
+    users = [...BASE_USERS, ...thailand];
+    grants = [
+      ...BASE_GRANTS.filter((row) => row.product === 'spend'),
+      ...thailand.map((member, i) => grant('spend', member._id, 100 + i)),
+    ];
+    user = TH;
+    const rows = await listed('spend');
+    expect(rows).toHaveLength(200);
+    expect(rows[0]).toBe(String(thailand[204]._id));
+    expect(rows[199]).toBe(String(thailand[5]._id));
+    expect((await counted()).spend).toBe(207);
+  });
+
+  // Review r1 L2: the counts reuse the grant ids the modes already read, and
+  // every read on a country admin's path is bounded in time, so a slow read
+  // fails instead of hanging.
+  const BOUND = ADMIN_V2_SUMMARY_MAX_TIME_MS;
+
+  it("a country admin's counts read each product's grants once, and each member count is bounded", async () => {
+    user = TH;
+    expect(await counted()).toEqual({ spend: 2, compare: 1 });
+    expect(grantModel.find).toHaveBeenCalledTimes(2);
+    expect(
+      userModel.countDocuments.mock.calls.map(([, options]) => options),
+    ).toEqual([{ maxTimeMS: BOUND }, { maxTimeMS: BOUND }]);
+  });
+
+  it("every read of a country admin's member list is bounded in time", async () => {
+    user = TH;
+    expect(await listed('spend')).toEqual(
+      [LEGACY_MEMBER._id, TH_MEMBER._id].map(String),
+    );
+    expect(grantModel.find).toHaveBeenCalledTimes(2);
+    expect(grantModel.bounded.mock.calls).toEqual([[BOUND], [BOUND]]);
+    expect(userModel.find).toHaveBeenCalledTimes(2);
+    expect(userModel.bounded.mock.calls).toEqual([[BOUND], [BOUND]]);
+  });
+
+  it('a country admin with no member listed reads no member and counts none', async () => {
+    user = TH;
+    grants = [];
+    expect(await listed('spend')).toEqual([]);
+    expect(await counted()).toEqual({ spend: 0, compare: 0 });
+    expect(userModel.find).not.toHaveBeenCalled();
+    expect(userModel.countDocuments).not.toHaveBeenCalled();
+  });
+
   it('a search narrows inside the countries: a Thailand admin cannot find a member in Vietnam', async () => {
     user = TH;
     expect(await listed('spend', 'vn@example.com')).toEqual([]);
@@ -384,8 +450,10 @@ describe('Product access members follow the admin countries over HTTP (#5302)', 
       .get('/admin/product-access/spend/grants')
       .expect(401);
     expect(regionModel.find).not.toHaveBeenCalled();
+    expect(grantModel.find).not.toHaveBeenCalled();
     expect(grantModel.countDocuments).not.toHaveBeenCalled();
     expect(userModel.find).not.toHaveBeenCalled();
+    expect(userModel.countDocuments).not.toHaveBeenCalled();
   });
 
   it('fails the read when the scope cannot be read, never reading it as head office', async () => {
@@ -400,7 +468,12 @@ describe('Product access members follow the admin countries over HTTP (#5302)', 
     await request(app.getHttpServer())
       .get('/admin/product-access/spend/grants')
       .expect(500);
+    // Review r1 L3: no read at all, as head office or otherwise.
+    expect(grantModel.find).not.toHaveBeenCalled();
     expect(grantModel.countDocuments).not.toHaveBeenCalled();
+    expect(userModel.find).not.toHaveBeenCalled();
+    expect(userModel.countDocuments).not.toHaveBeenCalled();
+    expect(accessModel.findOne).not.toHaveBeenCalled();
     expect(appendRead).not.toHaveBeenCalled();
   });
 });
