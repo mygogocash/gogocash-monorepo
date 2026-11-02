@@ -32,8 +32,8 @@ import {
   canGivePoints,
   failureKind,
   giveLabel,
-  grantKeyFor,
   grantRequest,
+  isAlreadyGiven,
   memberWords,
   pointsCheck,
   pointsNameCheck,
@@ -47,8 +47,6 @@ const MEMBER_HINT =
 const NAME_HINT =
   "The name stored with the points, for example Quest bonus 2026-10.";
 const CHECK = "I checked the member and the points";
-const NO_KEY =
-  "This browser cannot make a safe request key, so nothing was sent. Use an up-to-date browser.";
 const NO_ANSWER = "The server did not answer. Try again in a moment.";
 
 /** Only Give now has a server today; the other two wait on #4970 (BE-13, parked). */
@@ -69,7 +67,8 @@ const FAILURE_WORDS = {
 
 /**
  * The grant that did not go through, kept so Try again sends the same form:
- * the key is made from the form, so it is the same key.
+ * if the first one landed after all, the API answers that it was already
+ * given, never gives it twice.
  */
 type Failure = {
   kind: "refused" | "unknown";
@@ -80,20 +79,28 @@ type Failure = {
 
 type FocusRequest = { to: "member" | "tick"; n: number };
 
+/** Board 1D: the points went to the member now. */
 function givenToast(
   reply: AdminV2PointGrantResponse,
   member: AdminV2MemberLookupHit,
 ): ToastMessage {
-  const who = memberWords(member);
-  if (reply.duplicate) {
-    return {
-      title: `These points were already given to ${who}`,
-      text: `${reply.point_name} · ${pointsWords(reply.point)}. Nothing was added this time. To give them again on purpose, use another points name.`,
-    };
-  }
   return {
-    title: `${pointsWords(reply.point)} given to ${who}`,
+    title: `${pointsWords(reply.point)} given to ${memberWords(member)}`,
     text: `${reply.point_name} · ${formatDateTimeLine(new Date())}`,
+  };
+}
+
+/**
+ * The same member, name and amount were given before (the API's 409, or a
+ * replay): nothing was added this time.
+ */
+function alreadyGivenToast(
+  request: AdminV2PointGrantRequest,
+  member: AdminV2MemberLookupHit,
+): ToastMessage {
+  return {
+    title: `These points were already given to ${memberWords(member)}`,
+    text: `${request.point_name} · ${pointsWords(request.point_amount)}. Nothing was added this time. To give them again on purpose, use another points name.`,
   };
 }
 
@@ -115,8 +122,11 @@ function GiveForm() {
   const [sending, setSending] = useState(false);
   // A second press can land before React draws the first one's lock.
   const inFlight = useRef(false);
-  // Bumped when a failure is closed, so the tick comes back for another go.
-  const [round, setRound] = useState(0);
+  // Any change to the form unticks the box: the tick confirms what is on
+  // screen. A count of changes, never the values, so a form typed back to
+  // what was ticked, or to the form just given, never brings the tick back by
+  // itself (review round 2, L1). Closing a failure and a grant count too.
+  const [changes, setChanges] = useState(0);
   const [failure, setFailure] = useState<Failure | null>(null);
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const [focusRequest, setFocusRequest] = useState<FocusRequest | null>(null);
@@ -134,50 +144,57 @@ function GiveForm() {
   const name = pointsNameCheck(pointName);
   const amount = pointsCheck(points);
   const body = grantRequest(member, { pointName, points });
-  // Any change to the form unticks the box: the tick confirms what is on screen.
-  const resetKey = JSON.stringify([
-    memberText,
-    member?.userId ?? "",
-    pointName,
-    points,
-    round,
-  ]);
+
+  function changed() {
+    setChanges((count) => count + 1);
+  }
 
   function focusNext(to: FocusRequest["to"]) {
     setFocusRequest((last) => ({ to, n: (last?.n ?? 0) + 1 }));
   }
 
+  /** Given now or before: the toast, and a fresh form for the next grant. */
+  function finish(message: ToastMessage) {
+    setFailure(null);
+    setToast(message);
+    setMemberText("");
+    setMember(null);
+    setPointName("");
+    setPoints("");
+    changed();
+    focusNext("member");
+  }
+
+  /**
+   * One grant, with no Idempotency-Key: the API keys it by the member, the
+   * name and the amount (`isAlreadyGiven`), so the same form is never given
+   * twice from anywhere.
+   */
   async function send(
     request: AdminV2PointGrantRequest,
     who: AdminV2MemberLookupHit,
   ) {
     if (inFlight.current) return;
-    // Locked before the key is made, so a second press waits for this one.
     inFlight.current = true;
     setSending(true);
-    let key: string | null = null;
     try {
-      key = await grantKeyFor(request);
-      const reply = await grantPoints(request, key);
-      setFailure(null);
-      setToast(givenToast(reply, who));
-      setMemberText("");
-      setMember(null);
-      setPointName("");
-      setPoints("");
-      focusNext("member");
-    } catch (error) {
-      // No key means nothing was sent: a refusal, never "may have been given".
-      setFailure(
-        key === null
-          ? { kind: "refused", words: NO_KEY, body: request, member: who }
-          : {
-              kind: failureKind(error),
-              words: getApiErrorMessage(error, NO_ANSWER),
-              body: request,
-              member: who,
-            },
+      const reply = await grantPoints(request);
+      finish(
+        reply.duplicate
+          ? alreadyGivenToast(request, who)
+          : givenToast(reply, who),
       );
+    } catch (error) {
+      if (isAlreadyGiven(error)) {
+        finish(alreadyGivenToast(request, who));
+      } else {
+        setFailure({
+          kind: failureKind(error),
+          words: getApiErrorMessage(error, NO_ANSWER),
+          body: request,
+          member: who,
+        });
+      }
     } finally {
       inFlight.current = false;
       setSending(false);
@@ -196,7 +213,7 @@ function GiveForm() {
 
   function closeFailure() {
     setFailure(null);
-    setRound((count) => count + 1);
+    changed();
     focusNext("tick");
   }
 
@@ -219,8 +236,14 @@ function GiveForm() {
             <MemberLookupField
               label="Member email or phone"
               value={memberText}
-              onValueChange={setMemberText}
-              onMemberChange={setMember}
+              onValueChange={(text) => {
+                setMemberText(text);
+                changed();
+              }}
+              onMemberChange={(hit) => {
+                setMember(hit);
+                changed();
+              }}
               hint={MEMBER_HINT}
               frozenNote="Unfreeze it before giving points."
               disabled={sending}
@@ -236,7 +259,10 @@ function GiveForm() {
               state={name.problem ? "invalid" : "default"}
               help={name.problem ?? NAME_HINT}
               live
-              onChange={(event) => setPointName(event.target.value)}
+              onChange={(event) => {
+                setPointName(event.target.value);
+                changed();
+              }}
             />
             <FormField
               className="w-[200px]"
@@ -248,7 +274,10 @@ function GiveForm() {
               state={amount.problem ? "invalid" : "default"}
               help={amount.problem ?? "Whole points."}
               live
-              onChange={(event) => setPoints(event.target.value)}
+              onChange={(event) => {
+                setPoints(event.target.value);
+                changed();
+              }}
             />
           </div>
           <div className="flex flex-col gap-1.5">
@@ -294,7 +323,7 @@ function GiveForm() {
             text={CHECK}
             actionLabel={sending ? "Giving…" : giveLabel(amount.value)}
             onAction={give}
-            resetKey={resetKey}
+            resetKey={changes}
             disabled={!body || sending}
           />
         </div>
@@ -385,21 +414,23 @@ function emptyRowKey(): string {
  * 1D Given; 1E Could not give. Give now works end to end through
  * `POST /point/admin-create-point`: the member is found as you type (BE-05),
  * the name shows before the tick and the button turn on, and the grant names
- * that member by ID with one Idempotency-Key per form, made from the form, so
- * a double click, a Try again, a reload, a second tab or a second admin gives
- * the same points once. A frozen wallet keeps the button off (decision A
- * on #3504, #5137), and the API's refusals (a frozen wallet or a closed
- * account found at the write, no member, the money-approval switch) show in
- * their own words. Wait for approval, Give later and the list of points given
- * are drawn greyed "Waiting on the server" (#4970, parked).
+ * that member by ID. It sends no Idempotency-Key, so the API keys the grant by
+ * the member, the name and the amount, as it does the classic page's: a
+ * double click, a Try again, a reload, a second tab, a second admin or the
+ * classic page giving the same form gives the points once, and the API's 409
+ * for it reads "These points were already given". A frozen wallet keeps the
+ * button off (decision A on #3504, #5137), and the API's refusals (a frozen
+ * wallet or a closed account found at the write, no member, the
+ * money-approval switch) show in their own words. Wait for approval, Give
+ * later and the list of points given are drawn greyed "Waiting on the server"
+ * (#4970, parked).
  *
- * Only a Super Admin, the Accountant or another `withdraw:approve` holder at
- * head office sees the form; every other admin sees the rule and the greyed
- * list.
+ * Only a Super Admin or the Accountant at head office sees the form; every
+ * other admin sees the rule and the greyed list.
  */
 export default function GivePointsPage() {
-  const { role, apiRole, isHq, ready, can } = usePermissions();
-  const mayGive = isHq && canGivePoints(role, apiRole, can("withdraw:approve"));
+  const { role, apiRole, isHq, ready } = usePermissions();
+  const mayGive = isHq && canGivePoints(role, apiRole);
 
   return (
     <div className="mx-auto flex w-full max-w-[1040px] flex-col gap-6">

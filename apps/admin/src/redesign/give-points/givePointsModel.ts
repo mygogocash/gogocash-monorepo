@@ -1,4 +1,5 @@
 import {
+  ADMIN_V2_POINT_GRANT_DUPLICATE_MESSAGE,
   ADMIN_V2_POINT_GRANT_MAX_POINTS,
   ADMIN_V2_POINT_GRANT_NAME_MAX_LENGTH,
 } from "@gogocash/contracts";
@@ -20,24 +21,24 @@ export const GIVE_POINTS_SUBTITLE =
 /**
  * Who may give: the API's `@Roles('superadmin')` with `@MoneyApproval()`,
  * which admits a Super Admin and the built-in Accountant while
- * WITHDRAW_APPROVAL_ACCOUNTANT_ONLY is unset. With the switch set to 1 it
- * admits every `withdraw:approve` holder, custom roles too
- * (`roles.guard.ts` `decideMoneyApproval`), so a holder sees the form as well.
- * The browser cannot see the switch: whichever side of it the API is on, its
- * 403 reaches the admin in its own words. The page also needs head office:
- * the API refuses a country-scoped admin ("Minting stays HQ-only.").
+ * WITHDRAW_APPROVAL_ACCOUNTANT_ONLY is unset. The browser cannot see the
+ * switch: whichever side of it the API is on, its 403 reaches the admin in its
+ * own words. A custom role is left out even when it holds `withdraw:approve`
+ * (the switch set to 1 admits it to the grant): the member lookup the form
+ * needs (BE-05, `assertMayLookUpMembers`) admits support and up or the
+ * built-in Accountant only, so a custom role gets 403 on every lookup and the
+ * form could never give (review round 2, L2). The page also needs head
+ * office: the API refuses a country-scoped admin ("Minting stays HQ-only.").
  */
 export function canGivePoints(
   role: string | null | undefined,
   apiRole: string | null | undefined,
-  holdsMoneyApproval: boolean,
 ): boolean {
   return (
     role === "super_admin" ||
     role === "accountant" ||
     apiRole === "superadmin" ||
-    apiRole === "accountant" ||
-    holdsMoneyApproval
+    apiRole === "accountant"
   );
 }
 
@@ -131,46 +132,32 @@ export function grantRequest(
   return { point_name: name, point_amount: points, user: member.userId };
 }
 
-/**
- * One Idempotency-Key per form, the same in every tab and for every admin:
- * `give-points:v1:` and the SHA-256 of the member, the name and the amount.
- * A double click, a Try again, a reload, a second tab or a second admin
- * sending the same form gives the points once (the API replays the first
- * grant with `duplicate: true`), as the classic page's keyless send gets a
- * 409 for it. Another member, name or amount is another grant with its own
- * key; a deliberate second grant of the same points needs another points
- * name, as the API's own duplicate words say. The member ID is lower-cased
- * as the API reads it. Rejects when the browser has no Web Crypto (an
- * insecure page or an old browser): nothing is ever sent without the key.
- */
-export async function grantKeyFor(
-  body: AdminV2PointGrantRequest,
-): Promise<string> {
-  const subtle = globalThis.crypto?.subtle;
-  if (!subtle || typeof subtle.digest !== "function") {
-    throw new Error("crypto.subtle.digest is not available");
-  }
-  const content = JSON.stringify([
-    body.user.toLowerCase(),
-    body.point_name,
-    body.point_amount,
-  ]);
-  const digest = await subtle.digest(
-    "SHA-256",
-    new TextEncoder().encode(content),
-  );
-  const hex = Array.from(new Uint8Array(digest), (byte) =>
-    byte.toString(16).padStart(2, "0"),
-  ).join("");
-  return `give-points:v1:${hex}`;
-}
-
 function statusOf(error: unknown): number | undefined {
   if (error && typeof error === "object" && "status" in error) {
     const status = (error as { status?: unknown }).status;
     if (typeof status === "number") return status;
   }
   return undefined;
+}
+
+/**
+ * The API's answer to the same member, name and amount given before: 409 with
+ * the contract's words, and nothing was added. The page sends no
+ * Idempotency-Key, so the API keys every grant by that effect, the key the
+ * classic page's grants get too: a double click, a Try again after an unknown
+ * outcome, a reload, a second tab, a second admin or the classic page giving
+ * the same form all meet it (review round 2, L3). A deliberate second grant
+ * of the same points needs another points name.
+ */
+export function isAlreadyGiven(error: unknown): boolean {
+  if (statusOf(error) !== 409) return false;
+  const data = (error as { data?: unknown }).data;
+  return (
+    typeof data === "object" &&
+    data !== null &&
+    (data as { message?: unknown }).message ===
+      ADMIN_V2_POINT_GRANT_DUPLICATE_MESSAGE
+  );
 }
 
 /**

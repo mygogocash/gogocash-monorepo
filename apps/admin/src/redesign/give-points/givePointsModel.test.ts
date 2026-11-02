@@ -1,16 +1,17 @@
 import {
+  ADMIN_V2_POINT_GRANT_DUPLICATE_MESSAGE,
   ADMIN_V2_POINT_GRANT_MAX_POINTS,
   ADMIN_V2_POINT_GRANT_NAME_MAX_LENGTH,
   type AdminV2MemberLookupHit,
 } from "@gogocash/contracts";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import {
   canGivePoints,
   failureKind,
   giveLabel,
-  grantKeyFor,
   grantRequest,
+  isAlreadyGiven,
   memberWords,
   pointsCheck,
   pointsNameCheck,
@@ -25,11 +26,6 @@ const MEMBER: AdminV2MemberLookupHit = {
   matchedBy: "email",
 };
 
-afterEach(() => {
-  vi.restoreAllMocks();
-  vi.unstubAllGlobals();
-});
-
 describe("canGivePoints: the grant's guard, @Roles('superadmin') with @MoneyApproval()", () => {
   it.each([
     ["Super Admin", "super_admin", "superadmin", true],
@@ -43,18 +39,14 @@ describe("canGivePoints: the grant's guard, @Roles('superadmin') with @MoneyAppr
     ["Viewer", "viewer", "viewer", false],
     ["nobody", undefined, undefined, false],
   ] as const)("given %s > then %s", (_who, role, apiRole, expected) => {
-    expect(canGivePoints(role, apiRole, false)).toBe(expected);
+    expect(canGivePoints(role, apiRole)).toBe(expected);
   });
 
-  // WITHDRAW_APPROVAL_ACCOUNTANT_ONLY=1 admits every withdraw:approve holder,
-  // custom roles too (roles.guard.ts decideMoneyApproval). With the switch off
-  // the API refuses that holder, and the 403 shows in its own words.
-  it("given a custom role holding withdraw:approve > then the form", () => {
-    expect(canGivePoints("finance_ops", "finance_ops", true)).toBe(true);
-  });
-
-  it("given a custom role without withdraw:approve > then the rule", () => {
-    expect(canGivePoints("finance_ops", "finance_ops", false)).toBe(false);
+  // Review round 2, L2: the member lookup the form needs (BE-05) admits
+  // support and up or the built-in Accountant, so a custom role gets 403 on
+  // every lookup, whether or not it holds withdraw:approve.
+  it("given a custom role > then the rule", () => {
+    expect(canGivePoints("finance_ops", "finance_ops")).toBe(false);
   });
 });
 
@@ -120,6 +112,32 @@ describe("pointsNameCheck: the API's label rule", () => {
       problem: "Remove line breaks and tabs from the name.",
     });
     expect(pointsNameCheck("Quest\nbonus").value).toBeNull();
+  });
+
+  // Review round 2, L4: each end of the ranges the API scans (C0, DEL, C1).
+  it.each([
+    ["U+0000", "\u0000"],
+    ["U+001F", "\u001f"],
+    ["U+007F (DEL)", "\u007f"],
+    ["U+0080", "\u0080"],
+    ["U+0085 (next line)", "\u0085"],
+    ["U+009F", "\u009f"],
+  ])("given %s inside > then refused", (_name, control) => {
+    expect(pointsNameCheck(`Quest${control}bonus`)).toEqual({
+      value: null,
+      problem: "Remove line breaks and tabs from the name.",
+    });
+  });
+
+  it.each([
+    ["U+0020 (space)", " "],
+    ["U+007E (tilde)", "~"],
+    ["U+00A0 (no-break space)", "\u00a0"],
+  ])("given %s inside > then kept", (_name, character) => {
+    expect(pointsNameCheck(`Quest${character}bonus`)).toEqual({
+      value: `Quest${character}bonus`,
+      problem: null,
+    });
   });
 
   it("given nothing typed > then no value and no problem yet", () => {
@@ -192,70 +210,37 @@ describe("grantRequest: the member whose name shows is the one who gets them", (
   });
 });
 
-describe("grantKeyFor: one Idempotency-Key per form, the same in every tab", () => {
-  const body = {
-    point_name: "Quest fix",
-    point_amount: 50,
-    user: MEMBER.userId,
-  };
-  // SHA-256 of JSON.stringify(["665f0c0ffee00000000000a1","Quest fix",50]).
-  // Pinned: a changed recipe would let a grant sent before a deploy land
-  // again after it.
-  const KNOWN_KEY =
-    "give-points:v1:e30680c8d6ef8828db252e1302b83b9e847ab8ff9ce9b8be4340a1b7e96f3470";
-
-  it("given a form > then the key is a hash of the member, name and amount", async () => {
-    await expect(grantKeyFor(body)).resolves.toBe(KNOWN_KEY);
+describe("isAlreadyGiven: the API's 409 for the same member, name and amount", () => {
+  it("given the contract's duplicate words with 409 > then already given", () => {
+    expect(
+      isAlreadyGiven({
+        status: 409,
+        data: {
+          statusCode: 409,
+          message: ADMIN_V2_POINT_GRANT_DUPLICATE_MESSAGE,
+        },
+      }),
+    ).toBe(true);
   });
 
-  it("given the same form twice > then the same key, so a retry gives once", async () => {
-    const first = await grantKeyFor(body);
-    await expect(grantKeyFor({ ...body })).resolves.toBe(first);
-  });
-
-  it("given a reload, a second tab or a second admin > then the same key (M1)", async () => {
-    const first = await grantKeyFor(body);
-    vi.resetModules();
-    const fresh = await import("./givePointsModel");
-    await expect(fresh.grantKeyFor({ ...body })).resolves.toBe(first);
-  });
-
-  it("given the member ID in capitals > then the API's member, the same key", async () => {
-    await expect(
-      grantKeyFor({ ...body, user: MEMBER.userId.toUpperCase() }),
-    ).resolves.toBe(KNOWN_KEY);
-  });
-
-  it("given another member, name or amount > then a new key", async () => {
-    const first = await grantKeyFor(body);
-    await expect(
-      grantKeyFor({ ...body, user: "665f0c0ffee00000000000a2" }),
-    ).resolves.not.toBe(first);
-    await expect(
-      grantKeyFor({ ...body, point_name: "Quest fix 2" }),
-    ).resolves.not.toBe(first);
-    await expect(grantKeyFor({ ...body, point_amount: 51 })).resolves.not.toBe(
-      first,
-    );
-  });
-
-  it("given a key > then it passes the API's header rule", async () => {
-    const key = await grantKeyFor(body);
-    expect(key).toMatch(/^give-points:v1:[0-9a-f]{64}$/);
-    expect(key).toMatch(/^[A-Za-z0-9._:-]+$/);
-    expect(key.length).toBeLessThanOrEqual(128);
-  });
-
-  it("given a browser with no Web Crypto > then it refuses rather than send a weak key", async () => {
-    vi.stubGlobal("crypto", {});
-    await expect(grantKeyFor(body)).rejects.toThrow();
-  });
-
-  it("given a digest that fails > then it refuses", async () => {
-    vi.spyOn(crypto.subtle, "digest").mockRejectedValue(
-      new Error("not available"),
-    );
-    await expect(grantKeyFor(body)).rejects.toThrow();
+  it.each([
+    [
+      "another 409",
+      { status: 409, data: { message: "The points grant was not committed." } },
+    ],
+    [
+      "the words with another status",
+      {
+        status: 400,
+        data: { message: ADMIN_V2_POINT_GRANT_DUPLICATE_MESSAGE },
+      },
+    ],
+    ["a 409 with no body", { status: 409, data: "" }],
+    ["a 409 with no data", { status: 409 }],
+    ["a network error", new Error(ADMIN_V2_POINT_GRANT_DUPLICATE_MESSAGE)],
+    ["nothing", undefined],
+  ])("given %s > then not already given", (_case, error) => {
+    expect(isAlreadyGiven(error)).toBe(false);
   });
 });
 

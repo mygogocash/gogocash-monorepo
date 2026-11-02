@@ -766,6 +766,21 @@ describe("Admin v2 Phase 5 mock (#4379)", () => {
       expect(answer(grant({ point_name: "Ang Pao" })).status).toBe(201);
     });
 
+    // #4253 review round 2, L5: the Give points page names the member the
+    // lookup found by ID, so a mock or static review build can show board 1D.
+    it("gives to a member the member lookup finds, by its ID", () => {
+      const result = answer(grant({ user: "665F0C0FFEE00000000000A1" }));
+      expect(result.status).toBe(201);
+      expect((result.body as AdminV2PointGrantResponse).user_id).toBe(
+        "665f0c0ffee00000000000a1",
+      );
+      expectRefusal(
+        grant({ user: "665f0c0ffee00000000000a1" }),
+        409,
+        ADMIN_V2_POINT_GRANT_DUPLICATE_MESSAGE,
+      );
+    });
+
     it("finds the member by a Thai phone number or by a mock mobile", () => {
       const byThai = answer(grant({ user: "081-000-0000", point_amount: 7 }));
       expect((byThai.body as AdminV2PointGrantResponse).user_id).toBe("u1");
