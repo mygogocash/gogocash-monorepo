@@ -4,6 +4,7 @@ import { EMPTY_VALUE, formatDateTimeLine } from "../format";
 import { BOARD_ROWS, boardList, heldRow } from "./heldFixtures";
 import {
   compareDecimal,
+  countLine,
   filterHeld,
   heldFrames,
   isHeldReason,
@@ -35,6 +36,11 @@ describe("heldModel (#4202)", () => {
     expect(compareDecimal(null, "0")).toBeLessThan(0);
     expect(compareDecimal("abc", "0")).toBeLessThan(0);
     expect(compareDecimal(null, "abc")).toBe(0);
+    // Equal as doubles, not as decimals: only an exact comparison orders them.
+    expect(
+      compareDecimal("9007199254740993", "9007199254740992"),
+    ).toBeGreaterThan(0);
+    expect(compareDecimal("0.30000000000000001", "0.3")).toBeGreaterThan(0);
   });
 
   it("sorts THB first, then other currencies A to Z, each biggest payout first; ties keep the server's order", () => {
@@ -99,6 +105,12 @@ describe("heldModel (#4202)", () => {
     expect(filterHeld(BOARD_ROWS, { reason: null, search: "" })).toHaveLength(
       10,
     );
+    const unnamed = [
+      heldRow({ conversion_id: "777", offer_name: null, offer_id: 77 }),
+    ];
+    expect(
+      ids(filterHeld(unnamed, { reason: null, search: "offer 77" })),
+    ).toEqual(["777"]);
   });
 
   it("draws one frame per reason with the server's counts", () => {
@@ -209,10 +221,17 @@ describe("heldModel (#4202)", () => {
         truncated: true,
       }),
     ).toBe(
-      "Biggest payout first, in each currency. Payout held: 3.00 THB · 1.50 USD. Only the first 500 held conversions are listed.",
+      "Biggest payout first, in each currency. Payout held: 3.00 THB · 1.50 USD. Only the 500 oldest held conversions are listed; the reason counts and the payout held cover only those.",
     );
     expect(listLine({ payout_by_currency: {}, truncated: false })).toBe(
       "Biggest payout first, in each currency.",
+    );
+  });
+
+  it("counts the shown rows, and on a cut list says they are the oldest", () => {
+    expect(countLine(10, { total: 10, truncated: false })).toBe("10 of 10");
+    expect(countLine(3, { total: 500, truncated: true })).toBe(
+      "3 of the 500 oldest",
     );
   });
 });

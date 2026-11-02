@@ -17,6 +17,7 @@ import { AdminSupportInboxController } from 'src/support-inbox/admin-support-inb
 import { CreditScoresController } from './credit-scores/credit-scores.controller';
 import { ReferralsController } from './referrals/referrals.controller';
 import { WithdrawFeeCouponsController } from './withdraw-fee-coupons/withdraw-fee-coupons.controller';
+import { AdminMarketAvailabilityController } from 'src/market-availability/admin-market-availability.controller';
 import { FindCampaignController } from './find-campaign/find-campaign.controller';
 import { CategoryOrderController } from './category-order/category-order.controller';
 import { SearchController } from './search/search.controller';
@@ -663,6 +664,12 @@ describe('BE-02 list summaries carry their list guards (#4361)', () => {
       'summary',
       'list',
     ],
+    [
+      'GET /admin/market-availability/summary',
+      AdminMarketAvailabilityController,
+      'summary',
+      'read',
+    ],
   ];
   const guard = new RolesGuard(new Reflector());
   const handlerOf = (controller: Routed, method: string) =>
@@ -768,6 +775,29 @@ describe('BE-02 list summaries carry their list guards (#4361)', () => {
           permissions: ['coupon:manage'],
         }),
       ).toThrow(ForbiddenException);
+    }
+  });
+
+  it('the markets summary refuses a custom role, like the list', () => {
+    for (const method of ['summary', 'read']) {
+      expect(() =>
+        run(AdminMarketAvailabilityController, method, {
+          sub: 'custom-1',
+          role: 'inbox_reader',
+          permissions: ['inbox:view'],
+        }),
+      ).toThrow(ForbiddenException);
+    }
+  });
+
+  it('the markets summary is readable through the admin MCP, like the list', () => {
+    for (const method of ['summary', 'read']) {
+      expect(
+        Reflect.getMetadata(
+          ADMIN_MCP_READ_KEY,
+          handlerOf(AdminMarketAvailabilityController, method),
+        ),
+      ).toBe(true);
     }
   });
 
