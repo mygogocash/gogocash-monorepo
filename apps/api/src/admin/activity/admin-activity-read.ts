@@ -64,6 +64,10 @@ export const ADMIN_READ_ACTIONS = [
   // #5303: a Transactions search by a member's whole User ID (founder
   // decision, 2 Nov 2026). The entry names the member, never their rows.
   'transaction.member_searched',
+  // #3478 BE-25: one member's sign-ins on the member page (time, IP, and the
+  // app build when sent). The entry holds the page numbers, never the IP
+  // searched.
+  'member.sign_ins_viewed',
 ] as const;
 
 export type AdminReadAction = (typeof ADMIN_READ_ACTIONS)[number];

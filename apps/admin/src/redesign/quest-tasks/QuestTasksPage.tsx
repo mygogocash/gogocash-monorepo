@@ -86,10 +86,20 @@ function emptyTask(sortOrder: number): QuestTask {
 }
 
 /**
+ * The redesigned pages' root (Winners, Rank prizes): the frame's page column
+ * already pads it, and it is `relative` so a DetailPanelDock rendered last in
+ * it has a box to run in when the page is drawn on its own.
+ */
+const ROOT = "relative flex min-h-[calc(100dvh-10rem)] flex-col gap-5";
+
+/**
  * Page 60 · Quest tasks (#4250). Behind NEXT_PUBLIC_ADMIN_DESIGN_MIX=quest-tasks
  * on `/quest/tasks`.
  *
  * Boards: 1A list, 1B edit panel, 1C remove confirm, 1D could not load.
+ *
+ * Only the task panel goes into DetailPanelDock: the page body stays in the
+ * frame's page column, so a long task list scrolls with the page (#5317).
  */
 export default function QuestTasksPage() {
   const [nowMs] = useState(() => Date.now());
@@ -257,12 +267,12 @@ export default function QuestTasksPage() {
     setDraftTasks(next);
     setRemoveKey(null);
     if (selectedKey === removeKey) setSelectedKey(null);
-    void saveM.mutateAsync(next);
+    saveM.mutate(next);
   }
 
   if (listQ.isLoading) {
     return (
-      <div className="flex flex-col gap-6 p-6">
+      <div className={ROOT}>
         <PageHeader title="Quest tasks" icon="flag" />
         <StateBlock variant="loading" shape="rows" label="Loading quests" />
       </div>
@@ -271,7 +281,7 @@ export default function QuestTasksPage() {
 
   if (listQ.isError) {
     return (
-      <div className="flex flex-col gap-6 p-6">
+      <div className={ROOT}>
         <PageHeader title="Quest tasks" icon="flag" />
         <StateBlock
           variant="error"
@@ -288,7 +298,7 @@ export default function QuestTasksPage() {
 
   if (quests.length === 0) {
     return (
-      <div className="flex flex-col gap-6 p-6">
+      <div className={ROOT}>
         <PageHeader title="Quest tasks" icon="flag" />
         <StateBlock
           variant="empty"
@@ -300,172 +310,174 @@ export default function QuestTasksPage() {
   }
 
   return (
-    <DetailPanelDock>
-      <div className="flex min-h-0 flex-1 flex-col gap-6 p-6">
-        <PageHeader
-          title="Quest tasks"
-          icon="flag"
-          subtitle="Choose what members do to earn points, how many points each task gives, and spot a brand task nobody taps."
-        />
+    <div className={ROOT}>
+      <PageHeader
+        title="Quest tasks"
+        icon="flag"
+        subtitle="Choose what members do to earn points, how many points each task gives, and spot a brand task nobody taps."
+      />
 
-        <label className="flex max-w-md flex-col gap-1">
-          <span className="text-ggc-caption text-ggc-ink-muted">Quest</span>
-          <select
-            // dark-ok: bg-ggc-field is a theme token; a native select needs an opaque field fill.
-            className="border-ggc-line text-ggc-body text-ggc-ink bg-ggc-field h-9 rounded-md border px-3"
-            aria-label="Quest"
-            value={selectedId}
-            onChange={(event) => setQuestId(event.target.value)}
-          >
-            {quests.map((quest: ResponseQuestDate) => (
-              <option key={quest._id} value={quest._id}>
-                {questPickerLabel(quest)}
-              </option>
-            ))}
-          </select>
-        </label>
+      <label className="flex max-w-md flex-col gap-1">
+        <span className="text-ggc-caption text-ggc-ink-muted">Quest</span>
+        <select
+          // dark-ok: bg-ggc-field is a theme token; a native select needs an opaque field fill.
+          className="border-ggc-line text-ggc-body text-ggc-ink bg-ggc-field h-9 rounded-md border px-3"
+          aria-label="Quest"
+          value={selectedId}
+          onChange={(event) => setQuestId(event.target.value)}
+        >
+          {quests.map((quest: ResponseQuestDate) => (
+            <option key={quest._id} value={quest._id}>
+              {questPickerLabel(quest)}
+            </option>
+          ))}
+        </select>
+      </label>
 
-        {caps ? (
-          <section aria-label="Limits for each member" className="space-y-1">
-            <h2 className="text-ggc-body text-ggc-ink font-medium">
-              Limits for each member
-            </h2>
-            <p className="text-ggc-caption text-ggc-ink-muted">{caps.awards}</p>
-            <p className="text-ggc-caption text-ggc-ink-muted">
-              {caps.referrals}
-            </p>
-            {mayWrite ? (
-              <Button type="button" variant="text" size="sm" disabled>
-                Edit
-              </Button>
-            ) : null}
-            <p className="text-ggc-caption text-ggc-ink-muted">
-              Waiting on the server
-            </p>
-          </section>
-        ) : null}
-
-        {lockReadFailed ? (
-          <StateBlock
-            variant="error"
-            what="edit locks"
-            reason={getApiErrorMessage(
-              effectiveQ.error,
-              "Task saves stay off until the lock read succeeds.",
-            )}
-            onRetry={() => void effectiveQ.refetch()}
-          />
-        ) : null}
-
-        {economicsLocked ? (
+      {caps ? (
+        <section aria-label="Limits for each member" className="space-y-1">
+          <h2 className="text-ggc-body text-ggc-ink font-medium">
+            Limits for each member
+          </h2>
+          <p className="text-ggc-caption text-ggc-ink-muted">{caps.awards}</p>
           <p className="text-ggc-caption text-ggc-ink-muted">
-            This quest’s task economics are locked on the server. You can read
-            the list; saves stay off.
+            {caps.referrals}
           </p>
-        ) : null}
-
-        <section className="space-y-3" aria-label="Task list">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-ggc-body text-ggc-ink font-medium">
-              Tasks in member order
-            </h2>
-            {mayWrite && !editsBlocked ? (
-              <Button type="button" size="sm" onClick={addTask}>
-                Add a task
-              </Button>
-            ) : null}
-          </div>
-
-          {tasks.length === 0 ? (
-            <StateBlock
-              variant="empty"
-              title="No tasks yet"
-              text="Add a task so members have something to earn."
-            />
-          ) : (
-            <SortableList
-              label="Tasks in member order"
-              items={sortRows}
-              disabled={editsBlocked}
-              onReorder={reorder}
-              renderItem={(row) => {
-                const offerId =
-                  typeof row.task.offer === "string"
-                    ? row.task.offer
-                    : row.task.offer?._id;
-                const deeplink = offerId
-                  ? deeplinkByOffer.get(offerId)
-                  : undefined;
-                const taps = taskTapSummary(row.task, {
-                  nowMs,
-                  insight: insightByKey.get(row.task.task_key),
-                  deeplink,
-                });
-                return (
-                  <button
-                    type="button"
-                    className="flex min-w-0 flex-1 flex-col gap-0.5 text-left"
-                    onClick={() => setSelectedKey(row.task.task_key)}
-                  >
-                    <span className="text-ggc-ink flex flex-wrap items-center gap-2 font-medium">
-                      {memberFacingTitle(row.task)}
-                      {row.task.task_type === "partner_action" ? (
-                        <StatusPill label="Sponsor" tone="info" slim />
-                      ) : null}
-                    </span>
-                    <span className="text-ggc-caption text-ggc-ink-muted">
-                      {taskKindLabel(row.task.task_type)}
-                      {" · "}
-                      {brandOrGoalWords(row.task, deeplink?.offer_name)}
-                      {" · "}
-                      {row.task.points} points
-                    </span>
-                    <span className="text-ggc-caption text-ggc-ink-muted">
-                      {taps.people === null
-                        ? "People who tapped unavailable"
-                        : `${taps.people} people who tapped`}
-                      {" · "}
-                      <span
-                        className={
-                          taps.noTapsYet
-                            ? "text-ggc-warning font-medium"
-                            : undefined
-                        }
-                      >
-                        {taps.noTapsYet ? "No taps yet" : taps.lastTapWords}
-                      </span>
-                    </span>
-                  </button>
-                );
-              }}
-            />
-          )}
-
+          {mayWrite ? (
+            <Button type="button" variant="text" size="sm" disabled>
+              Edit
+            </Button>
+          ) : null}
           <p className="text-ggc-caption text-ggc-ink-muted">
-            {brandCountWords(brandCount)}
+            Waiting on the server
           </p>
         </section>
+      ) : null}
 
-        {saveError && !selectedTask ? (
-          <p role="alert" className="text-ggc-body text-ggc-danger m-0">
-            {saveError}
-          </p>
-        ) : null}
-      </div>
-
-      {selectedTask ? (
-        <QuestTaskEditor
-          task={selectedTask}
-          open
-          mayWrite={!editsBlocked}
-          onClose={() => setSelectedKey(null)}
-          onChange={updateTask}
-          onRemove={() => setRemoveKey(selectedTask.task_key)}
-          onSave={() => void saveM.mutateAsync(tasks)}
-          saving={saveM.isPending}
-          saveError={saveError}
+      {lockReadFailed ? (
+        <StateBlock
+          variant="error"
+          what="edit locks"
+          reason={getApiErrorMessage(
+            effectiveQ.error,
+            "Task saves stay off until the lock read succeeds.",
+          )}
+          onRetry={() => void effectiveQ.refetch()}
         />
       ) : null}
+
+      {economicsLocked ? (
+        <p className="text-ggc-caption text-ggc-ink-muted">
+          This quest’s task economics are locked on the server. You can read the
+          list; saves stay off.
+        </p>
+      ) : null}
+
+      <section className="space-y-3" aria-label="Task list">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-ggc-body text-ggc-ink font-medium">
+            Tasks in member order
+          </h2>
+          {mayWrite && !editsBlocked ? (
+            <Button type="button" size="sm" onClick={addTask}>
+              Add a task
+            </Button>
+          ) : null}
+        </div>
+
+        {tasks.length === 0 ? (
+          <StateBlock
+            variant="empty"
+            title="No tasks yet"
+            text="Add a task so members have something to earn."
+          />
+        ) : (
+          <SortableList
+            label="Tasks in member order"
+            items={sortRows}
+            disabled={editsBlocked}
+            onReorder={reorder}
+            renderItem={(row) => {
+              const offerId =
+                typeof row.task.offer === "string"
+                  ? row.task.offer
+                  : row.task.offer?._id;
+              const deeplink = offerId
+                ? deeplinkByOffer.get(offerId)
+                : undefined;
+              const taps = taskTapSummary(row.task, {
+                nowMs,
+                insight: insightByKey.get(row.task.task_key),
+                deeplink,
+              });
+              return (
+                <button
+                  type="button"
+                  className="flex min-w-0 flex-1 flex-col gap-0.5 text-left"
+                  onClick={() => setSelectedKey(row.task.task_key)}
+                >
+                  <span className="text-ggc-ink flex flex-wrap items-center gap-2 font-medium">
+                    {memberFacingTitle(row.task)}
+                    {row.task.task_type === "partner_action" ? (
+                      <StatusPill label="Sponsor" tone="info" slim />
+                    ) : null}
+                  </span>
+                  <span className="text-ggc-caption text-ggc-ink-muted">
+                    {taskKindLabel(row.task.task_type)}
+                    {" · "}
+                    {brandOrGoalWords(row.task, deeplink?.offer_name)}
+                    {" · "}
+                    {row.task.points} points
+                  </span>
+                  <span className="text-ggc-caption text-ggc-ink-muted">
+                    {taps.people === null
+                      ? "People who tapped unavailable"
+                      : `${taps.people} people who tapped`}
+                    {" · "}
+                    <span
+                      className={
+                        taps.noTapsYet
+                          ? "text-ggc-warning font-medium"
+                          : undefined
+                      }
+                    >
+                      {taps.noTapsYet ? "No taps yet" : taps.lastTapWords}
+                    </span>
+                  </span>
+                </button>
+              );
+            }}
+          />
+        )}
+
+        <p className="text-ggc-caption text-ggc-ink-muted">
+          {brandCountWords(brandCount)}
+        </p>
+      </section>
+
+      {saveError && !selectedTask ? (
+        <p role="alert" className="text-ggc-body text-ggc-danger m-0">
+          {saveError}
+        </p>
+      ) : null}
+
+      {/* Only the side panel docks: the page body above scrolls with the
+          frame's page column (#5317). */}
+      <DetailPanelDock>
+        {selectedTask ? (
+          <QuestTaskEditor
+            task={selectedTask}
+            open
+            mayWrite={!editsBlocked}
+            onClose={() => setSelectedKey(null)}
+            onChange={updateTask}
+            onRemove={() => setRemoveKey(selectedTask.task_key)}
+            onSave={() => saveM.mutate(tasks)}
+            saving={saveM.isPending}
+            saveError={saveError}
+          />
+        ) : null}
+      </DetailPanelDock>
 
       <ConfirmDialog
         open={Boolean(removeTask)}
@@ -476,6 +488,6 @@ export default function QuestTasksPage() {
         onConfirm={() => confirmRemove()}
         onCancel={() => setRemoveKey(null)}
       />
-    </DetailPanelDock>
+    </div>
   );
 }

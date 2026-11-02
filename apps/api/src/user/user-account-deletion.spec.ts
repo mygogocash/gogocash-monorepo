@@ -23,6 +23,7 @@ import { PlayIntegrityMemberDataService } from 'src/play-integrity/play-integrit
 import { CampaignInboxMemberDataService } from 'src/notification-campaign/campaign-inbox-member-data.service';
 import { DailyCheckinMemberDataService } from 'src/daily-checkin/daily-checkin-member-data.service';
 import { TrackingTapMemberDataService } from 'src/tracking-tap/tracking-tap-member-data.service';
+import { MemberSignInService } from 'src/member-sign-in/member-sign-in.service';
 import { rowMatches } from 'src/test-support/row-matches';
 import { matchesMongoFilter } from 'src/test-support/matches-mongo-filter';
 
@@ -79,6 +80,7 @@ describe('UserService account deletion', () => {
   let campaignInboxData: { purgeForUser: jest.Mock };
   let dailyCheckinData: { purgeForUser: jest.Mock };
   let trackingTapData: { purgeForUser: jest.Mock };
+  let memberSignIns: { purgeForUser: jest.Mock };
   let storedMedia: {
     replace: jest.Mock;
     getReadableStream: jest.Mock;
@@ -143,6 +145,9 @@ describe('UserService account deletion', () => {
     };
     trackingTapData = {
       purgeForUser: jest.fn().mockResolvedValue({ taps: 0 }),
+    };
+    memberSignIns = {
+      purgeForUser: jest.fn().mockResolvedValue({ signIns: 0 }),
     };
     storedMedia = {
       replace: jest.fn(),
@@ -241,6 +246,7 @@ describe('UserService account deletion', () => {
           provide: TrackingTapMemberDataService,
           useValue: trackingTapData,
         },
+        { provide: MemberSignInService, useValue: memberSignIns },
         ...extra,
       ],
     }).compile();
@@ -714,6 +720,89 @@ describe('UserService account deletion', () => {
 
     expect(updateOne).not.toHaveBeenCalled();
     expect(purged).toBe(0);
+  });
+
+  // #3478: the sign-in log (time, IP, User-Agent, any app build) expires
+  // after 90 days, but expiry is retention, not erasure, so the rows go with
+  // the account.
+  // Which rows go (all of the member's) is pinned by
+  // member-sign-in.service.spec.ts.
+  it('purgeDueAccountDeletions > given due accounts > then erases their sign-in log before anonymizing', async () => {
+    const dueUser = {
+      _id: new Types.ObjectId(),
+      id_firebase: 'firebase-uid-sign-in-log',
+    };
+    find.mockReturnValue({ exec: jest.fn().mockResolvedValue([dueUser]) });
+    memberSignIns.purgeForUser.mockResolvedValue({ signIns: 3 });
+
+    const purged = await service.purgeDueAccountDeletions(
+      new Date('2026-08-11T00:00:00Z'),
+    );
+
+    expect(memberSignIns.purgeForUser).toHaveBeenCalledWith(dueUser._id);
+    expect(memberSignIns.purgeForUser.mock.invocationCallOrder[0]).toBeLessThan(
+      updateOne.mock.invocationCallOrder[0],
+    );
+    expect(purged).toBe(1);
+  });
+
+  it('purgeDueAccountDeletions > given the sign-in log purge fails > then the account is retried next run, not half-anonymized', async () => {
+    const dueUser = {
+      _id: new Types.ObjectId(),
+      id_firebase: 'firebase-uid-sign-in-log-fail',
+    };
+    find.mockReturnValue({ exec: jest.fn().mockResolvedValue([dueUser]) });
+    memberSignIns.purgeForUser.mockRejectedValue(
+      new Error('mongo unreachable'),
+    );
+
+    const purged = await service.purgeDueAccountDeletions(
+      new Date('2026-08-11T00:00:00Z'),
+    );
+
+    expect(updateOne).not.toHaveBeenCalled();
+    expect(purged).toBe(0);
+  });
+
+  // #3478 review L4: a sign-in in flight during the erasure can land its row
+  // after the first purge, so the log is purged once more after the
+  // anonymizing write. Best effort: a failure there undoes nothing.
+  it('purgeDueAccountDeletions > given due accounts > then purges the sign-in log again after the anonymizing write', async () => {
+    const dueUser = {
+      _id: new Types.ObjectId(),
+      id_firebase: 'firebase-uid-sign-in-log-late',
+    };
+    find.mockReturnValue({ exec: jest.fn().mockResolvedValue([dueUser]) });
+
+    const purged = await service.purgeDueAccountDeletions(
+      new Date('2026-08-11T00:00:00Z'),
+    );
+
+    expect(memberSignIns.purgeForUser).toHaveBeenCalledTimes(2);
+    expect(memberSignIns.purgeForUser).toHaveBeenNthCalledWith(2, dueUser._id);
+    expect(
+      memberSignIns.purgeForUser.mock.invocationCallOrder[1],
+    ).toBeGreaterThan(updateOne.mock.invocationCallOrder[0]);
+    expect(purged).toBe(1);
+  });
+
+  it('purgeDueAccountDeletions > given the second sign-in log purge fails > then the account still counts as erased', async () => {
+    const dueUser = {
+      _id: new Types.ObjectId(),
+      id_firebase: 'firebase-uid-sign-in-log-late-fail',
+    };
+    find.mockReturnValue({ exec: jest.fn().mockResolvedValue([dueUser]) });
+    memberSignIns.purgeForUser
+      .mockResolvedValueOnce({ signIns: 1 })
+      .mockRejectedValueOnce(new Error('mongo blip'));
+
+    const purged = await service.purgeDueAccountDeletions(
+      new Date('2026-08-11T00:00:00Z'),
+    );
+
+    expect(memberSignIns.purgeForUser).toHaveBeenCalledTimes(2);
+    expect(updateOne).toHaveBeenCalled();
+    expect(purged).toBe(1);
   });
 
   it('purgeDueAccountDeletions > given the R2 export purge fails > then the account is retried next run, not half-anonymized', async () => {
