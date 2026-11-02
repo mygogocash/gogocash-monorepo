@@ -3,6 +3,7 @@ import type {
   ProductAccessGrantRow,
   ProductAccessMode,
   ProductAccessProduct,
+  ProductAccessView,
 } from "@/lib/api";
 import { marketDisplayName, orderedMarketCodes } from "@/lib/marketFilter";
 
@@ -20,7 +21,7 @@ export const PRODUCT_ACCESS_KEY = ["product-access"] as const;
 /** The countries where each product is on (Markets owns them). */
 export const COUNTRIES_KEY = [...PRODUCT_ACCESS_KEY, "countries"] as const;
 
-/** The "Members it reaches" count, read only while the 1B question is open. */
+/** The "Members it reaches" count, read each time the 1B question opens. */
 export const REACH_KEY = [...PRODUCT_ACCESS_KEY, "summary"] as const;
 
 /** One product's member list. Each answered read is an access-log row. */
@@ -113,6 +114,28 @@ export function brakeWord(apiBrakeOn: boolean): "on" | "off" {
   return apiBrakeOn ? "off" : "on";
 }
 
+/** GoGoCompare's `api_brake_on`; GoGoSpend has no brake. */
+export function apiBrakeFor(
+  view: ProductAccessView,
+  product: ProductAccessProduct,
+): boolean | undefined {
+  return product === "compare" ? view.compare.api_brake_on : undefined;
+}
+
+/**
+ * The page's read with one product's mode as it was just saved, so the
+ * choice shows the saved mode even when the read after the save fails.
+ */
+export function withMode(
+  view: ProductAccessView,
+  product: ProductAccessProduct,
+  mode: ProductAccessMode,
+): ProductAccessView {
+  return product === "spend"
+    ? { ...view, spend: { ...view.spend, mode } }
+    : { ...view, compare: { ...view.compare, mode } };
+}
+
 /** How a listed member is named: the email, else the phone, else null. */
 export function grantLabel(grant: ProductAccessGrantRow): string | null {
   return grant.email ?? grant.phone ?? null;
@@ -143,9 +166,14 @@ export function statusOf(error: unknown): number | undefined {
   return undefined;
 }
 
+/**
+ * What the choice says while the 1B question's reads run. The question opens
+ * once they have landed, with the number already in it.
+ */
+export const COUNTING = "Counting the members it reaches…";
+
 /** Where the "Members it reaches" number stands (BE-02, #4906). */
 export type Reach =
-  | { kind: "loading" }
   | { kind: "count"; value: number }
   /** 403: the admin does not see every country where it is on (R112). */
   | { kind: "refused"; words: string }
@@ -155,8 +183,6 @@ export type Reach =
 
 function reachLine(reach: Reach): string {
   switch (reach.kind) {
-    case "loading":
-      return "Counting the members it reaches…";
     case "count":
       return `Members it reaches: ${formatCount(reach.value)}.`;
     case "refused":

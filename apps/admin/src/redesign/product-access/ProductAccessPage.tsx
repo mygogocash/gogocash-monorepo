@@ -4,7 +4,6 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
 import { usePermissions } from "@/hooks/usePermissions";
-import { apiClient } from "@/lib/api";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import { meetsApiRoleFloor } from "@/lib/rbac/roles";
 
@@ -14,12 +13,12 @@ import StateBlock from "../ui/StateBlock";
 import Toast, { type ToastMessage } from "../ui/Toast";
 import ProductAccessSection from "./ProductAccessSection";
 import {
-  COUNTRIES_KEY,
-  PRODUCT_ACCESS_KEY,
   PRODUCTS,
+  apiBrakeFor,
   productCountries,
   statusOf,
 } from "./productAccessModel";
+import { accessRead, countriesRead } from "./productAccessReads";
 
 const SUBTITLE =
   "Who can use GoGoSpend and GoGoCompare. A country must be switched on in Markets, and the member must be allowed here. An empty list means nobody.";
@@ -46,20 +45,11 @@ export default function ProductAccessPage() {
   const [toast, setToast] = useState<ToastMessage | null>(null);
 
   // The browser client keeps reads 30 minutes and does not read again on
-  // mount. The countries change on Markets, one link away, and the 1B
-  // question names them, so every visit reads again.
-  const accessQuery = useQuery({
-    queryKey: PRODUCT_ACCESS_KEY,
-    queryFn: () => apiClient.getProductAccess(),
-    retry: false,
-    refetchOnMount: "always",
-  });
-  const chromeQuery = useQuery({
-    queryKey: COUNTRIES_KEY,
-    queryFn: () => apiClient.getAppChrome(),
-    retry: false,
-    refetchOnMount: "always",
-  });
+  // mount or on focus. The countries change on Markets, one link away, so
+  // every visit reads again, and so does every opening of the 1B question,
+  // which names them (ProductAccessSection).
+  const accessQuery = useQuery({ ...accessRead, refetchOnMount: "always" });
+  const chromeQuery = useQuery({ ...countriesRead, refetchOnMount: "always" });
 
   // Cached data from an earlier visit is not drawn until this visit's reads
   // land, so the page never names countries that have moved. Once they have
@@ -123,9 +113,7 @@ export default function ProductAccessPage() {
             mode={access[product].mode}
             listCount={access[product].grant_count}
             countries={productCountries(chrome, product)}
-            apiBrakeOn={
-              product === "compare" ? access.compare.api_brake_on : undefined
-            }
+            apiBrakeOn={apiBrakeFor(access, product)}
             canEdit={canEdit}
             onDone={setToast}
           />

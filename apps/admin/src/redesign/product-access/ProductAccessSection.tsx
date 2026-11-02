@@ -1,6 +1,6 @@
 "use client";
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState } from "react";
 
 import {
@@ -8,7 +8,6 @@ import {
   type ProductAccessMode,
   type ProductAccessProduct,
 } from "@/lib/api";
-import { getProductAccessSummary } from "@/lib/api/adminV2SharedApi";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 
 import { ButtonLink } from "../ui/Button";
@@ -17,21 +16,29 @@ import RangeToggle from "../ui/RangeToggle";
 import type { ToastMessage } from "../ui/Toast";
 import ProductAccessList from "./ProductAccessList";
 import {
+  COUNTING,
   MODE_CHOICES,
   MODE_LABEL,
-  PRODUCT_ACCESS_KEY,
   PRODUCT_JOB,
   PRODUCT_NAME,
-  REACH_KEY,
+  apiBrakeFor,
   brakeWord,
   everyoneConsequence,
   modeForLabel,
   offCountriesLabel,
+  productCountries,
   statusOf,
+  withMode,
   type ModeChoice,
   type ProductCountries,
   type Reach,
 } from "./productAccessModel";
+import {
+  accessRead,
+  countriesRead,
+  reachRead,
+  type ReachReply,
+} from "./productAccessReads";
 
 type Props = {
   product: ProductAccessProduct;
@@ -47,6 +54,33 @@ type Props = {
 };
 
 const SAVE_FALLBACK = "Who can use it could not be changed.";
+const READ_FALLBACK = "The server did not answer. Try again in a moment.";
+
+/** The 1B question as it was asked: one opening's countries and count. */
+type Question = {
+  countriesOn: string[];
+  reach: Reach;
+  apiBrakeOn?: boolean;
+};
+
+/** The count's outcome as the 1B question words it (BE-02, #4906). */
+function reachOf(
+  product: ProductAccessProduct,
+  outcome: PromiseSettledResult<ReachReply>,
+): Reach {
+  if (outcome.status === "rejected") {
+    const status = statusOf(outcome.reason);
+    if (status === 404) return { kind: "waiting" };
+    const words = getApiErrorMessage(outcome.reason);
+    return status === 403
+      ? { kind: "refused", words }
+      : { kind: "failed", words };
+  }
+  const value = outcome.value.summary.items[product]?.counts.everyone_reach;
+  return typeof value === "number"
+    ? { kind: "count", value }
+    : { kind: "waiting" };
+}
 
 /**
  * One product's block (board 1A): who can use it, the countries where it is
@@ -66,7 +100,8 @@ export default function ProductAccessSection({
   const headingId = useId();
   const name = PRODUCT_NAME[product];
   const [modeError, setModeError] = useState<string | null>(null);
-  const [askEveryone, setAskEveryone] = useState(false);
+  const [question, setQuestion] = useState<Question | null>(null);
+  const [preparing, setPreparing] = useState(false);
   const [everyoneError, setEveryoneError] = useState<string | null>(null);
 
   const modeMutation = useMutation({
@@ -75,16 +110,22 @@ export default function ProductAccessSection({
     onSuccess: async (_reply, next) => {
       setModeError(null);
       setEveryoneError(null);
-      setAskEveryone(false);
+      setQuestion(null);
       onDone({
         title: "Product access saved",
         text: `${name}: ${MODE_LABEL[next]}`,
       });
+      // The choice shows the saved mode at once, so a read after it that
+      // fails (shown above the page) does not leave the old mode checked.
+      queryClient.setQueryData(
+        accessRead.queryKey,
+        (view) => view && withMode(view, product, next),
+      );
       // Only the page's read of the modes changes. The lists, whose reads are
       // access-log rows, and the reach stay as they are; a list that appears
       // reads itself on mount.
       await queryClient.invalidateQueries({
-        queryKey: PRODUCT_ACCESS_KEY,
+        queryKey: accessRead.queryKey,
         exact: true,
       });
     },
@@ -95,60 +136,71 @@ export default function ProductAccessSection({
     },
   });
 
-  // BE-02 (#4906): read only while the question is open, and counted again
-  // on every opening (the app's client would keep a count 2 minutes).
-  const reachQuery = useQuery({
-    queryKey: REACH_KEY,
-    queryFn: () => getProductAccessSummary(),
-    enabled: canEdit && askEveryone,
-    retry: false,
-    staleTime: 0,
-  });
-
-  function reach(): Reach {
-    // An earlier opening's number is not shown while the new count runs.
-    if (reachQuery.isFetching) return { kind: "loading" };
-    if (reachQuery.isError) {
-      const status = statusOf(reachQuery.error);
-      if (status === 404) return { kind: "waiting" };
-      const words = getApiErrorMessage(reachQuery.error);
-      return status === 403
-        ? { kind: "refused", words }
-        : { kind: "failed", words };
+  // Board 1B names the countries and the count together, so each opening
+  // reads both again (Markets may have changed while this page stayed open),
+  // with the modes for the brake and for another admin's change. The
+  // question opens once all have landed, with the number already in it: the
+  // kit's dialog reads its words out as it opens, and Open to everyone never
+  // shows before the count. The count is read only here (BE-02, #4906).
+  async function openQuestion() {
+    setPreparing(true);
+    // A count the server refuses or lacks still asks, with its words.
+    const counted = Promise.allSettled([
+      queryClient.query({ ...reachRead, staleTime: 0 }),
+    ]);
+    try {
+      const [access, chrome] = await Promise.all([
+        queryClient.query({ ...accessRead, staleTime: 0 }),
+        queryClient.query({ ...countriesRead, staleTime: 0 }),
+      ]);
+      const [count] = await counted;
+      // Another admin has opened it to everyone: the choice now shows it.
+      if (access[product].mode === "everyone") return;
+      setQuestion({
+        countriesOn: productCountries(chrome.chrome, product).on,
+        reach: reachOf(product, count),
+        apiBrakeOn: apiBrakeFor(access, product),
+      });
+    } catch (error) {
+      setModeError(
+        `Could not read product access again before asking. ${getApiErrorMessage(
+          error,
+          READ_FALLBACK,
+        )}`,
+      );
+    } finally {
+      setPreparing(false);
     }
-    if (!reachQuery.data) return { kind: "loading" };
-    const value = reachQuery.data.summary.items[product]?.counts.everyone_reach;
-    return typeof value === "number"
-      ? { kind: "count", value }
-      : { kind: "waiting" };
   }
 
   function choose(label: ModeChoice) {
-    if (!canEdit || modeMutation.isPending) return;
+    if (!canEdit || modeMutation.isPending || preparing) return;
     const next = modeForLabel(label);
     if (next === mode) return;
     setModeError(null);
     if (next === "everyone") {
       setEveryoneError(null);
-      setAskEveryone(true);
+      void openQuestion();
       return;
     }
     modeMutation.mutate(next);
   }
 
   // The kit's choice moves an arrow key from the checked option, and focus
-  // can sit on another one: Everyone after its question closes unsaved, or a
-  // pick made while a save ran. Once nothing is open or running, focus goes
-  // to the choice that stands, so the next arrow key moves from what the
-  // admin sees. This runs after the dialog has handed focus back to Everyone.
+  // can sit on another one: Everyone after its question closes unsaved or is
+  // not asked, or a pick made while a save or the question's reads ran. Once
+  // nothing is open or running, focus goes to the choice that stands, so the
+  // next arrow key moves from what the admin sees. This runs after the
+  // dialog has handed focus back to Everyone.
   const choiceRef = useRef<HTMLDivElement>(null);
-  const saving = modeMutation.isPending;
+  const asking = question !== null;
+  const busy = modeMutation.isPending || preparing;
   useEffect(() => {
     const choice = choiceRef.current;
     const focused = document.activeElement;
     if (
-      askEveryone ||
-      saving ||
+      asking ||
+      busy ||
       !choice ||
       !(focused instanceof HTMLElement) ||
       !choice.contains(focused) ||
@@ -159,7 +211,7 @@ export default function ProductAccessSection({
     choice
       .querySelector<HTMLElement>('[role="radio"][aria-checked="true"]')
       ?.focus();
-  }, [askEveryone, saving, mode]);
+  }, [asking, busy, mode]);
 
   const offLabel = offCountriesLabel(countries);
 
@@ -186,24 +238,31 @@ export default function ProductAccessSection({
             Who can use it
           </span>
           {canEdit ? (
-            // RangeToggle has no disabled state: while a save runs the
-            // wrapper says so, dims the choice and takes no pointer.
-            <div
-              ref={choiceRef}
-              aria-busy={modeMutation.isPending || undefined}
-              className={
-                modeMutation.isPending
-                  ? "pointer-events-none opacity-60"
-                  : undefined
-              }
-            >
-              <RangeToggle
-                options={MODE_CHOICES}
-                value={MODE_LABEL[mode]}
-                onChange={choose}
-                label={`Who can use ${name}`}
-              />
-            </div>
+            <>
+              {/* RangeToggle has no disabled state: while a save or the
+                  question's reads run, the wrapper says so, dims the choice
+                  and takes no pointer. */}
+              <div
+                ref={choiceRef}
+                aria-busy={busy || undefined}
+                className={busy ? "pointer-events-none opacity-60" : undefined}
+              >
+                <RangeToggle
+                  options={MODE_CHOICES}
+                  value={MODE_LABEL[mode]}
+                  onChange={choose}
+                  label={`Who can use ${name}`}
+                />
+              </div>
+              {/* Always in the page, so a screen reader hears the words
+                  arrive. */}
+              <span
+                role="status"
+                className="text-ggc-caption text-ggc-ink-muted"
+              >
+                {preparing ? COUNTING : null}
+              </span>
+            </>
           ) : (
             <span className="text-ggc-body text-ggc-ink font-bold">
               {MODE_LABEL[mode]}
@@ -267,14 +326,18 @@ export default function ProductAccessSection({
       ) : null}
 
       <ConfirmDialog
-        open={askEveryone}
+        open={asking}
         title={`Open ${name} to everyone?`}
-        consequence={everyoneConsequence(
-          product,
-          countries.on,
-          reach(),
-          apiBrakeOn,
-        )}
+        consequence={
+          question
+            ? everyoneConsequence(
+                product,
+                question.countriesOn,
+                question.reach,
+                question.apiBrakeOn,
+              )
+            : ""
+        }
         confirmLabel="Open to everyone"
         busy={modeMutation.isPending}
         error={everyoneError}
@@ -282,7 +345,7 @@ export default function ProductAccessSection({
           if (canEdit) modeMutation.mutate("everyone");
         }}
         onCancel={() => {
-          setAskEveryone(false);
+          setQuestion(null);
           setEveryoneError(null);
         }}
       />

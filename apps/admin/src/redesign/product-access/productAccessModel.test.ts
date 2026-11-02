@@ -1,8 +1,13 @@
 import { describe, expect, it } from "vitest";
 
-import type { AppChromeView, ProductAccessGrantRow } from "@/lib/api";
+import type {
+  AppChromeView,
+  ProductAccessGrantRow,
+  ProductAccessView,
+} from "@/lib/api";
 
 import {
+  apiBrakeFor,
   brakeWord,
   everyoneConsequence,
   formatCount,
@@ -12,6 +17,7 @@ import {
   modeForLabel,
   offCountriesLabel,
   productCountries,
+  withMode,
 } from "./productAccessModel";
 
 /** A chrome matrix with only the parts this page reads. */
@@ -106,6 +112,48 @@ describe("brakeWord", () => {
   });
 });
 
+function view(): ProductAccessView {
+  return {
+    spend: { product: "spend", mode: "allowlist", grant_count: 3 },
+    compare: {
+      product: "compare",
+      mode: "off",
+      grant_count: 0,
+      api_brake_on: false,
+    },
+  };
+}
+
+describe("apiBrakeFor", () => {
+  it("given GoGoCompare > then its api_brake_on", () => {
+    expect(apiBrakeFor(view(), "compare")).toBe(false);
+  });
+
+  it("given GoGoSpend > then no brake", () => {
+    expect(apiBrakeFor(view(), "spend")).toBeUndefined();
+  });
+});
+
+describe("withMode", () => {
+  it("given a saved GoGoSpend mode > then only GoGoSpend's mode changes", () => {
+    const before = view();
+    expect(withMode(before, "spend", "off")).toEqual({
+      ...before,
+      spend: { ...before.spend, mode: "off" },
+    });
+    expect(before.spend.mode).toBe("allowlist");
+  });
+
+  it("given a saved GoGoCompare mode > then only GoGoCompare's mode changes", () => {
+    const before = view();
+    expect(withMode(before, "compare", "everyone")).toEqual({
+      ...before,
+      compare: { ...before.compare, mode: "everyone" },
+    });
+    expect(before.compare.mode).toBe("off");
+  });
+});
+
 describe("grantLabel", () => {
   const row: ProductAccessGrantRow = {
     user_id: "64f2a1c9e3b07d5a1c2e9f40",
@@ -154,12 +202,6 @@ describe("everyoneConsequence", () => {
     expect(
       everyoneConsequence("spend", ["Thailand"], { kind: "waiting" }),
     ).toContain("Members it reaches: waiting on the server.");
-  });
-
-  it("given the count is running > then counting", () => {
-    expect(
-      everyoneConsequence("spend", ["Thailand"], { kind: "loading" }),
-    ).toContain("Counting the members it reaches…");
   });
 
   it("given a failed count > then could not count with the words", () => {
