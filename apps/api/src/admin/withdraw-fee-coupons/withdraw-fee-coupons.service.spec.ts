@@ -541,7 +541,14 @@ describe('WithdrawFeeCouponsService', () => {
       'lets an Admin switch off %s: only disabled changes, saved and logged with the actor',
       async (_label, kind) => {
         const service = await buildService();
-        const coupon = existingCoupon(kind);
+        // Values that differ from every default, so any reset shows.
+        const coupon = existingCoupon({
+          ...kind,
+          description: 'Team code',
+          quantity_used: 7,
+          usage_per_user: 12,
+          applies_to: ['bank_transfer', 'promptpay'],
+        });
         const before = { ...coupon };
         findById.mockResolvedValue(coupon);
 
