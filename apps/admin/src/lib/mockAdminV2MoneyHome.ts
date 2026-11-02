@@ -27,7 +27,12 @@
  *            (the drawn "Could not load");
  *   refused  403, the API's envelope with the route's own words: head office
  *            only (stranded accounts), outside your markets (unpaid
- *            bonuses, dashboard insights), no permission (transactions).
+ *            bonuses, dashboard insights), no permission (transactions);
+ *   no-share dashboard insights only: the success answer with no
+ *            `memberCashback` or `gogocashShare` on any period line, as the
+ *            API answers when it cannot work GoGoCash's share out (#4366),
+ *            so the "Not available yet" state can be seen. Other keys
+ *            answer success.
  * "*" applies to every key; an exact key wins over "*". Unknown keys and
  * states are ignored. Example:
  *   NEXT_PUBLIC_ADMIN_V2_MOCK="transactions:empty,referral-unpaid:error" npm run dev
@@ -48,7 +53,8 @@
  * cents and adds integers, and GoGoCash's share on a period line (#4366) is
  * the commission less the member cashback in whole satang or cents, the
  * cashback priced at a 30% fee unless a conversion names what its wallet
- * shows. No other arithmetic touches money.
+ * shows, and 0 for a conversion no member's wallet holds. No other
+ * arithmetic touches money.
  *
  * Not modelled: the pipe refuses unknown and repeated query keys; the mock
  * ignores both. The typed client sends neither. The dashboard reads as head
@@ -114,14 +120,19 @@ type MockApiInput = {
 };
 type MockApiResult = { status: number; body: unknown };
 
-type MockState = "empty" | "error" | "refused";
+type MockState = "empty" | "error" | "refused" | "no-share";
 type RouteKey =
   | "stranded-accounts"
   | "referral-unpaid"
   | "transactions"
   | "dashboard-insights";
 
-const MOCK_STATES: readonly MockState[] = ["empty", "error", "refused"];
+const MOCK_STATES: readonly MockState[] = [
+  "empty",
+  "error",
+  "refused",
+  "no-share",
+];
 const FORBIDDEN_MESSAGE =
   "You don't have permission for this action. Ask an administrator if you need access.";
 const INTERNAL_MESSAGE = "Internal server error";
@@ -825,14 +836,19 @@ type DashboardConversionSeed = {
    * Absent: the payout less `MOCK_WALLET_FEE_PERCENT`.
    */
   member_cashback?: number;
+  /**
+   * BE-27 (#4366): stored with no member (no `user_id`, no `aff_sub1` of
+   * `user_id:<id>`), so no wallet holds it and it adds 0 cashback.
+   */
+  no_member?: true;
 };
 
 /**
  * TH, VN and PH conversions dated back from now. In the last 30 days: THB
  * (one padded " thb ", one legacy "PAID", one rejected, one quarantined),
- * USD from VN and PH (one held to a Max cap), and one with no currency or
- * market; amounts with more than 2 decimals; two quest rewards that never
- * count. Read only.
+ * USD from VN and PH (one held to a Max cap), and a guest's with no
+ * currency, market or member; amounts with more than 2 decimals; two quest
+ * rewards that never count. Read only.
  */
 const DASHBOARD_CONVERSIONS: readonly DashboardConversionSeed[] = [
   {
@@ -980,6 +996,8 @@ const DASHBOARD_CONVERSIONS: readonly DashboardConversionSeed[] = [
     offer_name: "Shopee TH",
     merchant_id: 9101,
     source: "involve",
+    // A guest's order: all 3.50 is GoGoCash's.
+    no_member: true,
   },
   {
     _id: "665f0c0ffee0000000000e12",
@@ -1291,9 +1309,11 @@ const MOCK_WALLET_FEE_PERCENT = 30;
 /**
  * BE-27 (#4366): what one conversion pays its member, as the API's
  * `walletCashbackMinor` reads the wallet's `payoutNew`: above 0, cut to
- * whole satang or cents; anything else is 0.
+ * whole satang or cents; anything else is 0, and so is a conversion no
+ * member's wallet holds.
  */
 function walletCashbackMinor(seed: DashboardConversionSeed): number {
+  if (seed.no_member) return 0;
   const paid =
     seed.member_cashback ??
     seed.payout - (seed.payout * MOCK_WALLET_FEE_PERCENT) / 100;
@@ -1376,21 +1396,29 @@ function currencyTallies(
  * BE-27 (#4366): the period's lines, each with its member cashback and
  * GoGoCash's share (the commission less that cashback), both added as whole
  * satang or cents, so `payout` = `memberCashback` + `gogocashShare` to the
- * satang. The mock always has a fee, so the share is never left out.
+ * satang. Without `shareOn` (the `no-share` state) the lines carry neither,
+ * as the API's lines when it cannot work the share out.
  */
 function periodLines(
   seeds: readonly DashboardConversionSeed[],
+  shareOn: boolean,
 ): AdminV2DashboardPeriodMoney[] {
   const added = (minors: readonly number[]) =>
     minors.reduce((sum, minor) => sum + minor, 0);
-  return currencyTallies(seeds, "code").map(([code, total]) => ({
-    currency: currencyLabel(code),
-    conversions: total.conversions,
-    gmv: fromMinor(total.gmv),
-    payout: fromMinor(total.payout),
-    memberCashback: fromMinor(total.cashback),
-    gogocashShare: (added(total.payout) - added(total.cashback)) / 100,
-  }));
+  return currencyTallies(seeds, "code").map(([code, total]) => {
+    const line: AdminV2DashboardPeriodMoney = {
+      currency: currencyLabel(code),
+      conversions: total.conversions,
+      gmv: fromMinor(total.gmv),
+      payout: fromMinor(total.payout),
+    };
+    if (!shareOn) return line;
+    return {
+      ...line,
+      memberCashback: fromMinor(total.cashback),
+      gogocashShare: (added(total.payout) - added(total.cashback)) / 100,
+    };
+  });
 }
 
 /** `totalsGroup`: every conversion counted, THB-only money (the KPI totals). */
@@ -1642,6 +1670,9 @@ function dashboardInsights(
     });
   const current = within(selected.current);
   const prior = selected.prior === null ? null : within(selected.prior);
+  // BE-27 (#4366): `no-share` answers the lines the API answers when it
+  // cannot work GoGoCash's share out.
+  const shareOn = state !== "no-share";
   const base = buildDashboardInsights(
     new URLSearchParams({ range: selected.range }),
   );
@@ -1671,8 +1702,8 @@ function dashboardInsights(
               100_000,
           ) / 100_000
         : null,
-    currencyBreakdown: periodLines(current),
-    priorCurrencyBreakdown: prior === null ? null : periodLines(prior),
+    currencyBreakdown: periodLines(current, shareOn),
+    priorCurrencyBreakdown: prior === null ? null : periodLines(prior, shareOn),
     topOffers: topOffers(current),
     networkBreakdown: networkBreakdown(current),
   };

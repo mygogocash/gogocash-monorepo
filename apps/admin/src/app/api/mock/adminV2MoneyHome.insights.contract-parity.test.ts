@@ -298,7 +298,7 @@ describe("Admin v2 dashboard insights: the mock matches the API and the contract
         /(const currencyBreakdown = periodMoneyLines\([\s\S]*?\);)/,
         "the period money mapping",
       ),
-    ).toContain("facets.currencyShare,");
+    ).toContain("shareRows?.current ?? null,");
     const lines = functionText("periodMoneyLines");
     expect(lines).toContain("memberCashback: memberCashback / 100,");
     expect(lines).toContain(
@@ -502,14 +502,16 @@ describe("Admin v2 dashboard insights: the mock matches the API and the contract
     expect(functionText("byConversionsThenCurrency")).toContain(
       "return a.currency < b.currency ? -1 : a.currency > b.currency ? 1 : 0;",
     );
-    // BE-27 (#4366): the share's orders and each order's member cashback.
-    const shareStages = functionText("currencyShareStages");
-    expect(shareStages).toContain("conversionMatch(window),");
+    // BE-27 (#4366): the share's orders and each order's member cashback,
+    // in a read of their own (review round 1: bounded, never in the main
+    // read), in the main read's own scope.
+    const shareStages = functionText("currencySharePipeline");
+    expect(shareStages).toContain("dashboardCommercialConversionScope(");
     expect(shareStages).toContain(
       "normalizedMongoString('$conversion_status', 'lower'),\n            FINANCIAL_INCLUDED_STATUSES,",
     );
     expect(shareStages).toContain("...buildConversionPayoutStages({");
-    expect(shareStages).toContain("_id: conversionCurrencyKey(),");
+    expect(shareStages).toContain("currency: conversionCurrencyKey(),");
     expect(shareStages).toContain(
       "$sum: cutMoneyToMinorExpression(numericMongoField('$payout')),",
     );
@@ -517,16 +519,15 @@ describe("Admin v2 dashboard insights: the mock matches the API and the contract
       "memberCashback: { $sum: walletCashbackMinor() },",
     );
     const cashback = functionText("walletCashbackMinor");
-    expect(cashback).toContain(
-      "{ $and: [{ $isNumber: '$payoutNew' }, { $gt: ['$payoutNew', 0] }] },",
-    );
+    expect(cashback).toContain("heldByAWallet(),");
+    expect(cashback).toContain("{ $isNumber: '$payoutNew' },");
+    expect(cashback).toContain("{ $gt: ['$payoutNew', 0] },");
     expect(cashback).toContain("cutMoneyToMinorExpression('$payoutNew'),");
     expect(API_SERVICE).toContain(
-      "currencyShare: currencyShareStages(window.current, walletFee),",
+      "? this.readCurrencyShare(window, countrySet, walletFee)",
     );
-    expect(API_SERVICE).toContain(
-      "priorCurrencyShare: currencyShareStages(window.prior, walletFee),",
-    );
+    expect(API_SERVICE).toContain("{ maxTimeMS: SHARE_READ_MAX_TIME_MS },");
+    expect(API_SERVICE).not.toContain("currencyShare: currencyShareStages(");
     const names = functionText("networkName");
     expect(names).toContain("case 'involve':\n      return 'Involve Asia';");
     expect(names).toContain("case 'optimise':\n      return 'Optimise';");

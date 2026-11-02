@@ -503,7 +503,10 @@ export interface AdminV2DashboardCurrencyMoney {
  * - `memberCashback`: what those orders pay members, as their wallets show
  *   it (the wallet's own fee, Max cap, saved purchase terms and locked
  *   cashback); each order cut to 2 decimals, and an order whose wallet shows
- *   nothing, 0 or less adds 0.
+ *   nothing, 0 or less adds 0. So does an order no member's wallet holds:
+ *   one stored with neither a member `user_id` nor an `aff_sub1` of
+ *   `user_id:<member id>` (a guest click, a hand-pasted link, no tag), whose
+ *   whole commission is GoGoCash's.
  * - `gogocashShare`: `payout` minus `memberCashback`, so `payout` =
  *   `memberCashback` + `gogocashShare` to the satang. Below 0 when an order's
  *   cashback was locked above a later, lower partner payout.
@@ -513,9 +516,11 @@ export interface AdminV2DashboardCurrencyMoney {
  * adds nothing to the share.
  *
  * Both come together or not at all. The API leaves both out when it cannot
- * read the Fee Structure, or when a line's sums do not add up to the satang;
- * an API from before #4366 leaves them out too. Show "Not available yet"
- * then, never 0. Amounts in different currencies are never added together.
+ * read the Fee Structure, when its share read does not finish within its
+ * time bound (3 seconds on the database), or when a line's sums do not add
+ * up to the satang; an API from before #4366 leaves them out too. Show "Not
+ * available yet" then, never 0. Amounts in different currencies are never
+ * added together.
  */
 export interface AdminV2DashboardPeriodMoney
   extends AdminV2DashboardCurrencyMoney {

@@ -144,10 +144,12 @@ describe("BE-28 and BE-27 dashboard insights (#4378)", () => {
     // 8.6422 -> 8.64, 0.10 -> 0.07, 0.20 -> 0.14, 1.50 -> 1.05. That is 44.90
     // of the 64.14 commission, so 19.24 is GoGoCash's. USD: Agoda's wallet
     // shows its Max cap of 1.00, 0.019 -> 0.0133 -> 0.01 twice, 1.00 -> 0.70.
+    // UNKNOWN: a guest's order, in no member's wallet, so all 3.50 is
+    // GoGoCash's.
     expect(body.currencyBreakdown).toEqual([
       periodLine("THB", 8, 1275.85, 64.14, 44.9, 19.24),
       periodLine("USD", 4, 81.01, 3.03, 1.72, 1.31),
-      periodLine("UNKNOWN", 1, 75, 3.5, 2.45, 1.05),
+      periodLine("UNKNOWN", 1, 75, 3.5, 0, 3.5),
     ]);
     expect(body.priorCurrencyBreakdown).toEqual([
       periodLine("THB", 2, 800, 40, 28, 12),
@@ -156,6 +158,51 @@ describe("BE-28 and BE-27 dashboard insights (#4378)", () => {
     expect(insights({ market: "VN" }).currencyBreakdown).toEqual([
       periodLine("USD", 3, 61.01, 2.03, 1.02, 1.01),
     ]);
+  });
+
+  it("answers the period lines without the share in the no-share state, as the API does when it cannot work the share out (#4274's Not available yet)", () => {
+    setState("no-share");
+    const queries: Record<string, string>[] = [
+      {},
+      { range: "all" },
+      { market: "VN" },
+    ];
+    for (const query of queries) {
+      const body = insights(query);
+      const label = JSON.stringify(query);
+      const lines = [
+        ...body.currencyBreakdown,
+        ...(body.priorCurrencyBreakdown ?? []),
+      ];
+      expect(lines.length, label).toBeGreaterThan(0);
+      for (const row of lines) {
+        expect(Object.keys(row), label).toEqual(MONEY_KEYS);
+      }
+    }
+    // Only the share goes: the money is the success answer's.
+    const without = insights();
+    vi.unstubAllEnvs();
+    const withShare = insights();
+    expect(without.currencyBreakdown).toEqual(
+      withShare.currencyBreakdown.map(
+        ({ currency, conversions, gmv, payout }) =>
+          line(currency, conversions, gmv, payout),
+      ),
+    );
+    expect(without.topOffers).toEqual(withShare.topOffers);
+    expect(without.kpis).toEqual(withShare.kpis);
+  });
+
+  it("answers success for every other key in the no-share state", () => {
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_V2_MOCK", "*:no-share");
+    expect(insights().currencyBreakdown[0]).not.toHaveProperty("gogocashShare");
+    for (const path of [
+      "admin/transactions",
+      "admin/referral-unpaid",
+      "admin/money-operations/mycashback/stranded",
+    ]) {
+      expect(call({}, "super_admin", "GET", path)?.status, path).toBe(200);
+    }
   });
 
   it("keeps payout = member cashback + GoGoCash's share to the satang on every period line, and never puts the share on a Top brands or By partner line", () => {
