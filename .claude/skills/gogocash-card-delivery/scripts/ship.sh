@@ -5,17 +5,22 @@
 # (key = $CARD_KEY or the card number), run knip, push, and confirm the remote head
 # equals HEAD. With no paths it skips the commit and only pushes (use this to retry).
 #
-# It never waits for the machine load. A failed pre-push gate is retried at most
-# $CARD_PUSH_RETRIES times (default 3), $CARD_PUSH_WAIT seconds apart (default 120).
+# Refuses main, preview and production, and refuses to push from a tree with changes
+# left over (an untracked .local/ gh state folder is ignored): the pre-push gate tests
+# the working tree, so it must be the tree of the commit.
+# It never waits for the machine load. It pushes at most $CARD_PUSH_TRIES times in total
+# (default 3), $CARD_PUSH_WAIT seconds apart (default 120), as gogocash-ship-pr says.
 # A gate that fails the same step every time is a real failure: run that step alone.
+# git push authenticates through gh's git credential helper (gh auth switch --user
+# KunanonJ, then gh auth setup-git); no token is put in the environment of the hooks.
 #
-# Exit: 0 landed, 1 setup or commit failed, 2 knip findings, 3 push not confirmed.
-# Env: CARD_SCRATCH (required to commit), CARD_KEY, CARD_GH_USER (KunanonJ),
-#      CARD_PUSH_RETRIES, CARD_PUSH_WAIT.
+# Exit: 0 landed, 1 setup, refusal or commit failed, 2 knip findings, 3 push not confirmed.
+# Env: CARD_SCRATCH (required to commit), CARD_KEY, CARD_PUSH_TRIES, CARD_PUSH_WAIT.
 set -uo pipefail
 
 [ $# -ge 3 ] || { echo "usage: ship.sh <card> <worktree> <branch> [<path>...]" >&2; exit 1; }
 n=$1; w=$2; b=$3; shift 3
+case "$b" in main|preview|production|'') echo "#$n refusing to push to '$b'"; exit 1;; esac
 cd "$w" || exit 1
 [ "$(git branch --show-current)" = "$b" ] || { echo "#$n WRONG BRANCH $(git branch --show-current)"; exit 1; }
 
@@ -23,7 +28,14 @@ if [ $# -gt 0 ]; then
   msg="${CARD_SCRATCH:-}/${CARD_KEY:-$n}.commit"
   [ -n "${CARD_SCRATCH:-}" ] && [ -f "$msg" ] || { echo "#$n set CARD_SCRATCH and write $msg first"; exit 1; }
   git add -- "$@" && git commit -q -F "$msg" || { echo "#$n COMMIT FAILED"; exit 1; }
-  echo "#$n committed $(git rev-parse --short HEAD); untracked/unstaged left: $(git status --short | wc -l | tr -d ' ')"
+  echo "#$n committed $(git rev-parse --short HEAD)"
+fi
+
+left=$(git status --porcelain --untracked-files=all | awk 'NF && index($0, "?? .local/") != 1') \
+  || { echo "#$n cannot read git status"; exit 1; }
+if [ -n "$left" ]; then
+  echo "#$n REFUSED: changes left in the tree; commit or remove them so the gate tests the commit:"
+  printf '%s\n' "$left" | head -10; exit 1
 fi
 
 # The pre-push gate refuses unused exports; knip here fails faster than a full gate run.
@@ -35,9 +47,7 @@ if ! k=$(run_knip 2>&1); then
   echo "#$n KNIP FINDINGS:"; printf '%s\n' "$k" | head -40; exit 2
 fi
 
-tok=$(gh auth token --user "${CARD_GH_USER:-KunanonJ}" 2>/dev/null) && [ -n "$tok" ] && export GH_TOKEN="$tok"
-unset tok
-retries=${CARD_PUSH_RETRIES:-3}; wait_s=${CARD_PUSH_WAIT:-120}; try=0
+tries=${CARD_PUSH_TRIES:-3}; wait_s=${CARD_PUSH_WAIT:-120}; try=1
 while :; do
   out=$(git push -u origin "$b" 2>&1)
   printf '%s\n' "$out" | grep -E 'FAILED|all gates|rejected|error|-> ' | tail -5
@@ -46,9 +56,9 @@ while :; do
   fi
   # A remote rejection (non-fast-forward, permissions) will not pass on a retry.
   printf '%s\n' "$out" | grep -q 'rejected' && break
-  [ "$try" -ge "$retries" ] && break
+  [ "$try" -ge "$tries" ] && break
+  echo "#$n push $try of $tries failed; next try in ${wait_s}s (not waiting for load)"
   try=$((try + 1))
-  echo "#$n push failed; retry $try of $retries in ${wait_s}s (not waiting for load)"
   sleep "$wait_s"
 done
-echo "#$n PUSH NOT CONFIRMED at $(git rev-parse --short HEAD)"; exit 3
+echo "#$n PUSH NOT CONFIRMED at $(git rev-parse --short HEAD) after $try tries"; exit 3

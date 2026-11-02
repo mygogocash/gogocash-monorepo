@@ -3,7 +3,12 @@
 
 Prints one line per card: FREE or TAKEN, the board Status, and why it is taken
 (state, board status, another session's claimed:* label, assignees, open PRs
-naming the card), followed by the latest comment.
+that claim the card), followed by the latest comment.
+
+An open PR claims card N when its title or body says "Part of #N", "(#N)", or a
+closing keyword ("Closes #N", "Fixes #N", "Resolves #N"), with #N or an
+/issues/N link; or when its branch starts with "N-" after a slash (cursor/N-...)
+or ends with "-N" (this pipeline's branches). A passing mention does not count.
 
 Exit code: 0 when every card is FREE, 1 when any card is TAKEN, 2 on an error.
 
@@ -45,23 +50,46 @@ QUERY = '''query($owner:String!, $name:String!, $n:Int!) {
 }'''
 
 
-def gh_env():
-    env = dict(os.environ)
-    tok = subprocess.run(['gh', 'auth', 'token', '--user', GH_USER],
-                         capture_output=True, text=True)
-    if tok.returncode == 0 and tok.stdout.strip():
-        env['GH_TOKEN'] = tok.stdout.strip()
-    return env
+def pr_claims(n, pr, repo=REPO):
+    """Return why open PR `pr` (number, title, body, headRefName) claims card n, or None."""
+    ref = r'(?:#%d|https://github\.com/%s/issues/%d)(?!\d)' % (n, re.escape(repo), n)
+    text = '%s\n%s' % (pr.get('title') or '', pr.get('body') or '')
+    if re.search(r'\bpart of:?\s*' + ref, text, re.I):
+        return 'Part of'
+    if re.search(r'\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\s*' + ref, text, re.I):
+        return 'closing keyword'
+    if re.search(r'\(#%d\)' % n, pr.get('title') or ''):
+        return '(#%d) in title' % n
+    branch = pr.get('headRefName') or ''
+    if re.search(r'(?:^|/)%d-' % n, branch) or re.search(r'-%d$' % n, branch):
+        return 'branch'
+    return None
 
 
-ENV = gh_env()
+_ENV = None
+_OPEN_PRS = None
 
 
 def gh_json(*args):
-    r = subprocess.run(['gh', *args], capture_output=True, text=True, env=ENV)
+    global _ENV
+    if _ENV is None:
+        _ENV = dict(os.environ)
+        tok = subprocess.run(['gh', 'auth', 'token', '--user', GH_USER],
+                             capture_output=True, text=True)
+        if tok.returncode == 0 and tok.stdout.strip():
+            _ENV['GH_TOKEN'] = tok.stdout.strip()
+    r = subprocess.run(['gh', *args], capture_output=True, text=True, env=_ENV)
     if r.returncode != 0:
         raise RuntimeError('gh %s failed: %s' % (args[0], r.stderr.strip()[:300]))
     return json.loads(r.stdout or 'null')
+
+
+def open_prs():
+    global _OPEN_PRS
+    if _OPEN_PRS is None:
+        _OPEN_PRS = gh_json('pr', 'list', '--repo', REPO, '--state', 'open', '--limit', '500',
+                            '--json', 'number,headRefName,body,title') or []
+    return _OPEN_PRS
 
 
 def check(n):
@@ -78,14 +106,7 @@ def check(n):
     ours = bool(OURS) and OURS in labels
     claims = [l for l in labels if l.startswith('claimed:') and l != OURS]
     assignees = [a['login'] for a in issue['assignees']['nodes']]
-
-    prs = gh_json('pr', 'list', '--repo', REPO, '--state', 'open', '--limit', '50',
-                  '--search', '%d in:body,title' % n,
-                  '--json', 'number,headRefName,body,title') or []
-    whole = re.compile(r'(#|-)%d(?!\d)' % n)
-    prs = ['#%d' % p['number'] for p in prs
-           if whole.search('%s %s %s' % (p.get('body') or '', p.get('title') or '',
-                                         p.get('headRefName') or ''))]
+    prs = ['#%d' % p['number'] for p in open_prs() if pr_claims(n, p)]
 
     c = (issue['comments']['nodes'] or [{}])[0]
     last = '%s %s: %s' % (c.get('createdAt', ''), (c.get('author') or {}).get('login', ''),

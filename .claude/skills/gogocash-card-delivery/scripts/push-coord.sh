@@ -1,65 +1,90 @@
 #!/usr/bin/env bash
-# push-coord.sh [--once]
+# push-coord.sh [--once] <run>...
 #
-# Push coordinator for agents stuck in a load-wait loop: a shell that polls
-# `sysctl -n vm.loadavg` and whose working directory is a card worktree. Every
-# 60 seconds it handles at most one such agent:
-#   - its HEAD already equals its upstream, so the push landed: stop the wait loop (RELEASED);
-#   - otherwise, when the 1-minute load is below the limit, push HEAD to the upstream
-#     branch (the pre-push gate runs) and stop the wait loop once the push landed.
-# A worktree with uncommitted tracked changes is skipped: the gate tests the working tree.
-# --once runs a single pass, for a dry look at what it would do.
+# Push coordinator for THIS session's agents stuck in a load-wait loop: a shell that polls
+# `sysctl -n vm.loadavg`. Each <run> is a workflow worktree prefix (wf_xxxxxxxx-xxx) or one
+# exact agent-<id> worktree from this session's run map. A waiting shell whose worktree is
+# not one of those is never pushed from and never stopped, so other sessions are untouched.
+# Every 60 seconds it handles at most one waiting agent:
+#   - skip it unless its branch is not main, preview or production, its upstream is
+#     origin/<the same branch name>, HEAD contains that upstream, and the tree is clean
+#     (untracked files included; an untracked .local/ gh state folder is ignored);
+#   - HEAD already equals the upstream: the push landed, so stop the wait loop (RELEASED);
+#   - otherwise, when the 1-minute load is below the limit, push the branch to its own name
+#     (the pre-push gate runs) and stop the wait loop once the push landed.
+# Use it only for agents whose wait is the wait before their push: the checks above show the
+# work is committed, but not what the agent meant to do next.
+# --once runs a single pass.
 #
 # Env: CARD_MAIN (primary checkout; default from the current repo),
-#      CARD_WORKTREES (default $CARD_MAIN/.claude/worktrees/),
+#      CARD_WORKTREES (default $CARD_MAIN/.claude/worktrees),
 #      CARD_PUSH_LOAD_LIMIT (default cores * 10 / 3, which is 60 on 18 cores),
-#      CARD_WAIT_PATTERN (pgrep -f pattern, default vm.loadavg), CARD_GH_USER (KunanonJ).
+#      CARD_WAIT_PATTERN (pgrep -f pattern, default vm.loadavg).
+# git push authenticates through gh's git credential helper; no token is exported here.
 set -uo pipefail
 
-once=0; [ "${1:-}" = "--once" ] && once=1
+usage() { echo "usage: push-coord.sh [--once] <wf_xxxxxxxx-xxx|agent-<id>>..." >&2; exit 2; }
+valid_run() { printf '%s\n' "$1" | grep -Eq '^(wf_[0-9a-f]{8}-[0-9a-f]{3}|agent-[0-9a-f]{6,40})$'; }
+once=0; [ "${1:-}" = "--once" ] && { once=1; shift; }
+[ $# -ge 1 ] || usage
+for run in "$@"; do valid_run "$run" || { echo "bad run '$run'" >&2; usage; }; done
+RUNS=("$@")
+
 M=${CARD_MAIN:-}
 if [ -z "$M" ]; then
   common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || { echo "run inside the repo or set CARD_MAIN" >&2; exit 2; }
   M=$(dirname "$common")
 fi
-WT=${CARD_WORKTREES:-$M/.claude/worktrees/}
-case "$WT" in */) ;; *) WT="$WT/";; esac
+WT=$(cd "${CARD_WORKTREES:-$M/.claude/worktrees}" 2>/dev/null && pwd -P) || { echo "no worktrees folder" >&2; exit 2; }
 cores=$(sysctl -n hw.ncpu 2>/dev/null || getconf _NPROCESSORS_ONLN)
 LIMIT=${CARD_PUSH_LOAD_LIMIT:-$((cores * 10 / 3))}
 PAT=${CARD_WAIT_PATTERN:-vm.loadavg}
-tok=$(gh auth token --user "${CARD_GH_USER:-KunanonJ}" 2>/dev/null) && [ -n "$tok" ] && export GH_TOKEN="$tok"
-unset tok
 
 load1() {
   if sysctl -n vm.loadavg >/dev/null 2>&1; then sysctl -n vm.loadavg | awk '{print int($2)}'
   else awk '{print int($1)}' /proc/loadavg; fi
 }
+# mine <worktree-root>: the worktree sits in $WT and its name is one of this session's runs.
+mine() {
+  local name=${1##*/} run
+  [ "${1%/*}" = "$WT" ] || return 1
+  for run in "${RUNS[@]}"; do
+    case "$run:$name" in agent-*:"$run") return 0;; wf_*:"$run"-*) return 0;; esac
+  done
+  return 1
+}
 landed() { [ "$(git -C "$1" rev-parse HEAD)" = "$(git -C "$1" rev-parse "$2")" ]; }
 release() { pkill -P "$1" 2>/dev/null; kill "$1" 2>/dev/null; }
 
-echo "push-coord: worktrees $WT, load limit $LIMIT, pattern '$PAT'"
+echo "push-coord: runs ${RUNS[*]} in $WT, load limit $LIMIT, pattern '$PAT'"
 while :; do
   for p in $(pgrep -f "$PAT"); do
     [ "$p" = "$$" ] && continue
     [ "$(ps -o ppid= -p "$p" 2>/dev/null | tr -d ' ')" = "$$" ] && continue
     c=$(lsof -a -p "$p" -d cwd -Fn 2>/dev/null | sed -n 's/^n//p' | head -1)
-    case "$c" in "$WT"*) ;; *) continue;; esac
-    up=$(git -C "$c" rev-parse --abbrev-ref '@{u}' 2>/dev/null) || { echo "SKIP no upstream $c"; continue; }
-    rb=${up#origin/}
-    git -C "$c" fetch -q origin "$rb" 2>/dev/null
-    [ -n "$(git -C "$c" status --porcelain --untracked-files=no)" ] && continue
-    if landed "$c" "$up"; then
-      release "$p"; echo "RELEASED (already pushed) $rb $(git -C "$c" rev-parse --short HEAD)"; continue
+    [ -n "$c" ] || continue
+    top=$(git -C "$c" rev-parse --show-toplevel 2>/dev/null) || continue
+    mine "$top" || continue
+    b=$(git -C "$top" branch --show-current)
+    case "$b" in main|preview|production|'') echo "SKIP branch '$b': $top"; continue;; esac
+    up=$(git -C "$top" rev-parse --abbrev-ref '@{u}' 2>/dev/null) || { echo "SKIP no upstream: $top"; continue; }
+    [ "$up" = "origin/$b" ] || { echo "SKIP upstream $up is not origin/$b: $top"; continue; }
+    git -C "$top" fetch -q origin "$b" 2>/dev/null
+    left=$(git -C "$top" status --porcelain --untracked-files=all | awk 'NF && index($0, "?? .local/") != 1') || continue
+    [ -z "$left" ] || { echo "SKIP uncommitted changes: $top"; continue; }
+    if landed "$top" "$up"; then
+      release "$p"; echo "RELEASED (already pushed) $b $(git -C "$top" rev-parse --short HEAD)"; continue
     fi
+    git -C "$top" merge-base --is-ancestor "$up" HEAD || { echo "SKIP $b has diverged from $up: $top"; continue; }
     l=$(load1)
     [ "$l" -ge "$LIMIT" ] && continue
-    echo "PUSHING $rb $(git -C "$c" rev-parse --short HEAD) load=$l"
-    out=$(cd "$c" && git push origin "HEAD:$rb" 2>&1 | grep -E 'FAILED|rejected|error' | head -2)
-    git -C "$c" fetch -q origin "$rb"
-    if landed "$c" "$up"; then
-      release "$p"; echo "LANDED $rb $(git -C "$c" rev-parse --short HEAD), wait released"
+    echo "PUSHING $b $(git -C "$top" rev-parse --short HEAD) load=$l"
+    out=$(cd "$top" && git push origin "$b" 2>&1 | grep -E 'FAILED|rejected|error' | head -2)
+    git -C "$top" fetch -q origin "$b"
+    if landed "$top" "$up"; then
+      release "$p"; echo "LANDED $b $(git -C "$top" rev-parse --short HEAD), wait released"
     else
-      echo "PUSH FAILED $rb: $out"
+      echo "PUSH FAILED $b: $out"
     fi
     break
   done

@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# Stub gh for closeout.sh tests. State lives in $STUB_STATE; every call is logged.
+S=$STUB_STATE
+printf 'gh %s%s\n' "$*" "${GH_TOKEN:+   [GH_TOKEN set]}" >> "$S/calls.log"
+jqexpr=""
+prev=""
+for a in "$@"; do [ "$prev" = "--jq" ] && jqexpr=$a; prev=$a; done
+upd() { jq "$2" "$S/$1" > "$S/$1.tmp" && mv "$S/$1.tmp" "$S/$1"; }
+behaviour() { cat "$S/$1" 2>/dev/null || echo ok; }
+case "$1 $2" in
+  "auth token") echo stubtoken ;;
+  "pr view") jq -r "$jqexpr" "$S/pr.json" ;;
+  "pr list") jq -r "$jqexpr" "$S/prs.json" ;;
+  "issue view") jq -r "$jqexpr" "$S/issue.json" ;;
+  "pr ready")
+    case " $* " in *" --undo "*) upd pr.json '.isDraft = true' ;; *) upd pr.json '.isDraft = false' ;; esac ;;
+  "pr merge")
+    want=""; prev=""; for a in "$@"; do [ "$prev" = "--match-head-commit" ] && want=$a; prev=$a; done
+    if [ "$(behaviour merge)" = ok ] && [ "$want" = "$(jq -r .headRefOid "$S/pr.json")" ]; then
+      upd pr.json '.state = "MERGED" | .mergeCommit = {oid: "abcdef1234567890abcdef1234567890abcdef12"}'
+      echo "merged"
+    else echo "GraphQL: Head branch was modified" >&2; exit 1; fi ;;
+  "issue comment")
+    [ "$(behaviour comment)" = ok ] || { echo "HTTP 502" >&2; exit 1; }
+    f=""; prev=""; for a in "$@"; do [ "$prev" = "--body-file" ] && f=$a; prev=$a; done
+    jq --rawfile b "$f" '.comments += [{body: $b}]' "$S/issue.json" > "$S/i.tmp" && mv "$S/i.tmp" "$S/issue.json" ;;
+  "issue edit")
+    l=""; prev=""; for a in "$@"; do [ "$prev" = "--remove-label" ] && l=$a; prev=$a; done
+    jq --arg l "$l" '.labels |= map(select(.name != $l))' "$S/issue.json" > "$S/i.tmp" && mv "$S/i.tmp" "$S/issue.json" ;;
+  "issue close") upd issue.json '.state = "CLOSED"' ;;
+  "project item-edit") [ "$(behaviour project)" = ok ] || exit 1 ;;
+  "api -X")
+    case "$(behaviour delete)" in
+      ok) ;;
+      422) echo "gh: Reference does not exist (HTTP 422)" >&2; exit 1 ;;
+      *) echo "gh: Resource not accessible (HTTP 403)" >&2; exit 1 ;;
+    esac ;;
+  api\ repos/*) jq -r "$jqexpr" "$S/checks.json" ;;
+  *) echo "stub gh: unhandled $*" >&2; exit 9 ;;
+esac

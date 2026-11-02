@@ -58,8 +58,8 @@ gh project item-list 17 --owner mygogocash --limit 200 --format json --query '<f
 | Build | `card-build.js` | live check again, test-first build, Draft PR, status comment, Status In review |
 | Fresh review | workflow | rubric in section 3; report in `$CARD_SCRATCH/cards/<n>/` |
 | Fix rounds | workflow | up to 2 in `card-build.js`; more with `card-fix.js` |
-| Merge | main session only | `closeout.sh`: PASS on the head, plus `CI / CI gate` `completed success` on that head, merged with `--match-head-commit` |
-| Close out | `closeout.sh` | card note, unclaim, Done, close, delete the branch and the run's clean worktrees |
+| Merge | main session only | `closeout.sh`: our claim on the card, PASS on the reviewed head, `CI / CI gate` `completed success` on that head, merged with `--match-head-commit` |
+| Close out | `closeout.sh` | card note once, unclaim, delete the branch and the runs' clean worktrees; Done and close only with `--close-card` |
 
 Start a card only when its Status is Ready (or Backlog with a refined spec),
 with no other `claimed:*` label, no assignee, no open PR naming it, and no
@@ -79,26 +79,40 @@ Launch, with absolute paths and `main` set to the primary checkout:
 Merge only under the founder's words for this run ("merge when reviews pass")
 or the standing P0/P1 rule in `gogocash-founder-decisions`; otherwise stop at
 PASS and report. Write the card note (what merged as `@MERGE@`, when it goes
-live, the Lows left as follow-ups), then
-`closeout.sh <pr> <card> <run-prefix> <note> <reviewedHead>`. The workflow
-returns `reviewedHead`; a head that moved after the PASS needs another review.
-The run prefix is the workflow's worktree prefix, such as `wf_124b419f-dde`.
+live, the Lows left as follow-ups), then run
+`closeout.sh [--close-card] <pr> <card> <reviewedHead> <note> [<run>...]`.
+
+- `reviewedHead` is required and comes from the workflow's result; a head that
+  moved after the PASS needs another review. Any refusal after the guards puts
+  the PR back to Draft.
+- Each `<run>` is a returned run's worktree prefix (`wf_124b419f-dde`) or one
+  `agent-<id>`. Dirty, unpushed, locked or busy worktrees are kept.
+- The card stays open by default. Pass `--close-card` only when this PR finishes
+  the card (the close table in `gogocash-solve-issue`); it still keeps the card
+  open while it awaits founder or device proof, or another open PR says
+  `Part of #<card>`.
+- A partial failure exits 6; rerun the same command, and finished steps skip.
 
 ## 2. Every PR is a Draft
 
 cursor[bot] merges any green ready PR within minutes. On 1 Nov #5138 merged at
 11:23Z, two minutes after its CI went green and before its fresh review came
-back FAIL with 2 High findings; #5149 had to carry the fixes. So every card PR
-opens with `gh pr create --draft`, small ones included. Only `closeout.sh` marks
+back FAIL with 2 High findings; #5149 had to carry the fixes. A fresh review
+gates every card PR, so every card PR opens with `gh pr create --draft`, small
+ones included, for the same reason `gogocash-ship-pr` keeps money, security
+and privacy PRs Draft. Only `closeout.sh` marks
 it ready, right before `gh pr merge --squash --match-head-commit <head>`. Bot
 merge symptoms: the head stops updating after a push, and closing fails with
 "already merged".
 
 ## 3. Fresh-review rubric
 
-A separate agent that has not seen the build's reasoning, read-only for code.
-It writes `review-r<k>.md`, posts one PR comment "Fresh-context review,
-round k: PASS/FAIL (counts), head <sha>", and returns the verdict.
+A separate agent that has not seen the build's reasoning. It carries the
+reviewer rules: the gh account prefix, no production, env, Railway or database
+access, no merge, ready, push, label or board change, the avoid list, and no
+load wait. It writes `review-r<k>.md`, posts one PR comment "Fresh-context
+review, round k: PASS/FAIL (counts), head <sha>", and returns the verdict and
+the head it reviewed.
 
 - **Severity.** PASS means no Critical, High or Medium finding. Lows do not
   block; they are recorded on the card at close-out.
@@ -109,12 +123,16 @@ round k: PASS/FAIL (counts), head <sha>", and returns the verdict.
   blocked the event loop for 200 ms.
 - **Mutants.** Break each key guard and see a test go red; compare test counts
   with a clean run. Unpinned tests were the top finding (33 of 41 PRs).
-- **TZ=UTC.** Run the touched test folders under `TZ=UTC`: CI runs in UTC and
-  the Macs in Bangkok. #5186 and #5284 went red in CI this way.
-- **CI gate on the head** (`gate.sh <pr>`). Red for a reason in the PR, or no
-  run at all because the PR conflicts with main (#5189), is High.
+- **Three time zones.** Run the touched test folders under `TZ=UTC`,
+  `TZ=Asia/Bangkok` and `TZ=America/Los_Angeles`: CI runs in UTC, the Macs in
+  Bangkok, and a negative offset catches other day-boundary bugs. #5186 and
+  #5284 went red in CI under UTC.
+- **CI gate on the head** (`gate.sh <pr>`). Red for a reason in the PR is High.
+  A conflict with main is High, because CI never runs then (#5189). No run at
+  all is High only once the head is 30 or more minutes old.
 - **Two lenses for sign-in and money PRs**: pass `lenses: ["auth", "money"]`.
-  Each round then runs one reviewer per lens, and PASS needs every lens.
+  Each round then runs one reviewer per lens. PASS needs every lens, and lenses
+  that reviewed different heads stop the run for another review.
 - **Sibling sites.** Most extra rounds came from fixing the one site named
   while its sibling failed next round. Fixers grep for the whole class.
 
@@ -126,19 +144,23 @@ Per-page prevention lives in `gogocash-admin-redesign-page` (#5311).
 ## 4. Parallelism and load
 
 - Keep about **12 to 16 chains** on the 18-core machine (one chain is one
-  card's build, review and fix agents). A workflow caps itself at
-  min(16, CPUs - 2) agents. The 3-agent limit in `gogocash-founder-decisions`
-  is for the 8 GB Mac; do not run this pipeline there.
-- **Never wait for load below half the cores.** With a dozen chains it never
-  drops, and agents that waited for it deadlocked. The rule is written into
-  every workflow prompt.
-- **Retry a failed pre-push gate at most 3 times**, 2 minutes apart, only when
-  it fails on timeouts or flaky tests that pass alone. Then the agent returns
-  `pushed: false` with its commit sha, and the main session pushes it
-  (`ship.sh <card> <worktree> <branch>` with no paths).
-- **Push coordinator.** If agents sit in a load-wait loop anyway, run
-  `push-coord.sh` in the background. It releases each agent whose push already
-  landed and pushes the rest one at a time.
+  card's build, review and fix agents). The workflow-authoring skill caps the
+  agents running at once in one workflow at min(16, CPUs - 2). The 3-agent limit
+  in `gogocash-founder-decisions` is for the 8 GB Mac; do not run this pipeline
+  there.
+- **Never wait for the load to drop.** With a dozen chains it never does, and
+  agents that waited deadlocked. `gogocash-ship-pr` says the same since #5311,
+  and every workflow prompt repeats it.
+- **Push at most 3 times in total**, 2 minutes apart, and only when the gate
+  fails on timeouts or flaky tests that pass alone (`gogocash-ship-pr`
+  section 2). Then the agent returns `pushed: false` with its commit sha, and
+  the main session pushes it (`ship.sh <card> <worktree> <branch>` with no
+  paths, from a clean tree).
+- **Push coordinator.** If this session's agents sit in a load-wait loop anyway,
+  run `push-coord.sh <run>...` in the background with their run prefixes. It
+  acts only in those worktrees, only on a clean branch whose upstream is
+  `origin/<same name>` (never main, preview or production): it releases each
+  agent whose push landed and pushes the rest one at a time.
 
 ## 5. Recovery
 
@@ -171,7 +193,8 @@ Per-page prevention lives in `gogocash-admin-redesign-page` (#5311).
 ## 7. Cross-session rules
 
 - Never remove or reuse another session's `claimed:*` label. `card-check.py`
-  prints TAKEN for it; skip the card.
+  prints TAKEN for it; skip the card. `closeout.sh` refuses such a card, and
+  `push-coord.sh` and the cleanup touch only the run prefixes you pass.
 - Find live peer sessions with ListAgents and coordinate with SendMessage.
   For sessions that are not listed, leave a dated note at the top of
   `~/gogocash-pipeline/queue.md`.

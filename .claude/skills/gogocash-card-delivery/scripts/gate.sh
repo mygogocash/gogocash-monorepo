@@ -8,13 +8,15 @@ set -uo pipefail
 
 [ $# -ge 1 ] || { echo "usage: gate.sh <pr>..." >&2; exit 2; }
 R=${CARD_REPO:-mygogocash/gogocash-monorepo}
-tok=$(gh auth token --user "${CARD_GH_USER:-KunanonJ}" 2>/dev/null) && [ -n "$tok" ] && export GH_TOKEN="$tok"
-unset tok
+# The token goes to gh calls only, never into the environment.
+TOK=$(gh auth token --user "${CARD_GH_USER:-KunanonJ}" 2>/dev/null) || TOK=""
+ghk() { if [ -n "$TOK" ]; then GH_TOKEN="$TOK" gh "$@"; else gh "$@"; fi; }
 
 for pr in "$@"; do
-  H=$(gh pr view "$pr" --repo "$R" --json headRefOid --jq .headRefOid) || { echo "$pr ERROR could not read the PR"; continue; }
+  case "$pr" in ''|*[!0-9]*) echo "$pr ERROR not a PR number"; continue;; esac
+  H=$(ghk pr view "$pr" --repo "$R" --json headRefOid --jq .headRefOid) || { echo "$pr ERROR could not read the PR"; continue; }
   # filter=latest drops superseded reruns; per_page=100 keeps the gate on page 1.
-  G=$(gh api "repos/$R/commits/$H/check-runs?filter=latest&per_page=100" \
+  G=$(ghk api "repos/$R/commits/$H/check-runs?filter=latest&per_page=100" \
     --jq '.check_runs[] | select(.name=="CI / CI gate") | "\(.status) \(.conclusion)"' | head -1)
   echo "$pr $H ${G:-none}"
 done
