@@ -88,7 +88,10 @@ import type { MemberMerge } from './schemas/member-merge.schema';
  *       write. Any other open transaction on either account (another merge in
  *       either direction, a withdrawal, a freeze) makes one of the two fail
  *       with a WriteConflict; here that answers 503 "being changed", never a
- *       4xx, and a retry after the other commits sees its result.
+ *       4xx, and a retry after the other commits sees its result. A money
+ *       write that loses to the merge retries after it commits, and is then
+ *       refused: every lock site matches only an account with no merge
+ *       pointer (`src/user/merged-account-lock.ts`, #5199 review M2).
  *    c. 404 and the scope 403 on the locked rows.
  *    d. every block, re-checked on the locked rows and the transaction's own
  *       reads: 409 with its message.
@@ -115,7 +118,12 @@ export type MemberMergeWriteDeps = {
   withdrawModel: Model<Withdraw>;
   membershipModel: Model<Membership>;
   adminActivity: Pick<AdminActivityService, 'appendRequired'>;
-  /** The movers to run; `MEMBER_MERGE_MOVERS` unless a spec passes its own. */
+  /**
+   * The movers to run; `MEMBER_MERGE_MOVERS` when absent. Only a spec may
+   * pass others: outside Jest (`NODE_ENV=test`) any mover not in
+   * `MEMBER_MERGE_MOVERS` is refused with the 501, so no caller can claim
+   * the `move` fields with a stand-in and skip the gate (#5199 review L6).
+   */
   movers?: readonly MemberMergeMover[];
 };
 
@@ -166,11 +174,24 @@ function isDuplicateKey(error: unknown): boolean {
   return code === 11000 || code === 11001;
 }
 
+/** The movers a run may use (see `MemberMergeWriteDeps.movers`). */
+function moversFor(
+  deps: MemberMergeWriteDeps,
+  env: NodeJS.ProcessEnv,
+): readonly MemberMergeMover[] {
+  const movers = deps.movers ?? MEMBER_MERGE_MOVERS;
+  const injected = movers.some((mover) => !MEMBER_MERGE_MOVERS.includes(mover));
+  if (injected && env.NODE_ENV !== 'test') {
+    throw new NotImplementedException(ADMIN_V2_MEMBER_MERGE_NOT_READY_MESSAGE);
+  }
+  return movers;
+}
+
 export async function runMemberMerge(
   deps: MemberMergeWriteDeps,
   input: MemberMergeWriteInput,
 ): Promise<AdminV2MemberMergeResponse> {
-  const movers = deps.movers ?? MEMBER_MERGE_MOVERS;
+  const movers = moversFor(deps, process.env);
   if (memberMergeFieldsWithoutMover(movers).length > 0) {
     throw new NotImplementedException(ADMIN_V2_MEMBER_MERGE_NOT_READY_MESSAGE);
   }
@@ -267,6 +288,7 @@ async function mergeInTransaction(
       await recheckBlocks(deps, session, kept, closed, access, now, input.env);
 
       let moved: AdminV2MemberMergeMoved = emptyMemberMergeMoved();
+      const reported = new Set<string>();
       for (const mover of movers) {
         const part = await mover.move({
           session,
@@ -275,6 +297,15 @@ async function mergeInTransaction(
           mergeId: input.mergeId,
           now,
         });
+        // #5199 review L5: each `moved` key has one owner. A second mover
+        // reporting it would silently replace the first one's figure in the
+        // audit entry and the stored answer, so the merge aborts instead.
+        for (const key of Object.keys(part)) {
+          if (reported.has(key)) {
+            throw new Error(`member merge: two movers report moved.${key}`);
+          }
+          reported.add(key);
+        }
         moved = { ...moved, ...part };
       }
 

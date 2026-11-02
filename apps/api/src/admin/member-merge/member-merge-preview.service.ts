@@ -2,6 +2,7 @@ import {
   BadRequestException,
   HttpException,
   Injectable,
+  Logger,
   NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
@@ -93,6 +94,18 @@ function objectIdOf(value: unknown): Types.ObjectId | null {
     : null;
 }
 
+const ERROR_CODE = /^[A-Z][A-Z0-9_]{0,63}$/;
+
+/** An app error code (`MANUAL_CASHBACK_POLICY_UNRESOLVED`), else `none`. */
+function balanceErrorCode(error: HttpException): string {
+  const response = error.getResponse();
+  const code =
+    typeof response === 'object' && response !== null
+      ? (response as { code?: unknown }).code
+      : undefined;
+  return typeof code === 'string' && ERROR_CODE.test(code) ? code : 'none';
+}
+
 /**
  * #4336 slice A: `GET /admin/member-merges/preview`, the merge compare sheet
  * (boards 10A and 10C) typed in `packages/contracts/src/admin-v2-member-merge.ts`.
@@ -129,6 +142,8 @@ function objectIdOf(value: unknown): Types.ObjectId | null {
  */
 @Injectable()
 export class MemberMergePreviewService {
+  private readonly logger = new Logger(MemberMergePreviewService.name);
+
   constructor(
     @InjectModel(User.name) private readonly userModel: Model<User>,
     @InjectModel(Withdraw.name) private readonly withdrawModel: Model<Withdraw>,
@@ -304,12 +319,18 @@ export class MemberMergePreviewService {
       );
     } catch (error) {
       // L7 (#5165 review): the balance gate's own refusals (503 while an
-      // offer policy is verified, 400 with no fee setting) become the
-      // contract's one 503, so the page's Try again has a defined answer.
+      // offer policy is verified or an FX rate cannot be read, 400 with no
+      // fee setting) become the contract's one 503, so the page's Try again
+      // has a defined answer. Any other error passes through unchanged.
       if (
         error instanceof HttpException &&
         (error.getStatus() === 503 || error.getStatus() === 400)
       ) {
+        // #5199 security review O1: keep the cause for the operator. Status
+        // and code only: no member id, no message text.
+        this.logger.warn(
+          `member merge preview: wallet balance unavailable (status ${error.getStatus()}, code ${balanceErrorCode(error)})`,
+        );
         throw new ServiceUnavailableException(
           ADMIN_V2_MEMBER_MERGE_BALANCE_UNAVAILABLE_MESSAGE,
         );

@@ -201,6 +201,12 @@ import {
   isWalletFrozen,
 } from 'src/admin/wallets/frozen-wallet-refusal';
 import {
+  NOT_MERGED,
+  hasMergePointer,
+  mergedAccountRefusal,
+  refuseIfMerged,
+} from 'src/user/merged-account-lock';
+import {
   REWARD_CONVERSION_OFFER_NAME,
   isRewardGrantToWalletAdjustmentEnabled,
   normalizeRewardFields,
@@ -5688,6 +5694,10 @@ export class WithdrawService {
    * balance against the now-committed first withdrawal — closing the TOCTOU
    * where both reads see the same balance and both insert. Requires a replica
    * set (confirmed for staging/prod).
+   *
+   * #4336 (#5199 review M2): a merged (closed) account is not locked, so no
+   * withdrawal, reconcile or payout approval runs on it; one that waited out
+   * the merge is refused on its retry (`merged-account-lock.ts`).
    */
   private async runSerializedWithdraw<T>(
     userId: string,
@@ -5699,16 +5709,17 @@ export class WithdrawService {
       await session.withTransaction(async () => {
         const userObjectId = new Types.ObjectId(userId);
         const user = await this.userModel.findOneAndUpdate(
-          { _id: userObjectId, wallet_frozen: { $ne: true } },
+          { _id: userObjectId, wallet_frozen: { $ne: true }, ...NOT_MERGED },
           { $inc: { withdraw_lock_seq: 1 } },
           { session },
         );
         if (!user) {
           const existing = await this.userModel.findOne(
             { _id: userObjectId },
-            { _id: 1, wallet_frozen: 1 },
+            { _id: 1, wallet_frozen: 1, merged_into_user_id: 1 },
             { session },
           );
+          if (hasMergePointer(existing)) throw mergedAccountRefusal();
           if (existing) {
             throw new WithdrawBlockedError(
               'wallet_frozen',
@@ -7423,10 +7434,12 @@ export class WithdrawService {
         // serialization point withdrawals and wallet adjustments use, so a
         // freeze that lands after the lookup above is still refused. Quest
         // rank prizes skip this until the founder answers batch question 5.
+        // #4336 (#5199 review M2): a merged account is not locked: refused.
         if (!questRank) {
+          const memberId = new Types.ObjectId(userId);
           const member = await this.userModel
             .findOneAndUpdate(
-              { _id: new Types.ObjectId(userId) },
+              { _id: memberId, ...NOT_MERGED },
               { $inc: { withdraw_lock_seq: 1 } },
               {
                 returnDocument: 'after',
@@ -7437,6 +7450,7 @@ export class WithdrawService {
             .lean()
             .exec();
           if (!member) {
+            await refuseIfMerged(this.userModel, memberId, session);
             throw new HttpException({ message: 'User not found' }, 400);
           }
           if (isWalletFrozen(member)) {

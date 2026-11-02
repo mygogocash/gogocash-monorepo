@@ -236,6 +236,30 @@ describe('member merge write frame (#4336 slice B1)', () => {
       );
       expect(s.ops).toEqual([]);
     });
+
+    // #5199 review L6: `deps.movers` is for specs. Outside Jest a caller that
+    // passes stand-in movers claiming every field still gets the 501.
+    it.each(['production', 'development', undefined])(
+      'outside tests (NODE_ENV %s), injected movers are refused 501 before any read',
+      async (nodeEnv) => {
+        const saved = process.env.NODE_ENV;
+        if (nodeEnv === undefined) delete process.env.NODE_ENV;
+        else process.env.NODE_ENV = nodeEnv;
+        try {
+          const before = state(s);
+          await expect(runMemberMerge(s.deps, input())).rejects.toThrow(
+            new NotImplementedException(
+              ADMIN_V2_MEMBER_MERGE_NOT_READY_MESSAGE,
+            ),
+          );
+          expect(s.ops).toEqual([]);
+          expect(state(s)).toEqual(before);
+        } finally {
+          if (saved === undefined) delete process.env.NODE_ENV;
+          else process.env.NODE_ENV = saved;
+        }
+      },
+    );
   });
 
   describe('a merge through the frame with movers that move nothing', () => {
@@ -613,6 +637,19 @@ describe('member merge write frame (#4336 slice B1)', () => {
           ),
         adminV2MemberMergeAlreadyMessage('Kept Account'),
       ],
+      // #5199 review L4: the re-check is the only guard on the kept side
+      // (the pointer write filters the closed row only).
+      [
+        'the kept account already merged, through a pointer that is not an id (fail closed)',
+        (st) =>
+          st.users.commitUpdate(
+            { _id: IDS.alice },
+            { merged_into_user_id: 'garbage' },
+          ),
+        adminV2MemberMergeAlreadyMessage(
+          ADMIN_V2_MEMBER_MERGE_UNKNOWN_KEPT_NAME,
+        ),
+      ],
       [
         'wallet frozen',
         (st) =>
@@ -755,6 +792,26 @@ describe('member merge write frame (#4336 slice B1)', () => {
         friendsInvited: 2,
       });
     });
+
+    // #5199 review L5: a later mover may not overwrite an earlier mover's
+    // figure in the audit entry and the stored answer.
+    it('two movers reporting the same `moved` key abort the merge, and nothing is kept', async () => {
+      const before = state(s);
+      const movers: MemberMergeMover[] = [
+        {
+          fields: MEMBER_MERGE_MOVE_FIELDS.slice(0, 1),
+          move: async () => ({ walletBalance: 120.5, conversions: 3 }),
+        },
+        {
+          fields: MEMBER_MERGE_MOVE_FIELDS.slice(1),
+          move: async () => ({ walletBalance: 7 }),
+        },
+      ];
+      await expect(
+        runMemberMerge({ ...s.deps, movers }, input()),
+      ).rejects.toThrow('member merge: two movers report moved.walletBalance');
+      expect(state(s)).toEqual(before);
+    });
   });
 
   describe('refusals before the transaction and on the locked rows', () => {
@@ -795,6 +852,27 @@ describe('member merge write frame (#4336 slice B1)', () => {
       const before = state(s);
       await expect(
         runMemberMerge(s.deps, input({ access: vietnam })),
+      ).rejects.toThrow(ForbiddenException);
+      expect(state(s)).toEqual(before);
+    });
+
+    // #5199 review L4: the kept account is inside the admin's markets, only
+    // the closed one is outside, so the closed account's own check answers.
+    it('403 when only the closed account is outside the admin markets, with nothing left', async () => {
+      const vietnam: AdminGeoAccess = {
+        scope: { kind: 'country', countryCodes: ['VN'] },
+        countrySet: ['VN'],
+      };
+      const before = state(s);
+      await expect(
+        runMemberMerge(
+          s.deps,
+          input({
+            keptUserId: IDS.linh.toHexString(),
+            closedUserId: ALICE,
+            access: vietnam,
+          }),
+        ),
       ).rejects.toThrow(ForbiddenException);
       expect(state(s)).toEqual(before);
     });

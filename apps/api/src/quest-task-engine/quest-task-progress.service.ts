@@ -39,6 +39,7 @@ import {
   REVENUECAT_OPTIONS,
   type RevenueCatOptions,
 } from 'src/customer-billing/revenuecat.types';
+import { NOT_MERGED, refuseIfMerged } from 'src/user/merged-account-lock';
 
 import { QuestEngineFailureInjectionHook } from './quest-engine-failure-injection.hook';
 import { canonicalConversionIdentity } from './conversion-provider-identity';
@@ -1398,12 +1399,15 @@ export class QuestTaskProgressService {
     refereeId: Types.ObjectId | undefined,
     session: ClientSession,
   ): Promise<AwardRefusal | null> {
+    // #4336 (#5199 review M2): a merged beneficiary is not locked, so its
+    // award is refused (the transaction aborts), never written to it.
     const locked = await this.userModel.updateOne(
-      { _id: beneficiaryId },
+      { _id: beneficiaryId, ...NOT_MERGED },
       { $inc: { quest_task_award_lock_seq: 1 } },
       { session },
     );
     if (locked.matchedCount !== 1) {
+      await refuseIfMerged(this.userModel, beneficiaryId, session);
       throw new Error('Quest award-cap beneficiary lock was not acquired.');
     }
 

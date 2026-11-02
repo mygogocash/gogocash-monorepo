@@ -8,6 +8,7 @@ import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import { Types } from 'mongoose';
 
+import { MERGED_ACCOUNT_REFUSED_MESSAGE } from 'src/user/merged-account-lock';
 import { ROLES_KEY } from '../roles.decorator';
 import {
   ADMIN_GEO_OUT_OF_SCOPE,
@@ -35,6 +36,7 @@ type UserDoc = {
   wallet_frozen?: boolean;
   wallet_frozen_at?: Date;
   wallet_frozen_by?: string;
+  merged_into_user_id?: unknown;
 };
 
 type FakeSession = {
@@ -62,6 +64,11 @@ function matches(doc: UserDoc, filter: Record<string, unknown>): boolean {
       if (actual === (expected as { $ne: unknown }).$ne) return false;
       continue;
     }
+    // Mongo: `{ field: null }` matches a missing field or a null one.
+    if (expected === null) {
+      if (actual !== undefined && actual !== null) return false;
+      continue;
+    }
     if (actual !== expected) return false;
   }
   return true;
@@ -81,6 +88,8 @@ function buildHarness(initial: Partial<UserDoc> = {}) {
         exec: async () => (store.user ? { ...store.user } : null),
       }),
     })),
+    // The read after a lock that matched nothing (`refuseIfMerged`).
+    findOne: jest.fn(async () => (store.user ? { ...store.user } : null)),
     findOneAndUpdate: jest.fn(
       (
         filter: Record<string, unknown>,
@@ -381,6 +390,41 @@ describe('WalletsService.unfreeze (#3479)', () => {
       h.service.unfreeze(h.userId, { reason: REASON }, ACTOR, TH_ACCESS),
     ).rejects.toThrow(ForbiddenException);
   });
+});
+
+/**
+ * #4336 (#5199 review M2): a merged (closed) account's wallet is neither
+ * frozen nor unfrozen. The write matches only a row with no merge pointer, so
+ * a freeze that waited out a merge is refused on its retry, and a malformed
+ * pointer is refused the same way.
+ */
+describe('WalletsService freeze on a merged account (#4336)', () => {
+  it.each([
+    ['freeze', false, 'an id', () => new Types.ObjectId()],
+    ['unfreeze', true, 'an id', () => new Types.ObjectId()],
+    ['freeze', false, 'a malformed value', () => ''],
+  ] as const)(
+    '%s (frozen: %s, pointer: %s) > 409 merged, nothing written',
+    async (action, frozen, _label, pointer) => {
+      const h = buildHarness({
+        wallet_frozen: frozen,
+        merged_into_user_id: pointer(),
+      });
+      const before = { ...h.store.user };
+
+      await expect(
+        h.service[action](h.userId, { reason: REASON }, ACTOR),
+      ).rejects.toEqual(new ConflictException(MERGED_ACCOUNT_REFUSED_MESSAGE));
+
+      expect(h.store.user).toEqual(before);
+      expect(h.activityRows).toHaveLength(0);
+      expect(h.userModel.findOneAndUpdate).toHaveBeenCalledWith(
+        expect.objectContaining({ merged_into_user_id: null }),
+        expect.anything(),
+        expect.anything(),
+      );
+    },
+  );
 });
 
 describe('WalletsService.getFreezeLog (#3479)', () => {

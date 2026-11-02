@@ -50,14 +50,16 @@ export const MEMBER_MERGE_JSON_LIMIT_BYTES = 6 * 1024 * 1024;
 export const MEMBER_MERGE_MAX_CONCURRENT_PARSES = 2;
 
 /**
- * #4336 slice B1 (#5139 review L2): the longest a slot is held. A held slot
- * is freed at this limit and its connection closed, so a connection that
- * never lets its answer finish (a pipelined request behind an unread one, a
- * stalled client) cannot hold a slot for ever. 60 s is Mongo's default
- * transaction lifetime, so a merge write cannot still be inside its
- * transaction when its connection is cut. If one is still running, it may
- * still finish; the page keeps its `mergeId` after a network error, and a
- * retry gets the replay or the 503 "still running" (contract rules 2 and 4).
+ * #4336 slice B1 (#5139 review L2): the longest a slot is held, counted from
+ * the gate, so it covers the body still arriving, the guards and the answer.
+ * A held slot is freed at this limit and its connection closed, so a
+ * connection that never lets its answer finish (a pipelined request behind
+ * an unread one, a stalled client, a body trickled in) cannot hold a slot
+ * for ever. A merge write may still be running when its connection is cut
+ * (the driver's `withTransaction` retries a transient error for up to 120 s),
+ * and it may still finish; the page keeps its `mergeId` after a network
+ * error, and a retry gets the replay or the 503 "still running" (contract
+ * rules 2 and 4).
  */
 export const MEMBER_MERGE_PARSE_SLOT_LIMIT_MS = 60_000;
 
@@ -100,8 +102,9 @@ export function memberMergeParseSlots(
  * - The exact path and method: the preview, a trailing slash, another case,
  *   other methods and every other route are not widened.
  * - The contract's switch (`ADMIN_V2_MEMBER_MERGE_SWITCH`, D9): only the
- *   literal `1` turns it on. Read on every request, so unsetting it also
- *   stops the large parse at once.
+ *   literal `1` turns it on. Read on every request, so unsetting it stops
+ *   the large parse as soon as the redeploy that drops the variable is live
+ *   (an environment change takes effect only on the next deploy).
  * - Guards run after the body is parsed, so this check is what stops a caller
  *   on the open internet from making the API read and parse 6 MiB. The admin
  *   server sends `x-admin-forwarder` on every call it proxies, after checking
@@ -174,8 +177,14 @@ export function memberMergeJsonParser(
  *   the handler nothing, and the next 6 MiB body is never parsed while this
  *   one is still held. If the client went before the parse ended, nothing
  *   after the parse runs.
- * - A time limit (`holdLimitMs`) frees the slot, drops the body and closes
- *   the connection, whatever else is still waiting.
+ * - A time limit (`holdLimitMs`), started at the gate, frees the slot, drops
+ *   the body, marks the response ended and closes the connection, whatever
+ *   else is still waiting (a body still arriving included). It closes the
+ *   socket itself and sets `ended` itself (#5199 security review S1): for a
+ *   pipelined write whose answer is queued behind an earlier one, `res` has
+ *   no socket yet, and `res.destroy()` emits no 'close' on Node 24 and 26.0
+ *   (only 26.1 and later emit it), so a body that finished after the limit
+ *   would otherwise reach the guards and the handler with no slot.
  * The release is one-shot, so the three paths can never free two slots.
  */
 function parseInSlot(
@@ -196,8 +205,12 @@ function parseInSlot(
     if (!res.writableFinished) req.body = undefined;
   };
   const limit = setTimeout(() => {
+    // Not left to Node's 'close' (see above): a parse that ends after this
+    // drops its body and runs nothing.
+    ended = true;
     req.body = undefined;
     free();
+    req.socket?.destroy();
     res.destroy();
   }, holdLimitMs);
   limit.unref();

@@ -9,9 +9,10 @@ import {
 
 /**
  * #4336 slice B1: the collection inventory the merge write is built against.
- * Every `@Prop` in apps/api/src whose name says it holds a member's id must
- * have a row in `member-merge-collection-inventory.ts` (move, forward or
- * keep), and every row must still name a field that exists. Slice B2 and C
+ * Every `@Prop` in apps/api/src that holds a member's id (its name says so,
+ * or its options reference the User model) must have a row in
+ * `member-merge-collection-inventory.ts` (move, forward or keep), and every
+ * row must still name a field that exists. Slice B2 and C
  * build the movers and the forwarding from this table.
  */
 const API_SRC = path.resolve(__dirname, '..', '..');
@@ -29,7 +30,24 @@ const MEMBER_ID_NAME =
 
 export function holdsMemberId(property: string): boolean {
   const name = property.replace(/_/g, '').toLowerCase();
-  return MEMBER_ID_NAME.test(name) || name === 'referredby';
+  return (
+    MEMBER_ID_NAME.test(name) ||
+    name === 'referredby' ||
+    // A PostHog distinct id is the member's Mongo id today (#5199 review M1).
+    name === 'distinctid'
+  );
+}
+
+/**
+ * `@Prop` options that reference the User model, whatever the property is
+ * called (`ref: 'User'`, `ref: "User"` or `ref: User.name`), including a ref
+ * inside an array type (#5199 review M1: `ReferralClaim.claimant_id` and
+ * `Point.referral_id` hold member ids under names the rule above misses).
+ */
+const REFS_USER = /\bref\s*:\s*(?:'User'|"User"|`User`|User\.name)(?![\w$])/;
+
+export function refsUserModel(propOptions: string): boolean {
+  return REFS_USER.test(propOptions);
 }
 
 const DECLARATION =
@@ -65,7 +83,10 @@ function closingParen(source: string, open: number): number {
   return -1;
 }
 
-/** `file::Class.prop` for every `@Prop` in one source whose name holds a member id. */
+/**
+ * `file::Class.prop` for every `@Prop` in one source that holds a member id:
+ * by its name, or because its options reference the User model.
+ */
 export function memberIdProps(source: string, file: string): string[] {
   const text = withoutComments(source);
   const found: string[] = [];
@@ -76,7 +97,11 @@ export function memberIdProps(source: string, file: string): string[] {
     const declaration = DECLARATION.exec(text.slice(close + 1, close + 400));
     const classes = [...text.slice(0, at).matchAll(CLASS)];
     const owner = classes[classes.length - 1]?.[1] ?? '?';
-    if (declaration && holdsMemberId(declaration[1])) {
+    const options = text.slice(at, close + 1);
+    if (
+      declaration &&
+      (holdsMemberId(declaration[1]) || refsUserModel(options))
+    ) {
       found.push(`${file}::${owner}.${declaration[1]}`);
     }
     at = text.indexOf('@Prop(', close);
@@ -108,6 +133,11 @@ describe('member merge collection inventory (#4336 slice B1)', () => {
         'withdraw/schemas/conversion.schema.ts::Conversion.user_id',
         'pdpa/schemas/pdpa-consent.schema.ts::PdpaConsent.userId',
         'involve/schemas/deeplink.schema.ts::Deeplink.user_id',
+        // Found only by `ref: 'User'` or as a distinct id (#5199 review M1).
+        'user/schemas/referral-claim.schema.ts::ReferralClaim.claimant_id',
+        'point/schemas/point.schema.ts::Point.referral_id',
+        'analytics/schemas/analytics-outbox.schema.ts::AnalyticsOutbox.distinct_id',
+        'analytics/schemas/posthog-person-deletion.schema.ts::PosthogPersonDeletion.distinct_id',
       ]),
     );
   });
@@ -179,6 +209,23 @@ describe('member merge collection inventory (#4336 slice B1)', () => {
     ).toBe('forward');
   });
 
+  // #5199 review M1 and L8.
+  it('forwards a referral claim naming the closed account, and moves claimed social rewards', () => {
+    const row = (field: string) =>
+      MEMBER_MERGE_COLLECTION_INVENTORY.find((entry) => entry.field === field);
+    expect(
+      row('user/schemas/referral-claim.schema.ts::ReferralClaim.claimant_id'),
+    ).toMatchObject({ disposition: 'forward', slice: 'C' });
+    // Kept on the closed id, the kept account could claim the same quest's
+    // social rewards again: the payout key names the account.
+    expect(
+      row('point/schemas/social-reward.schema.ts::SocialReward.user_id'),
+    ).toMatchObject({ disposition: 'move', slice: 'B2' });
+    expect(MEMBER_MERGE_MOVE_FIELDS).toContain(
+      'point/schemas/social-reward.schema.ts::SocialReward.user_id',
+    );
+  });
+
   describe('the scan', () => {
     it('fails on a new schema that holds a member id', () => {
       const source = `
@@ -205,6 +252,49 @@ describe('member merge collection inventory (#4336 slice B1)', () => {
       expect(found.filter((field) => !listed.includes(field))).toHaveLength(2);
     });
 
+    it('fails on a field that references the User model under any name, and on a distinct id', () => {
+      const source = `
+        @Schema({ collection: 'new_claims' })
+        export class NewClaim {
+          @Prop({ type: Types.ObjectId, ref: 'User', required: false })
+          claimant_id?: Types.ObjectId;
+
+          @Prop({
+            type: [{ type: MongooseSchema.Types.ObjectId, ref: User.name }],
+          })
+          witnesses: Types.ObjectId[];
+
+          @Prop({ type: String, required: true })
+          distinct_id: string;
+
+          @Prop({ type: Types.ObjectId, ref: 'UserAdmin' })
+          reviewer: Types.ObjectId;
+
+          @Prop({ type: Types.ObjectId, ref: 'Offer' })
+          offer: Types.ObjectId;
+        }`;
+      const found = memberIdProps(source, 'claims/schemas/new-claim.schema.ts');
+      expect(found).toEqual([
+        'claims/schemas/new-claim.schema.ts::NewClaim.claimant_id',
+        'claims/schemas/new-claim.schema.ts::NewClaim.witnesses',
+        'claims/schemas/new-claim.schema.ts::NewClaim.distinct_id',
+      ]);
+    });
+
+    it.each([
+      ["{ type: Types.ObjectId, ref: 'User' }", true],
+      ['{ type: Types.ObjectId, ref: "User" }', true],
+      ['{ type: Types.ObjectId, ref: User.name }', true],
+      ["{ type: Types.ObjectId, ref: 'UserAdmin' }", false],
+      ['{ type: Types.ObjectId, ref: UserAdmin.name }', false],
+      ["{ type: String, default: 'User' }", false],
+    ])(
+      'reads @Prop(%s) as a reference to the User model: %s',
+      (options, expected) => {
+        expect(refsUserModel(`@Prop(${options})`)).toBe(expected);
+      },
+    );
+
     it.each([
       ['user_id', true],
       ['userId', true],
@@ -212,6 +302,8 @@ describe('member merge collection inventory (#4336 slice B1)', () => {
       ['merged_into_user_id', true],
       ['owner_id', true],
       ['user_ref', true],
+      ['distinct_id', true],
+      ['distinctId', true],
       ['username', false],
       ['id_firebase', false],
       ['actor_label', false],

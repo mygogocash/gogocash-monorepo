@@ -9,6 +9,7 @@ import {
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { ClientSession, Connection, Model, Types } from 'mongoose';
 import { User } from 'src/user/schemas/user.schema';
+import { NOT_MERGED, refuseIfMerged } from 'src/user/merged-account-lock';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { Withdraw } from 'src/withdraw/schemas/withdraw.schema';
 import { Offer } from 'src/offer/schemas/offer.schema';
@@ -299,14 +300,14 @@ export class WalletsService {
       await session.withTransaction(async () => {
         // A retried transaction body starts clean.
         committed = null;
+        // #4336 (#5199 review M2): a merged account's wallet is neither
+        // frozen nor unfrozen; its money is on the kept account.
+        const memberId = new Types.ObjectId(userId);
         const updated = (await this.userModel
           .findOneAndUpdate(
             freeze
-              ? {
-                  _id: new Types.ObjectId(userId),
-                  wallet_frozen: { $ne: true },
-                }
-              : { _id: new Types.ObjectId(userId), wallet_frozen: true },
+              ? { _id: memberId, wallet_frozen: { $ne: true }, ...NOT_MERGED }
+              : { _id: memberId, wallet_frozen: true, ...NOT_MERGED },
             freeze
               ? {
                   $set: {
@@ -321,6 +322,7 @@ export class WalletsService {
           .lean()
           .exec()) as unknown as Record<string, unknown> | null;
         if (!updated) {
+          await refuseIfMerged(this.userModel, memberId, session);
           throw new ConflictException(
             freeze
               ? 'This wallet is already frozen. Nothing was changed.'

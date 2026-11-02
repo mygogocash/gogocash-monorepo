@@ -9,9 +9,19 @@ import {
   type AdminV2MemberMergeResponse,
 } from '@gogocash/contracts';
 
+import {
+  MERGED_ACCOUNT_REFUSED_MESSAGE,
+  NOT_MERGED,
+  refuseIfMerged,
+} from 'src/user/merged-account-lock';
 import { User, UserSchema } from 'src/user/schemas/user.schema';
 import { Withdraw, WithdrawSchema } from 'src/withdraw/schemas/withdraw.schema';
 import { AdminActivityService } from '../activity/admin-activity.service';
+import {
+  WalletAdjustment,
+  WalletAdjustmentSchema,
+} from '../wallets/schemas/wallet-adjustment.schema';
+import { commitWalletAdjustment } from '../wallets/wallet-adjustment-command';
 import {
   AdminActivityEvent,
   AdminActivityEventSchema,
@@ -64,6 +74,7 @@ describeWithMongo(
       withdraws: Model<Withdraw>;
       memberships: Model<Membership>;
       activity: Model<AdminActivityEvent>;
+      adjustments: Model<WalletAdjustment>;
     };
 
     function deps(pause?: () => Promise<void>): MemberMergeWriteDeps {
@@ -125,6 +136,10 @@ describeWithMongo(
           AdminActivityEvent.name,
           AdminActivityEventSchema,
         ),
+        adjustments: connection.model(
+          WalletAdjustment.name,
+          WalletAdjustmentSchema,
+        ),
       };
       // Collections exist before any transaction writes to them.
       await models.users.createCollection();
@@ -132,6 +147,12 @@ describeWithMongo(
       await models.withdraws.createCollection();
       await models.memberships.createCollection();
       await models.activity.createCollection();
+      await models.adjustments.createCollection();
+      // #5199 review L3: Mongoose builds each model's indexes in the
+      // background (autoIndex). A build still running when the first test
+      // writes is a catalog change: the merge's lock got WriteConflict 112
+      // ("being changed", 503) on a fresh database. Wait for every build.
+      await Promise.all(Object.values(models).map((model) => model.init()));
     }, 30_000);
 
     afterAll(async () => {
@@ -148,6 +169,7 @@ describeWithMongo(
       await models.withdraws.deleteMany({});
       await models.memberships.deleteMany({});
       await models.activity.deleteMany({});
+      await models.adjustments.deleteMany({});
       await models.users.collection.insertMany(
         [ALICE, BEN, KEPT].map((_id, index) => ({
           _id,
@@ -285,6 +307,149 @@ describeWithMongo(
       expect((await runMemberMerge(deps(), input({ mergeId }))).duplicate).toBe(
         false,
       );
+    });
+
+    /**
+     * #5199 review M2 (the money reviewer's probe P1): a money write that
+     * races a merge waits for it on the per-member lock, and once the merge
+     * has committed its retry must be refused, never land on the closed
+     * account. Holds the merge open between its lock and its commit.
+     */
+    describe('money writes that race a merge (#5199 review M2)', () => {
+      function heldMerge() {
+        let open!: () => void;
+        let reached!: () => void;
+        const paused = new Promise<void>((resolve) => (reached = resolve));
+        const held = new Promise<void>((resolve) => (open = resolve));
+        const merge = runMemberMerge(
+          deps(async () => {
+            reached();
+            await held;
+          }),
+          input(),
+        );
+        return { merge, paused, open };
+      }
+
+      it('a withdrawal-style transaction on the closed account is refused after the merge commits; no withdrawal lands on it', async () => {
+        const { merge, paused, open } = heldMerge();
+        await paused;
+
+        // runSerializedWithdraw's lock, as in withdraw.service.ts.
+        const session = await connection.startSession();
+        let attempts = 0;
+        const withdrawal = (async () => {
+          try {
+            await session.withTransaction(async () => {
+              attempts += 1;
+              const locked = await models.users.findOneAndUpdate(
+                { _id: BEN, wallet_frozen: { $ne: true }, ...NOT_MERGED },
+                { $inc: { withdraw_lock_seq: 1 } },
+                { session },
+              );
+              if (!locked) {
+                await refuseIfMerged(models.users, BEN, session);
+                throw new Error('member not found');
+              }
+              await models.withdraws.collection.insertOne(
+                { user_id: BEN, status: 'pending', amount_total: 100 },
+                { session },
+              );
+            });
+            return 'committed';
+          } catch (error) {
+            return error as Error;
+          } finally {
+            await session.endSession();
+          }
+        })();
+
+        // While the merge holds the lock, the withdrawal waits and retries.
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        const attemptsWhileHeld = attempts;
+        open();
+        expect((await merge).duplicate).toBe(false);
+        const outcome = await withdrawal;
+
+        expect(attemptsWhileHeld).toBeGreaterThanOrEqual(1);
+        expect(outcome).toEqual(
+          new ConflictException(MERGED_ACCOUNT_REFUSED_MESSAGE),
+        );
+        expect(await models.withdraws.countDocuments({ user_id: BEN })).toBe(0);
+        const ben = await models.users.findById(BEN).lean().exec();
+        expect(ben?.merged_into_user_id).toEqual(ALICE);
+        // Only the merge's own lock bump; the refused write left none.
+        expect(ben?.withdraw_lock_seq).toBe(1);
+      }, 30_000);
+
+      it('a wallet adjustment (commitWalletAdjustment) on the closed account is refused after the merge commits; no credit lands on it', async () => {
+        const { merge, paused, open } = heldMerge();
+        await paused;
+
+        const adjustment = commitWalletAdjustment(
+          {
+            userModel: models.users,
+            walletAdjustmentModel: models.adjustments,
+            connection,
+            adminActivity: new AdminActivityService(models.activity),
+          },
+          {
+            userId: BEN.toHexString(),
+            effect: {
+              type: 'credit',
+              amount: 50,
+              currency: 'THB',
+              reason: 'Order not tracked',
+            },
+            actor: ACTOR,
+            idempotencyKey: `adjust-${randomUUID()}`,
+            activity: (adjustmentId) => ({
+              actor_type: 'admin',
+              actor_id: ACTOR.id,
+              actor_label: ACTOR.label,
+              action: 'wallet.adjusted',
+              entity_type: 'user',
+              entity_id: adjustmentId,
+              summary: 'Adjusted a wallet',
+              metadata: {},
+            }),
+          },
+        ).then(
+          () => 'committed' as const,
+          (error: unknown) => error as Error,
+        );
+
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        open();
+        await merge;
+
+        expect(await adjustment).toEqual(
+          new ConflictException(MERGED_ACCOUNT_REFUSED_MESSAGE),
+        );
+        expect(await models.adjustments.countDocuments({})).toBe(0);
+        expect(
+          await models.activity.countDocuments({ action: 'wallet.adjusted' }),
+        ).toBe(0);
+      }, 30_000);
+
+      it('control: a money write on the KEPT account after the merge still goes through', async () => {
+        await runMemberMerge(deps(), input());
+        const session = await connection.startSession();
+        try {
+          await session.withTransaction(async () => {
+            const locked = await models.users.findOneAndUpdate(
+              { _id: ALICE, ...NOT_MERGED },
+              { $inc: { withdraw_lock_seq: 1 } },
+              { session },
+            );
+            expect(locked).not.toBeNull();
+          });
+        } finally {
+          await session.endSession();
+        }
+        const alice = await models.users.findById(ALICE).lean().exec();
+        expect(alice?.withdraw_lock_seq).toBe(2);
+      });
     });
   },
 );

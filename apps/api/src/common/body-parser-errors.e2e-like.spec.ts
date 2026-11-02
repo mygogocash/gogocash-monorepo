@@ -1,10 +1,12 @@
 import 'reflect-metadata';
+import { once } from 'node:events';
 import {
+  OutgoingMessage,
   request as httpRequest,
   type ClientRequest,
   type IncomingHttpHeaders,
 } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import { connect, type AddressInfo, type Socket } from 'node:net';
 import { gzipSync } from 'node:zlib';
 import {
   Body,
@@ -861,4 +863,140 @@ describe('a merge write whose client leaves before its guards finish (#4336 slic
       0,
     );
   }, 20_000);
+});
+
+/** An answer the test holds open, so a write pipelined behind it waits. */
+const slowAnswerGate = {
+  open: () => undefined as void,
+  wait(): Promise<void> {
+    return new Promise<void>((resolve) => {
+      this.open = resolve;
+    });
+  },
+};
+
+const pipelinedSaw: unknown[] = [];
+
+@Controller()
+class PipelinedMemberMergeStubController {
+  @Get('slow-answer')
+  async slow() {
+    await slowAnswerGate.wait();
+    return { slow: true };
+  }
+
+  @Post('admin/member-merges')
+  merge(@Body() body: unknown) {
+    pipelinedSaw.push(body);
+    return { ok: true };
+  }
+}
+
+/**
+ * Node 24 and 26.0's `OutgoingMessage.destroy()`: a response that has no
+ * socket yet (a pipelined answer queued behind another) only destroys the
+ * socket once it is assigned, and emits no 'close'. Node 26.1 and later also
+ * emit 'close' on the next tick. Returns the restore.
+ */
+function useNode24ResponseDestroy(): () => void {
+  const original = OutgoingMessage.prototype.destroy;
+  OutgoingMessage.prototype.destroy = function destroy(
+    this: OutgoingMessage,
+    error?: Error,
+  ) {
+    const self = this as OutgoingMessage & { destroyed: boolean };
+    if (self.destroyed) return this;
+    self.destroyed = true;
+    if (this.socket) this.socket.destroy(error);
+    else this.once('socket', (late: Socket) => late.destroy(error));
+    return this;
+  } as typeof original;
+  return () => {
+    OutgoingMessage.prototype.destroy = original;
+  };
+}
+
+/**
+ * #5199 security review S1: a merge write pipelined behind a slow answer
+ * holds a slot while its body trickles in. At the slot limit the connection
+ * is closed and the write is ended, so the rest of its body, arriving later,
+ * never reaches a guard or the handler and never parses without a slot. Run
+ * under this runtime's `destroy()` and under Node 24's, which emits no
+ * 'close' for a response that has no socket yet.
+ */
+describe('a merge write pipelined behind a slow answer, its body finished after the slot limit (#5199 S1)', () => {
+  const HOLD_LIMIT_MS = 300;
+  let app: NestExpressApplication;
+  let slots: MemberMergeParseSlots;
+  let port: number;
+
+  useMergeOnLocalEnv();
+
+  beforeAll(async () => {
+    jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    slots = memberMergeParseSlots(2, HOLD_LIMIT_MS);
+    const moduleRef = await Test.createTestingModule({
+      controllers: [PipelinedMemberMergeStubController],
+    }).compile();
+    app = moduleRef.createNestApplication<NestExpressApplication>({
+      rawBody: true,
+    });
+    registerApiBodyParsers(app, slots);
+    app.useGlobalFilters(new SanitisedExceptionFilter());
+    await app.init();
+    await app.listen(0, '127.0.0.1');
+    port = (app.getHttpServer().address() as AddressInfo).port;
+  });
+
+  afterAll(async () => {
+    slowAnswerGate.open();
+    if (app) await app.close();
+    jest.restoreAllMocks();
+  });
+
+  it.each(['this runtime', 'Node 24'])(
+    '%s destroy(): no handler runs, the slot is free and the connection closed',
+    async (runtime) => {
+      const restore =
+        runtime === 'Node 24' ? useNode24ResponseDestroy() : () => undefined;
+      const socket = connect(port, '127.0.0.1');
+      try {
+        pipelinedSaw.length = 0;
+        socket.on('error', () => undefined);
+        let closed = 0;
+        socket.on('close', () => (closed = 1));
+        await once(socket, 'connect');
+        const body = JSON.stringify({
+          pictures: [{ dataBase64: 'x'.repeat(200_000) }],
+        });
+        socket.write(
+          'GET /slow-answer HTTP/1.1\r\nHost: x\r\n\r\n' +
+            `POST ${ADMIN_V2_MEMBER_MERGE_PATH} HTTP/1.1\r\nHost: x\r\n` +
+            'Content-Type: application/json\r\n' +
+            `Content-Length: ${Buffer.byteLength(body)}\r\n\r\n` +
+            body.slice(0, 10),
+        );
+        await eventually(
+          'the pipelined write holds a slot',
+          () => slots.inFlight,
+          1,
+        );
+
+        // Past the limit, the rest of the body arrives (if it still can).
+        await new Promise((resolve) => setTimeout(resolve, HOLD_LIMIT_MS * 2));
+        if (!socket.destroyed) socket.write(body.slice(10));
+        await new Promise((resolve) => setTimeout(resolve, 300));
+
+        expect(pipelinedSaw).toEqual([]);
+        expect(slots.inFlight).toBe(0);
+        await eventually('the connection is closed', () => closed, 1, 1000);
+      } finally {
+        socket.destroy();
+        slowAnswerGate.open();
+        restore();
+      }
+    },
+    20_000,
+  );
 });

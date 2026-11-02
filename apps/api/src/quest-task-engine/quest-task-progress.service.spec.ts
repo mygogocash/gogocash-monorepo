@@ -1,6 +1,8 @@
+import { ConflictException } from '@nestjs/common';
 import { Types } from 'mongoose';
 
 import { pointLedgerKeyFilter } from 'src/point/point-ledger-idempotency';
+import { MERGED_ACCOUNT_REFUSED_MESSAGE } from 'src/user/merged-account-lock';
 import {
   contributionFromConversion,
   contributionSnapshotForNonConversionEvent,
@@ -923,6 +925,8 @@ describe('friend_referral pays in two halves (#2352)', () => {
     const userModel = {
       findById: jest.fn().mockResolvedValue(referee),
       updateOne: jest.fn().mockResolvedValue({ matchedCount: 1 }),
+      // The read after a lock that matched nothing (`refuseIfMerged`).
+      findOne: jest.fn().mockResolvedValue(null),
     };
     const membershipModel = { findOne: jest.fn().mockResolvedValue(null) };
     const pointRows = new Map<string, Record<string, unknown>>();
@@ -1065,6 +1069,48 @@ describe('friend_referral pays in two halves (#2352)', () => {
 
     expect(awardedPoints(pointModel)).toEqual([100]);
   });
+
+  // #4336 (#5199 review M2): the award lock matches only a beneficiary with
+  // no merge pointer, so an award for a merged (closed) inviter is refused
+  // and nothing is written to it. A malformed pointer is refused too.
+  it.each([
+    ['an id', () => new Types.ObjectId()],
+    ['a malformed value', () => 'not-an-id'],
+  ])(
+    'given an inviter merged into another account (pointer: %s) > the award is refused, no points written',
+    async (_label, pointer) => {
+      const referrerId = new Types.ObjectId();
+      const refereeId = new Types.ObjectId();
+      const { service, pointModel, userModel } = harness('account_created', {
+        _id: refereeId,
+        verified_phone_e164: '+66812345678',
+        createdAt: occurredAt,
+      });
+      userModel.updateOne.mockImplementation(
+        async (filter: Record<string, unknown>) => ({
+          matchedCount: filter.merged_into_user_id === null ? 0 : 1,
+        }),
+      );
+      userModel.findOne.mockResolvedValue({
+        _id: referrerId,
+        merged_into_user_id: pointer(),
+      });
+
+      await expect(
+        service.applyOutboxInSession(
+          outboxFor(referrerId, refereeId),
+          undefined as never,
+        ),
+      ).rejects.toEqual(new ConflictException(MERGED_ACCOUNT_REFUSED_MESSAGE));
+
+      expect(userModel.updateOne).toHaveBeenCalledWith(
+        { _id: referrerId, merged_into_user_id: null },
+        { $inc: { quest_task_award_lock_seq: 1 } },
+        { session: undefined },
+      );
+      expect(awardedPoints(pointModel)).toEqual([]);
+    },
+  );
 
   it('given a friend with no verified phone > still awards the referrer', async () => {
     const referrerId = new Types.ObjectId();
@@ -3439,7 +3485,7 @@ describe('the approved referral rules behind REFERRAL_V2_ENABLED (#2586)', () =>
       await engine.apply(signUpOutbox(friend._id, inviter));
 
       expect(engine.userModel.updateOne).toHaveBeenCalledWith(
-        { _id: inviter },
+        { _id: inviter, merged_into_user_id: null },
         { $inc: { quest_task_award_lock_seq: 1 } },
         { session: undefined },
       );

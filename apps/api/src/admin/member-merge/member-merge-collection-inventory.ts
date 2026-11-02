@@ -42,6 +42,8 @@ admin/referrals/schemas/referral-attribution-repair.schema.ts::ReferralAttributi
 admin/subscriptions/schemas/subscription.schema.ts::Subscription.user_id | keep | Admin plan subscription history; GoGoPass is read from memberships.
 admin/wallets/schemas/wallet-adjustment.schema.ts::WalletAdjustment.user_id | move:B2 | Wallet money: credits and debits are part of the balance that moves (AC 6).
 ads/schemas/rewarded-ad-permit.schema.ts::RewardedAdPermit.user_id | keep | A permit issued for one ad view; points granted move as points.
+analytics/schemas/analytics-outbox.schema.ts::AnalyticsOutbox.distinct_id | keep | Analytics events queued as they happened, under the id PostHog knows them by; short-lived.
+analytics/schemas/posthog-person-deletion.schema.ts::PosthogPersonDeletion.distinct_id | keep | An erasure request must keep naming the PostHog person it deletes.
 auth/schemas/mobile-auth-handoff.schema.ts::MobileAuthHandoff.user_id | keep | Single-use sign-in code with a short TTL; the closed account's sessions end.
 auth/schemas/reauth-proof.schema.ts::ReauthProof.user_id | keep | Short-lived proof for one contact change.
 auth/schemas/siwe-nonce.schema.ts::SiweNonce.user_id | keep | Short-lived wallet sign-in nonce.
@@ -78,10 +80,11 @@ pdpa/schemas/data-export-request.schema.ts::DataExportRequest.userId | keep | Th
 pdpa/schemas/pdpa-consent.schema.ts::PdpaConsent.userId | move:C | Consent and account-link rows move (AC 14); account-link ids are re-keyed.
 play-integrity/schemas/play-integrity-challenge.schema.ts::PlayIntegrityChallenge.user_id | keep | Short-lived device challenge.
 play-integrity/schemas/play-integrity-verdict.schema.ts::PlayIntegrityVerdict.user_id | keep | Device attestation history.
+point/schemas/point.schema.ts::Point.referral_id | keep | Which friend earned an inviter a point, as it happened; the friend's own points move by user_id.
 point/schemas/point.schema.ts::Point.user_id | move:B2 | This Bangkok month's quest points move; earlier months stay (AC 9).
 point/schemas/referral-payout.schema.ts::ReferralPayout.referee_id | keep | Referral payout records stay as paid (spec).
 point/schemas/referral-payout.schema.ts::ReferralPayout.referrer_id | keep | Referral payout records stay as paid (spec); no bonus is redirected (AC 10).
-point/schemas/social-reward.schema.ts::SocialReward.user_id | keep | A one-off reward already granted; moving it would let it be claimed again.
+point/schemas/social-reward.schema.ts::SocialReward.user_id | move:B2 | Claimed social rewards count for the kept account; left on the closed id, the kept account could claim the same quest's rewards again (the payout key names the account).
 policy/schemas/policy-media-cleanup.schema.ts::PolicyMediaCleanup.owner_id | keep | The owner of policy media, not a member id.
 policy/schemas/policy-media-write-command.schema.ts::PolicyMediaWriteCommand.owner_id | keep | The owner of policy media, not a member id.
 product-access/schemas/product-access-grant.schema.ts::ProductAccessGrant.user_id | keep | An admin's per-account access grant; granted again on the kept account if wanted.
@@ -105,6 +108,7 @@ support-inbox/schemas/support-thread.schema.ts::SupportThread.gogocash_user_id |
 tasks/schemas/legacy-reward-manifest.schema.ts::LegacyRewardManifestRecipientRecord.user_id | keep | A one-off legacy reward manifest, already paid.
 tracking-tap/schemas/tracking-tap.schema.ts::TrackingTap.user_id | keep | Tap analytics; the click's attribution forwards through its deeplink.
 user/schemas/mycashback-claim-otp.schema.ts::MyCashbackClaimOtp.userId | keep | Short-lived code.
+user/schemas/referral-claim.schema.ts::ReferralClaim.claimant_id | forward:C | A pending claim naming the closed account as the friend: approval follows the pointer and writes referred_by on the kept account, never the closed one (AC 10).
 user/schemas/referral-claim.schema.ts::ReferralClaim.inviter_id | forward:C | A pending "I invited this friend" claim by the closed account resolves to the kept account (AC 10).
 user/schemas/referral-code-entry.schema.ts::ReferralCodeEntry.resolved_inviter_id | forward:C | A friend who types the closed account's code is invited by the kept account (AC 10).
 user/schemas/referral-code-entry.schema.ts::ReferralCodeEntry.user_id | keep | Evidence of what a friend typed, kept as typed.

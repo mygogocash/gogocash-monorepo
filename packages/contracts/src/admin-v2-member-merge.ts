@@ -152,12 +152,20 @@ export const ADMIN_V2_MEMBER_MERGE_WITHDRAWAL_MESSAGE =
 export const ADMIN_V2_MEMBER_MERGE_NOT_READY_MESSAGE =
   "Merging accounts is not available yet. Nothing was moved.";
 /**
- * Every 503 on the merge write carries `Retry-After` with this many seconds.
- * A 503 never means the merge was refused: the same request, with the same
+ * The API's own 503s on the merge write carry `Retry-After` with this many
+ * seconds: the busy answer at the parser today, and the frame's 503s once
+ * slice B2's route sets the header from `retryAfterSeconds`. Any 503 on this
+ * path (a deploy drain's plain-text 503 included, which has neither header
+ * nor message) means nothing was refused: the same request, with the same
  * `mergeId`, can pass on a retry.
  */
 export const ADMIN_V2_MEMBER_MERGE_RETRY_AFTER_SECONDS = 5;
-/** 503 on the write: the API is already receiving two writes with pictures (#5129). */
+/**
+ * 503 on the write: two merge writes are already in progress on this server,
+ * with or without pictures, counted from the parser's gate until both the
+ * body is read and the answer has ended (#5129). From slice B2 that includes
+ * the merge itself, up to the 60 s slot limit.
+ */
 export const ADMIN_V2_MEMBER_MERGE_BUSY_MESSAGE =
   "The server is busy receiving another account merge. Try again in a few seconds.";
 /** 503 on the write: this `mergeId` is still being merged (idempotency rule 2). */
@@ -171,8 +179,9 @@ export const ADMIN_V2_MEMBER_MERGE_UNAVAILABLE_MESSAGE =
   "Merging accounts is unavailable for a moment. Nothing was moved. Try again in a few seconds.";
 /**
  * 503 on the preview: a member's wallet balance cannot be read right now (an
- * offer's cashback policy is still being verified, or the withdrawal fee
- * setting is missing). No read is logged; the page's Try again reads again.
+ * offer's cashback policy is still being verified, a currency rate cannot be
+ * read, or the withdrawal fee setting is missing). No read is logged; the
+ * page's Try again reads again.
  */
 export const ADMIN_V2_MEMBER_MERGE_BALANCE_UNAVAILABLE_MESSAGE =
   "This member's wallet balance can't be read right now. Try again in a few minutes.";
@@ -572,17 +581,20 @@ export interface AdminV2MemberMergeStoredPicture {
  * Before any of that, on the API: a role below Super Admin is 403
  * `ADMIN_V2_MEMBER_MERGE_FORBIDDEN_MESSAGE`; with the switch off, 403
  * `ADMIN_V2_MEMBER_MERGE_OFF_MESSAGE`. With the switch off a body over 256 KB
- * (any write with a picture) is 413 "Request body is too large" before that
- * 403, since only a switched-on merge is read at 6 MiB (#5129). With it on, a
- * third write received at once is 503 `ADMIN_V2_MEMBER_MERGE_BUSY_MESSAGE`
- * with `Retry-After` before its body is read.
+ * (pictures usually take a write over it; one small picture may not) is 413
+ * "Request body is too large" before that 403, since only a switched-on
+ * merge is read at 6 MiB (#5129). With it on, a write that arrives while two
+ * merge writes are already in progress on this server is 503
+ * `ADMIN_V2_MEMBER_MERGE_BUSY_MESSAGE` with `Retry-After` before its body is
+ * read.
  *
  * After the body: the `mergeId` rules above, then 404, 403 (scope) and the
- * 409 blocks. The write's other 503s, each with `Retry-After`:
- * `ADMIN_V2_MEMBER_MERGE_RUNNING_MESSAGE` (this id is still running),
- * `ADMIN_V2_MEMBER_MERGE_ACCOUNT_BUSY_MESSAGE` (an account is being written)
- * and `ADMIN_V2_MEMBER_MERGE_UNAVAILABLE_MESSAGE` (the record store is not
- * ready).
+ * 409 blocks. The write's other 503s, each with `Retry-After` once slice
+ * B2's route sets it: `ADMIN_V2_MEMBER_MERGE_RUNNING_MESSAGE` (this id is
+ * still running), `ADMIN_V2_MEMBER_MERGE_ACCOUNT_BUSY_MESSAGE` (an account
+ * is being written) and `ADMIN_V2_MEMBER_MERGE_UNAVAILABLE_MESSAGE` (the
+ * record store is not ready). A deploy drain answers a plain 503 with
+ * neither; any 503 means nothing was refused.
  * Until #4336 slice B2, a write that passes the switch is 501
  * `ADMIN_V2_MEMBER_MERGE_NOT_READY_MESSAGE` and nothing moves.
  */

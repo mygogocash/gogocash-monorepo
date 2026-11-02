@@ -1,4 +1,5 @@
 import { SELF_APPROVAL_FORBIDDEN_MESSAGE } from 'src/admin/two-person-approval';
+import { MERGED_ACCOUNT_REFUSED_MESSAGE } from 'src/user/merged-account-lock';
 import {
   BadRequestException,
   ConflictException,
@@ -1423,6 +1424,7 @@ describe('WithdrawService', () => {
         {
           _id: new Types.ObjectId(VALID_USER_ID),
           wallet_frozen: { $ne: true },
+          merged_into_user_id: null,
         },
         { $inc: { withdraw_lock_seq: 1 } },
         { session: expect.anything() },
@@ -2240,6 +2242,38 @@ describe('WithdrawService', () => {
       expect(mocks.withdrawModel.create).not.toHaveBeenCalled();
     });
 
+    it.each([
+      ['an id', () => new Types.ObjectId()],
+      ['a malformed value', () => ''],
+    ])(
+      'createManualWithdrawRequest > given an account merged into another (pointer: %s) > then refuses 409 before reservation or insert (#4336, #5199 M2)',
+      async (_label, pointer) => {
+        mocks.userModel.findOne.mockResolvedValue({
+          _id: new Types.ObjectId(VALID_USER_ID),
+          email: 'member@gogocash.co',
+          wallet_frozen: true,
+          merged_into_user_id: pointer(),
+        });
+        mocks.userModel.findOneAndUpdate.mockResolvedValue(null);
+
+        await expect(
+          mocks.service.createManualWithdrawRequest(
+            dto,
+            VALID_USER_ID,
+            'manual-idem-merged',
+          ),
+        ).rejects.toEqual(
+          new ConflictException(MERGED_ACCOUNT_REFUSED_MESSAGE),
+        );
+        expect(mocks.userModel.findOneAndUpdate).toHaveBeenCalledWith(
+          expect.objectContaining({ merged_into_user_id: null }),
+          { $inc: { withdraw_lock_seq: 1 } },
+          { session: expect.anything() },
+        );
+        expect(mocks.withdrawModel.create).not.toHaveBeenCalled();
+      },
+    );
+
     it('createManualWithdrawRequest > given a frozen wallet > then rejects before balance reservation or insert', async () => {
       const frozenUser = {
         _id: new Types.ObjectId(VALID_USER_ID),
@@ -2473,6 +2507,7 @@ describe('WithdrawService', () => {
           {
             _id: new Types.ObjectId(VALID_USER_ID),
             wallet_frozen: { $ne: true },
+            merged_into_user_id: null,
           },
           { $inc: { withdraw_lock_seq: 1 } },
           { session: expect.anything() },

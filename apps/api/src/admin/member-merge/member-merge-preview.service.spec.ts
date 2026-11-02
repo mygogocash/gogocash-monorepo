@@ -2,6 +2,7 @@ import {
   BadRequestException,
   ForbiddenException,
   HttpException,
+  Logger,
   NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
@@ -585,6 +586,89 @@ describe('MemberMergePreviewService (#4336 slice A)', () => {
       const boom = new Error('mongo down');
       store.withdrawService.checkWithdraw.mockRejectedValueOnce(boom);
       await expect(preview(ALICE, BEN)).rejects.toBe(boom);
+    });
+
+    // #5199 security review P1: only the gate's own 503 and 400 become the
+    // balance 503. Any other HTTP error (an auth refusal included) passes
+    // through as it was raised.
+    it.each([
+      ['401', new HttpException({ message: 'Unauthorized' }, 401)],
+      ['403', new ForbiddenException('Forbidden')],
+      ['404', new NotFoundException('User not found')],
+      ['500', new HttpException({ message: 'Internal' }, 500)],
+    ])(
+      'L7: a %s from the balance read is not hidden as the balance 503',
+      async (_label, error) => {
+        store.withdrawService.checkWithdraw.mockRejectedValueOnce(error);
+        await expect(preview(ALICE, BEN)).rejects.toBe(error);
+      },
+    );
+
+    // #5199 security review O1: the 503 keeps its cause in the log, as the
+    // original status and code only (no member id, no message text).
+    it.each([
+      [
+        'an offer policy still being verified',
+        new HttpException(
+          { statusCode: 503, code: 'MANUAL_CASHBACK_POLICY_UNRESOLVED' },
+          503,
+        ),
+        'status 503, code MANUAL_CASHBACK_POLICY_UNRESOLVED',
+      ],
+      [
+        'an FX rate that cannot be read',
+        new ServiceUnavailableException(
+          `Currency conversion temporarily unavailable for ${BEN}`,
+        ),
+        'status 503, code none',
+      ],
+      [
+        'no withdrawal fee setting',
+        new HttpException(
+          { message: 'Withdrawals are temporarily unavailable.' },
+          400,
+        ),
+        'status 400, code none',
+      ],
+    ])(
+      'O1: the balance 503 for %s logs the original status and code, and no member data',
+      async (_label, error, cause) => {
+        const warn = jest
+          .spyOn(Logger.prototype, 'warn')
+          .mockImplementation(() => undefined);
+        try {
+          store.withdrawService.checkWithdraw.mockRejectedValueOnce(error);
+          await expect(preview(ALICE, BEN)).rejects.toThrow(
+            ServiceUnavailableException,
+          );
+          expect(warn).toHaveBeenCalledTimes(1);
+          const [line] = warn.mock.calls[0] as [string];
+          expect(line).toContain(cause);
+          expect(line).not.toContain(BEN);
+          expect(line).not.toContain(ALICE);
+          expect(line).not.toContain('Currency');
+        } finally {
+          warn.mockRestore();
+        }
+      },
+    );
+
+    // #5199 security review P1: the kept account is a third member, so its
+    // read is minimal, and `market` is in it so the scope check can name it.
+    it('L5: reads the kept account with only its id, name, erasure and market', async () => {
+      userRow(store, IDS.nok).merged_into_user_id = IDS.linh;
+      await preview(ALICE, NOK);
+      const keptReads = store.calls.filter(
+        (call) =>
+          call.model === 'users' && JSON.stringify(call.filter).includes(LINH),
+      );
+      expect(keptReads).toHaveLength(1);
+      expect(keptReads[0].projection).toEqual({
+        _id: 1,
+        username: 1,
+        anonymized_at: 1,
+        market: 1,
+      });
     });
   });
 

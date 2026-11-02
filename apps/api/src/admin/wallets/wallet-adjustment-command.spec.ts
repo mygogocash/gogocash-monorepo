@@ -2,6 +2,7 @@ import { ConflictException, HttpException, Logger } from '@nestjs/common';
 import { Types } from 'mongoose';
 
 import { fakePayoutRecordsDb } from '../../test-support/payout-records-fake-db';
+import { MERGED_ACCOUNT_REFUSED_MESSAGE } from 'src/user/merged-account-lock';
 import { commitWalletAdjustment } from './wallet-adjustment-command';
 
 /**
@@ -59,9 +60,25 @@ function harness(
   };
   const deps = {
     userModel: {
-      findOneAndUpdate: jest.fn(() => ({
-        lean: () => ({ exec: async () => ({ _id: userId, ...lockedUser }) }),
+      findOneAndUpdate: jest.fn((filter: Row) => ({
+        lean: () => ({
+          exec: async () => {
+            const row: Row = { _id: userId, ...lockedUser };
+            // Mongo's `{ merged_into_user_id: null }` matches no stored pointer.
+            const pointer = row.merged_into_user_id;
+            if (
+              filter.merged_into_user_id === null &&
+              pointer !== undefined &&
+              pointer !== null
+            ) {
+              return null;
+            }
+            return row;
+          },
+        }),
       })),
+      // The read after a lock that matched nothing (`refuseIfMerged`).
+      findOne: jest.fn(async () => ({ _id: userId, ...lockedUser })),
     },
     walletAdjustmentModel: {
       findOne: jest.fn((filter: Row) => ({
@@ -326,7 +343,7 @@ describe('a frozen wallet takes no credit (#5124)', () => {
 
     expect(h.deps.userModel.findOneAndUpdate).toHaveBeenCalledTimes(1);
     expect(h.deps.userModel.findOneAndUpdate).toHaveBeenCalledWith(
-      { _id: new Types.ObjectId(h.userId) },
+      { _id: new Types.ObjectId(h.userId), merged_into_user_id: null },
       { $inc: { withdraw_lock_seq: 1 } },
       expect.objectContaining({ session: h.sessions[0] }),
     );
@@ -415,4 +432,53 @@ describe('a frozen wallet takes no credit (#5124)', () => {
       expect(h.activity).toHaveLength(1);
     },
   );
+});
+
+/**
+ * #4336 (#5199 review M2): after a merge commits, the closed account's lock
+ * matches nothing, so no credit or debit lands on it. A malformed pointer is
+ * refused the same way (fails closed).
+ */
+describe('a merged account takes no adjustment (#4336)', () => {
+  it.each([
+    ['credit', 'an id', () => new Types.ObjectId()],
+    ['debit', 'an id', () => new Types.ObjectId()],
+    ['credit', 'a malformed value', () => ''],
+  ])(
+    'given a %s to an account merged into another (pointer: %s) > 409, and nothing is written',
+    async (type, _label, pointer) => {
+      const h = harness({ lockedUser: { merged_into_user_id: pointer() } });
+
+      const refusal = await refusalOf(
+        adjust(h, {
+          type,
+          reward_kind: type === 'credit' ? 'prize' : undefined,
+        }),
+      );
+
+      expect(refusal).toEqual(
+        new ConflictException(MERGED_ACCOUNT_REFUSED_MESSAGE),
+      );
+      expect(h.adjustments).toEqual([]);
+      expect(h.activity).toEqual([]);
+      expect(h.deps.userModel.findOneAndUpdate).toHaveBeenCalledWith(
+        { _id: new Types.ObjectId(h.userId), merged_into_user_id: null },
+        { $inc: { withdraw_lock_seq: 1 } },
+        expect.objectContaining({ session: h.sessions[0] }),
+      );
+    },
+  );
+
+  it('control: a member that does not exist is still the 404, not the merged refusal', async () => {
+    const h = harness();
+    h.deps.userModel.findOneAndUpdate.mockImplementation(() => ({
+      lean: () => ({ exec: async () => null }),
+    }));
+    h.deps.userModel.findOne.mockImplementation(async () => null as never);
+
+    const refusal = await refusalOf(adjust(h));
+
+    expect(refusal.getStatus()).toBe(404);
+    expect(h.adjustments).toEqual([]);
+  });
 });
