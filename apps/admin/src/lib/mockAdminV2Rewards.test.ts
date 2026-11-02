@@ -271,6 +271,34 @@ describe("a list of rewards pays each reward on its own (decision A)", () => {
       ),
     ).toMatchObject({ status: "given", late: true });
   });
+
+  it("keeps a paid-now row's pay_at in its key: the list sent again replays, even 10 minutes later; the key without pay_at is key_conflict", () => {
+    vi.useFakeTimers();
+    const now = Date.UTC(2026, 10, 1, 3, 0, 0);
+    vi.setSystemTime(now);
+    __resetMockAdminV2RewardsForTest();
+    const paidNow = row({ pay_at: offset(now - 4 * MINUTE) });
+    const [first] = results([paidNow]).results;
+    expect(first).toMatchObject({ outcome: "paid", replayed: false });
+    expect(first.record_id).toMatch(/^[0-9a-f]{24}$/);
+    const given = rowsOf("given").length;
+    const again = {
+      outcome: "paid",
+      replayed: true,
+      record_id: first.record_id,
+    };
+    // A lost response, then the same body: one reward, answered as paid.
+    expect(results([paidNow]).results[0]).toMatchObject(again);
+    // 14 minutes past now, which a new row could not send.
+    vi.setSystemTime(now + 10 * MINUTE);
+    expect(results([paidNow]).results[0]).toMatchObject(again);
+    expect(rowsOf("given")).toHaveLength(given);
+    expect(results([row({ key: paidNow.key })]).results[0]).toMatchObject({
+      outcome: "not_given",
+      code: "key_conflict",
+      replayed: false,
+    });
+  });
 });
 
 describe("a later payout (S2)", () => {

@@ -38,11 +38,15 @@
  * - On a reward a later payout paid: `scheduled_id`, `pay_at` and `late`, so
  *   its `given` row can show them.
  * - `pay_at` in the key's effect (the idempotency comparison), next to kind,
- *   reason, reference, amount and currency. Today's `commitWalletAdjustment`
- *   effect hash (`wallet-adjustment-command.ts`) leaves `pay_at` out, so the
- *   same key resent with another `pay_at` would replay instead of answering
- *   `key_conflict`; keep it with the key (on the scheduled payout, and on a
- *   reward a list row paid now as null) or add it to the hash for list rows.
+ *   reason, reference, amount and currency: the `pay_at` as sent, in UTC
+ *   milliseconds, or null only when the row sent none. This holds for a
+ *   later payout and for a row paid now alike, so the same list sent again
+ *   replays, even after its `pay_at` has passed, and the same key sent with
+ *   another `pay_at`, or without one, answers `key_conflict`. Today's
+ *   `commitWalletAdjustment` effect hash (`wallet-adjustment-command.ts`)
+ *   leaves `pay_at` out, so #3504 adds it to the hash for list rows. Whether
+ *   a `given` row shows `pay_at` (only when a later payout paid it) is a
+ *   separate display rule.
  *
  * Routes, all NEW (#3504 builds them). Today's API answers 404 for the two
  * writes and 400 "property status should not exist" for `status`, so a
