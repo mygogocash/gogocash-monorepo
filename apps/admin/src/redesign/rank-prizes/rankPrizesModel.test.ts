@@ -27,6 +27,8 @@ import {
   prizesFrozenBy,
   prizeWords,
   questPickerLabel,
+  questStartLine,
+  questTitle,
   rankPrizesSaveError,
   rankPrizesSavePayload,
   rankPrizesStage,
@@ -270,8 +272,8 @@ describe("rank prizes > how prizes are paid", () => {
         delayDays: 7,
       }),
     ).toEqual({
-      paid: "By itself into wallets",
-      when: "7 days after the end",
+      paid: "By itself, into each winner wallet",
+      when: "7 days after the quest ends",
       at: "07/01/2027 · 23:59",
     });
     expect(
@@ -279,14 +281,14 @@ describe("rank prizes > how prizes are paid", () => {
         mode: "after_days",
         delayDays: 1,
       }).when,
-    ).toBe("1 day after the end");
+    ).toBe("1 day after the quest ends");
     expect(
       payoutSummary(FIXTURE_QUEST_BEFORE, {
         mode: "campaign_end",
         delayDays: 0,
       }),
     ).toEqual({
-      paid: "By itself into wallets",
+      paid: "By itself, into each winner wallet",
       when: "When the quest ends",
       at: "31/12/2026 · 23:59",
     });
@@ -307,7 +309,8 @@ describe("rank prizes > how prizes are paid", () => {
     expect(parseDelayDays("365")).toEqual({ days: 365 });
     for (const bad of ["", "0", "366", "1.5", "seven"]) {
       expect(parseDelayDays(bad)).toEqual({
-        error: "Days after the end must be a whole number from 1 to 365.",
+        error:
+          "Days after the quest ends must be a whole number from 1 to 365.",
       });
     }
   });
@@ -612,7 +615,7 @@ describe("rank prizes > a refused save", () => {
         false,
       ),
     ).toBe(
-      "Prize rank 2 cannot be changed once the quest has started — entrants competed for it. You can add a new prize instead.",
+      "Prizes were not saved. Nothing changed. Prize rank 2 cannot be changed once the quest has started — entrants competed for it. You can add a new prize instead.",
     );
   });
 
@@ -627,10 +630,10 @@ describe("rank prizes > a refused save", () => {
       },
     };
     expect(rankPrizesSaveError(frozen, true)).toBe(
-      "Quest rewards are frozen once the earning window closes — rank prizes are paid from final standings. To change prizes, create a future revision of this quest.",
+      "Prizes were not saved. Nothing changed. Quest rewards are frozen once the earning window closes — rank prizes are paid from final standings. To change prizes, create a future revision of this quest.",
     );
     expect(rankPrizesSaveError(frozen, false)).toBe(
-      "Quest rewards are frozen once the earning window closes — rank prizes are paid from final standings. To change prizes, create a new quest.",
+      "Prizes were not saved. Nothing changed. Quest rewards are frozen once the earning window closes — rank prizes are paid from final standings. To change prizes, create a new quest.",
     );
   });
 
@@ -647,7 +650,7 @@ describe("rank prizes > a refused save", () => {
     );
     expect(words).not.toContain("acknowledge_live_reward_change");
     expect(words).toBe(
-      "This quest started while you were editing. Saved prizes are now locked; adding a rank asks you first.",
+      "Prizes were not saved. Nothing changed. The quest started while you were editing, so its prizes locked. The page has read the saved prizes again.",
     );
   });
 
@@ -664,13 +667,71 @@ describe("rank prizes > a refused save", () => {
         false,
       ),
     ).toBe(
-      "Quest reward configuration changed. Reload and try again. The page has read the latest prizes: check them, then save again.",
+      "Prizes were not saved. Nothing changed. Quest reward configuration changed. Reload and try again. The page has read the latest prizes: check them, then save again.",
     );
   });
 
   it("given no words from the server > then a plain fallback", () => {
     expect(rankPrizesSaveError(new Error(""), false)).toBe(
-      "Could not save the prizes. Please try again.",
+      "Prizes were not saved. Nothing changed. Could not save the prizes. Please try again.",
+    );
+  });
+});
+
+describe("rank prizes > review round 3 (#4252)", () => {
+  it("L-3 given exactly 1,000,000 > then it is taken, as the server takes it; a satang more is refused", () => {
+    expect(parsePrize("1000000")).toEqual({ amount: 1_000_000 });
+    expect(parsePrize("1,000,000.00")).toEqual({ amount: 1_000_000 });
+    expect(parsePrize("1000000.01")).toEqual({
+      error: "The prize can be at most 1,000,000.00 THB.",
+    });
+  });
+
+  it("L-3 given a saved delay of 0 days > then at least 1 day, as the classic editor reads it", () => {
+    const zero = {
+      ...FIXTURE_QUEST_BEFORE,
+      reward_distribution_delay_days: 0,
+    };
+    expect(distributionFromQuest(zero)).toEqual({
+      mode: "after_days",
+      delayDays: 1,
+    });
+    expect(payoutSummary(zero, distributionFromQuest(zero)).when).toBe(
+      "1 day after the quest ends",
+    );
+  });
+
+  it("M-1 given a quest > then the panel's quest line says when it starts or started (board 1B)", () => {
+    expect(questStartLine(FIXTURE_QUEST_BEFORE, FIXTURE_NOW_MS)).toBe(
+      "GGQ December 2026 · starts 01/12/2026.",
+    );
+    expect(questStartLine(FIXTURE_QUEST_RUNNING, FIXTURE_NOW_MS)).toBe(
+      "GGQ November 2026 · started 01/11/2026.",
+    );
+    expect(
+      questStartLine(
+        { ...FIXTURE_QUEST_BEFORE, start_date: "not a date" },
+        FIXTURE_NOW_MS,
+      ),
+    ).toBe("GGQ December 2026.");
+  });
+
+  it("M-1 given a quest with no name > then plain words stand in for it", () => {
+    expect(questTitle(FIXTURE_QUEST_BEFORE)).toBe("GGQ December 2026");
+    expect(questTitle({ ...FIXTURE_QUEST_BEFORE, name: "  " })).toBe(
+      "This quest",
+    );
+  });
+
+  it("L-1 given a refusal for a quest no longer on screen > then the words name that quest", () => {
+    expect(
+      rankPrizesSaveError(
+        { data: { message: "Quest not found" } },
+        false,
+        "GGQ December 2026",
+      ),
+    ).toBe(
+      "Prizes in GGQ December 2026 were not saved. Nothing changed. Quest not found",
     );
   });
 });

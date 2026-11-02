@@ -2,27 +2,18 @@
 
 import { useState } from "react";
 
-import type { QuestReward } from "@/types/quest";
-
 import Button from "../ui/Button";
 import DetailPanel from "../ui/DetailPanel";
 import FormField from "../ui/FormField";
-import KeyValueList from "../ui/KeyValueList";
 import Notice from "../ui/Notice";
-import {
-  parsePrize,
-  poolWords,
-  prizeCurrency,
-  withAddedRank,
-  withPrize,
-} from "./rankPrizesModel";
+import { parsePrize, prizeCurrency } from "./rankPrizesModel";
 
 export type RankPrizePanelProps = {
   /** `add` is board 1B; `edit` opens a saved prize before the quest starts. */
   mode: "add" | "edit";
   rank: number;
-  /** The saved list, to work out the pool after this change. */
-  prizes: readonly QuestReward[];
+  /** Board 1B's line under the title: "GGQ November 2026 · starts 01/11/2026." */
+  questLine: string;
   /** The saved prize, for `edit`. */
   current?: number;
   /**
@@ -38,6 +29,11 @@ export type RankPrizePanelProps = {
    * or ended while the panel was open). The typed prize stays; Save waits.
    */
   blockedReason?: string | null;
+  /**
+   * The saved prize changed under the open panel (another admin saved, or the
+   * ladder renumbered): the box shows the saved prize again and this says so.
+   */
+  changedNote?: string | null;
   onSave: (amount: number) => void;
   onRemove?: () => void;
   /** Why this rank cannot be removed (it is the only prize). */
@@ -45,41 +41,49 @@ export type RankPrizePanelProps = {
   onClose: () => void;
 };
 
+/** Board 1B's help line; a saved prize in another currency names its own. */
+function currencyHelp(unit: string): string {
+  return unit === "THB"
+    ? "Ranks are paid in the country's money (THB)."
+    : `This prize was saved in ${unit}, so it stays in ${unit}.`;
+}
+
 /**
  * Boards 1B and 1D: the side panel for one rank. A new prize is typed in THB
  * (decision 1, 27 Oct: no currency box); a saved prize keeps its currency.
  * Either is cut to 2 decimals. The typed prize lives here, so a refusal or a
- * Cancel in the ask-first dialog keeps it.
+ * Cancel in the ask-first dialog keeps it, unless the saved prize itself
+ * changed under it: then the box shows the saved prize again.
  */
 export default function RankPrizePanel({
   mode,
   rank,
-  prizes,
+  questLine,
   current,
   currency,
   saving,
   error,
   blockedReason = null,
+  changedNote = null,
   onSave,
   onRemove,
   removeOffReason = null,
   onClose,
 }: RankPrizePanelProps) {
-  const [text, setText] = useState(
-    current === undefined ? "" : String(current),
-  );
+  const savedText = current === undefined ? "" : String(current);
+  const [text, setText] = useState(savedText);
   const [fieldError, setFieldError] = useState<string | null>(null);
   const unit = prizeCurrency(currency);
+  const saved = `${savedText} ${unit}`;
+  const [shownSaved, setShownSaved] = useState(saved);
+  // The saved prize changed while the panel was open: what was typed was
+  // meant for the old prize, so the box starts again from the saved one.
+  if (saved !== shownSaved) {
+    setShownSaved(saved);
+    setText(savedText);
+    setFieldError(null);
+  }
   const saveOff = saving || Boolean(blockedReason);
-
-  const parsed = parsePrize(text, unit);
-  const after = poolWords(
-    "amount" in parsed
-      ? mode === "add"
-        ? withAddedRank(prizes, parsed.amount)
-        : withPrize(prizes, rank, parsed.amount)
-      : prizes,
-  );
 
   function save() {
     if (saveOff) return;
@@ -96,9 +100,14 @@ export default function RankPrizePanel({
     <DetailPanel
       open
       onClose={onClose}
-      title={mode === "add" ? "Add a rank" : `Rank ${rank}`}
+      title={mode === "add" ? `Add rank ${rank}` : `Rank ${rank}`}
+      meta={
+        <span className="text-ggc-body text-ggc-ink-muted">{questLine}</span>
+      }
       density="roomy"
-      closeLabel={mode === "add" ? "Close add a rank" : `Close rank ${rank}`}
+      closeLabel={
+        mode === "add" ? `Close add rank ${rank}` : `Close rank ${rank}`
+      }
       recordId={`${mode}-${rank}`}
       footer={
         <div className="flex flex-wrap justify-end gap-2">
@@ -121,26 +130,14 @@ export default function RankPrizePanel({
       }
     >
       {blockedReason ? <Notice tone="rule">{blockedReason}</Notice> : null}
-      <KeyValueList
-        parts={[
-          {
-            items: [
-              { label: "Rank", value: String(rank) },
-              { label: "Prize pool after", value: after },
-            ],
-          },
-        ]}
-      />
+      {changedNote ? <Notice tone="rule">{changedNote}</Notice> : null}
       <FormField
-        label={`Prize (${unit})`}
+        label="Prize"
         inputMode="decimal"
         autoComplete="off"
         value={text}
         state={fieldError ? "invalid" : "default"}
-        help={
-          fieldError ??
-          `One prize for this rank, in ${unit}. Cut to 2 decimals.`
-        }
+        help={fieldError ?? currencyHelp(unit)}
         onChange={(event) => {
           setText(event.target.value);
           if (fieldError) setFieldError(null);

@@ -13,6 +13,7 @@ import FormField, { type FormFieldOption } from "../ui/FormField";
 import KeyValueList from "../ui/KeyValueList";
 import Notice from "../ui/Notice";
 import {
+  PAID_BY_ITSELF,
   parseDelayDays,
   payoutSummary,
   type SavedPayout,
@@ -32,9 +33,9 @@ export type PayoutPanelProps = {
 };
 
 /**
- * "Edit how prizes are paid": by itself into wallets some days after the end,
- * or by hand. A quest saved to pay the moment it ends keeps that choice until
- * the admin picks another one.
+ * Board 1A's Edit on "How prizes are paid": by itself into each winner wallet
+ * some days after the quest ends, or by hand. A quest saved to pay the moment
+ * it ends keeps that choice until the admin picks another one.
  */
 export default function PayoutPanel({
   saved,
@@ -57,7 +58,7 @@ export default function PayoutPanel({
   const [fieldError, setFieldError] = useState<string | null>(null);
 
   const options: FormFieldOption[] = [
-    { value: "after_days", label: "By itself into wallets" },
+    { value: "after_days", label: PAID_BY_ITSELF },
     ...(current.mode === "campaign_end"
       ? [{ value: "campaign_end", label: "By itself when the quest ends" }]
       : []),
@@ -110,7 +111,7 @@ export default function PayoutPanel({
       {blockedReason ? <Notice tone="rule">{blockedReason}</Notice> : null}
       <FormField
         as="select"
-        label="Paid"
+        label="Who pays"
         value={mode}
         options={options}
         onChange={(event) =>
@@ -119,14 +120,14 @@ export default function PayoutPanel({
       />
       {mode === "after_days" ? (
         <FormField
-          label="Days after the end"
+          label="Days after the quest ends"
           inputMode="numeric"
           autoComplete="off"
           value={daysText}
           state={fieldError ? "invalid" : "default"}
           help={
             fieldError ??
-            "From 1 to 365. Paid at the quest's end time, that many days after the end."
+            "From 1 to 365. Paid at the quest's end time, that many days after it ends."
           }
           onChange={(event) => {
             setDaysText(event.target.value);

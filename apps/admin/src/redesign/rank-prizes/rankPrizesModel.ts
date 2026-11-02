@@ -97,6 +97,14 @@ export function poolWords(prizes: readonly QuestReward[]): string {
     .join(" + ");
 }
 
+/**
+ * What a saved prize holds, as one value: an open edit compares it with the
+ * list read again, so a prize that changed under it is never saved blind.
+ */
+export function savedPrizeKey(prize: QuestReward): string {
+  return `${Number(prize.reward)} ${prizeCurrency(prize.currency)}`;
+}
+
 /** A typed prize, cut to 2 decimals; commas and spaces are ignored. */
 export function parsePrize(
   text: string,
@@ -253,7 +261,7 @@ export function parseDelayDays(
     days > MAX_DELAY_DAYS
   ) {
     return {
-      error: "Days after the end must be a whole number from 1 to 365.",
+      error: "Days after the quest ends must be a whole number from 1 to 365.",
     };
   }
   return { days };
@@ -327,6 +335,10 @@ function bangkokDate(value: Date | string): string {
   return bangkokLine(at).split(" · ")[0];
 }
 
+/** Board 1A's "Who pays" for a payout the server sends by itself. */
+export const PAID_BY_ITSELF = "By itself, into each winner wallet";
+
+/** Board 1A: "Who pays", "When" and "Payout time". */
 export type PayoutSummary = { paid: string; when: string; at: string };
 
 export function payoutSummary(
@@ -343,10 +355,10 @@ export function payoutSummary(
   const at = payoutAt(saved, distribution);
   const days = Number(distribution.delayDays);
   return {
-    paid: "By itself into wallets",
+    paid: PAID_BY_ITSELF,
     when:
       distribution.mode === "after_days"
-        ? `${days} ${days === 1 ? "day" : "days"} after the end`
+        ? `${days} ${days === 1 ? "day" : "days"} after the quest ends`
         : "When the quest ends",
     at: at ? bangkokLine(at) : EMPTY_VALUE,
   };
@@ -518,6 +530,26 @@ export function questPickerLabel(quest: ResponseQuestDate): string {
   return `${name} · ${revision}${dates}`;
 }
 
+/** The quest's name, or plain words when it has none. */
+export function questTitle(quest: Pick<ResponseQuestDate, "name">): string {
+  return quest.name?.trim() || "This quest";
+}
+
+/**
+ * Board 1B's line under the panel title: `GGQ November 2026 · starts
+ * 01/11/2026.`, or `started` once the start has passed.
+ */
+export function questStartLine(
+  quest: Pick<ResponseQuestDate, "name" | "start_date">,
+  nowMs: number,
+): string {
+  const title = questTitle(quest);
+  const start = new Date(quest.start_date);
+  if (!Number.isFinite(start.getTime())) return `${title}.`;
+  const verb = start.getTime() > nowMs ? "starts" : "started";
+  return `${title} · ${verb} ${bangkokDate(start)}.`;
+}
+
 function startMs(quest: ResponseQuestDate): number {
   const start = new Date(quest.start_date).getTime();
   // An unreadable start sorts last.
@@ -596,20 +628,33 @@ export const REVISION_CONFLICT = "QUEST_CONFIG_REVISION_CONFLICT";
 export const LIVE_CHANGE_UNCONFIRMED = "QUEST_REWARD_LIVE_CHANGE_UNCONFIRMED";
 
 /**
- * The server's words as they came. Frozen prizes add the way out, which
- * depends on the server's revision switch, as the classic editor words it
+ * Board 1D: "Prizes were not saved. Nothing changed.", then the server's
+ * words as they came. Frozen prizes add the way out, which depends on the
+ * server's revision switch, as the classic editor words it
  * (`questTaskSaveErrorMessage`): a future revision while it is on, a new quest
  * while it is off. A revision conflict adds that the page read the latest
  * prizes. A missing consent never shows its API wording (it names the request
- * field); the page asks first instead, and these words cover the rest.
+ * field); the page asks first instead, and the board's words cover the rest,
+ * with the page's own re-read in place of the board's Reload button.
+ *
+ * `questName` names the quest when the refusal is for a quest that is no
+ * longer on screen.
  */
 export function rankPrizesSaveError(
   error: unknown,
   revisionsEnabled: boolean,
+  questName?: string,
 ): string {
+  const lead = questName
+    ? `Prizes in ${questName} were not saved. Nothing changed.`
+    : "Prizes were not saved. Nothing changed.";
+  return `${lead} ${refusalWords(error, revisionsEnabled)}`;
+}
+
+function refusalWords(error: unknown, revisionsEnabled: boolean): string {
   const code = refusalCode(error);
   if (code === LIVE_CHANGE_UNCONFIRMED) {
-    return "This quest started while you were editing. Saved prizes are now locked; adding a rank asks you first.";
+    return "The quest started while you were editing, so its prizes locked. The page has read the saved prizes again.";
   }
   const words = getApiErrorMessage(
     error,
