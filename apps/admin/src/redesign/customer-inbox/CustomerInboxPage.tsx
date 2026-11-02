@@ -50,12 +50,24 @@ export default function CustomerInboxPage() {
   const mayWrite =
     can("inbox:manage") &&
     meetsApiRoleFloor(apiRole, "support", () => can("inbox:manage"));
+  // `GET /admin/members/lookup` admits Support and up (or the Accountant),
+  // never a custom role, so no permission callback (review r1, M2).
+  const mayLookUp = meetsApiRoleFloor(apiRole, "support");
   const sample = !isAdminApiConfigured(process.env.NEXT_PUBLIC_API_URL);
 
   const [searchText, setSearchText] = useState("");
+  // The last search the server can take. Past 100 characters the list keeps
+  // it, rather than dropping to every chat under an invalid box (review r1, L5).
+  const [validSearch, setValidSearch] = useState("");
   const wanted = searchToSend(searchText);
-  const [search] = useDebouncedState(wanted.search);
+  const [search] = useDebouncedState(validSearch);
   const listQ = useInboxList(view, search);
+
+  function changeSearch(text: string) {
+    setSearchText(text);
+    const next = searchToSend(text);
+    if (!next.problem) setValidSearch(next.search);
+  }
   const summaryQ = useInboxSummary();
   const chatOn = useInAppChatOn();
   const [openId, setOpenId] = useState<string | null>(null);
@@ -77,6 +89,8 @@ export default function CustomerInboxPage() {
   }));
 
   const rows = listQ.data?.pages.flatMap((page) => page.items) ?? [];
+  // Past one page the list stops polling (useInboxList); the column says so.
+  const pages = listQ.data?.pages.length ?? 0;
   const loading = listQ.isPending;
   const listFailed = listQ.isError && !listQ.data;
   // A search's own refusal (400) or its time cap (503) stays in the list
@@ -112,7 +126,7 @@ export default function CustomerInboxPage() {
           loading={loading}
           problem={searchFailed ? getApiErrorMessage(listQ.error) : null}
           searchText={searchText}
-          onSearchText={setSearchText}
+          onSearchText={changeSearch}
           searchProblem={wanted.problem}
           searching={Boolean(search)}
           openId={open}
@@ -120,6 +134,9 @@ export default function CustomerInboxPage() {
           hasMore={Boolean(listQ.hasNextPage)}
           loadingMore={listQ.isFetchingNextPage}
           onMore={() => void listQ.fetchNextPage()}
+          paused={pages > 1}
+          refreshing={listQ.isRefetching}
+          onRefresh={() => void listQ.refetch()}
           now={now}
         />
         {open ? (
@@ -127,6 +144,7 @@ export default function CustomerInboxPage() {
             key={open}
             threadId={open}
             mayWrite={mayWrite}
+            mayLookUp={mayLookUp}
             chatOn={chatOn}
             now={now}
             attempt={attempts[open] ?? null}
@@ -162,7 +180,7 @@ export default function CustomerInboxPage() {
                     ? "Check the spelling, or search by User ID."
                     : "New messages show up here."
                 }
-                onClearFilters={search ? () => setSearchText("") : undefined}
+                onClearFilters={search ? () => changeSearch("") : undefined}
               />
             ) : (
               <StateBlock

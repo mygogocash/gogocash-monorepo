@@ -8,7 +8,15 @@ import {
   type AdminV2InboxThread,
 } from "@gogocash/contracts";
 import { useMutation } from "@tanstack/react-query";
-import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type Dispatch,
+  type FormEvent,
+  type SetStateAction,
+} from "react";
 
 import {
   blockInboxThread,
@@ -40,6 +48,7 @@ import {
   isRefusal,
   messageLine,
   messageTime,
+  pausedUntil,
   photosReady,
   replyProblem,
   requestIdFor,
@@ -58,6 +67,11 @@ import {
 type Props = {
   threadId: string;
   mayWrite: boolean;
+  /**
+   * `GET /admin/members/lookup` admits Support and up only, never a custom
+   * role; a writer without it links a chat by User ID.
+   */
+  mayLookUp: boolean;
   /** `support_chat`: false draws 1M's "Replies in the app are off". */
   chatOn: boolean | null;
   now: number;
@@ -252,7 +266,11 @@ function Message({
   );
 }
 
-/** Older messages, read on request through `before`; kept until the chat closes. */
+/**
+ * Older messages, read on request through `before`, and every message the
+ * newest page has shown: a new message moves the newest page on, and what
+ * leaves it stays in the log until the chat closes (review r1, L1).
+ */
 function useOlderMessages(
   threadId: string,
   firstBefore: string | null,
@@ -262,6 +280,23 @@ function useOlderMessages(
   const [cursor, setCursor] = useState<string | null | undefined>(undefined);
   const [loading, setLoading] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  // The newest page last drawn, and the messages that have left it since the
+  // chat opened. Adjusted while rendering (React's "storing information from
+  // previous renders"), so no frame draws the log without them.
+  const [seen, setSeen] = useState({
+    page: newestMessages,
+    left: [] as readonly AdminV2InboxMessage[],
+  });
+  if (seen.page !== newestMessages) {
+    const stays = new Set(newestMessages.map((message) => message.id));
+    setSeen({
+      page: newestMessages,
+      left: [
+        ...seen.left,
+        ...seen.page.filter((message) => !stays.has(message.id)),
+      ],
+    });
+  }
   const next = cursor === undefined ? firstBefore : cursor;
   async function load() {
     if (!next) return;
@@ -277,16 +312,25 @@ function useOlderMessages(
       setLoading(false);
     }
   }
-  const newest = new Set(newestMessages.map((message) => message.id));
-  const messages = [
-    ...older.filter((message) => !newest.has(message.id)),
-    ...newestMessages,
-  ];
-  return { messages, hasOlder: Boolean(next), loading, problem, load };
+  // Once each, oldest first: a message keeps its first place and takes its
+  // newest state (a failed reply that sent on Try again).
+  const byId = new Map<string, AdminV2InboxMessage>();
+  for (const message of [...older, ...seen.left, ...newestMessages]) {
+    byId.set(message.id, message);
+  }
+  return {
+    messages: [...byId.values()],
+    hasOlder: Boolean(next),
+    loading,
+    problem,
+    load,
+  };
 }
 
 function Composer({
   draftId,
+  draft,
+  setDraft,
   thread,
   writing,
   onSend,
@@ -294,12 +338,14 @@ function Composer({
 }: {
   /** The reply box's id, so focus can come back to it after a send. */
   draftId: string;
+  /** The reply box's words; the chat holds them so Try again can clear them. */
+  draft: string;
+  setDraft: Dispatch<SetStateAction<string>>;
   thread: AdminV2InboxThread;
   writing: boolean;
   onSend: (text: string) => Promise<boolean>;
   problem: string | null;
 }) {
-  const [draft, setDraft] = useState("");
   const tooLong = replyProblem(draft);
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -390,6 +436,7 @@ function Loading() {
 export default function ChatView({
   threadId,
   mayWrite,
+  mayLookUp,
   chatOn,
   now,
   attempt,
@@ -403,13 +450,17 @@ export default function ChatView({
   const [sendProblem, setSendProblem] = useState<string | null>(null);
   const [blockOpen, setBlockOpen] = useState(false);
   const [blockProblem, setBlockProblem] = useState<string | null>(null);
+  const [draft, setDraft] = useState("");
 
   const draftId = useId();
 
   // Opening the chat marks it read, and so does each new member message
   // while it is open (one read per member message, keyed by its time). After
-  // "Mark as unread" it stays unread until the chat is opened again.
+  // "Mark as unread" it stays unread until the chat is opened again. It
+  // shares the write key, so More waits for it: a read landing after Mark as
+  // unread would undo it (review r1, L7).
   const markRead = useMutation({
+    mutationKey: INBOX_WRITE_KEY,
     mutationFn: () => markInboxThreadRead(threadId),
     onSettled: () => reread({ threadId }),
   });
@@ -491,6 +542,7 @@ export default function ChatView({
   const name = chatName(thread);
   const { facts, waiting } = headerFacts(thread, now);
   const appOff = chatOn === false && thread.channel === "in_app";
+  const paused = pausedUntil(thread, now);
 
   async function pick(action: ChatMenuAction) {
     if (action === "block") {
@@ -570,9 +622,14 @@ export default function ChatView({
   }
 
   // Try again sends the same words with the same key. The failed message
-  // then leaves the log, so focus goes to the reply box.
+  // then leaves the log, so focus goes to the reply box. Once it went out, the
+  // same words still in the box are that reply: Send would deliver it a
+  // second time under a new key, so the box empties (review r1, M1).
   async function retryReply(text: string) {
-    await sendReply(text);
+    const ok = await sendReply(text);
+    if (ok) {
+      setDraft((current) => (current.trim() === text.trim() ? "" : current));
+    }
     document.getElementById(draftId)?.focus();
   }
 
@@ -641,41 +698,44 @@ export default function ChatView({
             ) : null}
           </div>
         ) : null}
-        <ol
-          role="log"
-          aria-label="Messages"
-          className="m-0 flex list-none flex-col gap-4 p-0"
-        >
-          {lines.length === 0 ? (
-            <li className="text-ggc-body text-ggc-ink-muted">
-              No messages yet.
-            </li>
-          ) : (
-            lines.map((line) => (
-              <Message
-                key={line.id}
-                line={line}
-                threadId={threadId}
-                now={now}
-                retry={
-                  mayWrite &&
-                  !appOff &&
-                  line.kind === "bubble" &&
-                  line.delivery === "failed" &&
-                  attempt !== null &&
-                  attempt.text === line.text.trim() &&
-                  !writing
-                    ? () => void retryReply(attempt.text)
-                    : null
-                }
-              />
-            ))
-          )}
-        </ol>
+        <div role="log" aria-label="Messages">
+          <ol className="m-0 flex list-none flex-col gap-4 p-0">
+            {lines.length === 0 ? (
+              <li className="text-ggc-body text-ggc-ink-muted">
+                No messages yet.
+              </li>
+            ) : (
+              lines.map((line) => (
+                <Message
+                  key={line.id}
+                  line={line}
+                  threadId={threadId}
+                  now={now}
+                  retry={
+                    mayWrite &&
+                    !appOff &&
+                    line.kind === "bubble" &&
+                    line.delivery === "failed" &&
+                    attempt !== null &&
+                    attempt.text === line.text.trim() &&
+                    !writing
+                      ? () => void retryReply(attempt.text)
+                      : null
+                  }
+                />
+              ))
+            )}
+          </ol>
+        </div>
         <span className="flex-auto" />
         {thread.block ? (
           <Notice tone="rule">
             {`Blocked by ${thread.block.byLabel} · ${formatDateTimeLine(thread.block.at)}. ${name} can’t send us messages until an admin unblocks them. Reason: ${thread.block.reason}`}
+          </Notice>
+        ) : null}
+        {paused ? (
+          <Notice tone="rule">
+            {`Member messages in the app are paused until ${formatDateTimeLine(paused)}. ${name} can write again after that.`}
           </Notice>
         ) : null}
         {!mayWrite ? (
@@ -696,6 +756,8 @@ export default function ChatView({
         ) : (
           <Composer
             draftId={draftId}
+            draft={draft}
+            setDraft={setDraft}
             thread={thread}
             writing={writing}
             onSend={sendReply}
@@ -707,6 +769,7 @@ export default function ChatView({
         view={view}
         name={name}
         mayWrite={mayWrite}
+        mayLookUp={mayLookUp}
         onToast={onToast}
       />
       <ConfirmDialog

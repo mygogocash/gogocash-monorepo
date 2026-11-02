@@ -48,10 +48,20 @@ type Props = {
   view: AdminV2InboxThreadView;
   name: string;
   mayWrite: boolean;
+  /** The member lookup is Support and up; a custom role links by User ID. */
+  mayLookUp: boolean;
   onToast: (message: ToastMessage) => void;
 };
 
 const CAPTION_STRONG = "text-ggc-caption text-ggc-ink-muted font-bold";
+
+/** A User ID as the link route takes it (`@IsMongoId`). */
+const USER_ID = /^[0-9a-f]{24}$/i;
+
+const USER_ID_HINT =
+  "Paste the member’s User ID. Finding a member by email needs the Support role.";
+
+const USER_ID_PROBLEM = "A User ID is 24 characters, 0 to 9 and a to f.";
 
 /** The member card's name, focused after a link replaces the link step. */
 function memberNameId(threadId: string): string {
@@ -167,18 +177,25 @@ function Notes({
   );
 
   if (!ready) {
+    // A viewer never gets the note box, greyed or not (review r1, L2).
     return (
       <section aria-labelledby={headingId} className="flex flex-col gap-2.5">
         {heading}
-        <StateBlock variant="waiting">
-          <NoteForm
-            value=""
-            onChange={() => undefined}
-            disabled
-            problem={null}
-            onSubmit={(event) => event.preventDefault()}
-          />
-        </StateBlock>
+        {mayWrite ? (
+          <StateBlock variant="waiting">
+            <NoteForm
+              value=""
+              onChange={() => undefined}
+              disabled
+              problem={null}
+              onSubmit={(event) => event.preventDefault()}
+            />
+          </StateBlock>
+        ) : (
+          <p className="text-ggc-caption text-ggc-ink-muted m-0">
+            Waiting on the server
+          </p>
+        )}
       </section>
     );
   }
@@ -263,7 +280,7 @@ function Notes({
                 <IconButton
                   label="Delete note"
                   icon="close"
-                  size={28}
+                  size={36}
                   disabled={writing}
                   onClick={() => {
                     setDeleteProblem(null);
@@ -315,12 +332,19 @@ function Notes({
  * Link a LINE or Messenger chat to a member (board 1F): a User ID or an email,
  * the match as the member card, then Link. The lookup is BE-05's exact match
  * (#4710), so it never lists partial matches.
+ *
+ * The lookup route admits Support and up only, and the link route admits a
+ * custom role with "Reply in customer inbox". That role pastes a User ID and
+ * links it as the classic page does; the server checks the member exists
+ * (review r1, M2).
  */
 function LinkStep({
   threadId,
+  mayLookUp,
   onToast,
 }: {
   threadId: string;
+  mayLookUp: boolean;
   onToast: (message: ToastMessage) => void;
 }) {
   const reread = useInboxReread();
@@ -328,6 +352,9 @@ function LinkStep({
   const [text, setText] = useState("");
   const [member, setMember] = useState<AdminV2MemberLookupHit | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  const typed = text.trim();
+  const typedId = !mayLookUp && USER_ID.test(typed) ? typed : null;
+  const target = mayLookUp ? (member?.userId ?? null) : typedId;
   const link = useMutation({
     mutationKey: INBOX_WRITE_KEY,
     mutationFn: async (userId: string) => {
@@ -337,11 +364,11 @@ function LinkStep({
   });
 
   async function onLink() {
-    if (!member || writing) return;
+    if (!target || writing) return;
     setProblem(null);
-    const label = member.name.displayName ?? member.userId;
+    const label = member?.name.displayName ?? target;
     try {
-      await link.mutateAsync(member.userId);
+      await link.mutateAsync(target);
       onToast({ title: `Linked to ${label}` });
       // The link step gives way to the member card: focus its name.
       window.setTimeout(
@@ -358,15 +385,27 @@ function LinkStep({
   return (
     <section className="flex flex-col gap-2.5">
       <h3 className={`${CAPTION_STRONG} m-0`}>Link to a member</h3>
-      <MemberLookupField
-        label="User ID or email"
-        hint="A User ID or an email. It is checked when you stop typing."
-        value={text}
-        onValueChange={setText}
-        onMemberChange={setMember}
-        disabled={writing}
-      />
-      {member ? (
+      {mayLookUp ? (
+        <MemberLookupField
+          label="User ID or email"
+          hint="A User ID or an email. It is checked when you stop typing."
+          value={text}
+          onValueChange={setText}
+          onMemberChange={setMember}
+          disabled={writing}
+        />
+      ) : (
+        <FormField
+          label="User ID"
+          mono
+          value={text}
+          onChange={(event) => setText(event.target.value)}
+          disabled={writing}
+          state={typed && !typedId ? "invalid" : "default"}
+          help={typed && !typedId ? USER_ID_PROBLEM : USER_ID_HINT}
+        />
+      )}
+      {target ? (
         <span className="flex justify-end">
           <Button
             variant="secondary"
@@ -392,7 +431,13 @@ function LinkStep({
  * member card with the User ID and Copy, what the server knows about them,
  * Open member profile and the notes; for a chat with no member, the link step.
  */
-export default function MemberColumn({ view, name, mayWrite, onToast }: Props) {
+export default function MemberColumn({
+  view,
+  name,
+  mayWrite,
+  mayLookUp,
+  onToast,
+}: Props) {
   const { thread, snapshot } = view;
   const userId = thread.gogocashUserId;
 
@@ -411,7 +456,11 @@ export default function MemberColumn({ view, name, mayWrite, onToast }: Props) {
           </span>
         </div>
         {mayWrite ? (
-          <LinkStep threadId={thread.id} onToast={onToast} />
+          <LinkStep
+            threadId={thread.id}
+            mayLookUp={mayLookUp}
+            onToast={onToast}
+          />
         ) : (
           <p className="text-ggc-body text-ggc-ink-muted m-0">
             Not linked to a member yet.

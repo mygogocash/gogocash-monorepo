@@ -285,6 +285,20 @@ export function headerFacts(
   return { facts, waiting: null };
 }
 
+/**
+ * When today's pause (`supportBlockedUntil`, the classic page's mute) ends,
+ * while it is still on: until then the server refuses the member's in-app
+ * messages. The redesign never sets it; it shows one set on the classic page.
+ */
+export function pausedUntil(
+  thread: AdminV2InboxThread,
+  now: number,
+): string | null {
+  const until = thread.supportBlockedUntil;
+  const ms = instant(until);
+  return until && ms !== null && ms > now ? until : null;
+}
+
 /* ---------- The list row's preview ---------- */
 
 /**

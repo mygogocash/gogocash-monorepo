@@ -13,11 +13,13 @@ import {
   isRefusal,
   isSearchProblem,
   isSearchTimeout,
+  isUnlinked,
   lastConversionWords,
   listFilters,
   messageLine,
   notesReady,
   parseView,
+  pausedUntil,
   photosReady,
   previewWords,
   replyProblem,
@@ -205,6 +207,31 @@ describe("time", () => {
     ).facts;
     expect(facts).toEqual(["LINE", "not linked to a member", "alerts muted"]);
   });
+
+  it("a chat is unlinked without a member id, even when flagged linked", () => {
+    expect(isUnlinked(thread())).toBe(false);
+    expect(isUnlinked(thread({ linked: false }))).toBe(true);
+    expect(isUnlinked(thread({ linked: true, gogocashUserId: null }))).toBe(
+      true,
+    );
+  });
+
+  it("a pause set on the classic page counts until it ends (r1 L8)", () => {
+    const until = new Date(NOW + HOUR).toISOString();
+    expect(pausedUntil(thread({ supportBlockedUntil: until }), NOW)).toBe(
+      until,
+    );
+    expect(
+      pausedUntil(
+        thread({ supportBlockedUntil: new Date(NOW - HOUR).toISOString() }),
+        NOW,
+      ),
+    ).toBeNull();
+    expect(
+      pausedUntil(thread({ supportBlockedUntil: "not a date" }), NOW),
+    ).toBeNull();
+    expect(pausedUntil(thread(), NOW)).toBeNull();
+  });
 });
 
 describe("the row's preview", () => {
@@ -290,6 +317,20 @@ describe("messages", () => {
         "x",
       ),
     ).toMatchObject({ kind: "line", text: "Quick answers did not help" });
+  });
+
+  it("a chat that closed before chats stopped closing is a plain Chat closed line", () => {
+    expect(
+      messageLine(
+        message({
+          kind: "system",
+          direction: "outbound",
+          systemCode: "closed",
+          body: "",
+        }),
+        "x",
+      ),
+    ).toMatchObject({ kind: "line", text: "Chat closed" });
   });
 
   it("an attached claim names who attached it, the shop and the status", () => {

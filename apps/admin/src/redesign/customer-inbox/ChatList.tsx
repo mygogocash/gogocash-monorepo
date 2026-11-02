@@ -33,6 +33,14 @@ type Props = {
   hasMore: boolean;
   loadingMore: boolean;
   onMore: () => void;
+  /**
+   * More than one page is loaded, so the list no longer polls (an infinite
+   * query re-reads every page it holds). The column says so and offers
+   * Refresh (review r1, L6).
+   */
+  paused: boolean;
+  refreshing: boolean;
+  onRefresh: () => void;
   now: number;
 };
 
@@ -141,6 +149,9 @@ export default function ChatList({
   hasMore,
   loadingMore,
   onMore,
+  paused,
+  refreshing,
+  onRefresh,
   now,
 }: Props) {
   const title = viewLabel(view);
@@ -205,6 +216,14 @@ export default function ChatList({
           help={searchProblem ?? undefined}
         />
       </div>
+      {paused && !loading && !problem ? (
+        <div className="text-ggc-caption text-ggc-ink-muted flex flex-wrap items-center gap-x-2 px-6 pb-1">
+          <span>This list stops updating while more chats are shown.</span>
+          <Button variant="text" onClick={onRefresh} disabled={refreshing}>
+            {refreshing ? "Refreshing…" : "Refresh list"}
+          </Button>
+        </div>
+      ) : null}
       {body}
       {hasMore && !loading && !problem ? (
         <div className="px-6 pt-2">
