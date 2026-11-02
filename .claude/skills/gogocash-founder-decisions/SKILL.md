@@ -33,7 +33,10 @@ These are standing rules he set. Act, then report.
 - **Board.** Before any spec, build or fix, check the ticket on project 17. If it is free, set it "In progress". Set "In review" when the PR opens.
 - **After a merge.** On green CI plus a passing fresh review: merge, clean up the worktree, set the board Status, and post a short ticket note (what merged, when it goes live, what is left). Every time.
 - **P0 and P1 PRs** merge on a green `CI / CI gate` plus a fresh review with no Critical, High or Medium finding. Money PRs are included, and no per-PR "merge" is needed. A review with only LOW findings counts as approved; record the LOWs as follow-ups.
+- **Admin redesign v2 PRs** merge the same way (R143).
 - **Money, security and privacy PRs** open as Draft and stay Draft until their fresh review passes.
+- **Skills.** Create or patch `.claude/skills/*` when a task, review finding or recovery repeats. Draft PR, fresh review, then one line to him on what was added. Never plugins, user-settings hooks, permissions, new dependencies, recurring cost, credentials, or a weaker safety gate (R142).
+- **Global settings** (referral offer card, product access, credit-score set-up) are head office only; region leads and country admins read them (R130, R138).
 - **Work order.** P0 before the admin redesign. Do not push redesign decisions (D1 to D10) while P0 work is open. The deadline is P0 and P1 by Sun 1 Nov 2026.
 - **Agents.**
   - At most 3 subagents of any kind on the 8 GB Mac.
