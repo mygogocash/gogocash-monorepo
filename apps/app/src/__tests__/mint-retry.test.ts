@@ -24,14 +24,17 @@ import {
   trackMintRetryFailed,
   trackMintRetrySucceeded,
 } from "@mobile/analytics/events";
+import { MINT_RETRY_STAGES } from "@gogocash/analytics-schema";
 import {
   _resetAnalyticsAmbientForTesting,
   registerAnalyticsAdapter,
+  trackClientEvent,
   unregisterAnalyticsAdapter,
 } from "@mobile/analytics/bus";
 import {
   MINT_AUTO_RETRY_LIMIT,
   decideMintRecovery,
+  isAutoRetryableMintFailure,
 } from "@mobile/features/mintRetry";
 import { translateCopy } from "@mobile/i18n/messages";
 import {
@@ -140,6 +143,35 @@ describe("decideMintRecovery", () => {
   });
 });
 
+/*
+ * #5242: only a transient failure is retried without a tap: the
+ * abandoned mint finishes server-side, so the retry is a cache read. A
+ * provider failure means the API already fenced the mint or asked us to back
+ * off, so an immediate retry cannot succeed. It keeps the manual Try again.
+ */
+describe("isAutoRetryableMintFailure (#5242)", () => {
+  it.each([
+    ["timeout", undefined],
+    ["network_error", undefined],
+  ] as const)("retries %s without a tap", (reason, status) => {
+    expect(isAutoRetryableMintFailure(reason, status)).toBe(true);
+  });
+
+  it.each([
+    ["server_error", 502],
+    ["server_error", 500],
+    ["rate_limited", 429],
+    ["server_error", 503],
+    ["terms_required", 428],
+    ["quota_rationed", 422],
+    ["offer_unavailable", 422],
+    ["unauthorized", 401],
+    ["invalid_url", undefined],
+  ] as const)("leaves %s (%s) to the member's own tap", (reason, status) => {
+    expect(isAutoRetryableMintFailure(reason, status)).toBe(false);
+  });
+});
+
 describe("mint retry events", () => {
   beforeEach(async () => {
     _resetConsentCacheForTesting();
@@ -213,12 +245,45 @@ describe("mint retry events", () => {
       expect(JSON.stringify(props)).not.toMatch(/https?:|@|user_id/i);
     }
   });
+
+  // #5242: EVENT_PAYLOAD_KEYS is an allowlist, and a missing or null
+  // entry makes the event UNCONSTRAINED. The typed helpers above can only send
+  // declared keys, so only an undeclared key proves the entry is there.
+  it.each([
+    "mint_retry_attempted",
+    "mint_retry_succeeded",
+    "mint_retry_failed",
+  ] as const)("%s drops a key it does not declare", (event) => {
+    const capture = captureEvents();
+    trackClientEvent(event, {
+      stage: "affiliate_link_failed",
+      reason: "timeout",
+      offer_id: "339",
+    } as never);
+
+    expect(capture).toHaveBeenCalledTimes(1);
+    expect(capture.mock.calls[0][1]).toMatchObject({
+      stage: "affiliate_link_failed",
+      reason: "timeout",
+    });
+    expect(capture.mock.calls[0][1]).not.toHaveProperty("offer_id");
+  });
+
+  // #5242: the stage values are a closed list, like last_stage.
+  it("names only the two stages a retry can start from", () => {
+    expect(MINT_RETRY_STAGES).toEqual([
+      "affiliate_link_failed",
+      "redirect_stalled",
+    ]);
+  });
 });
 
 describe("mint retry Thai copy", () => {
   it("translates the exhausted state and the back action", () => {
+    // #5242: the same word for cashback as the heading above it,
+    // "ไม่สามารถเปิดการติดตามแคชแบ็กได้".
     expect(translateCopy(EXHAUSTED_COPY, "th")).toBe(
-      "ลิงก์เงินคืนยังไม่เปิด ลองอีกครั้ง หรือกลับไป",
+      "ลิงก์แคชแบ็กยังไม่เปิด ลองอีกครั้ง หรือกลับไป",
     );
     expect(translateCopy(EXHAUSTED_COPY, "vi")).toBe(
       "Liên kết hoàn tiền chưa mở. Thử lại, hoặc quay lại.",

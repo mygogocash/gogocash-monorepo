@@ -11,7 +11,10 @@ import {
 import logoMarkImage from "../../assets/nav/logo.png";
 import { motion } from "@mobile/theme/motion";
 import { Text } from "@mobile/theme/AppText";
-import type { MintFailureKind } from "@mobile/features/mintFailureKind";
+import {
+  isRetryableMintFailureKind,
+  type MintFailureKind,
+} from "@mobile/features/mintFailureKind";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
@@ -25,6 +28,14 @@ import { radii, typography } from "@mobile/theme/tokens";
 // signals the hand-off.
 const REDIRECT_BRAND_GREEN = "#00B14F";
 const PENDING_ESCAPE_AFTER_MS = 12_000;
+
+/**
+ * What the parent decides when a pending redirect outlives the timer:
+ * `retrying` (it started the one automatic retry and restarts the timer),
+ * `show_escape` (reveal "Stay on GoGoCash") or `show_continue` (it switches
+ * to the failed wall).
+ */
+export type PendingRedirectTimeout = "retrying" | "show_escape" | "show_continue";
 
 /**
  * What the member is told, keyed on the failure itself.
@@ -43,8 +54,6 @@ const PENDING_ESCAPE_AFTER_MS = 12_000;
  * added without deciding what the member is told. Do not convert it to a lookup
  * by key — that would trade the only `tsc` guard for a runtime miss.
  */
-export type PendingRedirectTimeout = "retrying" | "show_escape" | "show_continue";
-
 const FAILURE_DISCLOSURE: Record<MintFailureKind, string> = {
   transient:
     "Cashback tracking did not activate in time. Trying again usually works.",
@@ -97,9 +106,15 @@ export function ShopRedirectOverlay({
    * `show_continue` lets the parent switch to the failed wall.
    */
   onPendingTimeout?: () => PendingRedirectTimeout;
-  /** Bumps when an automatic retry starts so the stall timer restarts. */
+  /**
+   * Bumps to restart the stall timer: when an automatic retry starts, and
+   * when a web navigation is issued.
+   */
   pendingEpoch?: number;
-  /** The one automatic retry already failed or the redirect is still stalled. */
+  /**
+   * The one automatic retry already failed or the redirect is still stalled.
+   * Changes the copy only on a wall that offers Try again.
+   */
   retryExhausted?: boolean;
   /**
    * Offered ONLY for transient mint failures (#1251). The caller decides
@@ -122,6 +137,12 @@ export function ShopRedirectOverlay({
   const [escapeVisible, setEscapeVisible] = useState(false);
   const onPendingTimeoutRef = useRef(onPendingTimeout);
   onPendingTimeoutRef.current = onPendingTimeout;
+  // #5242: "Try again, or go back" promises a Try again button, so like every
+  // sentence on this wall it follows the failure kind, never a callback: only
+  // a kind a retry can help gets it. A consent, quota or unrecoverable wall
+  // keeps its own disclosure and "Stay on GoGoCash" after the automatic retry.
+  const showRetryExhausted =
+    retryExhausted && isRetryableMintFailureKind(failureKind);
 
   useEffect(() => {
     Animated.timing(fade, {
@@ -211,7 +232,7 @@ export function ShopRedirectOverlay({
               )}
             </Text>
             <Text style={styles.failureDisclosure}>
-              {retryExhausted
+              {showRetryExhausted
                 ? tc(
                     "The cashback link did not open. Try again, or go back.",
                   )
@@ -257,7 +278,7 @@ export function ShopRedirectOverlay({
                 style={[styles.failureButton, styles.cancelButton]}
               >
                 <Text style={styles.cancelButtonText}>
-                  {retryExhausted ? tc("Go back") : tc("Stay on GoGoCash")}
+                  {showRetryExhausted ? tc("Go back") : tc("Stay on GoGoCash")}
                 </Text>
               </Pressable>
             </View>

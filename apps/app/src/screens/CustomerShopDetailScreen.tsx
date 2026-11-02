@@ -72,7 +72,10 @@ import {
   canResumeMintOnSession,
   decideShopNowPath,
 } from "@mobile/features/firstShopPath";
-import { decideMintRecovery } from "@mobile/features/mintRetry";
+import {
+  decideMintRecovery,
+  isAutoRetryableMintFailure,
+} from "@mobile/features/mintRetry";
 import { mapPublicShopCoupons } from "@mobile/api/shopCouponMapper";
 import { useProgrammeShopLinks } from "@mobile/api/programmeShopLinks";
 import type { ProgrammeShopLink } from "@mobile/api/programmeShopLinksModel";
@@ -153,9 +156,11 @@ import { usePullToRefresh } from "@mobile/hooks/usePullToRefresh";
 import { useWindowLayout } from "@mobile/hooks/useWindowLayout";
 import { ShopCashbackTipsPanel } from "@mobile/components/shop/ShopCashbackTipsPanel";
 import { ShopCouponDeals } from "@mobile/components/shop/ShopCouponDeals";
-import { ShopRedirectOverlay } from "@mobile/components/ShopRedirectOverlay";
 import {
-  isRetryableMintFailure,
+  ShopRedirectOverlay,
+  type PendingRedirectTimeout,
+} from "@mobile/components/ShopRedirectOverlay";
+import {
   isRetryableMintFailureKind,
   mintFailureKind,
   type MintFailureKind,
@@ -390,6 +395,18 @@ export function CustomerShopDetailScreen({
   type ClickoutAttempt = {
     identity: MobileSessionIdentity;
     route: string | null;
+    /**
+     * Set when the member closes this attempt on purpose: Stay on GoGoCash,
+     * Go back, or Review Terms. A mint that settles after that changes
+     * nothing: no overlay, no retry, no navigation, no login detour.
+     */
+    dismissed: boolean;
+    /**
+     * This attempt's own mint failure. Kept on the attempt, not on the
+     * screen, so a late fallback from an earlier attempt never steers the
+     * attempt on screen now.
+     */
+    failure: { reason: MintFallbackReason; status?: number } | null;
   };
   const clickoutAttemptRef = useRef<ClickoutAttempt | null>(null);
   const mintedLinkRef = useRef<Promise<string | null> | null>(null);
@@ -406,10 +423,6 @@ export function CustomerShopDetailScreen({
   const lastRetryStageRef = useRef<MintRetryStage>("affiliate_link_failed");
   const lastRetryReasonRef = useRef("unknown");
   const pendingEpochRef = useRef(0);
-  const lastMintFailureRef = useRef<{
-    reason: MintFallbackReason;
-    status?: number;
-  } | null>(null);
   type LoginResume =
     | { kind: "shop" }
     | { kind: "coupon"; couponId: string }
@@ -446,6 +459,8 @@ export function CustomerShopDetailScreen({
   ) => {
     if (redirectOpenedRef.current) return;
     if (!destination) return;
+    // #5242: a link minted after the member closed this attempt never opens.
+    if (attempt.dismissed) return;
     if (isStaleClickout(attempt)) {
       abandonStaleClickout();
       return;
@@ -477,6 +492,7 @@ export function CustomerShopDetailScreen({
       });
       return;
     }
+    if (attempt.dismissed) return;
     if (isStaleClickout(attempt)) {
       abandonStaleClickout();
       return;
@@ -504,6 +520,11 @@ export function CustomerShopDetailScreen({
       // overlay.
       if (Platform.OS !== "web") {
         setRedirecting(false);
+      } else {
+        // #5242: the stall timer counts from this navigation, not from the tap.
+        // A mint that took 11 s must not make a page that only just started
+        // loading the merchant look stalled one second later.
+        restartStallTimer();
       }
       trackAffiliateLinkOpened(null, {
         brandId: shop.id,
@@ -525,9 +546,9 @@ export function CustomerShopDetailScreen({
       return;
     }
     // Genuinely reachable now, on both platforms: a native openURL rejection or
-    // a web location.assign throw. A retryable failure auto-retries once.
-    // After that, the fail-closed wall holds the single-flight guard and
-    // `retryFailedRedirect` is the sole releaser.
+    // a web location.assign throw. Show the same fail-closed wall a mint
+    // failure shows and HOLD the single-flight guard: `retryFailedRedirect` is
+    // the sole releaser, exactly as on the mint-failure path.
     redirectOpenedRef.current = false;
     trackAffiliateLinkFailed(null, {
       brandId: shop.id,
@@ -546,10 +567,13 @@ export function CustomerShopDetailScreen({
         $exception_fingerprint: openFingerprint,
       },
     );
+    // #5242: an open failure is never retried without a tap. A blocked
+    // navigation (a sandboxed frame, no window, an unusable URL) fails the
+    // same way again, and every retry mints again. Try again stays on the wall.
     const recovery = applyMintRecovery({
       stage: "affiliate_link_failed",
       reason: outcome.reason,
-      retryable: true,
+      retryable: false,
     });
     if (recovery !== "show") return;
     setRedirectFailed(true);
@@ -565,11 +589,16 @@ export function CustomerShopDetailScreen({
       await openDestination(minted, attempt);
       return;
     }
+    // #5242: the member closed this attempt while its mint was running (Stay on
+    // GoGoCash). A failure that arrives now must not re-open the overlay,
+    // retry, or send them to /login, and must not file a second funnel row:
+    // the attempt was filed when it was closed.
+    if (attempt.dismissed) return;
     if (isStaleClickout(attempt)) {
       abandonStaleClickout();
       return;
     }
-    const failure = lastMintFailureRef.current;
+    const failure = attempt.failure;
     // A null mint that named no reason stays on the unrecoverable wall.
     // Auto-retry only runs for a classified, retryable failure.
     if (!failure) {
@@ -581,9 +610,11 @@ export function CustomerShopDetailScreen({
     const recovery = applyMintRecovery({
       stage: needsLogin ? "login_required" : "affiliate_link_failed",
       reason,
+      // #5242: only a transient failure retries without a tap. A provider
+      // failure keeps the manual Try again (see isAutoRetryableMintFailure).
       retryable: needsLogin
         ? false
-        : isRetryableMintFailure(reason, failure?.status),
+        : isAutoRetryableMintFailure(reason, failure.status),
     });
     if (recovery !== "show") return;
     if (!redirectOpenedRef.current) {
@@ -591,15 +622,20 @@ export function CustomerShopDetailScreen({
     }
   };
 
-  const reportMintFallback = (
+  // #5242: one reporter per attempt. The failure is recorded on that attempt, so
+  // a late fallback from an attempt the member already closed cannot relabel
+  // the wall of the attempt on screen now.
+  const mintFallbackReporter = (attempt: ClickoutAttempt) => (
     reason: MintFallbackReason,
     detail?: MintFallbackDetail,
   ) => {
-    lastMintFailureRef.current = {
+    attempt.failure = {
       reason,
       ...(typeof detail?.status === "number" ? { status: detail.status } : {}),
     };
-    setFailureKind(mintFailureKind(reason, detail?.status));
+    if (!attempt.dismissed) {
+      setFailureKind(mintFailureKind(reason, detail?.status));
+    }
     if (frozenTrackingShouldReturnHome(reason, detail?.status)) {
       toast.show(tc(FROZEN_SHOP_COPY));
       router.replace(FROZEN_SHOP_HOME_HREF as never);
@@ -648,7 +684,10 @@ export function CustomerShopDetailScreen({
     const attempt: ClickoutAttempt = {
       identity: requestIdentity,
       route: currentClickoutRoute(),
+      dismissed: false,
+      failure: null,
     };
+    const reportMintFallback = mintFallbackReporter(attempt);
     clickoutAttemptRef.current = attempt;
     clickoutInFlightRef.current = true;
     redirectOpenedRef.current = false;
@@ -657,7 +696,6 @@ export function CustomerShopDetailScreen({
     setRetryExhausted(false);
     retryExhaustedRef.current = false;
     loginResumeRef.current = { kind: "shop" };
-    lastMintFailureRef.current = null;
     retryRedirectRef.current = beginShopNowRedirect;
     // Manual catalogue identity is authoritative over the route's query marker:
     // `?xtra=1` is client-controlled and must never route a synthetic manual id
@@ -749,7 +787,10 @@ export function CustomerShopDetailScreen({
     const attempt: ClickoutAttempt = {
       identity: requestIdentity,
       route: currentClickoutRoute(),
+      dismissed: false,
+      failure: null,
     };
+    const reportMintFallback = mintFallbackReporter(attempt);
     clickoutAttemptRef.current = attempt;
     clickoutInFlightRef.current = true;
     redirectOpenedRef.current = false;
@@ -758,7 +799,6 @@ export function CustomerShopDetailScreen({
     setRetryExhausted(false);
     retryExhaustedRef.current = false;
     loginResumeRef.current = { kind: "coupon", couponId: coupon.id };
-    lastMintFailureRef.current = null;
     // Capture THIS coupon so a retry re-runs the coupon click-out.
     retryRedirectRef.current = () => beginCouponRedirect(coupon);
     mintedLinkRef.current = mintUserTrackingLink({
@@ -791,7 +831,10 @@ export function CustomerShopDetailScreen({
     const attempt: ClickoutAttempt = {
       identity: requestIdentity,
       route: currentClickoutRoute(),
+      dismissed: false,
+      failure: null,
     };
+    const reportMintFallback = mintFallbackReporter(attempt);
     clickoutAttemptRef.current = attempt;
     clickoutInFlightRef.current = true;
     redirectOpenedRef.current = false;
@@ -800,7 +843,6 @@ export function CustomerShopDetailScreen({
     setRetryExhausted(false);
     retryExhaustedRef.current = false;
     loginResumeRef.current = { kind: "shop_link" };
-    lastMintFailureRef.current = null;
     // Capture THIS shop so a retry re-opens the same shop page, never the home page.
     retryRedirectRef.current = () => beginShopLinkRedirect(shopLink);
     mintedLinkRef.current = mintUserTrackingLink({
@@ -824,6 +866,12 @@ export function CustomerShopDetailScreen({
   const clearRetryWall = () => {
     setRetryExhausted(false);
     retryExhaustedRef.current = false;
+  };
+
+  // Restarts the overlay's 12 s stall timer: `pendingEpoch` is in its deps.
+  const restartStallTimer = () => {
+    pendingEpochRef.current += 1;
+    setPendingEpoch(pendingEpochRef.current);
   };
 
   const routeLoginThenMint = (resume: LoginResume) => {
@@ -890,12 +938,11 @@ export function CustomerShopDetailScreen({
   };
 
   const startAutoRetry = (stage: MintRetryStage, reason: string) => {
-    autoRetriesUsedRef.current = 1;
+    autoRetriesUsedRef.current += 1;
     retryTerminalRef.current = "none";
     lastRetryStageRef.current = stage;
     lastRetryReasonRef.current = reason;
-    pendingEpochRef.current += 1;
-    setPendingEpoch(pendingEpochRef.current);
+    restartStallTimer();
     trackMintRetryAttempted(null, { stage, reason });
     replayClickout();
   };
@@ -911,14 +958,24 @@ export function CustomerShopDetailScreen({
       isGuest: !isAuthed,
       retryable: input.retryable,
     });
-    if (decision === "login_then_mint") {
-      routeLoginThenMint(loginResumeRef.current);
-      return "routed";
-    }
     const retryStage: MintRetryStage =
       input.stage === "redirect_stalled"
         ? "redirect_stalled"
         : "affiliate_link_failed";
+    if (decision === "login_then_mint") {
+      // #5242: an automatic retry that ends in the login detour still gets its
+      // terminal event, or the funnel holds a retry that neither succeeded
+      // nor failed.
+      if (
+        autoRetriesUsedRef.current > 0 &&
+        retryTerminalRef.current === "none"
+      ) {
+        retryTerminalRef.current = "failed";
+        trackMintRetryFailed(null, { stage: retryStage, reason: input.reason });
+      }
+      routeLoginThenMint(loginResumeRef.current);
+      return "routed";
+    }
     if (decision === "auto_retry") {
       startAutoRetry(retryStage, input.reason);
       return "retrying";
@@ -927,9 +984,31 @@ export function CustomerShopDetailScreen({
     return "show";
   };
 
-  const handlePendingTimeout = () => {
-    if (clickoutInFlightRef.current && !redirectOpenedRef.current) {
-      return "show_escape" as const;
+  /**
+   * The overlay's 12 s timer fired. Since #5242 the timer restarts at every
+   * web navigation, so once a link opened this runs 12 s after
+   * `location.assign`, never 12 s after the tap.
+   *
+   * Only one state is a stall worth one more mint: a navigation was issued for
+   * the attempt on screen, nothing is still in flight, and the page is still
+   * here and visible. Every other state shows "Stay on GoGoCash", exactly as
+   * before the automatic retry existed: a mint still running, a native open
+   * still in flight, an attempt that is gone or whose route changed, or a
+   * hidden page.
+   */
+  const handlePendingTimeout = (): PendingRedirectTimeout => {
+    const attempt = clickoutAttemptRef.current;
+    const navigationIssued =
+      redirectOpenedRef.current && !clickoutInFlightRef.current;
+    const pageHidden =
+      typeof document !== "undefined" && document.visibilityState === "hidden";
+    if (
+      !navigationIssued ||
+      !attempt ||
+      isStaleClickout(attempt) ||
+      pageHidden
+    ) {
+      return "show_escape";
     }
     const recovery = applyMintRecovery({
       stage: "redirect_stalled",
@@ -937,11 +1016,11 @@ export function CustomerShopDetailScreen({
       retryable: true,
     });
     if (recovery === "retrying" || recovery === "routed") {
-      return "retrying" as const;
+      return "retrying";
     }
     setFailureKind("transient");
     setRedirectFailed(true);
-    return "show_continue" as const;
+    return "show_continue";
   };
 
   const handleShopNow = () => {
@@ -1123,6 +1202,12 @@ export function CustomerShopDetailScreen({
    * after accepting), distinguishing property.
    */
   const finishFailedRedirect = (lastStage: CashbackActivationLastStage) => {
+    // #5242: the member chose to leave this attempt. Its mint may still be
+    // running, and nothing it returns may re-open the overlay, retry or
+    // navigate (openMerchantUrl and openDestination return early).
+    if (clickoutAttemptRef.current) {
+      clickoutAttemptRef.current.dismissed = true;
+    }
     setRedirecting(false);
     setRedirectFailed(false);
     setFailureKind(null);

@@ -247,3 +247,58 @@ describe("ShopRedirectOverlay pending escape (#1405)", () => {
     ).toHaveLength(1);
   });
 });
+
+/*
+ * #5242: after the automatic retry the wall can say "The cashback
+ * link did not open. Try again, or go back." That sentence promises a Try
+ * again button, so like every sentence here it follows the failure kind: only
+ * a kind a retry can help gets it. Every other wall keeps its own disclosure
+ * and "Stay on GoGoCash".
+ */
+describe("ShopRedirectOverlay after the automatic retry (#5242)", () => {
+  const EXHAUSTED_COPY =
+    "The cashback link did not open. Try again, or go back.";
+
+  it.each(["transient", "provider"] as const)(
+    "a %s failure says the link did not open and offers Try again or Go back",
+    (failureKind) => {
+      renderOverlay({
+        failed: true,
+        failureKind,
+        onCancel: vi.fn(),
+        onRetry: vi.fn(),
+        retryExhausted: true,
+      });
+
+      expect(screen.getByText(EXHAUSTED_COPY)).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Go back" })).toBeTruthy();
+      expect(screen.queryByText("Stay on GoGoCash")).toBeNull();
+    },
+  );
+
+  it.each([
+    ["unrecoverable", UNRECOVERABLE_COPY],
+    ["quota", /cashback-link budget for new shops is used up/],
+    ["consent", /updated Terms of Service/],
+  ] as const)(
+    "a %s failure keeps its own disclosure and Stay on GoGoCash",
+    (failureKind, disclosure) => {
+      renderOverlay({
+        failed: true,
+        failureKind,
+        onCancel: vi.fn(),
+        onReviewTerms: vi.fn(),
+        retryExhausted: true,
+      });
+
+      expect(screen.getByText(disclosure)).toBeTruthy();
+      expect(screen.queryByText(EXHAUSTED_COPY)).toBeNull();
+      expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Go back" })).toBeNull();
+      expect(
+        screen.getByRole("button", { name: "Stay on GoGoCash" }),
+      ).toBeTruthy();
+    },
+  );
+});

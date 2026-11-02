@@ -858,7 +858,7 @@
   "mobileShopRedirectFailureUnrecoverable": "ไม่สามารถเปิดการติดตามแคชแบ็กได้ อยู่กับ GoGoCash แล้วลองใหม่ภายหลัง",
   "mobileShopRedirectFailureQuota": "งบลิงก์แคชแบ็กของเดือนนี้สำหรับร้านใหม่ถูกใช้ครบแล้ว ร้านที่คุณเปิดติดตามไว้แล้วยังใช้ได้ ใช้ร้านเหล่านั้น หรือกลับมาใหม่เดือนหน้า",
   "mobileShopRedirectStay": "อยู่กับ GoGoCash ต่อ",
-  "mobileShopRedirectRetryExhausted": "ลิงก์เงินคืนยังไม่เปิด ลองอีกครั้ง หรือกลับไป",
+  "mobileShopRedirectRetryExhausted": "ลิงก์แคชแบ็กยังไม่เปิด ลองอีกครั้ง หรือกลับไป",
   "mobileShopRedirectGoBack": "กลับ",
   "mobileWalletTxPaginationToolbar": "หน้ารายการธุรกรรม",
   "mobileWalletTxPageSummary": "หน้า {page} จาก {pageCount} · {total} รายการ",
