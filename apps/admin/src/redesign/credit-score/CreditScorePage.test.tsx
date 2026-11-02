@@ -25,7 +25,11 @@ const h = vi.hoisted(() => ({
   getCreditScoreAudit: vi.fn(),
   putCreditScoreOverride: vi.fn(),
   downloadCsv: vi.fn(),
-  perms: { apiRole: "superadmin" as string | undefined },
+  perms: {
+    apiRole: "superadmin" as string | undefined,
+    /** A worldwide (HQ or region) account; false for one country. */
+    global: true,
+  },
 }));
 
 vi.mock("./creditScoreApi", async (importOriginal) => ({
@@ -46,7 +50,10 @@ vi.mock("@/lib/api/adminModulesApi", () => ({
 }));
 
 vi.mock("@/hooks/usePermissions", () => ({
-  usePermissions: () => ({ apiRole: h.perms.apiRole }),
+  usePermissions: () => ({
+    apiRole: h.perms.apiRole,
+    canMutateGlobal: h.perms.global,
+  }),
 }));
 
 vi.mock("@/lib/csvExport", async (importOriginal) => ({
@@ -157,18 +164,35 @@ const AUDIT: ScoreAuditRow[] = [
 
 type ListQuery = Record<string, string | number>;
 
-/** GET /admin/credit-scores: rows that pass the tier and score filters, highest first. */
-function serveList(rows: CreditRow[] = ROWS) {
+function matches(item: CreditRow, query: ListQuery): boolean {
+  const search = String(query.search ?? "").toLowerCase();
+  return (
+    (query.tier === undefined || item.tier === query.tier) &&
+    (query.minScore === undefined || item.score >= Number(query.minScore)) &&
+    (query.maxScore === undefined || item.score <= Number(query.maxScore)) &&
+    (search === "" ||
+      `${item.username ?? ""} ${item.email}`.toLowerCase().includes(search))
+  );
+}
+
+/**
+ * GET /admin/credit-scores: rows that pass the filters, highest first. The
+ * live API sends no score-change time (`updatedSent: false`); the mock does.
+ */
+function serveList(rows: CreditRow[] = ROWS, updatedSent = false) {
   h.getCreditScorePage.mockImplementation(async (query: ListQuery) => {
-    const picked = rows.filter(
-      (item) =>
-        (query.tier === undefined || item.tier === query.tier) &&
-        (query.minScore === undefined ||
-          item.score >= Number(query.minScore)) &&
-        (query.maxScore === undefined || item.score <= Number(query.maxScore)),
-    );
-    return { rows: picked, total: picked.length };
+    const picked = rows.filter((item) => matches(item, query));
+    return { rows: picked, total: picked.length, updatedSent };
   });
+}
+
+/** A read that answers only when the test says so. */
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
 }
 
 function serverError(status: number, message?: string) {
@@ -217,6 +241,7 @@ beforeEach(() => {
     fn.mockReset();
   }
   h.perms.apiRole = "superadmin";
+  h.perms.global = true;
   serveList();
   h.getScoringConfig.mockResolvedValue(API_CONFIG);
   h.getCreditScoresSummary.mockResolvedValue(SUMMARY);
@@ -294,6 +319,43 @@ describe("Credit score (#4211)", () => {
       limit: 20,
     });
     expect(h.getCreditScoresSummary).toHaveBeenLastCalledWith({});
+    // No member is open, so no member read goes out.
+    expect(h.getScoreDetail).not.toHaveBeenCalled();
+    expect(h.getCreditScoreAudit).not.toHaveBeenCalled();
+  });
+
+  // Review M1 on #5252: the live list sends no score-change time.
+  it("1A on the live API: the Updated column is drawn greyed with Waiting on the server, never a column of dashes", async () => {
+    renderPage();
+    const table = await membersTable();
+    const rows = within(table).getAllByRole("row").slice(1);
+    expect(rows).toHaveLength(3);
+    for (const line of rows) {
+      const updated = within(line).getAllByRole("cell")[4];
+      expect(
+        within(updated).getByText("Waiting on the server"),
+      ).toBeInTheDocument();
+    }
+  });
+
+  it("1A on a server that sends the score-change time (the mock): Updated is the date, with no waiting words", async () => {
+    serveList([{ ...NATTAYA, updatedAt: "2026-10-24T02:00:00.000Z" }], true);
+    renderPage();
+    const table = await membersTable();
+    const updated = within(within(table).getAllByRole("row")[1]).getAllByRole(
+      "cell",
+    )[4];
+    expect(within(updated).getByText("24/10/2026")).toBeInTheDocument();
+    expect(within(table).queryByText("Waiting on the server")).toBeNull();
+  });
+
+  // Review L6 on #5252.
+  it("the subtitle names the stored top score, not a fixed 1,000", async () => {
+    h.getScoringConfig.mockResolvedValue({ ...API_CONFIG, maxScore: 500 });
+    renderPage();
+    expect(
+      await screen.findByText(/^Each member's score from 0 to 500 and/),
+    ).toBeInTheDocument();
   });
 
   it("each tier frame filters the list; a second press shows every tier again", async () => {
@@ -365,6 +427,17 @@ describe("Credit score (#4211)", () => {
     expect(save).toBeEnabled();
 
     h.saveScoringConfig.mockResolvedValue(undefined);
+    // The server's set-up after the save: the line must show it, not the old one.
+    h.getScoringConfig.mockResolvedValue({
+      ...API_CONFIG,
+      weights: API_CONFIG.weights.map((weight) =>
+        weight.key === "conversion_count"
+          ? { ...weight, percent: 45 }
+          : weight.key === "account_age_days"
+            ? { ...weight, percent: 15 }
+            : weight,
+      ),
+    });
     await user.click(save);
     expect(h.saveScoringConfig).toHaveBeenCalledWith({
       weights: {
@@ -380,6 +453,12 @@ describe("Credit score (#4211)", () => {
     expect(
       within(scoring).queryByRole("button", { name: "Save weights" }),
     ).toBeNull();
+    // Review M2 on #5252: the set-up is read again and the line shows it.
+    expect(await within(scoring).findByText("45%")).toBeInTheDocument();
+    expect(within(scoring).getByText("15%")).toBeInTheDocument();
+    expect(within(scoring).queryByText("40%")).toBeNull();
+    // Review L3 on #5252: focus goes back to Edit.
+    expect(within(scoring).getByRole("button", { name: "Edit" })).toHaveFocus();
   });
 
   it("1B: a moved tier limit is sent with every tier, and a server refusal shows its words", async () => {
@@ -416,6 +495,8 @@ describe("Credit score (#4211)", () => {
         ],
       }),
     );
+    // Untouched weights are not sent (review L4 on #5252).
+    expect(h.saveScoringConfig.mock.calls[0][0]).not.toHaveProperty("weights");
     expect(await within(scoring).findByRole("alert")).toHaveTextContent(
       "Not saved. tier names must be unique",
     );
@@ -424,6 +505,8 @@ describe("Credit score (#4211)", () => {
 
     await user.click(within(scoring).getByRole("button", { name: "Cancel" }));
     expect(within(scoring).queryByLabelText("Bronze up to")).toBeNull();
+    // Review L3 on #5252: focus goes back to Edit, not the page body.
+    expect(within(scoring).getByRole("button", { name: "Edit" })).toHaveFocus();
   });
 
   it("1C One member opened: score and tier, what it is made of, who changed it and why, and Change the score", async () => {
@@ -474,14 +557,30 @@ describe("Credit score (#4211)", () => {
     expect(send).toBeEnabled();
 
     h.putCreditScoreOverride.mockResolvedValue({});
+    h.getCreditScoreAudit.mockResolvedValue([
+      {
+        ...AUDIT[1],
+        fromScore: 690,
+        toScore: 720,
+        timestamp: "2026-01-02T03:00:00.000Z",
+      },
+      ...AUDIT,
+    ]);
     await user.click(send);
     expect(h.putCreditScoreOverride).toHaveBeenCalledWith(JARUWAT.userId, {
       newScore: 720,
       reason: "Support adjustment",
     });
+    const done = await within(panel).findByText(
+      "Score changed from 690 to 720.",
+    );
+    // Review L3 on #5252: the button turns off, so focus moves to the words.
+    expect(done).toHaveFocus();
+    // Review M2 on #5252: History is read again and shows the change.
     expect(
-      await within(panel).findByText("Score changed from 690 to 720."),
+      await within(history).findByText("720 · Support adjustment by ploy.k"),
     ).toBeInTheDocument();
+    expect(within(change).getByLabelText("New score")).toHaveValue(null);
 
     expect(
       within(panel).getByRole("link", { name: "Open member" }),
@@ -574,6 +673,8 @@ describe("Credit score (#4211)", () => {
       minScore: 950,
       maxScore: 1000,
     });
+    // Nothing to export.
+    expect(screen.getByRole("button", { name: "Export (CSV)" })).toBeDisabled();
 
     await user.click(screen.getByRole("button", { name: "Clear filters" }));
     expect(await membersTable()).toBeInTheDocument();
@@ -586,9 +687,26 @@ describe("Credit score (#4211)", () => {
     renderPage();
     await membersTable();
     await user.type(screen.getByLabelText("Score from"), "800");
+    // The start alone settles first, so the read below is the one after it
+    // (review M2 on #5252: the first, unfiltered read proved nothing).
+    await waitFor(() =>
+      expect(h.getCreditScorePage).toHaveBeenLastCalledWith({
+        page: 1,
+        limit: 20,
+        minScore: 800,
+      }),
+    );
     await user.type(screen.getByLabelText("Score to"), "200");
     expect(await screen.findByText("Must be 800 or more.")).toBeInTheDocument();
-    await waitFor(() => expect(lastListQuery()).not.toHaveProperty("minScore"));
+    await waitFor(() =>
+      expect(h.getCreditScorePage).toHaveBeenLastCalledWith({
+        page: 1,
+        limit: 20,
+      }),
+    );
+    for (const [query] of h.getCreditScorePage.mock.calls) {
+      expect(query).not.toHaveProperty("maxScore");
+    }
   });
 
   it("1E Loading: grey blocks for the frames, the set-up and the list", async () => {
@@ -622,12 +740,16 @@ describe("Credit score (#4211)", () => {
     expect(await membersTable()).toBeInTheDocument();
   });
 
-  it("the counts route not on this server yet: the frames are drawn greyed, never 0", async () => {
+  // Review L2 on #5252: an API without the counts route answers 400 (the
+  // :userId route takes "summary"), not 404, so no status reads as waiting.
+  it("a refused counts read shows the server's reason and Try again, never 0", async () => {
     h.getCreditScoresSummary.mockRejectedValue(serverError(404, "Cannot GET"));
     renderPage();
+    const alert = await screen.findByRole("alert");
     expect(
-      await screen.findByText("Waiting on the server"),
+      within(alert).getByText("Could not load the tier counts"),
     ).toBeInTheDocument();
+    expect(within(alert).getByText("Cannot GET")).toBeInTheDocument();
     expect(screen.queryByText("9,812")).toBeNull();
     expect(await membersTable()).toBeInTheDocument();
   });
@@ -681,9 +803,274 @@ describe("Credit score (#4211)", () => {
     const lines = csv.split("\r\n");
     expect(lines[0]).toBe("User ID,Username,Email,Score,Tier,Updated");
     expect(lines[1]).toBe(
-      "64f2a1c9e3b07d5a1c2e9f40,nattaya.s,nattaya@example.com,912,Platinum,",
+      "64f2a1c9e3b07d5a1c2e9f40,nattaya.s,nattaya@example.com,912,Platinum,Waiting on the server",
     );
     expect(lines).toHaveLength(4);
+  });
+
+  // Review M2 on #5252: the board behaviours a mutant could drop unseen.
+  it("a new filter starts the list at page 1", async () => {
+    const many = Array.from({ length: 45 }, (_, index) =>
+      row({
+        userId: `65000000000000000000${String(index).padStart(4, "0")}`,
+        username: `member.${index}`,
+        score: 1000 - index * 10,
+        tier: index % 2 === 0 ? "Gold" : "Silver",
+      }),
+    );
+    h.getCreditScorePage.mockImplementation(async (query: ListQuery) => {
+      const picked = many.filter((item) => matches(item, query));
+      const start = (Number(query.page) - 1) * 20;
+      return {
+        rows: picked.slice(start, start + 20),
+        total: picked.length,
+        updatedSent: false,
+      };
+    });
+    const user = userEvent.setup();
+    renderPage();
+    await membersTable();
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    await waitFor(() => expect(lastListQuery()).toMatchObject({ page: 2 }));
+
+    await user.click(await screen.findByRole("button", { name: /^Gold/ }));
+    await waitFor(() =>
+      expect(h.getCreditScorePage).toHaveBeenLastCalledWith({
+        page: 1,
+        limit: 20,
+        tier: "Gold",
+      }),
+    );
+    for (const [query] of h.getCreditScorePage.mock.calls) {
+      expect(query, "page 2 of the new filter was asked for").not.toEqual({
+        page: 2,
+        limit: 20,
+        tier: "Gold",
+      });
+    }
+  });
+
+  it("Clear filters clears the pressed tier and the search too", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await membersTable();
+    const gold = await screen.findByRole("button", { name: /^Gold/ });
+    await user.click(gold);
+    await user.type(
+      screen.getByRole("searchbox", { name: "Search members" }),
+      "nattaya",
+    );
+    expect(
+      await screen.findByText("No member matches these filters"),
+    ).toBeInTheDocument();
+    expect(lastListQuery()).toMatchObject({ tier: "Gold", search: "nattaya" });
+
+    await user.click(screen.getByRole("button", { name: "Clear filters" }));
+    expect(await membersTable()).toBeInTheDocument();
+    expect(gold).toHaveAttribute("aria-pressed", "false");
+    expect(
+      screen.getByRole("searchbox", { name: "Search members" }),
+    ).toHaveValue("");
+    await waitFor(() =>
+      expect(h.getCreditScorePage).toHaveBeenLastCalledWith({
+        page: 1,
+        limit: 20,
+      }),
+    );
+  });
+
+  it("Change score sends once on a double press", async () => {
+    const answer = deferred<unknown>();
+    h.putCreditScoreOverride.mockReturnValue(answer.promise);
+    const user = userEvent.setup();
+    renderPage();
+    const panel = await openMember(user, "jaruwat.t");
+    const change = within(panel).getByRole("region", {
+      name: "Change the score",
+    });
+    await user.type(within(change).getByLabelText("New score"), "720");
+    await user.selectOptions(within(change).getByLabelText("Reason"), "Other");
+    const send = within(change).getByRole("button", { name: "Change score" });
+    await user.click(send);
+    await user.click(send);
+    expect(h.putCreditScoreOverride).toHaveBeenCalledTimes(1);
+    answer.resolve({});
+    expect(
+      await within(panel).findByText("Score changed from 690 to 720."),
+    ).toBeInTheDocument();
+    expect(h.putCreditScoreOverride).toHaveBeenCalledTimes(1);
+  });
+
+  it("Save weights sends once on a double press", async () => {
+    const answer = deferred<void>();
+    h.saveScoringConfig.mockReturnValue(answer.promise);
+    const user = userEvent.setup();
+    renderPage();
+    const scoring = screen.getByRole("region", {
+      name: "How a score is worked out",
+    });
+    await user.click(
+      await within(scoring).findByRole("button", { name: "Edit" }),
+    );
+    const bronze = within(scoring).getByLabelText("Bronze up to");
+    await user.clear(bronze);
+    await user.type(bronze, "250");
+    const save = within(scoring).getByRole("button", { name: "Save weights" });
+    await user.click(save);
+    await user.click(save);
+    expect(h.saveScoringConfig).toHaveBeenCalledTimes(1);
+    answer.resolve();
+    expect(
+      await within(scoring).findByText(/^Weights saved\./),
+    ).toBeInTheDocument();
+    expect(h.saveScoringConfig).toHaveBeenCalledTimes(1);
+  });
+
+  // Review L1 on #5252: the previous filter's answer stays on screen while
+  // the new one loads, but it is never exported or described as the new one.
+  it("while a new filter loads, Export is off and the list is busy; then it exports the new answer", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const table = await membersTable();
+    const gold = deferred<{
+      rows: CreditRow[];
+      total: number;
+      updatedSent: boolean;
+    }>();
+    h.getCreditScorePage.mockReturnValue(gold.promise);
+    await user.click(await screen.findByRole("button", { name: /^Gold/ }));
+    const exportButton = screen.getByRole("button", { name: "Export (CSV)" });
+    await waitFor(() => expect(exportButton).toBeDisabled());
+    expect(table.closest("[aria-busy]")).toHaveAttribute("aria-busy", "true");
+    await user.click(exportButton);
+    expect(h.downloadCsv).not.toHaveBeenCalled();
+
+    gold.resolve({ rows: [JARUWAT], total: 1, updatedSent: false });
+    await waitFor(() => expect(exportButton).toBeEnabled());
+    expect((await membersTable()).closest("[aria-busy]")).toHaveAttribute(
+      "aria-busy",
+      "false",
+    );
+    await user.click(exportButton);
+    const [, csv] = h.downloadCsv.mock.calls[0] as [string, string];
+    expect(csv.split("\r\n")).toHaveLength(2);
+    expect(csv).toContain("jaruwat.t");
+    expect(csv).not.toContain("nattaya");
+  });
+
+  it("while a new filter loads, the last filter's No match words are not shown for it", async () => {
+    const user = userEvent.setup();
+    serveList([NATTAYA]);
+    renderPage();
+    await membersTable();
+    await user.click(await screen.findByRole("button", { name: /^Gold/ }));
+    expect(
+      await screen.findByText("Nobody is in Gold today."),
+    ).toBeInTheDocument();
+
+    const silver = deferred<{
+      rows: CreditRow[];
+      total: number;
+      updatedSent: boolean;
+    }>();
+    h.getCreditScorePage.mockReturnValue(silver.promise);
+    await user.click(screen.getByRole("button", { name: /^Silver/ }));
+    await waitFor(() =>
+      expect(screen.getByText("Loading members")).toBeInTheDocument(),
+    );
+    expect(screen.queryByText(/^Nobody is in/)).toBeNull();
+    expect(screen.queryByText("No member in this tier")).toBeNull();
+
+    silver.resolve({ rows: [], total: 0, updatedSent: false });
+    expect(
+      await screen.findByText("Nobody is in Silver today."),
+    ).toBeInTheDocument();
+  });
+
+  it("an answer with no rows on its page shows the loading rows while the next read is on its way, not an empty table", async () => {
+    h.getCreditScorePage.mockResolvedValue({
+      rows: [],
+      total: 25,
+      updatedSent: false,
+    });
+    const user = userEvent.setup();
+    renderPage();
+    await membersTable();
+    const next = deferred<{
+      rows: CreditRow[];
+      total: number;
+      updatedSent: boolean;
+    }>();
+    h.getCreditScorePage.mockReturnValue(next.promise);
+    await user.click(await screen.findByRole("button", { name: /^Gold/ }));
+    expect(await screen.findByText("Loading members")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("table", { name: "Members by score" }),
+    ).toBeNull();
+    next.resolve({ rows: [JARUWAT], total: 1, updatedSent: false });
+    expect(await screen.findByText("jaruwat.t")).toBeInTheDocument();
+  });
+
+  // Review L4 on #5252: 1/3 each is valid on the API (within its 0.001).
+  it("1B: stored weights that read 99.99% do not block a tier-only save, and are not sent", async () => {
+    h.getScoringConfig.mockResolvedValue({
+      ...API_CONFIG,
+      weights: API_CONFIG.weights.map((weight) => ({
+        ...weight,
+        percent: weight.key === "account_age_days" ? 0 : 33.33,
+      })),
+    });
+    h.saveScoringConfig.mockResolvedValue(undefined);
+    const user = userEvent.setup();
+    renderPage();
+    const scoring = screen.getByRole("region", {
+      name: "How a score is worked out",
+    });
+    await user.click(
+      await within(scoring).findByRole("button", { name: "Edit" }),
+    );
+    const bronze = within(scoring).getByLabelText("Bronze up to");
+    await user.clear(bronze);
+    await user.type(bronze, "250");
+    expect(within(scoring).getByText("99.99% of 100%")).not.toHaveClass(
+      "text-ggc-danger",
+    );
+    const save = within(scoring).getByRole("button", { name: "Save weights" });
+    expect(save).toBeEnabled();
+    await user.click(save);
+    expect(h.saveScoringConfig).toHaveBeenCalledTimes(1);
+    expect(h.saveScoringConfig.mock.calls[0][0]).not.toHaveProperty("weights");
+
+    // Touching a weight brings the 100% rule back.
+    await user.click(
+      await within(scoring).findByRole("button", { name: "Edit" }),
+    );
+    const age = within(scoring).getByLabelText("Account age (%)");
+    await user.clear(age);
+    await user.type(age, "0.02");
+    expect(within(scoring).getByText("100.01% of 100%")).toHaveClass(
+      "text-ggc-danger",
+    );
+    expect(
+      within(scoring).getByRole("button", { name: "Save weights" }),
+    ).toBeDisabled();
+  });
+
+  // Review L5 on #5252: one global set-up scores every market, so Edit needs
+  // a worldwide account, as on the Fee structure page.
+  it("a Super Admin scoped to one country sees no Edit; Change score stays", async () => {
+    h.perms.global = false;
+    const user = userEvent.setup();
+    renderPage();
+    const scoring = screen.getByRole("region", {
+      name: "How a score is worked out",
+    });
+    await within(scoring).findByText("Transactions");
+    expect(within(scoring).queryByRole("button", { name: "Edit" })).toBeNull();
+    const panel = await openMember(user, "jaruwat.t");
+    expect(
+      within(panel).getByRole("button", { name: "Change score" }),
+    ).toBeInTheDocument();
   });
 
   it("every button and field has an accessible name", async () => {

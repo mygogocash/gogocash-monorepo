@@ -189,8 +189,14 @@ export type DraftCheck = {
   weightErrors: Record<string, string>;
   /** One per editable limit, in tier order. */
   limitErrors: (string | null)[];
+  /** A weight differs from the stored one; only then are the weights judged and sent. */
+  weightsDirty: boolean;
   dirty: boolean;
-  /** Save weights: the weights add up to 100%, every limit holds, and something changed. */
+  /**
+   * Save weights: something changed, every limit holds, and, when a weight
+   * changed, the weights add up to 100%. Untouched weights are not judged:
+   * a stored 1/3, 1/3, 1/3, 0 reads 99.99% and is valid on the API.
+   */
   canSave: boolean;
 };
 
@@ -229,22 +235,33 @@ export function checkDraft(
     return null;
   });
 
+  const weightsDirty = weightsChanged(config, draft);
   const start = draftFrom(config);
   const dirty =
-    config.weights.some(
-      (weight) =>
-        percentHundredths(draft.weights[weight.key] ?? "") !==
-        percentHundredths(start.weights[weight.key]),
-    ) || limits.some((value, index) => value !== Number(start.limits[index]));
+    weightsDirty ||
+    limits.some((value, index) => value !== Number(start.limits[index]));
 
   return {
     totalHundredths: total,
     weightErrors,
     limitErrors,
+    weightsDirty,
     dirty,
     canSave:
-      dirty && total === 10_000 && limitErrors.every((error) => error === null),
+      dirty &&
+      (!weightsDirty || total === 10_000) &&
+      limitErrors.every((error) => error === null),
   };
+}
+
+/** A typed weight differs from the stored one, as the draft started it. */
+function weightsChanged(config: ScoringConfig, draft: ScoringDraft): boolean {
+  const start = draftFrom(config);
+  return config.weights.some(
+    (weight) =>
+      percentHundredths(draft.weights[weight.key] ?? "") !==
+      percentHundredths(start.weights[weight.key]),
+  );
 }
 
 /** The tiers with the typed limits: each starts one above the last, the top one ends at the top score. */
@@ -262,9 +279,11 @@ function draftTiers(config: ScoringConfig, draft: ScoringDraft): ScoreTier[] {
 
 /**
  * The `PUT /admin/credit-scores/config` body, in the shape the set-up was read
- * in. The API takes 0-1 fractions; it carries each tier's benefits forward by
- * name, so a tier is sent with its stored name and colour only, and only when
- * a limit moved. Call only when `checkDraft(...).canSave`.
+ * in. The API takes 0-1 fractions and merges a partial update: the weights go
+ * only when one changed, so a tier-only save never writes back the rounded
+ * percents or undoes another admin's weights. It carries each tier's benefits
+ * forward by name, so a tier is sent with its stored name and colour only,
+ * and only when a limit moved. Call only when `checkDraft(...).canSave`.
  */
 export function configBody(
   config: ScoringConfig,
@@ -294,12 +313,16 @@ export function configBody(
       tier.max !== config.tiers[index].max,
   );
   return {
-    weights: Object.fromEntries(
-      config.weights.map((weight) => [
-        weight.key,
-        hundredths(weight.key) / 10_000,
-      ]),
-    ),
+    ...(weightsChanged(config, draft)
+      ? {
+          weights: Object.fromEntries(
+            config.weights.map((weight) => [
+              weight.key,
+              hundredths(weight.key) / 10_000,
+            ]),
+          ),
+        }
+      : {}),
     ...(moved
       ? {
           tiers: tiers.map((tier) => ({
@@ -425,15 +448,31 @@ function creditRowFromApi(raw: unknown): CreditRow {
   };
 }
 
-/** The API answers `{ data, meta: { total } }`; the admin mock `{ data, total }`. */
-export function creditPageFromApi(raw: unknown): {
+export type CreditPage = {
   rows: CreditRow[];
   total: number;
-} {
-  if (!isRecord(raw) || !Array.isArray(raw.data)) return { rows: [], total: 0 };
+  /**
+   * The answer carries each member's score-change time (`lastUpdated`). The
+   * admin mock does; the API's list does not yet (#5279), so the page draws
+   * the Updated column as waiting on the server rather than a column of dashes.
+   */
+  updatedSent: boolean;
+};
+
+/** The API answers `{ data, meta: { total } }`; the admin mock `{ data, total }`. */
+export function creditPageFromApi(raw: unknown): CreditPage {
+  if (!isRecord(raw) || !Array.isArray(raw.data)) {
+    return { rows: [], total: 0, updatedSent: false };
+  }
   const meta = isRecord(raw.meta) ? raw.meta : raw;
   const rows = raw.data.map(creditRowFromApi);
-  return { rows, total: finite(meta.total) ?? rows.length };
+  return {
+    rows,
+    total: finite(meta.total) ?? rows.length,
+    updatedSent: raw.data.some(
+      (item) => isRecord(item) && "lastUpdated" in item,
+    ),
+  };
 }
 
 export type ScoreRange = {

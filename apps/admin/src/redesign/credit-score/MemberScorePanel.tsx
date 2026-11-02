@@ -6,7 +6,13 @@ import {
   useQueryClient,
   type UseQueryResult,
 } from "@tanstack/react-query";
-import { useId, useState, type ChangeEvent, type ReactNode } from "react";
+import {
+  useCallback,
+  useId,
+  useState,
+  type ChangeEvent,
+  type ReactNode,
+} from "react";
 
 import {
   getCreditScoreAudit,
@@ -341,6 +347,11 @@ function ChangeScore({
   });
 
   const ready = check.value !== null && reason !== "" && !change.isPending;
+  // A change clears both fields, so Change score turns off and drops focus;
+  // the confirmation takes it once, when it appears (review L3 on #5252).
+  const focusDone = useCallback((node: HTMLDivElement | null) => {
+    node?.focus();
+  }, []);
 
   return (
     <div className="flex flex-col gap-3">
@@ -391,7 +402,11 @@ function ChangeScore({
           {refusal}
         </p>
       ) : null}
-      {done ? <Notice tone="confirmation">{done}</Notice> : null}
+      {done ? (
+        <Notice ref={focusDone} tabIndex={-1} tone="confirmation">
+          {done}
+        </Notice>
+      ) : null}
       <div>
         <Button
           disabled={!ready}

@@ -5,7 +5,7 @@ import {
   useQueryClient,
   type UseQueryResult,
 } from "@tanstack/react-query";
-import { useId, useState, type ChangeEvent } from "react";
+import { useCallback, useId, useRef, useState, type ChangeEvent } from "react";
 
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 
@@ -58,6 +58,19 @@ export default function ScoringSection({ configQ, canEdit }: Props) {
   const headingId = useId();
   const [draft, setDraft] = useState<ScoringDraft | null>(null);
   const [saved, setSaved] = useState(false);
+  // Cancel and Save weights unmount the form; focus goes back to Edit, not
+  // the page body (review L3 on #5252).
+  const returnFocus = useRef(false);
+  const editRef = useCallback((node: HTMLButtonElement | null) => {
+    if (node && returnFocus.current) {
+      returnFocus.current = false;
+      node.focus();
+    }
+  }, []);
+  function closeEdit() {
+    returnFocus.current = true;
+    setDraft(null);
+  }
 
   let body;
   if (configQ.isPending) {
@@ -87,9 +100,9 @@ export default function ScoringSection({ configQ, canEdit }: Props) {
         config={configQ.data}
         draft={draft}
         onDraft={setDraft}
-        onCancel={() => setDraft(null)}
+        onCancel={closeEdit}
         onSaved={() => {
-          setDraft(null);
+          closeEdit();
           setSaved(true);
         }}
       />
@@ -109,6 +122,7 @@ export default function ScoringSection({ configQ, canEdit }: Props) {
           ))}
           {canEdit ? (
             <Button
+              ref={editRef}
               variant="secondary"
               size="sm"
               className="ml-auto"
@@ -171,7 +185,8 @@ function EditWeights({
   });
 
   const total = check.totalHundredths;
-  const whole = total === 10_000;
+  // Untouched weights are not judged: a stored 1/3 each reads 99.99%.
+  const whole = total === 10_000 || !check.weightsDirty;
   const totalText =
     total === null ? EMPTY_VALUE : `${formatCount(total / 100)}%`;
   const countWord =

@@ -30,11 +30,7 @@ import IdCopy from "../ui/IdCopy";
 import MemberCell from "../ui/MemberCell";
 import StateBlock from "../ui/StateBlock";
 import SummaryFrames, { type SummaryType } from "../ui/SummaryFrames";
-import {
-  getCreditScorePage,
-  getScoringConfig,
-  statusOf,
-} from "./creditScoreApi";
+import { getCreditScorePage, getScoringConfig } from "./creditScoreApi";
 import {
   CREDIT_PAGE_SIZE,
   CREDIT_QUERY_ROOT,
@@ -56,8 +52,13 @@ import {
 import MemberScorePanel, { memberTitle } from "./MemberScorePanel";
 import ScoringSection from "./ScoringSection";
 
-const SUBTITLE =
-  "Each member's score from 0 to 1,000 and the tier it gives them. Scores update on their own; an admin can change one with a reason.";
+/** The top score is the stored `max_score`, not a fixed 1,000 (review L6 on #5252). */
+function subtitle(maxScore: number): string {
+  return `Each member's score from 0 to ${formatCount(maxScore)} and the tier it gives them. Scores update on their own; an admin can change one with a reason.`;
+}
+
+/** What the Updated column says while the list sends no score-change time. */
+const UPDATED_WAITING = "Waiting on the server";
 
 const LIST_HEADING_ID = "credit-score-members-heading";
 
@@ -82,11 +83,14 @@ type Summary = AdminV2SummaryResponse<AdminV2CreditScoresSummary>;
  * worked out, and the members highest score first; 1B the weights on edit
  * mode; 1C one member opened; 1D no match; 1E loading; 1F could not load.
  * Reads are `viewer`; Save weights is the Super Admin's and Change the score
- * an Admin's and up, as the API's guards say. The API stays the enforcement.
+ * an Admin's and up, as the API's guards say. The scoring set-up is one
+ * document that scores every market, so Edit also needs a worldwide (HQ or
+ * region) account, as on the Fee structure page. The API stays the
+ * enforcement.
  */
 export default function CreditScorePage() {
-  const { apiRole } = usePermissions();
-  const canEdit = canEditScoring(apiRole);
+  const { apiRole, canMutateGlobal } = usePermissions();
+  const canEdit = canEditScoring(apiRole) && canMutateGlobal;
   const canChange = canChangeScore(apiRole);
 
   const configQ = useQuery({
@@ -156,7 +160,11 @@ export default function CreditScorePage() {
     setTier("");
   }
 
-  const rows = listQ.data?.rows ?? [];
+  // While a new filter loads, the last answer stays on screen (keepPreviousData)
+  // but is never exported or described as the new one (review L1 on #5252).
+  const answered = listQ.isSuccess && !listQ.isPlaceholderData;
+  const rows = answered ? listQ.data.rows : [];
+  const updatedSent = listQ.data?.updatedSent ?? false;
   function exportCsv() {
     downloadCsv(
       "credit-scores.csv",
@@ -167,7 +175,7 @@ export default function CreditScorePage() {
           email: row.email,
           score: row.score,
           tier: tierWords(row.tier),
-          updatedAt: row.updatedAt ?? "",
+          updatedAt: updatedSent ? (row.updatedAt ?? "") : UPDATED_WAITING,
         })),
         CSV_COLUMNS,
       ),
@@ -189,6 +197,9 @@ export default function CreditScorePage() {
         onRetry={() => void listQ.refetch()}
       />
     );
+  } else if (listQ.isPlaceholderData && listQ.data.total === 0) {
+    // The last filter's No match is not this filter's answer.
+    list = <RowsLoading />;
   } else if (listQ.data.total === 0) {
     const words = emptyWords(filters, pressedLabel ?? null);
     list = (
@@ -205,7 +216,7 @@ export default function CreditScorePage() {
     list = (
       <DataTable
         title="Members by score"
-        columns={memberColumns(maxScore, setOpenMember)}
+        columns={memberColumns(maxScore, updatedSent, setOpenMember)}
         rows={listQ.data.rows}
         rowKey={(row) => row.userId}
         selectedKey={openMember?.userId ?? null}
@@ -226,7 +237,7 @@ export default function CreditScorePage() {
       <PageHeader
         title="Credit score"
         icon="chart"
-        subtitle={SUBTITLE}
+        subtitle={subtitle(maxScore)}
         sample={!isAdminApiConfigured(process.env.NEXT_PUBLIC_API_URL)}
       />
 
@@ -362,14 +373,6 @@ function TierFramesPart({
     );
   }
   if (summaryQ.isError) {
-    // A 404 is a server without the counts route yet (#4361): drawn, greyed.
-    if (statusOf(summaryQ.error) === 404) {
-      return (
-        <StateBlock variant="waiting">
-          <SummaryFrames totals={[]} types={frames.map(frameType)} />
-        </StateBlock>
-      );
-    }
     return (
       <StateBlock
         variant="error"
@@ -408,6 +411,7 @@ function frameType(frame: TierFrame): SummaryType {
 
 function memberColumns(
   maxScore: number,
+  updatedSent: boolean,
   onView: (row: CreditRow) => void,
 ): DataTableColumn<CreditRow>[] {
   return [
@@ -460,7 +464,16 @@ function memberColumns(
       key: "updated",
       header: "Updated",
       width: "120px",
-      cell: (row) => <DateTimeCell value={row.updatedAt} />,
+      // The API's list sends no score-change time yet (#5279), so the
+      // column is drawn greyed, never a dash per member.
+      cell: (row) =>
+        updatedSent ? (
+          <DateTimeCell value={row.updatedAt} />
+        ) : (
+          <StateBlock variant="waiting">
+            <DateTimeCell value={null} />
+          </StateBlock>
+        ),
     },
     {
       key: "view",

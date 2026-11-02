@@ -189,6 +189,38 @@ describe("checkDraft: Save weights", () => {
     );
   });
 
+  // Review L4 on #5252: a stored 1/3, 1/3, 1/3, 0 reads 33.33 x3 + 0, so a
+  // tier-only change must not be judged (or sent) on the rounded weights.
+  it("a tier-only change saves on stored weights that read 99.99%; the 100% rule waits for a weight change", () => {
+    const config = scoringConfigFromApi({
+      ...API_CONFIG,
+      weights: {
+        conversion_count: 1 / 3,
+        total_spend: 1 / 3,
+        referral_count: 1 / 3,
+        account_age_days: 0,
+      },
+    }) as ScoringConfig;
+    expect(config.weights.map((weight) => weight.percent)).toEqual([
+      33.33, 33.33, 33.33, 0,
+    ]);
+    const draft = draftFrom(config);
+    draft.limits = ["250", "500", "800"];
+    const tierOnly = checkDraft(config, draft);
+    expect(tierOnly.totalHundredths).toBe(9999);
+    expect(tierOnly.weightsDirty).toBe(false);
+    expect(tierOnly.canSave).toBe(true);
+
+    draft.weights.account_age_days = "0.01";
+    const weighted = checkDraft(config, draft);
+    expect(weighted.weightsDirty).toBe(true);
+    expect(weighted.totalHundredths).toBe(10000);
+    expect(weighted.canSave).toBe(true);
+
+    draft.weights.account_age_days = "0.02";
+    expect(checkDraft(config, draft).canSave).toBe(false);
+  });
+
   it("keeps each tier limit above the one before and below the top score", () => {
     const config = apiConfig();
     const draft = draftFrom(config);
@@ -233,17 +265,13 @@ describe("configBody: what Save weights sends", () => {
     });
   });
 
-  it("API shape: every tier, contiguous from 0 to the top score, with its stored name and colour", () => {
+  it("API shape: every tier, contiguous from 0 to the top score, with its stored name and colour; no weights when none changed", () => {
     const config = apiConfig();
     const draft = draftFrom(config);
     draft.limits = ["250", "500", "850"];
+    // Review L4 on #5252: untouched weights are not sent, so a tier-only save
+    // never rewrites them rounded, nor undoes another admin's weights.
     expect(configBody(config, draft)).toEqual({
-      weights: {
-        conversion_count: 0.4,
-        total_spend: 0.1,
-        referral_count: 0.3,
-        account_age_days: 0.2,
-      },
       tiers: [
         { name: "Bronze", min_score: 0, max_score: 250, color: "#CD7F32" },
         { name: "Silver", min_score: 251, max_score: 500, color: "#C0C0C0" },
@@ -256,6 +284,40 @@ describe("configBody: what Save weights sends", () => {
         },
       ],
     });
+  });
+
+  it("API shape: a tier stored with no colour is sent with an empty one, never null (the DTO's @IsString)", () => {
+    const config = scoringConfigFromApi({
+      ...API_CONFIG,
+      tiers: API_CONFIG.tiers.map(({ name, min_score, max_score }) => ({
+        name,
+        min_score,
+        max_score,
+      })),
+    }) as ScoringConfig;
+    expect(config.tiers[0].color).toBeNull();
+    const draft = draftFrom(config);
+    draft.limits = ["250", "500", "800"];
+    const body = configBody(config, draft) as {
+      tiers: { color: unknown }[];
+    };
+    expect(body.tiers.map((tier) => tier.color)).toEqual(["", "", "", ""]);
+  });
+
+  it("API shape: a weight change and a moved limit send both", () => {
+    const config = apiConfig();
+    const draft = draftFrom(config);
+    draft.weights.conversion_count = "50";
+    draft.weights.total_spend = "0";
+    draft.limits = ["250", "500", "800"];
+    const body = configBody(config, draft);
+    expect(body.weights).toEqual({
+      conversion_count: 0.5,
+      total_spend: 0,
+      referral_count: 0.3,
+      account_age_days: 0.2,
+    });
+    expect(body).toHaveProperty("tiers");
   });
 
   it("the mock's shape: percents and min / max tiers, as it was read", () => {
@@ -398,6 +460,9 @@ describe("list reads", () => {
       meta: { total: 18240, page: 1, limit: 20, totalPages: 912 },
     });
     expect(page.total).toBe(18240);
+    // Review M1 on #5252: the API sends no score-change time, so the page
+    // greys the Updated column as waiting rather than a column of dashes.
+    expect(page.updatedSent).toBe(false);
     expect(page.rows).toEqual([
       {
         userId: "64f2a1c9e3b07d5a1c2e9f40",
@@ -436,6 +501,7 @@ describe("list reads", () => {
       totalPages: 4,
     });
     expect(page.total).toBe(80);
+    expect(page.updatedSent).toBe(true);
     expect(page.rows[0]).toEqual({
       userId: "u1",
       username: "somchai",
@@ -447,7 +513,11 @@ describe("list reads", () => {
   });
 
   it("an unreadable answer is no rows", () => {
-    expect(creditPageFromApi(null)).toEqual({ rows: [], total: 0 });
+    expect(creditPageFromApi(null)).toEqual({
+      rows: [],
+      total: 0,
+      updatedSent: false,
+    });
   });
 });
 

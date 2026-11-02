@@ -3,7 +3,7 @@ import client from "@/lib/axios/client";
 import {
   creditPageFromApi,
   scoringConfigFromApi,
-  type CreditRow,
+  type CreditPage,
   type ScoringConfig,
 } from "./creditScoreModel";
 
@@ -19,7 +19,7 @@ const BASE = "/admin/credit-scores";
 /** `GET /admin/credit-scores` (viewer): one page, highest score first. */
 export async function getCreditScorePage(
   query: Record<string, string | number>,
-): Promise<{ rows: CreditRow[]; total: number }> {
+): Promise<CreditPage> {
   const { data } = await client.get<unknown>(BASE, { params: query });
   return creditPageFromApi(data);
 }
@@ -50,7 +50,7 @@ export type ScoreDetail = {
 };
 
 /** The HTTP status of a failed request, as the admin client or axios rejects it. */
-export function statusOf(error: unknown): number | undefined {
+function statusOf(error: unknown): number | undefined {
   if (typeof error !== "object" || error === null) return undefined;
   const direct = (error as { status?: unknown }).status;
   if (typeof direct === "number") return direct;
