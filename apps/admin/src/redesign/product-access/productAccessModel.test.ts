@@ -5,6 +5,7 @@ import type { AppChromeView, ProductAccessGrantRow } from "@/lib/api";
 import {
   brakeWord,
   everyoneConsequence,
+  formatCount,
   grantLabel,
   joinNames,
   listCutNote,
@@ -197,6 +198,41 @@ describe("everyoneConsequence", () => {
       'GoGoCompare is switched on in no country, so no member can use it in the app until a country is switched on in Markets. Visitors who are not signed in can still use it; they are not counted. The member list stays saved. Switch back to "Only members on the list" to use it again.',
     );
   });
+
+  // Review r2 L8: with the safety brake on (`api_brake_on` false),
+  // `/compare/rank` answers 404, so "can use it at once" needs the brake.
+  it("given GoGoCompare with the safety brake on > then price checks stay stopped", () => {
+    expect(
+      everyoneConsequence(
+        "compare",
+        ["Thailand"],
+        { kind: "count", value: 5 },
+        false,
+      ),
+    ).toBe(
+      'Every member in Thailand can use GoGoCompare at once. Members it reaches: 5. Price checks stay stopped while the safety brake is on. Visitors who are not signed in can use it too; they are not counted. The member list stays saved. Switch back to "Only members on the list" to use it again.',
+    );
+  });
+
+  it("given GoGoCompare with the safety brake off, or GoGoSpend > then no brake sentence", () => {
+    const brake = "Price checks stay stopped";
+    expect(
+      everyoneConsequence(
+        "compare",
+        ["Thailand"],
+        { kind: "count", value: 5 },
+        true,
+      ),
+    ).not.toContain(brake);
+    expect(
+      everyoneConsequence(
+        "spend",
+        ["Thailand"],
+        { kind: "count", value: 5 },
+        false,
+      ),
+    ).not.toContain(brake);
+  });
 });
 
 // Review r1 L4: the API returns the newest 200 rows; the heading counts all.
@@ -210,5 +246,13 @@ describe("listCutNote", () => {
     expect(listCutNote(200, 1245)).toBe(
       "Showing the newest 200 of 1,245 members.",
     );
+  });
+});
+
+// Review r2 L7: the heading count reads like the note under it.
+describe("formatCount", () => {
+  it("groups thousands", () => {
+    expect(formatCount(1245)).toBe("1,245");
+    expect(formatCount(3)).toBe("3");
   });
 });

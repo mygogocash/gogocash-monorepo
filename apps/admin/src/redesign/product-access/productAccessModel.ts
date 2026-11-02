@@ -11,8 +11,22 @@ import { marketDisplayName, orderedMarketCodes } from "@/lib/marketFilter";
  * page draws. Wording from the boards `Access*.dc.html` (27 Oct 2026).
  */
 
-/** Every product-access read and write lives under this query key. */
+/**
+ * Every product-access read lives under this query key. On its own (exact) it
+ * is the page's read of each product's mode and list count.
+ */
 export const PRODUCT_ACCESS_KEY = ["product-access"] as const;
+
+/** The countries where each product is on (Markets owns them). */
+export const COUNTRIES_KEY = [...PRODUCT_ACCESS_KEY, "countries"] as const;
+
+/** The "Members it reaches" count, read only while the 1B question is open. */
+export const REACH_KEY = [...PRODUCT_ACCESS_KEY, "summary"] as const;
+
+/** One product's member list. Each answered read is an access-log row. */
+export function grantsKey(product: ProductAccessProduct) {
+  return [...PRODUCT_ACCESS_KEY, "grants", product] as const;
+}
 
 export const PRODUCTS: readonly ProductAccessProduct[] = ["spend", "compare"];
 
@@ -106,13 +120,18 @@ export function grantLabel(grant: ProductAccessGrantRow): string | null {
 
 const COUNT = new Intl.NumberFormat("en-US");
 
+/** A member count as the page draws it: "1,245". */
+export function formatCount(value: number): string {
+  return COUNT.format(value);
+}
+
 /**
  * The list read sends the newest 200 rows (`product-access.service.ts`), while
  * the heading counts every member. Null when every row is shown.
  */
 export function listCutNote(shown: number, total: number): string | null {
   if (total <= shown) return null;
-  return `Showing the newest ${COUNT.format(shown)} of ${COUNT.format(total)} members.`;
+  return `Showing the newest ${formatCount(shown)} of ${formatCount(total)} members.`;
 }
 
 /** The HTTP status on an API client error, when it carries one. */
@@ -139,7 +158,7 @@ function reachLine(reach: Reach): string {
     case "loading":
       return "Counting the members it reaches…";
     case "count":
-      return `Members it reaches: ${COUNT.format(reach.value)}.`;
+      return `Members it reaches: ${formatCount(reach.value)}.`;
     case "refused":
       return `Members it reaches: not shown. ${reach.words}`;
     case "waiting":
@@ -149,11 +168,16 @@ function reachLine(reach: Reach): string {
   }
 }
 
-/** The 1B question's one paragraph: who it opens to, how many, the list stays. */
+/**
+ * The 1B question's one paragraph: who it opens to, how many, the list stays.
+ * `apiBrakeOn` is GoGoCompare's `api_brake_on`: false means the safety brake
+ * is on and `/compare/rank` answers 404, so no price check runs yet.
+ */
 export function everyoneConsequence(
   product: ProductAccessProduct,
   countriesOn: readonly string[],
   reach: Reach,
+  apiBrakeOn?: boolean,
 ): string {
   const name = PRODUCT_NAME[product];
   const parts: string[] = [];
@@ -172,6 +196,9 @@ export function everyoneConsequence(
     parts.push(
       `${name} is switched on in no country, so nobody can use it until a country is switched on in Markets.`,
     );
+  }
+  if (product === "compare" && apiBrakeOn === false) {
+    parts.push("Price checks stay stopped while the safety brake is on.");
   }
   if (product === "compare") {
     parts.push(

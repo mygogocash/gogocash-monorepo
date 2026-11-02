@@ -27,7 +27,9 @@ import type { ToastMessage } from "../ui/Toast";
 import {
   PRODUCT_ACCESS_KEY,
   PRODUCT_NAME,
+  formatCount,
   grantLabel,
+  grantsKey,
   listCutNote,
 } from "./productAccessModel";
 
@@ -40,6 +42,20 @@ type Props = {
 };
 
 const FROZEN_NOTE = "A frozen wallet does not stop product access.";
+
+/**
+ * True when focus is still in `box` or was lost (on the page body, or on a
+ * row that has gone), and not when the admin has moved it somewhere else.
+ */
+function focusStaysIn(box: HTMLElement | null): boolean {
+  const focused = document.activeElement;
+  return (
+    !focused ||
+    focused === document.body ||
+    !focused.isConnected ||
+    Boolean(box?.contains(focused))
+  );
+}
 
 /**
  * "Members on the list" (board 1A): the count, the Add box (one member by
@@ -61,22 +77,26 @@ export default function ProductAccessList({
   const [removing, setRemoving] = useState<ProductAccessGrantRow | null>(null);
   const [removeError, setRemoveError] = useState<string | null>(null);
 
+  const boxRef = useRef<HTMLDivElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const addBoxRef = useRef<HTMLDivElement>(null);
 
   const listQuery = useQuery({
-    queryKey: [...PRODUCT_ACCESS_KEY, "grants", product],
+    queryKey: grantsKey(product),
     queryFn: () => apiClient.getProductAccessGrants(product),
     retry: false,
     // Another admin may have changed the list since the last visit.
     refetchOnMount: "always",
   });
-  const grants = listQuery.data?.grants ?? [];
+  // The heading counts from this visit's page read, so rows kept from an
+  // earlier visit are not drawn, or checked against, until this read lands.
+  const listLanded = listQuery.isFetchedAfterMount;
+  const grants = (listLanded ? listQuery.data?.grants : undefined) ?? [];
   // The count comes from the page's read and the rows from this one. After a
   // write they land apart, so the note waits until no read is running.
   const reading = useIsFetching({ queryKey: PRODUCT_ACCESS_KEY }) > 0;
   const cutNote =
-    listQuery.isSuccess && !reading
+    listLanded && listQuery.isSuccess && !reading
       ? listCutNote(grants.length, listCount)
       : null;
   const alreadyListed =
@@ -84,6 +104,22 @@ export default function ProductAccessList({
     grants.some(
       (grant) => grant.user_id.toLowerCase() === member.userId.toLowerCase(),
     );
+
+  // After an Add or a Remove: the page's read (for the count) and this list.
+  // The other product's list, whose reads are access-log rows, and the reach
+  // did not change.
+  async function readAgain() {
+    await Promise.all([
+      queryClient.invalidateQueries({
+        queryKey: PRODUCT_ACCESS_KEY,
+        exact: true,
+      }),
+      queryClient.invalidateQueries({
+        queryKey: grantsKey(product),
+        exact: true,
+      }),
+    ]);
+  }
 
   const addMutation = useMutation({
     mutationFn: (hit: AdminV2MemberLookupHit) =>
@@ -96,7 +132,7 @@ export default function ProductAccessList({
         title: `Added to ${name}`,
         text: hit.name.displayName ?? hit.userId,
       });
-      await queryClient.invalidateQueries({ queryKey: PRODUCT_ACCESS_KEY });
+      await readAgain();
     },
     onError: (error) => {
       setAddError(getApiErrorMessage(error, "The member could not be added."));
@@ -113,7 +149,7 @@ export default function ProductAccessList({
         title: `Removed from ${name}`,
         text: grantLabel(grant) ?? grant.user_id,
       });
-      await queryClient.invalidateQueries({ queryKey: PRODUCT_ACCESS_KEY });
+      await readAgain();
     },
     onError: (error) => {
       setRemoveError(
@@ -125,14 +161,20 @@ export default function ProductAccessList({
   // A write is done once the list has been read again. Then focus moves to a
   // part that stays: the removed row's button is gone, and the Add button is
   // off until the next member is found. This runs after the dialog's own
-  // close, which hands focus back to the row it was opened from.
+  // close, which hands focus back to the row it was opened from. Focus that
+  // the admin has since moved elsewhere, such as the other product's Add
+  // box, stays where it is.
   const addedAt = addMutation.isSuccess ? addMutation.submittedAt : 0;
   useEffect(() => {
-    if (addedAt) addBoxRef.current?.querySelector("input")?.focus();
+    if (addedAt && focusStaysIn(boxRef.current)) {
+      addBoxRef.current?.querySelector("input")?.focus();
+    }
   }, [addedAt]);
   const removedAt = removeMutation.isSuccess ? removeMutation.submittedAt : 0;
   useEffect(() => {
-    if (removedAt) headingRef.current?.focus();
+    if (removedAt && focusStaysIn(boxRef.current)) {
+      headingRef.current?.focus();
+    }
   }, [removedAt]);
 
   const columns: DataTableColumn<ProductAccessGrantRow>[] = [
@@ -189,7 +231,7 @@ export default function ProductAccessList({
   }
 
   let list;
-  if (listQuery.isPending) {
+  if (listQuery.isPending || !listLanded) {
     list = (
       <StateBlock
         variant="loading"
@@ -230,7 +272,7 @@ export default function ProductAccessList({
   const removingLabel = removing ? grantLabel(removing) : null;
 
   return (
-    <div className="flex flex-col gap-3">
+    <div ref={boxRef} className="flex flex-col gap-3">
       <h3
         ref={headingRef}
         tabIndex={-1}
@@ -238,7 +280,7 @@ export default function ProductAccessList({
       >
         Members on the list{" "}
         <span className="text-ggc-ink-muted font-normal tabular-nums">
-          {listCount}
+          {formatCount(listCount)}
         </span>
       </h3>
 
@@ -263,7 +305,10 @@ export default function ProductAccessList({
               className="mt-6.5"
               aria-label={`Add to ${name}`}
               disabled={
-                member === null || alreadyListed || addMutation.isPending
+                member === null ||
+                !listLanded ||
+                alreadyListed ||
+                addMutation.isPending
               }
               onClick={() => {
                 if (member && !alreadyListed) addMutation.mutate(member);

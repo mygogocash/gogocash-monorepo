@@ -14,6 +14,7 @@ import StateBlock from "../ui/StateBlock";
 import Toast, { type ToastMessage } from "../ui/Toast";
 import ProductAccessSection from "./ProductAccessSection";
 import {
+  COUNTRIES_KEY,
   PRODUCT_ACCESS_KEY,
   PRODUCTS,
   productCountries,
@@ -54,64 +55,61 @@ export default function ProductAccessPage() {
     refetchOnMount: "always",
   });
   const chromeQuery = useQuery({
-    queryKey: [...PRODUCT_ACCESS_KEY, "countries"],
+    queryKey: COUNTRIES_KEY,
     queryFn: () => apiClient.getAppChrome(),
     retry: false,
     refetchOnMount: "always",
   });
 
+  // Cached data from an earlier visit is not drawn until this visit's reads
+  // land, so the page never names countries that have moved. Once they have
+  // landed the page stays drawn: a read that fails later, such as the one
+  // after a saved write, shows above it instead of taking it away.
+  const landed =
+    accessQuery.isSuccess &&
+    chromeQuery.isSuccess &&
+    accessQuery.isFetchedAfterMount &&
+    chromeQuery.isFetchedAfterMount;
+  const [shown, setShown] = useState(false);
+  if (landed && !shown) setShown(true);
+
+  const failure = accessQuery.error ?? chromeQuery.error;
   // A refusal reads the same on a second try, so it gets no Try again.
   const refused = [accessQuery.error, chromeQuery.error].find(
     (error) => statusOf(error) === 403,
   );
-
-  let body;
-  if (
-    !ready ||
-    accessQuery.isPending ||
-    chromeQuery.isPending ||
-    // Cached data from an earlier visit is not drawn until this visit's
-    // read lands, so the page never names countries that have moved.
-    !accessQuery.isFetchedAfterMount ||
-    !chromeQuery.isFetchedAfterMount
-  ) {
-    body = (
-      <StateBlock
-        variant="loading"
-        shape="rows"
-        count={4}
-        label="Loading product access"
-      />
-    );
-  } else if (refused) {
-    body = (
-      <p role="alert" className="text-ggc-body text-ggc-danger m-0">
-        {`Could not load product access. ${getApiErrorMessage(
-          refused,
-          "The server refused it.",
-        )}`}
-      </p>
-    );
-  } else if (accessQuery.isError || chromeQuery.isError) {
-    body = (
+  function readFailedAgain() {
+    if (accessQuery.isError) void accessQuery.refetch();
+    if (chromeQuery.isError) void chromeQuery.refetch();
+  }
+  function failureBlock(what: string) {
+    if (refused) {
+      return (
+        <p role="alert" className="text-ggc-body text-ggc-danger m-0">
+          {`Could not load ${what}. ${getApiErrorMessage(
+            refused,
+            "The server refused it.",
+          )}`}
+        </p>
+      );
+    }
+    return (
       <StateBlock
         variant="error"
-        what="product access"
-        reason={getApiErrorMessage(
-          accessQuery.error ?? chromeQuery.error,
-          LOAD_FALLBACK,
-        )}
-        onRetry={() => {
-          if (accessQuery.isError) void accessQuery.refetch();
-          if (chromeQuery.isError) void chromeQuery.refetch();
-        }}
+        what={what}
+        reason={getApiErrorMessage(failure, LOAD_FALLBACK)}
+        onRetry={readFailedAgain}
       />
     );
-  } else {
-    const access = accessQuery.data;
-    const chrome = chromeQuery.data.chrome;
+  }
+
+  const access = accessQuery.data;
+  const chrome = chromeQuery.data?.chrome;
+  let body;
+  if (ready && (shown || landed) && access && chrome) {
     body = (
       <>
+        {failure ? failureBlock("product access again") : null}
         {!canEdit ? (
           <Notice tone="rule">
             Read only. Changing who can use GoGoSpend and GoGoCompare needs a
@@ -133,6 +131,22 @@ export default function ProductAccessPage() {
           />
         ))}
       </>
+    );
+  } else if (
+    ready &&
+    failure &&
+    accessQuery.isFetchedAfterMount &&
+    chromeQuery.isFetchedAfterMount
+  ) {
+    body = failureBlock("product access");
+  } else {
+    body = (
+      <StateBlock
+        variant="loading"
+        shape="rows"
+        count={4}
+        label="Loading product access"
+      />
     );
   }
 

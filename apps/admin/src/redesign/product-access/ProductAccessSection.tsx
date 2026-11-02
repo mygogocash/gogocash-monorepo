@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 import {
   apiClient,
@@ -22,6 +22,7 @@ import {
   PRODUCT_ACCESS_KEY,
   PRODUCT_JOB,
   PRODUCT_NAME,
+  REACH_KEY,
   brakeWord,
   everyoneConsequence,
   modeForLabel,
@@ -79,7 +80,13 @@ export default function ProductAccessSection({
         title: "Product access saved",
         text: `${name}: ${MODE_LABEL[next]}`,
       });
-      await queryClient.invalidateQueries({ queryKey: PRODUCT_ACCESS_KEY });
+      // Only the page's read of the modes changes. The lists, whose reads are
+      // access-log rows, and the reach stay as they are; a list that appears
+      // reads itself on mount.
+      await queryClient.invalidateQueries({
+        queryKey: PRODUCT_ACCESS_KEY,
+        exact: true,
+      });
     },
     onError: (error, next) => {
       const words = getApiErrorMessage(error, SAVE_FALLBACK);
@@ -91,7 +98,7 @@ export default function ProductAccessSection({
   // BE-02 (#4906): read only while the question is open, and counted again
   // on every opening (the app's client would keep a count 2 minutes).
   const reachQuery = useQuery({
-    queryKey: [...PRODUCT_ACCESS_KEY, "summary"],
+    queryKey: REACH_KEY,
     queryFn: () => getProductAccessSummary(),
     enabled: canEdit && askEveryone,
     retry: false,
@@ -129,6 +136,31 @@ export default function ProductAccessSection({
     modeMutation.mutate(next);
   }
 
+  // The kit's choice moves an arrow key from the checked option, and focus
+  // can sit on another one: Everyone after its question closes unsaved, or a
+  // pick made while a save ran. Once nothing is open or running, focus goes
+  // to the choice that stands, so the next arrow key moves from what the
+  // admin sees. This runs after the dialog has handed focus back to Everyone.
+  const choiceRef = useRef<HTMLDivElement>(null);
+  const saving = modeMutation.isPending;
+  useEffect(() => {
+    const choice = choiceRef.current;
+    const focused = document.activeElement;
+    if (
+      askEveryone ||
+      saving ||
+      !choice ||
+      !(focused instanceof HTMLElement) ||
+      !choice.contains(focused) ||
+      focused.getAttribute("aria-checked") !== "false"
+    ) {
+      return;
+    }
+    choice
+      .querySelector<HTMLElement>('[role="radio"][aria-checked="true"]')
+      ?.focus();
+  }, [askEveryone, saving, mode]);
+
   const offLabel = offCountriesLabel(countries);
 
   return (
@@ -157,6 +189,7 @@ export default function ProductAccessSection({
             // RangeToggle has no disabled state: while a save runs the
             // wrapper says so, dims the choice and takes no pointer.
             <div
+              ref={choiceRef}
               aria-busy={modeMutation.isPending || undefined}
               className={
                 modeMutation.isPending
@@ -236,7 +269,12 @@ export default function ProductAccessSection({
       <ConfirmDialog
         open={askEveryone}
         title={`Open ${name} to everyone?`}
-        consequence={everyoneConsequence(product, countries.on, reach())}
+        consequence={everyoneConsequence(
+          product,
+          countries.on,
+          reach(),
+          apiBrakeOn,
+        )}
         confirmLabel="Open to everyone"
         busy={modeMutation.isPending}
         error={everyoneError}
