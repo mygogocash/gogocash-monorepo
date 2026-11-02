@@ -63,6 +63,23 @@ export const FIXTURE_FEE_COUPONS: FeeCoupon[] = [
   },
 ];
 
+/** A percent off with a total uses limit: the one kind an Admin may save (#5158). */
+export const FIXTURE_BOUNDED_FEE_COUPON: FeeCoupon = {
+  _id: "wfc-bounded",
+  code: "PCT20",
+  name: "Twenty percent",
+  discount_mode: "percent",
+  discount_value: 20,
+  currency: "THB",
+  start_at: "2026-10-31T17:00:00.000Z",
+  end_at: "2026-11-30T16:59:59.999Z",
+  disabled: false,
+  quantity: 50,
+  quantity_used: 4,
+  unlimited_quantity: false,
+  usage_per_user: 1,
+};
+
 export const FIXTURE_SUMMARY: AdminV2FeeCouponsSummary = {
   counts: { live: 2, ended: 1, used_this_month: 37 },
   totals: {

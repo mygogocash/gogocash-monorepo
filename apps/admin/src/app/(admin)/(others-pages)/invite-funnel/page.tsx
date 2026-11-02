@@ -3,10 +3,12 @@ import { Suspense } from "react";
 
 import PageBreadcrumb from "@/components/common/PageBreadCrumb";
 import InviteFunnelPanel from "@/components/referral/InviteFunnelPanel";
+import { isAdminDesignMixOn } from "@/config/adminDesignMix";
 import {
   awaitPageDynamicProps,
   type DefaultAppPageProps,
 } from "@/lib/nextAppPageProps";
+import RedesignedInviteFunnelPage from "@/redesign/invite-funnel/InviteFunnelPage";
 
 export const metadata: Metadata = {
   title: "Invite funnel | GoGoCash Admin",
@@ -22,6 +24,9 @@ export const metadata: Metadata = {
  */
 export default async function InviteFunnelPage(props: DefaultAppPageProps) {
   await awaitPageDynamicProps(props);
+  // Admin redesign v2 page 46 (#4235), behind NEXT_PUBLIC_ADMIN_DESIGN_MIX=invite-funnel.
+  if (isAdminDesignMixOn("invite-funnel"))
+    return <RedesignedInviteFunnelPage />;
   return (
     <div className="min-w-0">
       <PageBreadcrumb

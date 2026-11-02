@@ -1,10 +1,13 @@
 import type {
   EvidenceBucket,
   HeldConversionList,
+  HeldConversionPreview,
   HeldConversionRow,
   HeldReason,
   HeldReleaseRefusal,
 } from "@/lib/api/moneyOperationsApi";
+import type { Permission } from "@/lib/rbac";
+import { meetsApiRoleFloor } from "@/lib/rbac/roles";
 
 import { EMPTY_VALUE, formatDateTimeLine, formatMoney } from "../format";
 import type { ChartColor, SummaryType } from "../ui/SummaryFrames";
@@ -226,7 +229,7 @@ export function sortBiggestPayoutFirst(
   });
 }
 
-/** The pressed reason frame and the search on the conversion ID or the shop. */
+/** The pressed reason frame and the search on the conversion ID or the shop as shown (its name, or "Offer <id>"). */
 export function filterHeld(
   rows: readonly HeldConversionRow[],
   filter: { reason: HeldReason | null; search: string },
@@ -237,7 +240,7 @@ export function filterHeld(
     if (!query) return true;
     return (
       String(row.conversion_id).toLowerCase().includes(query) ||
-      (row.offer_name ?? "").toLowerCase().includes(query)
+      shopName(row).toLowerCase().includes(query)
     );
   });
 }
@@ -260,8 +263,157 @@ export function listLine(
   return [
     "Biggest payout first, in each currency.",
     totals ? `Payout held: ${totals}.` : null,
-    list.truncated ? "Only the first 500 held conversions are listed." : null,
+    list.truncated
+      ? "Only the 500 oldest held conversions are listed; the reason counts and the payout held cover only those."
+      : null,
   ]
     .filter(Boolean)
     .join(" ");
+}
+
+/**
+ * The count beside the list title. The server keeps the oldest 500
+ * (`sort({ createdAt: 1 })`), so a cut list says the rows are the oldest.
+ */
+export function countLine(
+  shown: number,
+  list: Pick<HeldConversionList, "total" | "truncated">,
+): string {
+  return list.truncated
+    ? `${shown} of the ${list.total} oldest`
+    : `${shown} of ${list.total}`;
+}
+
+/** Release or Keep, the two decisions board 1B draws. */
+export type HeldDecisionKind = "release" | "keep";
+
+/** One of the two cards: its words and whether the server allows it now. */
+type DecisionOption = {
+  key: HeldDecisionKind;
+  label: string;
+  help: string;
+  disabled: boolean;
+};
+
+/**
+ * Who gets Release and Keep: the API's own gate. Preview and decide are
+ * `@Roles('approver')` with `@RequirePermission('conversion:manage')`, and the
+ * service answers head office only. A built-in role passes on rank alone; a
+ * custom role passes only with conversion:manage (`meetsApiRoleFloor`, the
+ * mirror of the API's RolesGuard). An editor holds conversion:manage but
+ * ranks as support, so the API refuses it and it gets no cards.
+ */
+export function canDecideHeld(
+  isHq: boolean,
+  apiRole: unknown,
+  can: (permission: Permission) => boolean,
+): boolean {
+  return (
+    isHq &&
+    meetsApiRoleFloor(apiRole, "approver", () => can("conversion:manage"))
+  );
+}
+
+/** The two cards from the preview: board 1B, and 1C when Release is off. */
+export function decisionOptions(
+  summary: HeldConversionPreview,
+): DecisionOption[] {
+  const release = releaseLine(summary);
+  return [
+    {
+      key: "release",
+      label: "Release",
+      help: summary.release.possible
+        ? `Gives back the status the partner reported: ${partnerStatusWords(summary.release.restores_to)}. ${release.sub}.`
+        : `Cannot release. ${release.sub}.`,
+      disabled: !summary.release.possible,
+    },
+    {
+      key: "keep",
+      label: "Keep on hold",
+      help: summary.keep.possible
+        ? summary.keep.effect
+        : "It is no longer an open hold.",
+      disabled: !summary.keep.possible,
+    },
+  ];
+}
+
+/** The admin's pick while the server allows it; otherwise Keep, else Release, else none. */
+export function chosenDecision(
+  picked: HeldDecisionKind | null,
+  options: readonly DecisionOption[],
+): HeldDecisionKind | null {
+  const open = options
+    .filter((option) => !option.disabled)
+    .map((option) => option.key);
+  if (picked && open.includes(picked)) return picked;
+  if (open.includes("keep")) return "keep";
+  return open[0] ?? null;
+}
+
+/** The final button names the decision. */
+export function decisionButtonLabel(
+  choice: HeldDecisionKind,
+  summary: HeldConversionPreview,
+): string {
+  return choice === "release"
+    ? `Release to ${partnerStatusWords(summary.release.restores_to)}`
+    : "Keep on hold";
+}
+
+/** The decide's 200 refusal codes beyond the release refusals above. */
+const DECIDE_REFUSAL_WORDS: Record<string, string> = {
+  not_an_open_hold: "It is no longer an open hold",
+  lifecycle_quarantined:
+    "Another check held the order again, and the release is recorded as refused",
+  lifecycle_rejected:
+    "The order's history refused the change, and the release is recorded as refused",
+  lifecycle_unavailable:
+    "The server could not run the release. Nothing was written",
+  reviewer_required:
+    "Your admin account has no name for Platform activity. Nothing was written",
+};
+
+/**
+ * A decide answer with `operation_status: "refused"` carries a code, not a
+ * sentence. Known codes read as words; an unknown one shows as sent.
+ */
+export function decisionRefusalWords(code: unknown): string {
+  const text = typeof code === "string" ? code.trim() : "";
+  if (!text) return "The server gave no reason";
+  return DECIDE_REFUSAL_WORDS[text] ?? refusalWords(text as HeldReleaseRefusal);
+}
+
+/** The green confirmation once a decision went through: past tense, says who. */
+export function decisionDoneWords(
+  id: string,
+  choice: HeldDecisionKind,
+  result: Record<string, unknown>,
+): string {
+  if (choice === "keep") {
+    return `You kept conversion ${id} on hold. Saved in Platform activity.`;
+  }
+  const status =
+    typeof result.restored_status === "string" ? result.restored_status : null;
+  return status
+    ? `You released conversion ${id}. It now shows the partner's status: ${partnerStatusWords(status)}. Saved in Platform activity.`
+    : `You released conversion ${id}. Saved in Platform activity.`;
+}
+
+/**
+ * True when the server answered (any HTTP status). The admin axios client
+ * rejects with the response itself, which carries `status` (client.ts); a raw
+ * AxiosError carries `response.status`. A network failure is a plain Error
+ * with neither. After an answer the next press is a new attempt with a new
+ * idempotency key; after no answer the retry keeps the key, so the server
+ * replays the first run instead of acting twice. The classic panel's check
+ * looks only for `response`, which this client never sends.
+ */
+export function hasServerAnswer(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  if (typeof (error as { status?: unknown }).status === "number") return true;
+  const response = (error as { response?: { status?: unknown } | null })
+    .response;
+  return typeof response?.status === "number";
 }

@@ -1,0 +1,516 @@
+import type { ReactNode } from "react";
+import { BANGKOK_UTC_OFFSET_MS, bangkokDayKey } from "@gogocash/contracts";
+
+import type { CsvColumn } from "@/lib/csvExport";
+import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
+import type {
+  ReferralInsights,
+  ReferralReceipt,
+  ReferralReceiptLine,
+} from "@/types/adminModules";
+
+import { EMPTY_VALUE, formatDateTimeLine, formatMoney } from "../format";
+import type { KeyValueItem } from "../ui/KeyValueList";
+import type { FiledRange } from "../ui/RangeToggle";
+import type { SummaryTotal } from "../ui/SummaryFrames";
+
+/**
+ * Referral program, redesign page 44 (#4233): what the page reads, shows and
+ * sends, kept apart from the components so it is tested on its own.
+ *
+ * Money: every amount arrives as a JSON number the server already cut to whole
+ * satang (the insights' bonus_paid, the receipt's totals and lines, the
+ * table's earned and pending). This file prints each one with formatMoney and
+ * never adds, subtracts or multiplies two of them.
+ */
+
+/** The API pins every referral read to Thailand, so every amount here is THB. */
+export const CURRENCY = "THB";
+
+/** GET and PATCH, Super Admin only (point.controller.ts). */
+export const PROGRAMME_PATH = "/point/admin-referral-programme";
+
+/**
+ * The admin read as the API sends it (ReferralProgrammeForAdmin). The page
+ * uses `reward`, and `errors` only to know whether any stored card sentence
+ * fails today's wording rules.
+ */
+export type ProgrammeResponse = {
+  reward?: Record<string, unknown> | null;
+  errors?: unknown;
+};
+
+/** A special bonus period as stored: both dates or none. */
+export type BonusPeriod = {
+  startsAt: string | null;
+  endsAt: string | null;
+  maxConversions: number | null;
+  maxCap: number | null;
+};
+
+/** The reward the engine runs on. null: the server sent nothing readable. */
+export type Programme = {
+  percent: number | null;
+  maxCap: number | null;
+  maxConversions: number | null;
+  windowDays: number | null;
+  bonusEnabled: boolean | null;
+  paused: boolean | null;
+  /** When the programme first paid; null before it ever has; undefined when the server did not say. */
+  startedAt: string | null | undefined;
+  period: BonusPeriod;
+  /**
+   * True when stored card wording fails today's wording rules. The server
+   * judges every rules save on the stored wording, so such a save is refused
+   * until the wording is fixed on Referral offer; a pause or resume saved
+   * alone still goes through (#5241 review M1).
+   */
+  wordingRefused: boolean;
+};
+
+function finite(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+function flag(value: unknown): boolean | null {
+  return typeof value === "boolean" ? value : null;
+}
+
+function instant(value: unknown): string | null {
+  return typeof value === "string" && !Number.isNaN(Date.parse(value))
+    ? value
+    : null;
+}
+
+/** The server's answer as the page reads it. Nothing is filled in: a missing value stays null. */
+export function toProgramme(
+  response: ProgrammeResponse | null | undefined,
+): Programme {
+  const reward: Record<string, unknown> =
+    response?.reward && typeof response.reward === "object"
+      ? response.reward
+      : {};
+  const errors = response?.errors;
+  return {
+    percent: finite(reward.inviter_reward_percent),
+    maxCap: finite(reward.inviter_max_cap),
+    maxConversions: finite(reward.inviter_max_conversions),
+    windowDays: finite(reward.friend_purchase_window_days),
+    bonusEnabled: flag(reward.referral_bonus_enabled),
+    paused: flag(reward.referral_bonus_paused),
+    startedAt:
+      "inviter_bonus_started_at" in reward
+        ? instant(reward.inviter_bonus_started_at)
+        : undefined,
+    period: {
+      startsAt: instant(reward.bonus_period_starts_at),
+      endsAt: instant(reward.bonus_period_ends_at),
+      maxConversions: finite(reward.bonus_period_max_conversions),
+      maxCap: finite(reward.bonus_period_max_cap),
+    },
+    wordingRefused: Array.isArray(errors) && errors.length > 0,
+  };
+}
+
+export type RuleLine = { label: string; value: string };
+
+function days(n: number): string {
+  return `${n} ${n === 1 ? "day" : "days"}`;
+}
+
+/** The server cuts each bonus to the cap, and 0 means no cap (referral-reward-settings.ts). */
+function capWords(cap: number): string {
+  return cap === 0 ? "No cap" : `${formatMoney(cap, CURRENCY)} on each bonus`;
+}
+
+function startWords(startedAt: string | null | undefined): string {
+  if (startedAt === undefined) return EMPTY_VALUE;
+  if (startedAt === null) {
+    return "Not started yet, set by the system the first time the bonus is switched on";
+  }
+  return `${formatDateTimeLine(startedAt)}, set by the system`;
+}
+
+/** The facts 1B keeps as facts: friends per inviter and the start date cannot change. */
+export function fixedLines(p: Programme): RuleLine[] {
+  return [
+    { label: "Friends per inviter", value: "Unlimited" },
+    { label: "Start date", value: startWords(p.startedAt) },
+  ];
+}
+
+/** Board 1A, one fact per line, in the board's order. The card draws Payouts itself. */
+export function ruleLines(p: Programme): RuleLine[] {
+  return [
+    {
+      label: "Share of the friend's cashback",
+      value: p.percent === null ? EMPTY_VALUE : `${p.percent}%`,
+    },
+    {
+      label: "Conversions that earn",
+      value:
+        p.maxConversions === null
+          ? EMPTY_VALUE
+          : `First ${p.maxConversions} approved per friend`,
+    },
+    {
+      label: "Bought within",
+      value:
+        p.windowDays === null
+          ? EMPTY_VALUE
+          : `${days(p.windowDays)} of signing up`,
+    },
+    {
+      label: "Most per friend",
+      value: p.maxCap === null ? EMPTY_VALUE : capWords(p.maxCap),
+    },
+    {
+      label: "Bonus for new sign-ups",
+      value:
+        p.bonusEnabled === null ? EMPTY_VALUE : p.bonusEnabled ? "On" : "Off",
+    },
+    ...fixedLines(p),
+  ];
+}
+
+export type RulesDraft = {
+  percent: string;
+  maxConversions: string;
+  windowDays: string;
+  maxCap: string;
+  bonus: "on" | "off";
+};
+
+type RulesBox = "percent" | "maxConversions" | "windowDays" | "maxCap";
+
+export type RulesErrors = Partial<Record<RulesBox, string>>;
+
+/** The rules as SaveReferralProgrammeDto takes them (save-referral-programme.dto.ts). */
+export type RulesPayload = {
+  inviter_reward_percent?: number;
+  inviter_max_conversions?: number;
+  friend_purchase_window_days?: number;
+  inviter_max_cap?: number;
+  referral_bonus_enabled?: boolean;
+};
+
+/** 1D and Resume: the one switch, on its own. */
+export type PausePayload = { referral_bonus_paused: boolean };
+
+/** Each box's rule, in the words its help line shows (validateInviterRewardSettings). */
+export const RULE_HELP: Record<RulesBox, string> = {
+  percent: "More than 0, up to 100, with at most 2 decimals.",
+  maxConversions: "A whole number, 1 or more.",
+  windowDays: "A whole number of days, 1 or more.",
+  maxCap: "0 or more, with at most 2 decimals. 0 means no cap.",
+};
+
+const PERCENT_TEXT = /^\d{1,3}(?:\.\d{1,2})?$/;
+const WHOLE_TEXT = /^\d{1,6}$/;
+const MONEY_TEXT = /^\d{1,9}(?:\.\d{1,2})?$/;
+
+const BOXES: readonly RulesBox[] = [
+  "percent",
+  "maxConversions",
+  "windowDays",
+  "maxCap",
+];
+
+function savedValue(box: RulesBox, p: Programme): number | null {
+  if (box === "percent") return p.percent;
+  if (box === "maxConversions") return p.maxConversions;
+  if (box === "windowDays") return p.windowDays;
+  return p.maxCap;
+}
+
+/** The saved rules as text boxes, or null when one of them did not load (Edit stays off). */
+export function draftFrom(p: Programme): RulesDraft | null {
+  if (
+    p.percent === null ||
+    p.maxConversions === null ||
+    p.windowDays === null ||
+    p.maxCap === null ||
+    p.bonusEnabled === null
+  ) {
+    return null;
+  }
+  return {
+    percent: String(p.percent),
+    maxConversions: String(p.maxConversions),
+    windowDays: String(p.windowDays),
+    maxCap: String(p.maxCap),
+    bonus: p.bonusEnabled ? "on" : "off",
+  };
+}
+
+function touched(text: string, saved: number | null): boolean {
+  return text.trim() !== String(saved);
+}
+
+function boxValid(box: RulesBox, text: string): boolean {
+  const value = text.trim();
+  if (box === "percent") {
+    return (
+      PERCENT_TEXT.test(value) && Number(value) > 0 && Number(value) <= 100
+    );
+  }
+  if (box === "maxCap") return MONEY_TEXT.test(value);
+  return WHOLE_TEXT.test(value) && Number(value) >= 1;
+}
+
+/**
+ * Every changed box the server would refuse, judged by the server's own rule
+ * before anything is sent. A box left as saved is not judged: it is not sent.
+ */
+export function rulesErrors(d: RulesDraft, p: Programme): RulesErrors {
+  const errors: RulesErrors = {};
+  for (const box of BOXES) {
+    if (touched(d[box], savedValue(box, p)) && !boxValid(box, d[box])) {
+      errors[box] = RULE_HELP[box];
+    }
+  }
+  return errors;
+}
+
+/**
+ * Only the boxes that changed, as the numbers and switch the DTO takes. Never
+ * the pause: that is 1D's own save, and a stale draft must not undo it. null
+ * when a changed box is wrong or nothing changed.
+ */
+export function rulesPayload(d: RulesDraft, p: Programme): RulesPayload | null {
+  if (Object.keys(rulesErrors(d, p)).length > 0) return null;
+  const payload: RulesPayload = {};
+  if (touched(d.percent, p.percent)) {
+    payload.inviter_reward_percent = Number(d.percent.trim());
+  }
+  if (touched(d.maxConversions, p.maxConversions)) {
+    payload.inviter_max_conversions = Number(d.maxConversions.trim());
+  }
+  if (touched(d.windowDays, p.windowDays)) {
+    payload.friend_purchase_window_days = Number(d.windowDays.trim());
+  }
+  if (touched(d.maxCap, p.maxCap)) {
+    payload.inviter_max_cap = Number(d.maxCap.trim());
+  }
+  if ((d.bonus === "on") !== p.bonusEnabled) {
+    payload.referral_bonus_enabled = d.bonus === "on";
+  }
+  return Object.keys(payload).length > 0 ? payload : null;
+}
+
+/** The engine treats half a period as none (validateBonusPeriodPatch): both dates, or "None planned". */
+export function hasPeriod(period: BonusPeriod): boolean {
+  return period.startsAt !== null && period.endsAt !== null;
+}
+
+export function periodStatus(
+  period: BonusPeriod,
+  nowMs: number,
+): "Scheduled" | "Running" | "Ended" | null {
+  if (period.startsAt === null || period.endsAt === null) return null;
+  if (nowMs < Date.parse(period.startsAt)) return "Scheduled";
+  if (nowMs > Date.parse(period.endsAt)) return "Ended";
+  return "Running";
+}
+
+/**
+ * A period boundary as `dd/mm/yyyy · hh:mm` in Bangkok time (#5239). A
+ * period covers whole Bangkok days, so this line is pinned to Bangkok rather
+ * than the viewer's clock: a start of 1 Nov, stored as 17:00 on 31 Oct UTC,
+ * reads 01/11/2026 · 00:00 on every machine.
+ */
+export function periodBoundaryLine(value: string | null): string {
+  if (value === null) return EMPTY_VALUE;
+  const ms = Date.parse(value);
+  const day = bangkokDayKey(ms, { format: "DD/MM/YYYY" });
+  if (day === null) return EMPTY_VALUE;
+  const wallClock = new Date(ms + BANGKOK_UTC_OFFSET_MS);
+  const hh = String(wallClock.getUTCHours()).padStart(2, "0");
+  const mm = String(wallClock.getUTCMinutes()).padStart(2, "0");
+  return `${day} · ${hh}:${mm}`;
+}
+
+/** A planned period's lines. The server has no rate of its own for a period: the usual rate applies. */
+export function periodLines(
+  period: BonusPeriod,
+  percent: number | null,
+): RuleLine[] {
+  const conversions =
+    period.maxConversions === null
+      ? "The usual limit"
+      : period.maxConversions === 0
+        ? "Unlimited"
+        : `First ${period.maxConversions} approved per friend`;
+  return [
+    {
+      label: "When",
+      value: `${periodBoundaryLine(period.startsAt)} to ${periodBoundaryLine(period.endsAt)}`,
+    },
+    { label: "Conversions that count", value: conversions },
+    {
+      label: "Most per friend",
+      value: period.maxCap === null ? "The usual cap" : capWords(period.maxCap),
+    },
+    {
+      label: "Rate",
+      value:
+        percent === null ? "The usual rate" : `The usual rate, ${percent}%`,
+    },
+  ];
+}
+
+function count(n: number): string {
+  return n.toLocaleString("en-US");
+}
+
+/** The number part of formatMoney, for a frame that prints the currency beside it. */
+function moneyNumber(amount: number): string {
+  return formatMoney(amount, "").trimEnd();
+}
+
+/** What Bonus paid leaves out, one line each. Bonus paid itself stays gross (founder, R119). */
+export function bonusPaidNotes(i: ReferralInsights): string[] {
+  const notes: string[] = [];
+  if (i.bonusPaidTakenBack !== undefined && i.bonusPaidTakenBack > 0) {
+    notes.push(`${count(i.bonusPaidTakenBack)} taken back`);
+  }
+  for (const other of i.bonusPaidOtherCurrencies) {
+    const money = `Also ${formatMoney(other.amount, other.currency)}`;
+    notes.push(
+      other.takenBackCount
+        ? `${money} · ${count(other.takenBackCount)} taken back`
+        : money,
+    );
+  }
+  if (i.bonusPaidCurrencyUnknown > 0) {
+    notes.push(
+      `${count(i.bonusPaidCurrencyUnknown)} ${
+        i.bonusPaidCurrencyUnknown === 1 ? "bonus" : "bonuses"
+      } in an unknown currency`,
+    );
+  }
+  return notes;
+}
+
+/** Board 1A's four frames. `bonusFoot` is the notes under Bonus paid, drawn by the page. */
+export function frameTotals(
+  i: ReferralInsights,
+  bonusFoot?: ReactNode,
+): SummaryTotal[] {
+  return [
+    {
+      label: "Inviters",
+      value: count(i.inviters),
+      unit: i.inviters === 1 ? "member" : "members",
+    },
+    {
+      label: "Friends joined",
+      value: count(i.friendsJoined),
+      unit: i.friendsJoined === 1 ? "friend" : "friends",
+    },
+    {
+      label: "Friends who shopped",
+      value: count(i.friendsShopped),
+      unit: i.friendsShopped === 1 ? "friend" : "friends",
+      sub:
+        i.joinToShopPercent === null
+          ? undefined
+          : `${i.joinToShopPercent}% of those who joined`,
+    },
+    {
+      label: "Bonus paid",
+      value: moneyNumber(i.bonusPaid),
+      unit: i.currency || CURRENCY,
+      foot: bonusFoot,
+    },
+  ];
+}
+
+/** The kit's 7D / 30D / 90D / All, as the insights read spells them (ReferralInsightsQueryDto). */
+export function rangeParam(range: FiledRange): string {
+  return range.toLowerCase();
+}
+
+function idItem(label: string, id: string, copyLabel: string): KeyValueItem {
+  return id
+    ? { label, value: id, mono: true, copy: { text: id, label: copyLabel } }
+    : { label, value: EMPTY_VALUE };
+}
+
+/** The approved 18B words (referralBonusState.ts): a waiting or voided bonus never reads as paid. */
+function bonusWords(line: ReferralReceiptLine): string {
+  if (line.state === "paid") {
+    if (line.takenBack === "open") return "Paid, taken back";
+    if (line.takenBack === "final") return "Paid, taken back (final)";
+    return "Paid";
+  }
+  return line.state === "voided" ? "Voided" : "Waiting for partner";
+}
+
+/** Board 1E's facts. Every figure is the server's own; none is worked out here. */
+export function referralFacts(r: ReferralReceipt): KeyValueItem[] {
+  return [
+    { label: "Friend", value: r.friend.name.trim() || "No username" },
+    idItem("Friend user ID", r.friend.id, "Copy friend user ID"),
+    { label: "Inviter", value: r.inviter.name.trim() || "No username" },
+    idItem("Inviter user ID", r.inviter.id, "Copy inviter user ID"),
+    { label: "Friend joined", value: formatDateTimeLine(r.friend.createdAt) },
+    { label: "Conversions", value: `${r.totals.slots} of ${r.maxConversions}` },
+    { label: "Inviter earned", value: formatMoney(r.totals.earned, CURRENCY) },
+    {
+      label: "Friend received",
+      value: formatMoney(r.totals.friendReceived, CURRENCY),
+    },
+  ];
+}
+
+/** One bonus behind board 1E. */
+export function bonusFacts(line: ReferralReceiptLine): KeyValueItem[] {
+  return [
+    idItem(
+      "Conversion ID",
+      line.conversion_id,
+      `Copy conversion ID ${line.conversion_id}`,
+    ),
+    { label: "Bonus", value: formatMoney(line.bonus, CURRENCY) },
+    { label: "State", value: bonusWords(line) },
+    {
+      label: "Paid",
+      value: line.paid_at ? formatDateTimeLine(line.paid_at) : "Not paid yet",
+    },
+    {
+      label: "Friend received",
+      value:
+        line.friend_received === null
+          ? EMPTY_VALUE
+          : formatMoney(line.friend_received, CURRENCY),
+    },
+    { label: "Share", value: `${line.percent}%` },
+  ];
+}
+
+/** The server's words, as they came. */
+export function serverWords(error: unknown): string {
+  return getApiErrorMessage(error, "The server did not answer.");
+}
+
+/** A 403: the server refused, and trying again cannot change its answer. */
+export function isRefusal(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    (error as { status?: unknown }).status === 403
+  );
+}
+
+/** The classic export's columns, in its order, so the sheets finance keeps still line up (ReferralManagement.tsx). */
+export const REFERRAL_CSV_COLUMNS: readonly CsvColumn[] = [
+  { key: "inviterName", header: "inviter" },
+  { key: "inviterId", header: "inviterId" },
+  { key: "friendName", header: "friend" },
+  { key: "friendId", header: "friendId" },
+  { key: "createdAt", header: "createdAt" },
+  { key: "conversions", header: "conversions" },
+  { key: "earned", header: `earned_${CURRENCY}` },
+  { key: "pending", header: `pending_${CURRENCY}` },
+];

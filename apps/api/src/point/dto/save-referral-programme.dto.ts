@@ -1,13 +1,67 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import {
   IsBoolean,
+  IsInt,
   IsNumber,
   IsOptional,
   IsString,
   Max,
   MaxLength,
   Min,
+  ValidateBy,
+  isISO8601,
+  type ValidationOptions,
 } from 'class-validator';
+
+import {
+  HasAtMostDecimalPlaces,
+  MAX_ADMIN_MONEY_AMOUNT,
+} from 'src/common/admin-money-amount';
+
+/**
+ * #5239: the most earned conversions a special bonus period may set per
+ * friend. A typo guard only: 0 already means no limit, and the shipped numbers
+ * are 10 every day and 25 on the admin's period form.
+ */
+const BONUS_PERIOD_MAX_CONVERSIONS_CEILING = 1000;
+
+const BONUS_PERIOD_STARTS_WORDS =
+  'bonus_period_starts_at must be a date like 2026-11-01, or null to clear it';
+const BONUS_PERIOD_ENDS_WORDS =
+  'bonus_period_ends_at must be a date like 2026-11-30, or null to clear it';
+const BONUS_PERIOD_CONVERSIONS_WORDS =
+  'bonus_period_max_conversions must be a whole number of 0 or more (0 means no limit), or null';
+
+/**
+ * A calendar day (2026-11-01, what the classic admin sends) or an instant with
+ * its zone (2026-11-30T23:59:59.999+07:00). A time without a zone is refused:
+ * the server would read it in its own timezone.
+ */
+const BONUS_PERIOD_DATE =
+  /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2}))?$/;
+
+/**
+ * The strict ISO 8601 check refuses a day that does not exist (2026-02-30),
+ * which `new Date` would quietly roll into March.
+ */
+function isBonusPeriodDate(value: unknown): boolean {
+  return (
+    typeof value === 'string' &&
+    BONUS_PERIOD_DATE.test(value) &&
+    isISO8601(value, { strict: true, strictSeparator: true }) &&
+    !Number.isNaN(new Date(value).getTime())
+  );
+}
+
+function IsBonusPeriodDate(validationOptions: ValidationOptions) {
+  return ValidateBy(
+    {
+      name: 'isBonusPeriodDate',
+      validator: { validate: (value: unknown) => isBonusPeriodDate(value) },
+    },
+    validationOptions,
+  );
+}
 
 /**
  * The eight boxes on the admin Referral programme page.
@@ -129,9 +183,81 @@ export class SaveReferralProgrammeDto {
   @ApiPropertyOptional({
     example: false,
     description:
-      'Emergency hold ("pay later"). Holds every referral bonus payment without settling it; held bonuses are paid once the hold is released. Does not change who qualifies.',
+      'Emergency hold ("pay later"). Holds every referral bonus payment without settling it; held bonuses are paid once the hold is released. Does not change who qualifies. Saved on its own: a save that also carries any other field is refused (#5239).',
   })
   @IsOptional()
   @IsBoolean()
   referral_bonus_paused?: boolean;
+
+  /*
+   * #5239: the special bonus period. Shape only, like the numbers above:
+   * whether the four make a period (both dates or neither, the end not before
+   * the start) is decided by `validateBonusPeriodPatch`, which the service runs
+   * against the record the save would leave behind, so a body that carries one
+   * field is judged with the stored other three. A null clears the stored
+   * value; an empty string is refused.
+   */
+
+  @ApiPropertyOptional({
+    type: String,
+    nullable: true,
+    example: '2026-11-01',
+    description:
+      'First day of the special bonus period. A date (2026-11-01) starts at 00:00 Bangkok time that day; a date and time with its zone (2026-11-01T09:30:00+07:00) is kept as that instant. Null clears it.',
+  })
+  @IsOptional()
+  @IsBonusPeriodDate({ message: BONUS_PERIOD_STARTS_WORDS })
+  bonus_period_starts_at?: string | null;
+
+  @ApiPropertyOptional({
+    type: String,
+    nullable: true,
+    example: '2026-11-30',
+    description:
+      'Last day of the special bonus period. A date (2026-11-30) includes that whole day, to 23:59:59.999 Bangkok time; a date and time with its zone is kept as that instant. Null clears it.',
+  })
+  @IsOptional()
+  @IsBonusPeriodDate({ message: BONUS_PERIOD_ENDS_WORDS })
+  bonus_period_ends_at?: string | null;
+
+  @ApiPropertyOptional({
+    type: Number,
+    nullable: true,
+    example: 25,
+    description:
+      'Earned conversions per friend while the period runs. 0 means no limit; null uses the everyday number.',
+  })
+  @IsOptional()
+  @IsInt({ message: BONUS_PERIOD_CONVERSIONS_WORDS })
+  @Min(0, { message: BONUS_PERIOD_CONVERSIONS_WORDS })
+  @Max(BONUS_PERIOD_MAX_CONVERSIONS_CEILING, {
+    message: `bonus_period_max_conversions cannot be more than ${BONUS_PERIOD_MAX_CONVERSIONS_CEILING}`,
+  })
+  bonus_period_max_conversions?: number | null;
+
+  @ApiPropertyOptional({
+    type: Number,
+    nullable: true,
+    example: 200,
+    description:
+      'Ceiling on one payout while the period runs, at most 2 decimals. 0 means no ceiling; null uses the everyday ceiling.',
+  })
+  @IsOptional()
+  @IsNumber(
+    { allowNaN: false, allowInfinity: false },
+    {
+      message:
+        'bonus_period_max_cap must be an amount of 0 or more (0 means no ceiling), or null',
+    },
+  )
+  @HasAtMostDecimalPlaces(2, {
+    message: 'bonus_period_max_cap can have at most 2 decimal places',
+  })
+  @Min(0, {
+    message: 'bonus_period_max_cap cannot be negative. Use 0 for no ceiling.',
+  })
+  @Max(MAX_ADMIN_MONEY_AMOUNT, {
+    message: `bonus_period_max_cap cannot be more than ${MAX_ADMIN_MONEY_AMOUNT}`,
+  })
+  bonus_period_max_cap?: number | null;
 }

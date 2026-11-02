@@ -30,6 +30,7 @@ import {
   isOpenRequest,
   manualPayoutTuple,
   memberName,
+  memberWords,
   payoutExpiry,
   payToLines,
   withdrawBoardPill,
@@ -125,6 +126,8 @@ export default function WithdrawPanel({
   const deciding = canDecide && bank && isOpenRequest(status);
   const amounts = amountLines(row);
   const name = memberName(row);
+  // The decision sentences name somebody even without a username.
+  const who = memberWords(row);
   const storedSlip = String(row.slip_file ?? "").trim();
   const storedReasons = reasonsFromFields(row.payout_correction_fields);
   const expiry = awaiting ? payoutExpiry(row) : null;
@@ -193,7 +196,7 @@ export default function WithdrawPanel({
     setError(null);
     try {
       await confirmManualPayoutPaid(row._id, txHash, tuple);
-      onDone(`Marked ${tuple.amount} ${tuple.currency} to ${name} as paid.`);
+      onDone(`Marked ${tuple.amount} ${tuple.currency} to ${who} as paid.`);
     } catch (err) {
       setError(markPaidErrorMessage(err));
       // A refused confirm unticks the box, so a retry is ticked again.
@@ -245,7 +248,7 @@ export default function WithdrawPanel({
     if (choice === "reject") {
       void run(
         { status: "rejected", reason },
-        `Rejected the request from ${name}.`,
+        `Rejected the request from ${who}.`,
       );
       return;
     }
@@ -256,8 +259,8 @@ export default function WithdrawPanel({
         note: askNote,
       },
       awaiting
-        ? `Updated what ${name} must fix.`
-        : `Asked ${name} to update their payout details.`,
+        ? `Updated what ${who} must fix.`
+        : `Asked ${who} to update their payout details.`,
     );
   };
 
@@ -313,7 +316,7 @@ export default function WithdrawPanel({
             onClick={() =>
               void run(
                 { status: "approved", slip },
-                `Approved ${amounts.transfer} to ${name}.`,
+                `Approved ${amounts.transfer} to ${who}.`,
               )
             }
           >

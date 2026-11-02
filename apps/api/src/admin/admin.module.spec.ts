@@ -21,6 +21,9 @@ import { WalletsService } from './wallets/wallets.service';
 import { User } from 'src/user/schemas/user.schema';
 import { MemberLookupController } from './member-lookup/member-lookup.controller';
 import { MemberLookupService } from './member-lookup/member-lookup.service';
+import { MembershipSummaryService } from './membership/membership-summary.service';
+import { Membership } from './membership/schemas/membership.schema';
+import { GoGoPassBillingEvent } from 'src/customer-billing/schemas/gogopass-billing-ledger.schema';
 
 const importsOf = (mod: unknown): unknown[] =>
   (Reflect.getMetadata(MODULE_METADATA.IMPORTS, mod) as unknown[]) ?? [];
@@ -147,5 +150,24 @@ describe('AdminModule member lookup wiring', () => {
     ).toContain(MemberLookupController);
     expect(providersOf(AdminModule)).toContain(MemberLookupService);
     expect(featureModelTokens()).toContain(getModelToken(User.name));
+  });
+});
+
+/*
+ * #4361 (BE-02, page 26): the membership summary. Its service injects the
+ * Membership, User and GoGoPass billing ledger models. AdminModule must
+ * register the ledger model itself: GoGoPassBillingLedgerDataModule keeps its
+ * own registration to itself. A missing one stops the boot; this names it.
+ */
+describe('AdminModule membership summary wiring', () => {
+  it('provides the summary service and registers every model it reads', () => {
+    expect(providersOf(AdminModule)).toContain(MembershipSummaryService);
+    for (const name of [
+      Membership.name,
+      User.name,
+      GoGoPassBillingEvent.name,
+    ]) {
+      expect(featureModelTokens()).toContain(getModelToken(name));
+    }
   });
 });

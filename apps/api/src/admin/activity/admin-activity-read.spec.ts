@@ -203,6 +203,12 @@ describe('admin-activity-read', () => {
     expect(isAdminReadAction('activity.exported')).toBe(true);
   });
 
+  it('isAdminReadAction > registers the conversion list export (#4364)', () => {
+    expect(isAdminReadAction('conversion.list_exported')).toBe(true);
+    // Reading the list itself is not logged; only the export is.
+    expect(isAdminReadAction('conversion.list_viewed')).toBe(false);
+  });
+
   it('isAdminReadAction > registers the member lookup (#4363)', () => {
     expect(isAdminReadAction('member.lookup_viewed')).toBe(true);
   });

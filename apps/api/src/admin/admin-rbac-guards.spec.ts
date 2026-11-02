@@ -10,13 +10,16 @@ import { WalletsController } from './wallets/wallets.controller';
 import { WithdrawController } from 'src/withdraw/withdraw.controller';
 import { PointController } from 'src/point/point.controller';
 import { OfferController } from 'src/offer/offer.controller';
+import { AdminProductAccessController } from 'src/product-access/admin-product-access.controller';
 import { RateLimitGuard, RATE_LIMIT_KEY } from 'src/auth/rate-limit.guard';
 import { MemberLookupController } from './member-lookup/member-lookup.controller';
 import { HQ_ACCESS } from './scope/admin-geo-scope';
 import { AdminSupportInboxController } from 'src/support-inbox/admin-support-inbox.controller';
 import { CreditScoresController } from './credit-scores/credit-scores.controller';
+import { MembershipController } from './membership/membership.controller';
 import { ReferralsController } from './referrals/referrals.controller';
 import { WithdrawFeeCouponsController } from './withdraw-fee-coupons/withdraw-fee-coupons.controller';
+import { AdminMarketAvailabilityController } from 'src/market-availability/admin-market-availability.controller';
 import { FindCampaignController } from './find-campaign/find-campaign.controller';
 import { CategoryOrderController } from './category-order/category-order.controller';
 import { SearchController } from './search/search.controller';
@@ -658,10 +661,22 @@ describe('BE-02 list summaries carry their list guards (#4361)', () => {
       'listMyCashbackUsersGet',
     ],
     [
+      'GET /admin/product-access/summary',
+      AdminProductAccessController,
+      'summary',
+      'list',
+    ],
+    [
       'GET /admin/withdraw-fee-coupons/summary',
       WithdrawFeeCouponsController,
       'summary',
       'list',
+    ],
+    [
+      'GET /admin/market-availability/summary',
+      AdminMarketAvailabilityController,
+      'summary',
+      'read',
     ],
   ];
   const guard = new RolesGuard(new Reflector());
@@ -759,6 +774,26 @@ describe('BE-02 list summaries carry their list guards (#4361)', () => {
     }
   });
 
+  it('the product access summary refuses a custom role, like the list', () => {
+    for (const method of ['summary', 'list']) {
+      expect(() =>
+        run(AdminProductAccessController, method, {
+          sub: 'custom-1',
+          role: 'inbox_reader',
+          permissions: ['inbox:view'],
+        }),
+      ).toThrow(ForbiddenException);
+    }
+  });
+
+  it('the product access summary is not readable through the admin MCP, like the list', () => {
+    for (const method of ['summary', 'list']) {
+      const handler = handlerOf(AdminProductAccessController, method);
+      expect(handler).toBeDefined();
+      expect(Reflect.getMetadata(ADMIN_MCP_READ_KEY, handler)).toBeUndefined();
+    }
+  });
+
   it('the fee coupons summary refuses a custom role, even one that manages coupons, like the list', () => {
     for (const method of ['summary', 'list']) {
       expect(() =>
@@ -768,6 +803,29 @@ describe('BE-02 list summaries carry their list guards (#4361)', () => {
           permissions: ['coupon:manage'],
         }),
       ).toThrow(ForbiddenException);
+    }
+  });
+
+  it('the markets summary refuses a custom role, like the list', () => {
+    for (const method of ['summary', 'read']) {
+      expect(() =>
+        run(AdminMarketAvailabilityController, method, {
+          sub: 'custom-1',
+          role: 'inbox_reader',
+          permissions: ['inbox:view'],
+        }),
+      ).toThrow(ForbiddenException);
+    }
+  });
+
+  it('the markets summary is readable through the admin MCP, like the list', () => {
+    for (const method of ['summary', 'read']) {
+      expect(
+        Reflect.getMetadata(
+          ADMIN_MCP_READ_KEY,
+          handlerOf(AdminMarketAvailabilityController, method),
+        ),
+      ).toBe(true);
     }
   });
 
@@ -1450,6 +1508,144 @@ describe('BE-09 member merge routes are Super Admin only, not MCP (#4336)', () =
           sub: 'custom-1',
           role: 'ops_custom',
           permissions: ['users:view', 'adminUsers:manage', 'withdraw:approve'],
+        }),
+      ).toThrow(ForbiddenException);
+    }
+  });
+});
+
+/**
+ * #4364 (BE-23): the conversion list CSV export. `support` and up, like the
+ * transactions and Platform activity exports (a bulk export is not a
+ * read-only viewer's list), 10 a minute, and not MCP-readable. Checked with
+ * the REAL RolesGuard on the REAL route metadata.
+ */
+describe('Conversion list export guards (#4364)', () => {
+  const handler = proto.exportConversionList as object;
+  const guard = new RolesGuard(new Reflector());
+  const run = (user: Record<string, unknown>) =>
+    guard.canActivate({
+      switchToHttp: () => ({ getRequest: () => ({ user }) }),
+      getHandler: () => handler,
+      getClass: () => AdminController,
+    } as unknown as ExecutionContext);
+
+  it('declares support, the rate limit at 10 a minute, and no MCP access', () => {
+    expect(handler).toBeDefined();
+    expect(Reflect.getMetadata(ROLES_KEY, handler)).toEqual(['support']);
+    expect(Reflect.getMetadata(PERMISSIONS_KEY, handler)).toBeUndefined();
+    expect(Reflect.getMetadata(GUARDS_METADATA, handler)).toEqual([
+      RateLimitGuard,
+    ]);
+    expect(Reflect.getMetadata(RATE_LIMIT_KEY, handler)).toEqual({
+      windowMs: 60_000,
+      max: 10,
+    });
+    expect(Reflect.getMetadata(ADMIN_MCP_READ_KEY, handler)).toBeUndefined();
+    expect(Reflect.getMetadata(ADMIN_MCP_WRITE_KEY, handler)).toBeUndefined();
+    expect(Reflect.getMetadata(GUARDS_METADATA, AdminController)).toEqual([
+      AuthAdminGuard,
+      RolesGuard,
+    ]);
+  });
+
+  it('lets support and up through', () => {
+    for (const role of [
+      'support',
+      'editor',
+      'approver',
+      'admin',
+      'superadmin',
+      'super_admin',
+    ]) {
+      expect(run({ sub: `${role}-1`, role })).toBe(true);
+    }
+  });
+
+  it('refuses a viewer, the Accountant, a session with no role and a custom role', () => {
+    for (const user of [
+      { sub: 'viewer-1', role: 'viewer' },
+      { sub: 'acct-1', role: 'accountant' },
+      { sub: 'legacy-1' },
+      {
+        sub: 'custom-1',
+        role: 'ops_custom',
+        permissions: ['users:view', 'conversion:manage'],
+      },
+    ]) {
+      expect(() => run(user)).toThrow(ForbiddenException);
+    }
+  });
+});
+
+/**
+ * #4361 (BE-02, page 26): the membership summary takes the membership list's
+ * guards: the class's AuthAdminGuard, RolesGuard and `superadmin`. The BE-02
+ * table above cannot hold it (its second test lets every built-in role
+ * read). Checked with the REAL RolesGuard on the REAL route metadata.
+ */
+describe('the membership summary carries its list guards (#4361)', () => {
+  const guard = new RolesGuard(new Reflector());
+  const summary = 'getMembersSummary';
+  const list = 'getMembers';
+  const handlerOf = (method: string) =>
+    (MembershipController.prototype as unknown as Record<string, object>)[
+      method
+    ];
+  const run = (method: string, user: Record<string, unknown>) =>
+    guard.canActivate({
+      switchToHttp: () => ({ getRequest: () => ({ user }) }),
+      getHandler: () => handlerOf(method),
+      getClass: () => MembershipController,
+    } as unknown as ExecutionContext);
+
+  it('declares the same roles, permission, guards, MCP keys and rate limit as the list', () => {
+    expect(handlerOf(summary)).toBeDefined();
+    for (const key of [
+      ROLES_KEY,
+      PERMISSIONS_KEY,
+      GUARDS_METADATA,
+      ADMIN_MCP_READ_KEY,
+      ADMIN_MCP_WRITE_KEY,
+      RATE_LIMIT_KEY,
+    ]) {
+      expect(Reflect.getMetadata(key, handlerOf(summary))).toEqual(
+        Reflect.getMetadata(key, handlerOf(list)),
+      );
+    }
+    expect(Reflect.getMetadata(GUARDS_METADATA, MembershipController)).toEqual([
+      AuthAdminGuard,
+      RolesGuard,
+    ]);
+    expect(Reflect.getMetadata(ROLES_KEY, MembershipController)).toEqual([
+      'superadmin',
+    ]);
+  });
+
+  it('lets a superadmin read, like the list', () => {
+    for (const method of [summary, list]) {
+      expect(run(method, { sub: 'super-1', role: 'superadmin' })).toBe(true);
+    }
+  });
+
+  it.each(['viewer', 'support', 'approver', 'accountant'])(
+    'refuses %s, like the list',
+    (role) => {
+      for (const method of [summary, list]) {
+        expect(() => run(method, { sub: `${role}-1`, role })).toThrow(
+          ForbiddenException,
+        );
+      }
+    },
+  );
+
+  it('refuses a custom role, like the list', () => {
+    for (const method of [summary, list]) {
+      expect(() =>
+        run(method, {
+          sub: 'custom-1',
+          role: 'inbox_reader',
+          permissions: ['inbox:view'],
         }),
       ).toThrow(ForbiddenException);
     }

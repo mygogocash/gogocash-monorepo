@@ -28,6 +28,7 @@
 //                                     GHSA-crvj-82cr-hjcx)
 //   #106 morgan < 1.12.1              (GHSA-jxfw-x594-9x9m / GHSA-9f6g-j8ch-79g4)
 //   hono < 4.13.7                     (GHSA-hxh3-vqpv-xpqv)
+//   #180 zod < 4.6.6                  (GHSA-mrhx-c7xc-m3w5 / CVE-2023-54404)
 //   ip-address <= 10.7.0              (GHSA-rpw4-54j3-4h4q / GHSA-2vr4-cq9g-pvrc /
 //                                     GHSA-j6r3-76f7-8jcv / GHSA-h3mg-xc3c-68pw)
 //   js-yaml 5.0.0–5.4.0               (GHSA-r3ph-w7gj-g6xm)
@@ -256,6 +257,115 @@ test("manifest > csv-parse > override pins the patched floor", () => {
     "7.0.2",
     "root csv-parse pin must stay on the GHSA-8cw4-87c7-c6xx patched release",
   );
+});
+
+// Dependabot #180 (CVE-2023-54404): zod before 4.6.6 parses every element of an
+// oversized array, map or set, recording an issue per failing element, so an
+// oversized input can exhaust memory. 4.6.6 rejects a container over its
+// declared size bound (.max, .length or .size) before parsing any element;
+// containers without a declared bound are unchanged. There is no fixed 3.x, so
+// this override is repo-wide on purpose, unlike the narrow uuid overrides: a
+// parent-scoped pin would let any future 3.x consumer bring the CVE back. Every
+// current consumer's declared range admits the pinned version (#5161). The floor
+// covers package versions only: 4.6.7 still ships the legacy implementation at
+// `zod/v3` without that check, and admin-mcp's stdio server validates tool
+// arguments with `zod/v3` advertised schemas, so a local stdio caller can still
+// reach it. Moving those schemas to `zod/v4` is a follow-up on #5161.
+test("lockfile > zod > no copy below 4.6.6 (Dependabot #180)", () => {
+  // By installed name too: an npm alias (node_modules/zod3 -> zod@3) keeps its
+  // own path but records name "zod".
+  const stale = Object.entries(lock.packages ?? {})
+    .filter(
+      ([path, meta]) =>
+        meta?.name === "zod" ||
+        path === "node_modules/zod" ||
+        path.endsWith("/node_modules/zod"),
+    )
+    .map(([path, meta]) => ({ path, version: meta.version }))
+    .filter(({ version }) => compareVersions(version, "4.6.6") < 0);
+  assert.deepEqual(
+    stale,
+    [],
+    "zod below 4.6.6 (CVE-2023-54404: memory exhaustion validating oversized arrays); keep the zod override and regenerate package-lock.json (see #5161)",
+  );
+});
+
+test("manifest > zod > override pins the patched floor", () => {
+  const override = manifest.overrides?.zod;
+  assert.equal(typeof override, "string", "zod must be overridden at the root (#5161)");
+  assert.ok(
+    compareVersions(override, "4.6.6") >= 0,
+    "the zod override must stay on 4.6.6 or later so the MCP SDK and lint tooling cannot keep a 3.x copy (#5161)",
+  );
+});
+
+// One `||` alternative of a declared zod range: `*`, x[.y[.z]], or ^/~ with one
+// to three numeric parts. Those are the only shapes in the tree today. Anything
+// else fails loudly, so a new shape is a deliberate widening, not a silent pass.
+function zodRangePartAdmits(version, part, range) {
+  if (part === "*") return true;
+  const match = /^([\^~]?)([1-9]\d*)(?:\.(\d+))?(?:\.(\d+))?$/.exec(part);
+  assert.ok(
+    match,
+    `unsupported zod range ${JSON.stringify(range)}: widen zodRangePartAdmits deliberately`,
+  );
+  const [, operator, majorText, minorText, patchText] = match;
+  const bound = [majorText, minorText ?? "0", patchText ?? "0"].join(".");
+  const [major, minor] = parseVersion(version);
+  const sameMajor = major === Number(majorText);
+  const sameMinor = sameMajor && minor === Number(minorText);
+  if (operator === "") {
+    if (minorText === undefined) return sameMajor;
+    if (patchText === undefined) return sameMinor;
+    return compareVersions(version, bound) === 0;
+  }
+  if (compareVersions(version, bound) < 0) return false;
+  if (operator === "~" && minorText !== undefined) return sameMinor;
+  return sameMajor;
+}
+
+// The repo-wide override forces the pinned zod on every consumer, so a consumer
+// whose declared range excludes it would run on a version it was not written
+// for, which shows up at run time rather than at install. Fail here instead,
+// and decide per consumer.
+test("lockfile > zod > every declared range admits the pinned override (#5161)", () => {
+  const pinned = manifest.overrides?.zod;
+  const admitsPinned = (range) =>
+    String(range)
+      .split("||")
+      .map((part) => part.trim())
+      .some((part) => zodRangePartAdmits(pinned, part, range));
+  const excluded = Object.entries(lock.packages ?? {}).flatMap(([path, meta]) =>
+    ["dependencies", "devDependencies", "peerDependencies", "optionalDependencies"]
+      .map((section) => meta?.[section]?.zod)
+      .filter((range) => range !== undefined && !admitsPinned(range))
+      .map((range) => ({ path: path || "(root)", range })),
+  );
+  assert.deepEqual(
+    excluded,
+    [],
+    `a zod consumer's declared range excludes the pinned zod ${pinned}, so the repo-wide override would force it onto a version it was not written for (#5161)`,
+  );
+});
+
+test("zodRangePartAdmits > given each supported shape > then it follows npm semver", () => {
+  const admits = (version, range) =>
+    range.split("||").some((part) => zodRangePartAdmits(version, part.trim(), range));
+  assert.equal(admits("4.6.7", "^3.25 || ^4.0"), true);
+  assert.equal(admits("4.6.7", "^3.25.28 || ^4"), true);
+  assert.equal(admits("4.6.7", "^4.6.7"), true);
+  assert.equal(admits("4.6.7", "^4.7.0"), false);
+  assert.equal(admits("4.6.7", "~4.1.0"), false);
+  assert.equal(admits("4.6.7", "~4.6.0"), true);
+  assert.equal(admits("4.6.7", "~4"), true);
+  assert.equal(admits("4.6.7", "4.6.7"), true);
+  assert.equal(admits("4.6.7", "4.6"), true);
+  assert.equal(admits("4.6.7", "4.5"), false);
+  assert.equal(admits("4.6.7", "3"), false);
+  assert.equal(admits("4.6.7", "*"), true);
+  for (const unsupported of [">=3.25 <5", "latest", "x", "^0.2.7"]) {
+    assert.throws(() => admits("4.6.7", unsupported), /unsupported zod range/);
+  }
 });
 
 test("lockfile > postcss > every copy is >= 8.5.10 (Dependabot #24)", () => {
@@ -506,12 +616,10 @@ test("manifest > uuid > vulnerable legacy parents use narrow compatible override
     {
       exceljs: manifest.overrides?.["exceljs@4.4.0"]?.uuid,
       gaxios: manifest.overrides?.["gaxios@6.7.1"]?.uuid,
-      xcode: manifest.overrides?.["xcode@3.0.1"]?.uuid,
     },
     {
       exceljs: "11.1.1",
       gaxios: "11.1.1",
-      xcode: "11.1.1",
     },
   );
 });

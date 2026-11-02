@@ -80,6 +80,7 @@ import { CreditScoresController } from './credit-scores/credit-scores.controller
 // Phase 4B: Membership
 import { MembershipController } from './membership/membership.controller';
 import { MembershipService } from './membership/membership.service';
+import { MembershipSummaryService } from './membership/membership-summary.service';
 import { TrackingLinksController } from './tracking-links/tracking-links.controller';
 import { TrackingLinksService } from './tracking-links/tracking-links.service';
 import { FeatureStatusController } from './feature-status/feature-status.controller';
@@ -314,6 +315,10 @@ import { NotificationModule } from 'src/notification/notification.module';
 import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
 import { ProgrammeRulesModule } from 'src/programme-rules/programme-rules.module';
 import { GoGoPassBillingLedgerDataModule } from 'src/customer-billing/gogopass-billing-ledger-data.module';
+import {
+  GoGoPassBillingEvent,
+  GoGoPassBillingEventSchema,
+} from 'src/customer-billing/schemas/gogopass-billing-ledger.schema';
 
 @Module({
   imports: [
@@ -430,6 +435,10 @@ import { GoGoPassBillingLedgerDataModule } from 'src/customer-billing/gogopass-b
       // Phase 4B
       { name: MembershipTier.name, schema: MembershipTierSchema },
       { name: Membership.name, schema: MembershipSchema },
+      // #4361 (BE-02, page 26): read only, by the membership summary's paid
+      // count. GoGoPassBillingLedgerDataModule keeps its own registration to
+      // itself; the indexes stay migration-owned (autoIndex: false).
+      { name: GoGoPassBillingEvent.name, schema: GoGoPassBillingEventSchema },
       // Phase 5
       { name: SubscriptionPlan.name, schema: SubscriptionPlanSchema },
       { name: Subscription.name, schema: SubscriptionSchema },
@@ -555,6 +564,7 @@ import { GoGoPassBillingLedgerDataModule } from 'src/customer-billing/gogopass-b
     ReferralsService,
     ReferralAttributionRepairService,
     MembershipService,
+    MembershipSummaryService,
     TrackingLinksService,
     FeatureStatusService,
     SubscriptionsService,

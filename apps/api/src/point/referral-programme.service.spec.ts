@@ -379,6 +379,56 @@ describe('ReferralProgrammeService > a save that carries no numbers', () => {
   });
 });
 
+describe('ReferralProgrammeService > a pause or resume saved alone (#5241)', () => {
+  // A stored sentence that today's rule rejects, as in "tells the page which
+  // stored sentences are currently rejected" above.
+  const rejectedCopy = {
+    cash_lead_en: 'of what your friend spends',
+    cash_lead_th: 'ของยอด',
+  };
+
+  it("pauses although a stored sentence fails today's rule, and writes only the hold", async () => {
+    const prog = programmeModel({
+      ...rejectedCopy,
+      inviter_reward_percent: 12,
+    });
+    const service = build(feeRateModel(10), prog);
+
+    await service.save({ referral_bonus_paused: true }, 'admin@gogocash.co');
+
+    expect(prog.__updateOne).toHaveBeenCalledTimes(1);
+    const [, update] = prog.__updateOne.mock.calls[0];
+    expect(update).toEqual({
+      $set: { referral_bonus_paused: true, updated_by: 'admin@gogocash.co' },
+    });
+  });
+
+  it('resumes the same way', async () => {
+    const prog = programmeModel({
+      ...rejectedCopy,
+      referral_bonus_paused: true,
+    });
+    const service = build(feeRateModel(10), prog);
+
+    await service.save({ referral_bonus_paused: false }, 'admin@gogocash.co');
+
+    const [, update] = prog.__updateOne.mock.calls[0];
+    expect(update).toEqual({
+      $set: { referral_bonus_paused: false, updated_by: 'admin@gogocash.co' },
+    });
+  });
+
+  it('still judges a rules save on the stored wording, so the page must say why it is refused', async () => {
+    const prog = programmeModel(rejectedCopy);
+    const service = build(feeRateModel(10), prog);
+
+    await expect(
+      service.save({ inviter_max_conversions: 5 }, 'admin@gogocash.co'),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(prog.__updateOne).not.toHaveBeenCalled();
+  });
+});
+
 /**
  * MONEY (R0). `ensureStartLine` is the only database write the start-line
  * feature makes, and it runs at boot in BOTH gogocash-api and gogocash-worker
