@@ -1,0 +1,432 @@
+import {
+  ADMIN_V2_INBOX_SEARCH_MESSAGE,
+  type AdminV2InboxMessage,
+  type AdminV2InboxThread,
+} from "@gogocash/contracts";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import {
+  canBlockChannel,
+  chatName,
+  durationWords,
+  headerFacts,
+  isRefusal,
+  isSearchProblem,
+  isSearchTimeout,
+  lastConversionWords,
+  listFilters,
+  messageLine,
+  notesReady,
+  parseView,
+  photosReady,
+  previewWords,
+  replyProblem,
+  requestIdFor,
+  rowTime,
+  searchToSend,
+  viewHref,
+  writeOutcome,
+} from "./inboxModel";
+
+const NOW = Date.parse("2026-10-26T05:00:00.000Z"); // 12:00 in Bangkok
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+
+function thread(over: Partial<AdminV2InboxThread> = {}): AdminV2InboxThread {
+  return {
+    id: "66f2a0c4b18e3d5a7c9f1b20",
+    channel: "in_app",
+    channelUserId: "66f2a0c4b18e3d5a7c9f1b24",
+    gogocashUserId: "66f2a0c4b18e3d5a7c9f1b24",
+    linked: true,
+    linkedHow: "app_session",
+    status: "open",
+    lastInboundAt: new Date(NOW - (3 * HOUR + 12 * MINUTE)).toISOString(),
+    messagingWindowEndsAt: null,
+    lastMessageAt: new Date(NOW - (3 * HOUR + 12 * MINUTE)).toISOString(),
+    memberLastReadAt: null,
+    staffLastReadAt: null,
+    closedAt: null,
+    resolvedVia: null,
+    csat: null,
+    supportBlockedUntil: null,
+    memberName: { displayName: "nattaya.s", source: "username" },
+    lastMessage: null,
+    topic: "missing_cashback",
+    unread: false,
+    following: false,
+    alertsMuted: false,
+    block: null,
+    ...over,
+  };
+}
+
+function message(over: Partial<AdminV2InboxMessage>): AdminV2InboxMessage {
+  return {
+    id: "m1",
+    direction: "inbound",
+    body: "",
+    createdAt: new Date(NOW - HOUR).toISOString(),
+    sentByAdminId: null,
+    kind: "text",
+    systemCode: null,
+    systemVars: null,
+    topic: null,
+    context: null,
+    outcome: null,
+    attachmentIds: [],
+    senderDisplayName: null,
+    deliveryKind: null,
+    deliveryState: "sent",
+    attachments: [],
+    ...over,
+  };
+}
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
+describe("views and filters", () => {
+  it("Waiting asks for the members waiting on the team (unanswered=1)", () => {
+    expect(listFilters("waiting", "")).toEqual({ unanswered: "1" });
+  });
+
+  it("each channel view asks for its channel", () => {
+    expect(listFilters("in_app", "")).toEqual({ channel: "in_app" });
+    expect(listFilters("line", "")).toEqual({ channel: "line_oa" });
+    expect(listFilters("messenger", "")).toEqual({ channel: "messenger" });
+    expect(listFilters("all", "")).toEqual({});
+  });
+
+  it("sends search only when there are words (the API refuses a blank one)", () => {
+    expect(listFilters("all", "")).not.toHaveProperty("search");
+    expect(listFilters("waiting", "arthit")).toEqual({
+      unanswered: "1",
+      search: "arthit",
+    });
+  });
+
+  it("an unknown view is All, and All has no query", () => {
+    expect(parseView("closed")).toBe("all");
+    expect(parseView(null)).toBe("all");
+    expect(viewHref("all")).toBe("/customer-inbox");
+    expect(viewHref("line")).toBe("/customer-inbox?view=line");
+  });
+
+  it("a search over 100 characters is not sent, with the API's words", () => {
+    expect(searchToSend("  mew  ")).toEqual({ search: "mew", problem: null });
+    expect(searchToSend("x".repeat(101))).toEqual({
+      search: "",
+      problem: ADMIN_V2_INBOX_SEARCH_MESSAGE,
+    });
+    expect(searchToSend("x".repeat(100)).problem).toBeNull();
+  });
+});
+
+describe("names (D3)", () => {
+  it("is the username, then the User ID, then the channel", () => {
+    expect(chatName(thread())).toBe("nattaya.s");
+    expect(
+      chatName(thread({ memberName: { displayName: null, source: null } })),
+    ).toBe("66f2a0c4b18e3d5a7c9f1b24");
+    expect(
+      chatName(
+        thread({
+          channel: "line_oa",
+          linked: false,
+          gogocashUserId: null,
+          memberName: { displayName: null, source: null },
+        }),
+      ),
+    ).toBe("LINE chat");
+  });
+
+  it("tolerates a row with no memberName (a server before #3667)", () => {
+    const row = thread();
+    delete (row as Partial<AdminV2InboxThread>).memberName;
+    expect(chatName(row)).toBe("66f2a0c4b18e3d5a7c9f1b24");
+  });
+});
+
+describe("time", () => {
+  it("writes durations the boards' way", () => {
+    expect(durationWords(3 * HOUR + 12 * MINUTE)).toBe("3 h 12 m");
+    expect(durationWords(4 * HOUR + 5 * MINUTE)).toBe("4 h 05 m");
+    expect(durationWords(52 * MINUTE)).toBe("52 m");
+    expect(durationWords(30_000)).toBe("less than 1 m");
+    expect(durationWords(50 * HOUR)).toBe("2 d 2 h");
+  });
+
+  it("in Waiting a row shows how long the member has waited", () => {
+    expect(rowTime(thread(), "waiting", NOW)).toBe("3 h 12 m");
+  });
+
+  it("elsewhere a row from an earlier Bangkok day shows Yesterday or the date", () => {
+    const yesterday = thread({
+      lastMessage: null,
+      lastMessageAt: "2026-10-25T05:00:00.000Z",
+    });
+    expect(rowTime(yesterday, "all", NOW)).toBe("Yesterday");
+    const older = thread({
+      lastMessage: null,
+      lastMessageAt: "2026-10-20T05:00:00.000Z",
+    });
+    expect(rowTime(older, "all", NOW)).toBe("20/10/2026");
+  });
+
+  it("the header says waiting in its own part, and how long ago otherwise", () => {
+    expect(headerFacts(thread(), NOW)).toEqual({
+      facts: ["In-app", "Missing cashback"],
+      waiting: "waiting 3 h 12 m",
+    });
+    expect(
+      headerFacts(
+        thread({
+          status: "waiting_customer",
+          topic: "account",
+          lastMessageAt: new Date(NOW - 12 * MINUTE).toISOString(),
+        }),
+        NOW,
+      ),
+    ).toEqual({ facts: ["In-app", "Account", "12 m ago"], waiting: null });
+  });
+
+  it("the header names an unlinked chat and muted alerts", () => {
+    const facts = headerFacts(
+      thread({
+        channel: "line_oa",
+        linked: false,
+        gogocashUserId: null,
+        topic: null,
+        alertsMuted: true,
+      }),
+      NOW,
+    ).facts;
+    expect(facts).toEqual(["LINE", "not linked to a member", "alerts muted"]);
+  });
+});
+
+describe("the row's preview", () => {
+  const last = {
+    direction: "inbound" as const,
+    kind: "text" as const,
+    preview: "Order 2410186XK3.",
+    hasPhotos: false,
+    at: new Date(NOW).toISOString(),
+  };
+
+  it("the team's words start You:, a member's do not", () => {
+    expect(previewWords(thread({ lastMessage: last }))).toBe(
+      "Order 2410186XK3.",
+    );
+    expect(
+      previewWords(thread({ lastMessage: { ...last, direction: "outbound" } })),
+    ).toBe("You: Order 2410186XK3.");
+  });
+
+  it("a photo with no words reads Photo; an auto-reply is not You", () => {
+    expect(
+      previewWords(
+        thread({ lastMessage: { ...last, preview: "", hasPhotos: true } }),
+      ),
+    ).toBe("Photo");
+    expect(
+      previewWords(
+        thread({
+          lastMessage: {
+            ...last,
+            direction: "outbound",
+            kind: "auto_reply",
+            preview: "Thanks",
+          },
+        }),
+      ),
+    ).toBe("Auto-reply: Thanks");
+  });
+});
+
+describe("messages", () => {
+  it("a quick answer the member clicked is a plain line (auto_reply with its code)", () => {
+    for (const systemCode of ["status_answer", "coupon_help"]) {
+      const line = messageLine(
+        message({ direction: "outbound", kind: "auto_reply", systemCode }),
+        "arthit.k",
+      );
+      expect(line).toMatchObject({
+        kind: "line",
+        text: "Clicked quick answer",
+      });
+    }
+  });
+
+  it("the hours auto-reply stays a bubble named Auto-reply", () => {
+    const line = messageLine(
+      message({
+        direction: "outbound",
+        kind: "auto_reply",
+        systemCode: "ack",
+        body: "Thanks, Nattaya.",
+      }),
+      "nattaya.s",
+    );
+    expect(line).toMatchObject({
+      kind: "bubble",
+      side: "team",
+      who: "Auto-reply",
+    });
+  });
+
+  it("topic and self-serve steps are plain lines", () => {
+    expect(
+      messageLine(
+        message({ kind: "topic", topic: "account", body: "Account" }),
+        "x",
+      ),
+    ).toMatchObject({ kind: "line", text: "Topic picked: Account" });
+    expect(
+      messageLine(
+        message({ kind: "self_serve_outcome", outcome: "need_help" }),
+        "x",
+      ),
+    ).toMatchObject({ kind: "line", text: "Quick answers did not help" });
+  });
+
+  it("an attached claim names who attached it, the shop and the status", () => {
+    const line = messageLine(
+      message({
+        kind: "context",
+        context: {
+          type: "missing_order",
+          refId: "r1",
+          snapshot: {
+            shop_name: "Shopee TH",
+            source_status: "submitted",
+            amount_minor: null,
+            currency: "THB",
+          },
+        },
+      }),
+      "nattaya.s",
+    );
+    expect(line).toEqual({
+      kind: "record",
+      id: "m1",
+      at: new Date(NOW - HOUR).toISOString(),
+      who: "nattaya.s attached a claim",
+      title: "Missing-order claim",
+      detail: "Shopee TH · Submitted",
+    });
+  });
+
+  it("a team reply that failed is failed; pending is sending", () => {
+    expect(
+      messageLine(
+        message({ direction: "outbound", deliveryState: "failed", body: "Hi" }),
+        "x",
+      ),
+    ).toMatchObject({ delivery: "failed", who: "GoGoCash Support" });
+    expect(
+      messageLine(
+        message({ direction: "outbound", deliveryState: "pending" }),
+        "x",
+      ),
+    ).toMatchObject({ delivery: "sending" });
+  });
+
+  it("tolerates a message with no attachments key (the API before photos)", () => {
+    const raw = message({ attachmentIds: ["att_1"] });
+    delete (raw as Partial<AdminV2InboxMessage>).attachments;
+    expect(messageLine(raw, "x")).toMatchObject({
+      photos: [],
+      photoIds: ["att_1"],
+    });
+  });
+});
+
+describe("the reply box", () => {
+  it("allows up to 5000 characters", () => {
+    expect(replyProblem("x".repeat(5000))).toBeNull();
+    expect(replyProblem("x".repeat(5001))).toBe("Up to 5000 characters.");
+  });
+
+  it("keeps the key for the same words and makes a new one when they change", () => {
+    const make = vi.fn(() => "new-key");
+    const last = { text: "Hi Nattaya", requestId: "first-key" };
+    expect(requestIdFor("Hi Nattaya ", last, make)).toBe("first-key");
+    expect(make).not.toHaveBeenCalled();
+    expect(requestIdFor("Hi Nattaya, sorry", last, make)).toBe("new-key");
+    expect(requestIdFor("Hi", null, make)).toBe("new-key");
+  });
+});
+
+describe("outcomes", () => {
+  it("a 4xx is the server's answer, in its words", () => {
+    expect(
+      writeOutcome({ status: 409, data: { message: "Only in-app chats." } }),
+    ).toEqual({ kind: "refused", words: "Only in-app chats." });
+  });
+
+  it("a 5xx or a timeout may have saved", () => {
+    expect(writeOutcome({ status: 502, data: {} }).kind).toBe("unknown");
+    expect(writeOutcome(new Error("Request timed out")).kind).toBe("unknown");
+  });
+
+  it("only a 403 is a refusal; only a searched 503 is a search timeout", () => {
+    expect(isRefusal({ status: 403 })).toBe(true);
+    expect(isRefusal({ status: 404 })).toBe(false);
+    expect(isSearchTimeout({ status: 503 }, "mew")).toBe(true);
+    expect(isSearchTimeout({ status: 503 }, "")).toBe(false);
+    expect(isSearchTimeout({ status: 500 }, "mew")).toBe(false);
+  });
+
+  it("a search's own problem is its 400 or its 503; a 500 or a 403 is not", () => {
+    expect(isSearchProblem({ status: 400 }, "mew")).toBe(true);
+    expect(isSearchProblem({ status: 503 }, "mew")).toBe(true);
+    expect(isSearchProblem({ status: 500 }, "mew")).toBe(false);
+    expect(isSearchProblem({ status: 403 }, "mew")).toBe(false);
+    expect(isSearchProblem(new Error("Network Error"), "mew")).toBe(false);
+    expect(isSearchProblem({ status: 400 }, "")).toBe(false);
+    expect(isSearchProblem({ status: 503 }, "")).toBe(false);
+  });
+});
+
+describe("the member card", () => {
+  it("writes the last conversion as status and day", () => {
+    expect(
+      lastConversionWords({
+        linked: true,
+        country: "TH",
+        lastConversion: { status: "approved", at: "2026-10-20T05:00:00.000Z" },
+        openMissingOrders: 1,
+      }),
+    ).toBe("Approved · 20/10/2026");
+    // 23:30 UTC on the 19th is the 20th in Bangkok, whatever the viewer's zone.
+    expect(
+      lastConversionWords({
+        linked: true,
+        country: "TH",
+        lastConversion: { status: "pending", at: "2026-10-19T23:30:00.000Z" },
+        openMissingOrders: 0,
+      }),
+    ).toBe("Pending · 20/10/2026");
+    expect(lastConversionWords(null)).toBeNull();
+  });
+
+  it("only in-app chats can be blocked", () => {
+    expect(canBlockChannel(thread())).toBe(true);
+    expect(canBlockChannel(thread({ channel: "line_oa" }))).toBe(false);
+    expect(canBlockChannel(thread({ channel: "messenger" }))).toBe(false);
+  });
+});
+
+describe("server gates", () => {
+  it("notes and photos are asked for on the mock only, until their slices land", () => {
+    vi.stubEnv("NEXT_PUBLIC_API_URL", "");
+    expect(notesReady()).toBe(true);
+    expect(photosReady()).toBe(true);
+    vi.stubEnv("NEXT_PUBLIC_API_URL", "https://api.example.com");
+    expect(notesReady()).toBe(false);
+    expect(photosReady()).toBe(false);
+  });
+});

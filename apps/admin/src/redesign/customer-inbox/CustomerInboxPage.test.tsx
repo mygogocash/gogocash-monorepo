@@ -1,0 +1,1465 @@
+// @vitest-environment happy-dom
+/**
+ * Customer inbox (tab 12, #4275): one render test per drawn board 1A to 1M,
+ * the role rules, the writes and their outcomes, and the parts that wait on
+ * the server (#4273's later slices).
+ */
+import {
+  ADMIN_V2_INBOX_BLOCK_FORBIDDEN_MESSAGE,
+  ADMIN_V2_INBOX_SEARCH_MESSAGE,
+  ADMIN_V2_INBOX_SEARCH_TIMEOUT_MESSAGE,
+  SUPPORT_UNANSWERED_STATUSES,
+  type AdminV2InboxListQuery,
+  type AdminV2InboxNote,
+  type AdminV2InboxThread,
+  type AdminV2InboxThreadView,
+} from "@gogocash/contracts";
+import { QueryClientProvider } from "@tanstack/react-query";
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const api = vi.hoisted(() => ({
+  getInboxThreads: vi.fn(),
+  getInboxThread: vi.fn(),
+  markInboxThreadUnread: vi.fn(),
+  setInboxThreadFollowing: vi.fn(),
+  setInboxThreadAlerts: vi.fn(),
+  blockInboxThread: vi.fn(),
+  unblockInboxThread: vi.fn(),
+  markInboxThreadRead: vi.fn(),
+  sendInboxReply: vi.fn(),
+  getInboxPhotoLink: vi.fn(),
+  getInboxNotes: vi.fn(),
+  addInboxNote: vi.fn(),
+  deleteInboxNote: vi.fn(),
+  getCustomerInboxSummary: vi.fn(),
+  getFeatureStatus: vi.fn(),
+  lookupMember: vi.fn(),
+  linkInboxThread: vi.fn(),
+}));
+
+const perms = vi.hoisted(() => ({
+  apiRole: "support" as string,
+  granted: new Set<string>(["inbox:view", "inbox:manage"]),
+}));
+
+const url = vi.hoisted(() => ({ params: {} as Record<string, string> }));
+
+vi.mock("@/lib/api/adminV2SettingsInboxStoreApi", () => ({
+  getInboxThreads: api.getInboxThreads,
+  getInboxThread: api.getInboxThread,
+  markInboxThreadUnread: api.markInboxThreadUnread,
+  setInboxThreadFollowing: api.setInboxThreadFollowing,
+  setInboxThreadAlerts: api.setInboxThreadAlerts,
+  blockInboxThread: api.blockInboxThread,
+  unblockInboxThread: api.unblockInboxThread,
+  markInboxThreadRead: api.markInboxThreadRead,
+  sendInboxReply: api.sendInboxReply,
+  getInboxPhotoLink: api.getInboxPhotoLink,
+  getInboxNotes: api.getInboxNotes,
+  addInboxNote: api.addInboxNote,
+  deleteInboxNote: api.deleteInboxNote,
+}));
+
+vi.mock("@/lib/api/adminV2SharedApi", () => ({
+  getCustomerInboxSummary: api.getCustomerInboxSummary,
+  getFeatureStatus: api.getFeatureStatus,
+  lookupMember: api.lookupMember,
+}));
+
+vi.mock("./inboxApi", () => ({ linkInboxThread: api.linkInboxThread }));
+
+vi.mock("next/navigation", () => ({
+  useSearchParams: () => ({
+    get: (key: string) => url.params[key] ?? null,
+    toString: () => new URLSearchParams(url.params).toString(),
+  }),
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
+  usePathname: () => "/customer-inbox",
+}));
+
+vi.mock("@/hooks/usePermissions", () => ({
+  usePermissions: () => ({
+    apiRole: perms.apiRole,
+    role: perms.apiRole,
+    isHq: true,
+    canMutateGlobal: true,
+    can: (permission: string) => perms.granted.has(permission),
+  }),
+}));
+
+import { makeQueryClient } from "@/lib/query/queryClient";
+
+import CustomerInboxPage from "./CustomerInboxPage";
+import {
+  ARTHIT_ID,
+  BOSS_ID,
+  MEW_ID,
+  NATTAYA_ID,
+  NATTAYA_USER,
+  inboxThreadViews,
+  inboxThreads,
+  message,
+  thread,
+} from "./inboxFixtures";
+
+const UNANSWERED: readonly string[] = SUPPORT_UNANSWERED_STATUSES;
+
+/** The server's state for the mocked routes; writes change it. */
+const store = {
+  threads: [] as AdminV2InboxThread[],
+  views: {} as Record<string, AdminV2InboxThreadView>,
+  notes: [] as AdminV2InboxNote[],
+};
+
+function patchThread(id: string, patch: Partial<AdminV2InboxThread>) {
+  store.threads = store.threads.map((row) =>
+    row.id === id ? { ...row, ...patch } : row,
+  );
+}
+
+function apiError(status: number, message: string) {
+  return { status, data: { statusCode: status, message } };
+}
+
+function listOf(query: Omit<AdminV2InboxListQuery, "paged">) {
+  const needle = query.search?.toLowerCase();
+  const items = store.threads.filter((row) => {
+    if (query.unanswered === "1" && !UNANSWERED.includes(row.status)) {
+      return false;
+    }
+    if (query.channel && row.channel !== query.channel) return false;
+    if (needle) {
+      const words = [row.memberName.displayName, row.lastMessage?.preview]
+        .join(" ")
+        .toLowerCase();
+      if (!words.includes(needle)) return false;
+    }
+    return true;
+  });
+  return { items, next_cursor: null };
+}
+
+const NOTE: AdminV2InboxNote = {
+  id: "note_1",
+  userId: NATTAYA_USER,
+  text: "Asked about Shopee claims twice before. Prefers Thai.",
+  createdAt: "2026-10-23T09:40:00.000Z",
+  authorId: "a3",
+  authorLabel: "ploy.k",
+};
+
+function chatOn(enabled: boolean) {
+  api.getFeatureStatus.mockResolvedValue({
+    features: [
+      {
+        key: "support_chat",
+        label: "In-app chat",
+        enabled,
+        when_off: "Members cannot start a chat in the app.",
+      },
+    ],
+  });
+}
+
+let now = Date.now();
+
+beforeEach(() => {
+  now = Date.now();
+  url.params = {};
+  perms.apiRole = "support";
+  perms.granted = new Set(["inbox:view", "inbox:manage"]);
+  store.threads = inboxThreads(now);
+  store.views = inboxThreadViews(now);
+  store.notes = [NOTE];
+  api.getInboxThreads.mockImplementation(async (query) => listOf(query));
+  api.getInboxThread.mockImplementation(async (id: string) => {
+    const view = store.views[id];
+    if (!view) throw apiError(404, "Support thread not found.");
+    return {
+      ...view,
+      thread: store.threads.find((row) => row.id === id) ?? view.thread,
+    };
+  });
+  api.getCustomerInboxSummary.mockResolvedValue({
+    summary: {
+      counts: { all: 24, waiting: 5, in_app: 10, line_oa: 9, messenger: 5 },
+      totals: {},
+      items: {},
+      asOf: new Date(now).toISOString(),
+    },
+  });
+  chatOn(true);
+  api.getInboxNotes.mockImplementation(async (userId: string) => ({
+    items: store.notes.filter((note) => note.userId === userId),
+  }));
+  api.markInboxThreadRead.mockImplementation(async (id: string) => {
+    patchThread(id, { unread: false });
+  });
+  api.markInboxThreadUnread.mockImplementation(async (id: string) => {
+    patchThread(id, { unread: true });
+    return { ok: true, unread: true };
+  });
+  api.setInboxThreadFollowing.mockImplementation(
+    async (id: string, body: { following: boolean }) => {
+      patchThread(id, { following: body.following });
+      return { ok: true, following: body.following };
+    },
+  );
+  api.setInboxThreadAlerts.mockImplementation(
+    async (id: string, body: { muted: boolean }) => {
+      patchThread(id, { alertsMuted: body.muted });
+      return { ok: true, alertsMuted: body.muted };
+    },
+  );
+  api.blockInboxThread.mockImplementation(
+    async (id: string, body: { reason: string }) => {
+      const block = {
+        reason: body.reason,
+        at: new Date(now).toISOString(),
+        byLabel: "ploy.k",
+      };
+      patchThread(id, { block });
+      return { ok: true, block };
+    },
+  );
+  api.unblockInboxThread.mockImplementation(async (id: string) => {
+    patchThread(id, { block: null });
+    return { ok: true, block: null };
+  });
+  api.addInboxNote.mockImplementation(
+    async (userId: string, body: { text: string }) => {
+      const note = {
+        ...NOTE,
+        id: `note_${store.notes.length + 1}`,
+        userId,
+        text: body.text,
+      };
+      store.notes = [note, ...store.notes];
+      return note;
+    },
+  );
+  api.deleteInboxNote.mockImplementation(
+    async (_userId: string, noteId: string) => {
+      store.notes = store.notes.filter((note) => note.id !== noteId);
+      return { ok: true };
+    },
+  );
+});
+
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+  vi.unstubAllEnvs();
+});
+
+/** The app's own query client, with retries kept and their wait zeroed. */
+function renderPage() {
+  const client = makeQueryClient();
+  client.setDefaultOptions({
+    ...client.getDefaultOptions(),
+    queries: { ...client.getDefaultOptions().queries, retryDelay: 0 },
+  });
+  return render(
+    <QueryClientProvider client={client}>
+      <CustomerInboxPage />
+    </QueryClientProvider>,
+  );
+}
+
+async function chatRow(name: RegExp) {
+  const list = await screen.findByRole("list", { name: /chats$/ });
+  return within(list).getByRole("button", { name });
+}
+
+/** Opens a chat from the list and waits for its header. */
+async function openChat(name: string) {
+  const user = userEvent.setup();
+  await user.click(await chatRow(new RegExp(name.replace(".", "\\."))));
+  await screen.findByRole("heading", { level: 2, name });
+  return user;
+}
+
+function chat(name: string) {
+  return screen.getByRole("region", { name: `Chat with ${name}` });
+}
+
+function member() {
+  return screen.getByRole("complementary", { name: "Member" });
+}
+
+async function openMenu(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(
+    screen.getByRole("button", {
+      name: "More: mark as unread, following, mute, block",
+    }),
+  );
+  return screen.getByRole("menu");
+}
+
+describe("1A Customer inbox, all chats", () => {
+  it("lists every chat: name, newest message, unread in bold with a dot", async () => {
+    renderPage();
+    const arthit = await chatRow(/arthit\.k/);
+    expect(arthit).toHaveTextContent("I can’t change my phone number.");
+    expect(within(arthit).getByText("Unread")).toHaveClass("sr-only");
+    expect(
+      within(arthit).getByText("I can’t change my phone number."),
+    ).toHaveClass("font-bold");
+    // Unread is never a bold name (owner, 24 Oct).
+    expect(within(arthit).getByText("arthit.k")).not.toHaveClass("font-bold");
+
+    const nattaya = await chatRow(/nattaya\.s/);
+    expect(within(nattaya).queryByText("Unread")).toBeNull();
+    expect(
+      within(nattaya).getByText(
+        "Order 2410186XK3. The cashback is still not there.",
+      ),
+    ).not.toHaveClass("font-bold");
+
+    const mew = await chatRow(/LINE chat/);
+    expect(mew).toHaveTextContent("Not linked");
+    const boss = await chatRow(/boss\.t/);
+    expect(boss).toHaveTextContent(
+      "You: Please send a photo of your order receipt.",
+    );
+  });
+
+  it("draws the views as the owner's menu, with the count on All", async () => {
+    renderPage();
+    const views = await screen.findByRole("navigation", { name: "Chat views" });
+    await within(views).findByRole("link", { name: "All (24)" });
+    expect(
+      within(views)
+        .getAllByRole("link")
+        .map((link) => link.textContent),
+    ).toEqual(["All (24)", "Waiting", "In-app", "LINE", "Messenger"]);
+    expect(
+      within(views).getByRole("link", { name: "All (24)" }),
+    ).toHaveAttribute("aria-current", "page");
+    expect(
+      within(views).getByRole("link", { name: "Waiting" }),
+    ).toHaveAttribute("href", "/customer-inbox?view=waiting");
+    expect(screen.getByText("Sample data")).toBeInTheDocument();
+    expect(api.getInboxThreads).toHaveBeenCalledWith(
+      expect.not.objectContaining({ search: expect.anything() }),
+    );
+  });
+
+  it("opens a chat: header, messages, the member card and the notes", async () => {
+    renderPage();
+    await openChat("nattaya.s");
+    const pane = chat("nattaya.s");
+    expect(pane).toHaveTextContent(
+      "In-app · Missing cashback · waiting 3 h 12 m",
+    );
+    expect(within(pane).getByText("waiting 3 h 12 m")).toHaveClass(
+      "text-ggc-warning",
+    );
+    const log = within(pane).getByRole("log", { name: "Messages" });
+    expect(log).toHaveTextContent("nattaya.s attached a claim");
+    expect(log).toHaveTextContent("Missing-order claim");
+    expect(log).toHaveTextContent("Shopee TH · Submitted");
+    expect(log).toHaveTextContent("Quick answers did not help");
+    expect(log).toHaveTextContent("Auto-reply");
+    expect(log).toHaveTextContent(
+      "Hi, I bought from Shopee on 18/10 and the cashback is still not there.",
+    );
+    expect(
+      within(pane).getByRole("textbox", { name: "Reply" }),
+    ).toHaveAttribute("placeholder", "Reply in the app as GoGoCash Support…");
+    // Saved replies and photos have no server yet: drawn, greyed, not usable.
+    expect(
+      within(pane).getByRole("button", {
+        name: "Saved replies (waiting on the server)",
+      }),
+    ).toBeDisabled();
+    expect(
+      within(pane).getByRole("button", {
+        name: "Add a photo (waiting on the server)",
+      }),
+    ).toBeDisabled();
+
+    const card = member();
+    expect(
+      within(card).getByRole("heading", { level: 3, name: "nattaya.s" }),
+    ).toBeInTheDocument();
+    expect(card).toHaveTextContent(NATTAYA_USER);
+    expect(
+      within(card).getByRole("button", { name: "Copy User ID" }),
+    ).toBeInTheDocument();
+    expect(card).toHaveTextContent("CountryThailand");
+    expect(card).toHaveTextContent("Last conversionApproved · 20/10/2026");
+    expect(card).toHaveTextContent("Open missing orders1");
+    expect(card).toHaveTextContent("Linked bySigned in to the app");
+    expect(
+      within(card).getByRole("link", { name: "Open member profile" }),
+    ).toHaveAttribute("href", expect.stringContaining(NATTAYA_USER));
+    expect(await within(card).findByText(NOTE.text)).toBeInTheDocument();
+    expect(card).toHaveTextContent("ploy.k · ");
+    expect(api.getInboxNotes).toHaveBeenCalledWith(NATTAYA_USER);
+  });
+
+  it("opening an unread chat marks it read once; a read chat is not marked", async () => {
+    renderPage();
+    await openChat("arthit.k");
+    await waitFor(() =>
+      expect(api.markInboxThreadRead).toHaveBeenCalledWith(ARTHIT_ID),
+    );
+    await openChat("nattaya.s");
+    // Let the open chat settle: still one read, for Arthit only.
+    await within(member()).findByText(NOTE.text);
+    expect(api.markInboxThreadRead).toHaveBeenCalledTimes(1);
+  });
+
+  it("no role has a Close: chats never close", async () => {
+    renderPage();
+    await openChat("nattaya.s");
+    expect(screen.queryByRole("button", { name: /^close/i })).toBeNull();
+    const user = userEvent.setup();
+    const menu = await openMenu(user);
+    expect(within(menu).queryByRole("menuitem", { name: /close/i })).toBeNull();
+  });
+});
+
+describe("1B More menu: unread, following, mute alerts, block", () => {
+  it("lists the four changes and Escape closes it back on More", async () => {
+    renderPage();
+    const user = await openChat("nattaya.s");
+    const menu = await openMenu(user);
+    expect(
+      within(menu)
+        .getAllByRole("menuitem")
+        .map((item) => item.textContent),
+    ).toEqual([
+      "Mark as unread",
+      "Mark as following",
+      "Mute alerts for nattaya.sThey can still write; no alerts",
+      "Block nattaya.s…",
+    ]);
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", {
+        name: "More: mark as unread, following, mute, block",
+      }),
+    );
+  });
+
+  it("Mark as unread sends once, reads the list again and says so", async () => {
+    renderPage();
+    const user = await openChat("nattaya.s");
+    const listReads = api.getInboxThreads.mock.calls.length;
+    const menu = await openMenu(user);
+    await user.click(
+      within(menu).getByRole("menuitem", { name: "Mark as unread" }),
+    );
+    expect(await screen.findByText("Marked as unread")).toBeInTheDocument();
+    expect(api.markInboxThreadUnread).toHaveBeenCalledTimes(1);
+    expect(api.markInboxThreadUnread).toHaveBeenCalledWith(NATTAYA_ID);
+    expect(api.getInboxThreads.mock.calls.length).toBeGreaterThan(listReads);
+    // The row is bold again, and opening it again does not undo the change.
+    await waitFor(async () =>
+      expect(await chatRow(/nattaya\.s/)).toHaveTextContent("Unread"),
+    );
+    expect(api.markInboxThreadRead).not.toHaveBeenCalledWith(NATTAYA_ID);
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it("a refusal shows the server's words and says nothing worked", async () => {
+    api.markInboxThreadUnread.mockRejectedValue(
+      apiError(403, "Forbidden resource"),
+    );
+    renderPage();
+    const user = await openChat("nattaya.s");
+    const menu = await openMenu(user);
+    await user.click(
+      within(menu).getByRole("menuitem", { name: "Mark as unread" }),
+    );
+    expect(
+      await within(chat("nattaya.s")).findByRole("alert"),
+    ).toHaveTextContent("Forbidden resource");
+    expect(screen.queryByText("Marked as unread")).toBeNull();
+  });
+
+  it("after a refused Mark as unread, a new member message is marked read as usual", async () => {
+    api.markInboxThreadUnread.mockRejectedValue(
+      apiError(403, "Forbidden resource"),
+    );
+    renderPage();
+    const user = await openChat("nattaya.s");
+    const menu = await openMenu(user);
+    await user.click(
+      within(menu).getByRole("menuitem", { name: "Mark as unread" }),
+    );
+    await within(chat("nattaya.s")).findByRole("alert");
+    expect(api.markInboxThreadRead).not.toHaveBeenCalled();
+    // The member writes again while the chat is open; the next read of the
+    // chat (here, after Mark as following) shows it unread.
+    patchThread(NATTAYA_ID, {
+      unread: true,
+      lastInboundAt: new Date(now).toISOString(),
+    });
+    await user.click(
+      within(await openMenu(user)).getByRole("menuitem", {
+        name: "Mark as following",
+      }),
+    );
+    await waitFor(() =>
+      expect(api.markInboxThreadRead).toHaveBeenCalledWith(NATTAYA_ID),
+    );
+  });
+
+  it("a timeout may have saved: the chat is read again and the words say so", async () => {
+    api.setInboxThreadFollowing.mockRejectedValue(
+      new Error("Request timed out."),
+    );
+    renderPage();
+    const user = await openChat("nattaya.s");
+    const reads = api.getInboxThread.mock.calls.length;
+    const menu = await openMenu(user);
+    await user.click(
+      within(menu).getByRole("menuitem", { name: "Mark as following" }),
+    );
+    expect(
+      await within(chat("nattaya.s")).findByRole("alert"),
+    ).toHaveTextContent("may have been saved");
+    expect(api.getInboxThread.mock.calls.length).toBeGreaterThan(reads);
+  });
+
+  it("one change at a time: More does not open while a change runs", async () => {
+    let finish: () => void = () => undefined;
+    api.markInboxThreadUnread.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finish = () => resolve({ ok: true, unread: true });
+        }),
+    );
+    renderPage();
+    const user = await openChat("nattaya.s");
+    const menu = await openMenu(user);
+    await user.click(
+      within(menu).getByRole("menuitem", { name: "Mark as unread" }),
+    );
+    const more = screen.getByRole("button", {
+      name: "More: mark as unread, following, mute, block",
+    });
+    await waitFor(() => expect(more).toHaveAttribute("aria-disabled", "true"));
+    await user.click(more);
+    expect(screen.queryByRole("menu")).toBeNull();
+    finish();
+    await screen.findByText("Marked as unread");
+    expect(api.markInboxThreadUnread).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("1C A chat marked as following", () => {
+  it("Mark as following saves for the team and shows Following", async () => {
+    renderPage();
+    const user = await openChat("nattaya.s");
+    const menu = await openMenu(user);
+    await user.click(
+      within(menu).getByRole("menuitem", { name: "Mark as following" }),
+    );
+    expect(api.setInboxThreadFollowing).toHaveBeenCalledWith(NATTAYA_ID, {
+      following: true,
+    });
+    expect(await screen.findByText("Marked as following")).toBeInTheDocument();
+    const pane = chat("nattaya.s");
+    await within(pane).findByText("Following");
+    expect(await chatRow(/nattaya\.s/)).toHaveTextContent("Following");
+    const again = await openMenu(user);
+    expect(
+      within(again).getByRole("menuitem", { name: "Stop following" }),
+    ).toBeInTheDocument();
+  });
+});
+
+describe("1D Alerts muted: the member can still write", () => {
+  it("mutes alerts only: the chat says so and the reply box stays", async () => {
+    renderPage();
+    const user = await openChat("nattaya.s");
+    const menu = await openMenu(user);
+    await user.click(
+      within(menu).getByRole("menuitem", {
+        name: /Mute alerts for nattaya\.s/,
+      }),
+    );
+    expect(api.setInboxThreadAlerts).toHaveBeenCalledWith(NATTAYA_ID, {
+      muted: true,
+    });
+    const pane = chat("nattaya.s");
+    await waitFor(() => expect(pane).toHaveTextContent("alerts muted"));
+    expect(await chatRow(/nattaya\.s/)).toHaveTextContent("Muted");
+    expect(within(pane).getByRole("textbox", { name: "Reply" })).toBeEnabled();
+    const again = await openMenu(user);
+    await user.click(
+      within(again).getByRole("menuitem", {
+        name: "Turn alerts back on for nattaya.s",
+      }),
+    );
+    expect(api.setInboxThreadAlerts).toHaveBeenLastCalledWith(NATTAYA_ID, {
+      muted: false,
+    });
+  });
+});
+
+describe("1E Block a member: give a reason", () => {
+  it("asks why, sends the reason, and shows the block", async () => {
+    renderPage();
+    const user = await openChat("nattaya.s");
+    const menu = await openMenu(user);
+    await user.click(
+      within(menu).getByRole("menuitem", { name: "Block nattaya.s…" }),
+    );
+    const dialog = await screen.findByRole("dialog", {
+      name: "Block nattaya.s?",
+    });
+    expect(dialog).toHaveTextContent(
+      "nattaya.s can’t send us messages until an admin unblocks them.",
+    );
+    const confirm = within(dialog).getByRole("button", {
+      name: "Block nattaya.s",
+    });
+    expect(confirm).toBeDisabled();
+    await user.type(
+      within(dialog).getByRole("textbox", {
+        name: "Why are you blocking this member?",
+      }),
+      "Swore at the team in 6 messages.",
+    );
+    await user.click(confirm);
+    expect(api.blockInboxThread).toHaveBeenCalledTimes(1);
+    expect(api.blockInboxThread).toHaveBeenCalledWith(NATTAYA_ID, {
+      reason: "Swore at the team in 6 messages.",
+    });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(await screen.findByText("Blocked nattaya.s")).toBeInTheDocument();
+    const pane = chat("nattaya.s");
+    await within(pane).findByText("Blocked");
+    expect(pane).toHaveTextContent("Blocked by ploy.k");
+    expect(pane).toHaveTextContent("Reason: Swore at the team in 6 messages.");
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it("a refused block keeps the dialog open with the server's words", async () => {
+    api.blockInboxThread.mockRejectedValue(
+      apiError(409, ADMIN_V2_INBOX_BLOCK_FORBIDDEN_MESSAGE),
+    );
+    renderPage();
+    const user = await openChat("nattaya.s");
+    const menu = await openMenu(user);
+    await user.click(
+      within(menu).getByRole("menuitem", { name: "Block nattaya.s…" }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    await user.type(within(dialog).getByRole("textbox"), "Spam");
+    await user.click(
+      within(dialog).getByRole("button", { name: "Block nattaya.s" }),
+    );
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      ADMIN_V2_INBOX_BLOCK_FORBIDDEN_MESSAGE,
+    );
+    expect(screen.queryByText("Blocked nattaya.s")).toBeNull();
+  });
+
+  it("a LINE chat cannot be blocked: the item is drawn off with the reason", async () => {
+    renderPage();
+    const user = await openChat("boss.t");
+    const menu = await openMenu(user);
+    const block = within(menu).getByRole("menuitem", { name: /Block boss\.t/ });
+    expect(block).toBeDisabled();
+    expect(block).toHaveTextContent(ADMIN_V2_INBOX_BLOCK_FORBIDDEN_MESSAGE);
+  });
+
+  it("a blocked chat offers Unblock", async () => {
+    patchThread(NATTAYA_ID, {
+      block: {
+        reason: "Spam",
+        at: new Date(now).toISOString(),
+        byLabel: "ploy.k",
+      },
+    });
+    renderPage();
+    const user = await openChat("nattaya.s");
+    const menu = await openMenu(user);
+    await user.click(
+      within(menu).getByRole("menuitem", { name: "Unblock nattaya.s" }),
+    );
+    expect(api.unblockInboxThread).toHaveBeenCalledWith(NATTAYA_ID);
+    expect(await screen.findByText("Unblocked nattaya.s")).toBeInTheDocument();
+  });
+});
+
+describe("1F Link a LINE chat: User ID or email, find, link", () => {
+  it("finds the member by email and links the chat", async () => {
+    api.lookupMember.mockResolvedValue({
+      member: {
+        userId: "66e91b07c2d4f8a1b3c5e7ff",
+        name: { displayName: "mew.k", source: "username" },
+        status: "active",
+        walletFrozen: false,
+        walletFrozenAt: null,
+        matchedBy: "email",
+      },
+      ambiguous: false,
+    });
+    api.linkInboxThread.mockImplementation(async (id: string) => {
+      patchThread(id, {
+        linked: true,
+        gogocashUserId: "66e91b07c2d4f8a1b3c5e7ff",
+        linkedHow: "admin",
+        memberName: { displayName: "mew.k", source: "username" },
+      });
+    });
+    renderPage();
+    const user = await openChat("LINE chat");
+    const card = member();
+    expect(card).toHaveTextContent("LINE · not linked");
+    expect(card).toHaveTextContent("Link to a member");
+    await user.type(
+      within(card).getByRole("textbox", { name: "User ID or email" }),
+      "mew.k@example.com",
+    );
+    await waitFor(() =>
+      expect(api.lookupMember).toHaveBeenCalledWith("mew.k@example.com"),
+    );
+    const link = await within(card).findByRole("button", { name: "Link" });
+    await user.click(link);
+    expect(api.linkInboxThread).toHaveBeenCalledTimes(1);
+    expect(api.linkInboxThread).toHaveBeenCalledWith(MEW_ID, {
+      userId: "66e91b07c2d4f8a1b3c5e7ff",
+    });
+    expect(await screen.findByText("Linked to mew.k")).toBeInTheDocument();
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        within(member()).getByRole("heading", { level: 3, name: "mew.k" }),
+      ),
+    );
+  });
+
+  it("a refused link shows the server's words", async () => {
+    api.lookupMember.mockResolvedValue({
+      member: {
+        userId: "66e91b07c2d4f8a1b3c5e7ff",
+        name: { displayName: null, source: null },
+        status: "active",
+        walletFrozen: false,
+        walletFrozenAt: null,
+        matchedBy: "user_id",
+      },
+      ambiguous: false,
+    });
+    api.linkInboxThread.mockRejectedValue(
+      apiError(409, "This chat is already linked."),
+    );
+    renderPage();
+    const user = await openChat("LINE chat");
+    await user.type(
+      within(member()).getByRole("textbox", { name: "User ID or email" }),
+      "66e91b07c2d4f8a1b3c5e7ff",
+    );
+    await user.click(
+      await within(member()).findByRole("button", { name: "Link" }),
+    );
+    expect(await within(member()).findByRole("alert")).toHaveTextContent(
+      "This chat is already linked.",
+    );
+  });
+});
+
+describe("1G A reply that did not send", () => {
+  it("shows Not sent with Try again, which resends with the same key", async () => {
+    const failed = message({
+      id: "m-failed",
+      direction: "outbound",
+      body: "Hi Nattaya, we sent your claim to Shopee today.",
+      createdAt: new Date(now).toISOString(),
+      senderDisplayName: "ploy.k",
+      deliveryState: "failed",
+    });
+    api.sendInboxReply
+      .mockImplementationOnce(async () => {
+        store.views[NATTAYA_ID] = {
+          ...store.views[NATTAYA_ID]!,
+          messages: [...store.views[NATTAYA_ID]!.messages, failed],
+        };
+        throw apiError(502, "Bad Gateway");
+      })
+      .mockImplementationOnce(async () => {
+        store.views[NATTAYA_ID] = {
+          ...store.views[NATTAYA_ID]!,
+          messages: store.views[NATTAYA_ID]!.messages.map((row) =>
+            row.id === "m-failed" ? { ...row, deliveryState: "sent" } : row,
+          ),
+        };
+        return {
+          ok: true,
+          providerMessageId: "p1",
+          messageId: "m-failed",
+          deliveryState: "sent",
+          duplicate: false,
+          deliveredVia: "in_app",
+        };
+      });
+    renderPage();
+    const user = await openChat("nattaya.s");
+    const pane = chat("nattaya.s");
+    await user.type(
+      within(pane).getByRole("textbox", { name: "Reply" }),
+      "Hi Nattaya, we sent your claim to Shopee today.",
+    );
+    await user.click(within(pane).getByRole("button", { name: "Send reply" }));
+    expect(await within(pane).findByText("Not sent")).toBeInTheDocument();
+    // The re-read shows the failed row, so the words say so plainly.
+    expect(await within(pane).findByRole("alert")).toHaveTextContent(
+      "Not sent. Use Try again on the message.",
+    );
+    const firstKey = api.sendInboxReply.mock.calls[0]![1].client_request_id;
+    expect(firstKey).toMatch(/^[0-9a-f-]{36}$/);
+
+    await user.click(
+      within(pane).getByRole("button", {
+        name: "Try again: send this reply again",
+      }),
+    );
+    expect(api.sendInboxReply).toHaveBeenCalledTimes(2);
+    expect(api.sendInboxReply.mock.calls[1]).toEqual([
+      NATTAYA_ID,
+      {
+        body: "Hi Nattaya, we sent your claim to Shopee today.",
+        client_request_id: firstKey,
+      },
+    ]);
+    expect(await screen.findByText("Reply sent")).toBeInTheDocument();
+    await waitFor(() =>
+      expect(within(pane).queryByText("Not sent")).toBeNull(),
+    );
+    expect(document.activeElement).toBe(
+      within(pane).getByRole("textbox", { name: "Reply" }),
+    );
+  });
+
+  it("a refused reply keeps the words, shows the server's reason, and offers no retry", async () => {
+    api.sendInboxReply.mockRejectedValue(
+      apiError(403, "The Messenger reply window has closed."),
+    );
+    renderPage();
+    const user = await openChat("nattaya.s");
+    const pane = chat("nattaya.s");
+    const box = within(pane).getByRole("textbox", { name: "Reply" });
+    await user.type(box, "Hello");
+    await user.click(within(pane).getByRole("button", { name: "Send reply" }));
+    expect(await within(pane).findByRole("alert")).toHaveTextContent(
+      "The Messenger reply window has closed.",
+    );
+    expect(box).toHaveValue("Hello");
+    expect(
+      within(pane).queryByRole("button", { name: /Try again/ }),
+    ).toBeNull();
+  });
+
+  it("a double click sends one reply", async () => {
+    let finish: () => void = () => undefined;
+    api.sendInboxReply.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finish = () =>
+            resolve({
+              ok: true,
+              providerMessageId: "p1",
+              messageId: "m1",
+              deliveryState: "sent",
+              duplicate: false,
+              deliveredVia: "in_app",
+            });
+        }),
+    );
+    renderPage();
+    const user = await openChat("nattaya.s");
+    const pane = chat("nattaya.s");
+    await user.type(within(pane).getByRole("textbox", { name: "Reply" }), "Hi");
+    const send = within(pane).getByRole("button", { name: "Send reply" });
+    await user.dblClick(send);
+    finish();
+    expect(await screen.findByText("Reply sent")).toBeInTheDocument();
+    expect(api.sendInboxReply).toHaveBeenCalledTimes(1);
+    expect(within(pane).getByRole("textbox", { name: "Reply" })).toHaveValue(
+      "",
+    );
+  });
+
+  it("new words after a failure get a new key", async () => {
+    api.sendInboxReply
+      .mockRejectedValueOnce(apiError(502, "Bad Gateway"))
+      .mockResolvedValueOnce({
+        ok: true,
+        providerMessageId: "p2",
+        messageId: "m2",
+        deliveryState: "sent",
+        duplicate: false,
+        deliveredVia: "in_app",
+      });
+    renderPage();
+    const user = await openChat("nattaya.s");
+    const pane = chat("nattaya.s");
+    const box = within(pane).getByRole("textbox", { name: "Reply" });
+    await user.type(box, "Hi");
+    await user.click(within(pane).getByRole("button", { name: "Send reply" }));
+    // No failed row came back: the reply may have gone out.
+    expect(await within(pane).findByRole("alert")).toHaveTextContent(
+      "No clear answer came back, so this reply may have been sent.",
+    );
+    await user.type(box, " Nattaya");
+    await user.click(within(pane).getByRole("button", { name: "Send reply" }));
+    await screen.findByText("Reply sent");
+    const [first, second] = api.sendInboxReply.mock.calls;
+    expect(second![1].body).toBe("Hi Nattaya");
+    expect(second![1].client_request_id).not.toBe(first![1].client_request_id);
+  });
+
+  it("a failed reply from before has no Try again: its key is not known here", async () => {
+    store.views[NATTAYA_ID] = {
+      ...store.views[NATTAYA_ID]!,
+      messages: [
+        ...store.views[NATTAYA_ID]!.messages,
+        message({
+          id: "m-old-failed",
+          direction: "outbound",
+          body: "Sent yesterday from another tab.",
+          createdAt: new Date(now - 60_000).toISOString(),
+          deliveryState: "failed",
+        }),
+      ],
+    };
+    renderPage();
+    await openChat("nattaya.s");
+    const pane = chat("nattaya.s");
+    expect(await within(pane).findByText("Not sent")).toBeInTheDocument();
+    expect(
+      within(pane).queryByRole("button", { name: /Try again/ }),
+    ).toBeNull();
+  });
+
+  it("Try again sits only on the reply whose key the page holds", async () => {
+    const old = message({
+      id: "m-old-failed",
+      direction: "outbound",
+      body: "Sent yesterday from another tab.",
+      createdAt: new Date(now - 60_000).toISOString(),
+      deliveryState: "failed",
+    });
+    store.views[NATTAYA_ID] = {
+      ...store.views[NATTAYA_ID]!,
+      messages: [...store.views[NATTAYA_ID]!.messages, old],
+    };
+    api.sendInboxReply.mockImplementationOnce(async () => {
+      store.views[NATTAYA_ID] = {
+        ...store.views[NATTAYA_ID]!,
+        messages: [
+          ...store.views[NATTAYA_ID]!.messages,
+          message({
+            id: "m-new-failed",
+            direction: "outbound",
+            body: "Hello again",
+            createdAt: new Date(now).toISOString(),
+            deliveryState: "failed",
+          }),
+        ],
+      };
+      throw apiError(502, "Bad Gateway");
+    });
+    renderPage();
+    const user = await openChat("nattaya.s");
+    const pane = chat("nattaya.s");
+    await user.type(
+      within(pane).getByRole("textbox", { name: "Reply" }),
+      "Hello again",
+    );
+    await user.click(within(pane).getByRole("button", { name: "Send reply" }));
+    await waitFor(() =>
+      expect(within(pane).getAllByText("Not sent")).toHaveLength(2),
+    );
+    const retries = within(pane).getAllByRole("button", {
+      name: "Try again: send this reply again",
+    });
+    expect(retries).toHaveLength(1);
+    expect(retries[0]!.closest("li")).toHaveTextContent("Hello again");
+  });
+});
+
+describe("older messages", () => {
+  it("reads the next older page through before and draws it above", async () => {
+    store.views[NATTAYA_ID] = {
+      ...store.views[NATTAYA_ID]!,
+      next_before: "cursor-1",
+    };
+    const older = message({
+      id: "m-older",
+      body: "My first message, last week.",
+      createdAt: new Date(now - 7 * 86_400_000).toISOString(),
+    });
+    renderPage();
+    const user = await openChat("nattaya.s");
+    api.getInboxThread.mockImplementationOnce(async () => ({
+      ...store.views[NATTAYA_ID]!,
+      messages: [older],
+      next_before: null,
+    }));
+    await user.click(
+      within(chat("nattaya.s")).getByRole("button", {
+        name: "Show older messages",
+      }),
+    );
+    expect(api.getInboxThread).toHaveBeenCalledWith(NATTAYA_ID, {
+      before: "cursor-1",
+      limit: 50,
+    });
+    const log = within(chat("nattaya.s")).getByRole("log");
+    await within(log).findByText("My first message, last week.");
+    expect(log.firstElementChild).toHaveTextContent(
+      "My first message, last week.",
+    );
+    expect(
+      within(chat("nattaya.s")).queryByRole("button", {
+        name: "Show older messages",
+      }),
+    ).toBeNull();
+  });
+});
+
+describe("1H A member who clicked quick answers", () => {
+  it("draws the topic and each quick answer as plain lines", async () => {
+    renderPage();
+    await openChat("arthit.k");
+    const log = within(chat("arthit.k")).getByRole("log", { name: "Messages" });
+    const lines = within(log)
+      .getAllByRole("listitem")
+      .map((item) => item.textContent ?? "");
+    expect(lines[0]).toMatch(/^Topic picked: Account · /);
+    expect(lines[1]).toMatch(/^Clicked quick answer · /);
+    expect(lines[2]).toMatch(/^Clicked quick answer · /);
+    expect(lines[3]).toContain("I can’t change my phone number.");
+    // The quick answers' own words are not drawn as team bubbles.
+    expect(log).not.toHaveTextContent("Coupons apply at checkout.");
+  });
+});
+
+describe("1I Waiting", () => {
+  it("asks for the members waiting on the team and shows how long", async () => {
+    url.params = { view: "waiting" };
+    renderPage();
+    const list = await screen.findByRole("list", { name: "Waiting chats" });
+    expect(api.getInboxThreads).toHaveBeenCalledWith(
+      expect.objectContaining({ unanswered: "1" }),
+    );
+    expect(within(list).queryByRole("button", { name: /boss\.t/ })).toBeNull();
+    const nattaya = within(list).getByRole("button", { name: /nattaya\.s/ });
+    expect(nattaya).toHaveTextContent("3 h 12 m");
+    expect(within(nattaya).getByText("3 h 12 m")).toHaveClass(
+      "text-ggc-warning",
+    );
+    expect(screen.getByRole("link", { name: "Waiting" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+  });
+
+  it("a channel view asks for its channel", async () => {
+    url.params = { view: "line" };
+    renderPage();
+    await screen.findByRole("list", { name: "LINE chats" });
+    expect(api.getInboxThreads).toHaveBeenCalledWith(
+      expect.objectContaining({ channel: "line_oa" }),
+    );
+  });
+});
+
+describe("1J Loading", () => {
+  it("draws grey blocks while the chats load", async () => {
+    api.getInboxThreads.mockImplementation(() => new Promise(() => undefined));
+    const { container } = renderPage();
+    expect(await screen.findByText("Loading chats")).toBeInTheDocument();
+    expect(container.querySelector('[aria-busy="true"]')).not.toBeNull();
+    expect(screen.queryByRole("list", { name: /chats$/ })).toBeNull();
+  });
+});
+
+describe("1K No one is waiting", () => {
+  it("says every member has an answer", async () => {
+    url.params = { view: "waiting" };
+    store.threads = [];
+    renderPage();
+    expect(await screen.findByText("No one is waiting.")).toBeInTheDocument();
+    expect(screen.getByText("Every member has an answer")).toBeInTheDocument();
+    expect(screen.getByText("New messages show up here.")).toBeInTheDocument();
+  });
+});
+
+describe("1L Could not load", () => {
+  it("draws Could not load with Try again, which reads again", async () => {
+    api.getInboxThreads.mockRejectedValue(
+      apiError(500, "Internal server error"),
+    );
+    renderPage();
+    expect(
+      await screen.findByText(
+        "Could not load the chats",
+        {},
+        { timeout: 3000 },
+      ),
+    ).toBeInTheDocument();
+    const calls = api.getInboxThreads.mock.calls.length;
+    await userEvent
+      .setup()
+      .click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() =>
+      expect(api.getInboxThreads.mock.calls.length).toBeGreaterThan(calls),
+    );
+  });
+
+  it("a 403 shows the server's words with no Try again", async () => {
+    api.getInboxThreads.mockRejectedValue(apiError(403, "Forbidden resource"));
+    renderPage();
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Forbidden resource",
+    );
+    expect(screen.queryByText("Could not load the chats")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+});
+
+describe("1M In-app chat switched off", () => {
+  it("says so on top; in-app chats lose the reply box, LINE keeps it", async () => {
+    chatOn(false);
+    renderPage();
+    expect(
+      await screen.findByText("In-app chat is switched off."),
+    ).toBeInTheDocument();
+    await openChat("nattaya.s");
+    const pane = chat("nattaya.s");
+    expect(pane).toHaveTextContent("Replies in the app are off");
+    expect(within(pane).queryByRole("textbox", { name: "Reply" })).toBeNull();
+    await openChat("boss.t");
+    expect(
+      within(chat("boss.t")).getByRole("textbox", { name: "Reply" }),
+    ).toHaveAttribute(
+      "placeholder",
+      "Each LINE reply counts as a paid LINE message. Reply on LINE as GoGoCash…",
+    );
+  });
+
+  it("with the switch on there is no notice", async () => {
+    renderPage();
+    await chatRow(/arthit\.k/);
+    await waitFor(() => expect(api.getFeatureStatus).toHaveBeenCalled());
+    expect(screen.queryByText("In-app chat is switched off.")).toBeNull();
+  });
+});
+
+describe("roles", () => {
+  it("a viewer reads every chat with no menu, reply, note box or link step", async () => {
+    perms.apiRole = "viewer";
+    perms.granted = new Set(["inbox:view"]);
+    renderPage();
+    await openChat("nattaya.s");
+    const pane = chat("nattaya.s");
+    expect(pane).toHaveTextContent("You can read this chat.");
+    expect(screen.queryByRole("button", { name: /^More/ })).toBeNull();
+    expect(within(pane).queryByRole("textbox", { name: "Reply" })).toBeNull();
+    expect(await within(member()).findByText(NOTE.text)).toBeInTheDocument();
+    expect(
+      within(member()).queryByRole("button", { name: "Save note" }),
+    ).toBeNull();
+    expect(
+      within(member()).queryByRole("button", { name: "Delete note" }),
+    ).toBeNull();
+    await openChat("LINE chat");
+    expect(member()).toHaveTextContent("Not linked to a member yet.");
+    expect(within(member()).queryByRole("textbox")).toBeNull();
+    // A viewer opening an unread chat changes nothing.
+    expect(api.markInboxThreadRead).not.toHaveBeenCalled();
+  });
+
+  it("the Accountant ranks as viewer: no changes, even with inbox:manage", async () => {
+    perms.apiRole = "accountant";
+    perms.granted = new Set(["inbox:view", "inbox:manage"]);
+    renderPage();
+    await openChat("nattaya.s");
+    expect(screen.queryByRole("button", { name: /^More/ })).toBeNull();
+  });
+
+  it("a custom role with Reply in customer inbox can change chats", async () => {
+    perms.apiRole = "inbox_team";
+    perms.granted = new Set(["inbox:view", "inbox:manage"]);
+    renderPage();
+    await openChat("nattaya.s");
+    expect(screen.getByRole("button", { name: /^More/ })).toBeInTheDocument();
+  });
+
+  it("a Support admin without Reply in customer inbox cannot", async () => {
+    perms.apiRole = "support";
+    perms.granted = new Set(["inbox:view"]);
+    renderPage();
+    await openChat("nattaya.s");
+    expect(screen.queryByRole("button", { name: /^More/ })).toBeNull();
+  });
+});
+
+describe("search", () => {
+  it("searches the list after typing stops; the count never gets the words", async () => {
+    renderPage();
+    const user = userEvent.setup();
+    await chatRow(/arthit\.k/);
+    await user.type(
+      screen.getByRole("searchbox", { name: "Search chats" }),
+      "boss",
+    );
+    await waitFor(() =>
+      expect(api.getInboxThreads).toHaveBeenCalledWith(
+        expect.objectContaining({ search: "boss" }),
+      ),
+    );
+    const list = await screen.findByRole("list", { name: "All chats" });
+    await waitFor(() =>
+      expect(within(list).getAllByRole("button")).toHaveLength(1),
+    );
+    // `/summary?search=` writes no access-log row (#5295 review, L2), so the
+    // words go to the list only, whose read is logged. All keeps its count.
+    expect(api.getCustomerInboxSummary).toHaveBeenCalled();
+    for (const call of api.getCustomerInboxSummary.mock.calls) {
+      expect(call[0] ?? {}).not.toHaveProperty("search");
+    }
+    expect(screen.getByRole("link", { name: "All (24)" })).toBeInTheDocument();
+  });
+
+  it("a search the server cannot answer (500) is board 1L, with Try again", async () => {
+    let fail = true;
+    api.getInboxThreads.mockImplementation(async (query) => {
+      if (query.search && fail) throw apiError(500, "Internal server error");
+      return listOf(query);
+    });
+    renderPage();
+    const user = userEvent.setup();
+    await chatRow(/arthit\.k/);
+    await user.type(
+      screen.getByRole("searchbox", { name: "Search chats" }),
+      "boss",
+    );
+    expect(
+      await screen.findByText(
+        "Could not load the chats",
+        {},
+        { timeout: 3000 },
+      ),
+    ).toBeInTheDocument();
+    fail = false;
+    await user.click(screen.getByRole("button", { name: /Try again/ }));
+    const list = await screen.findByRole("list", { name: "All chats" });
+    expect(within(list).getAllByRole("button")).toHaveLength(1);
+  });
+
+  it("a search the server refuses (400) stays in the list column with its words", async () => {
+    api.getInboxThreads.mockImplementation(async (query) => {
+      if (query.search) throw apiError(400, ADMIN_V2_INBOX_SEARCH_MESSAGE);
+      return listOf(query);
+    });
+    renderPage();
+    const user = userEvent.setup();
+    await chatRow(/arthit\.k/);
+    await user.type(
+      screen.getByRole("searchbox", { name: "Search chats" }),
+      "boss",
+    );
+    expect(
+      await screen.findByRole("alert", {}, { timeout: 3000 }),
+    ).toHaveTextContent(ADMIN_V2_INBOX_SEARCH_MESSAGE);
+    expect(screen.queryByText("Could not load the chats")).toBeNull();
+    expect(screen.getByRole("searchbox", { name: "Search chats" })).toHaveValue(
+      "boss",
+    );
+  });
+
+  it("a search past the server's time cap keeps the page and says why", async () => {
+    api.getInboxThreads.mockImplementation(async (query) => {
+      if (query.search)
+        throw apiError(503, ADMIN_V2_INBOX_SEARCH_TIMEOUT_MESSAGE);
+      return listOf(query);
+    });
+    renderPage();
+    const user = userEvent.setup();
+    await chatRow(/arthit\.k/);
+    await user.type(
+      screen.getByRole("searchbox", { name: "Search chats" }),
+      "mew",
+    );
+    expect(
+      await screen.findByText(
+        ADMIN_V2_INBOX_SEARCH_TIMEOUT_MESSAGE,
+        {},
+        {
+          timeout: 3000,
+        },
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Could not load the chats")).toBeNull();
+    expect(screen.getByRole("searchbox", { name: "Search chats" })).toHaveValue(
+      "mew",
+    );
+  });
+
+  it("over 100 characters nothing is sent and the box says why", async () => {
+    renderPage();
+    await chatRow(/arthit\.k/);
+    const box = screen.getByRole("searchbox", { name: "Search chats" });
+    const user = userEvent.setup();
+    await user.click(box);
+    await user.paste("x".repeat(101));
+    expect(
+      await screen.findByText(ADMIN_V2_INBOX_SEARCH_MESSAGE),
+    ).toBeInTheDocument();
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(api.getInboxThreads).not.toHaveBeenCalledWith(
+      expect.objectContaining({ search: expect.anything() }),
+    );
+  });
+});
+
+describe("notes for admins", () => {
+  it("saves a note and reads the notes again", async () => {
+    renderPage();
+    const user = await openChat("nattaya.s");
+    const card = member();
+    await within(card).findByText(NOTE.text);
+    await user.type(
+      within(card).getByRole("textbox", { name: "Note for other admins" }),
+      "Called her back on 26/10.",
+    );
+    await user.click(within(card).getByRole("button", { name: "Save note" }));
+    expect(api.addInboxNote).toHaveBeenCalledWith(NATTAYA_USER, {
+      text: "Called her back on 26/10.",
+    });
+    expect(
+      await within(card).findByText("Called her back on 26/10."),
+    ).toBeInTheDocument();
+    expect(await screen.findByText("Note saved")).toBeInTheDocument();
+  });
+
+  it("deletes a note after asking, and focus stays on the page", async () => {
+    renderPage();
+    const user = await openChat("nattaya.s");
+    const card = member();
+    await within(card).findByText(NOTE.text);
+    await user.click(within(card).getByRole("button", { name: "Delete note" }));
+    const dialog = await screen.findByRole("dialog", {
+      name: "Delete this note?",
+    });
+    await user.click(
+      within(dialog).getByRole("button", { name: "Delete note" }),
+    );
+    expect(api.deleteInboxNote).toHaveBeenCalledWith(NATTAYA_USER, "note_1");
+    await waitFor(() => expect(within(card).queryByText(NOTE.text)).toBeNull());
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        within(card).getByRole("heading", { name: "Notes for admins" }),
+      ),
+    );
+  });
+});
+
+describe("parts that wait on the server (#4273's later slices)", () => {
+  it("on the real API, notes and photos are greyed and never asked for", async () => {
+    vi.stubEnv("NEXT_PUBLIC_API_URL", "https://api.example.com");
+    renderPage();
+    await openChat("nattaya.s");
+    const card = member();
+    expect(card).toHaveTextContent("Waiting on the server");
+    expect(
+      within(card).queryByRole("button", { name: "Save note" }),
+    ).toBeNull();
+    expect(api.getInboxNotes).not.toHaveBeenCalled();
+    const log = within(chat("nattaya.s")).getByRole("log");
+    expect(log).toHaveTextContent("Waiting on the server");
+    expect(
+      within(log).queryByRole("button", { name: "Open photo" }),
+    ).toBeNull();
+    expect(screen.queryByText("Sample data")).toBeNull();
+  });
+
+  it("on the mock, a member's photo opens through its short link", async () => {
+    const open = vi.spyOn(window, "open").mockReturnValue(null);
+    api.getInboxPhotoLink.mockResolvedValue({
+      url: "https://files.example.com/receipt.jpg",
+      expiresAt: new Date(now + 300_000).toISOString(),
+    });
+    renderPage();
+    const user = await openChat("nattaya.s");
+    await user.click(
+      within(chat("nattaya.s")).getByRole("button", { name: "Open photo" }),
+    );
+    expect(api.getInboxPhotoLink).toHaveBeenCalledWith(
+      NATTAYA_ID,
+      "att_receipt_1",
+    );
+    expect(open).toHaveBeenCalledWith(
+      "https://files.example.com/receipt.jpg",
+      "_blank",
+      "noopener,noreferrer",
+    );
+    open.mockRestore();
+  });
+
+  it("renders from a real-shape row that lacks the newer keys", async () => {
+    const bare = thread(now, { id: ARTHIT_ID, status: "open" });
+    for (const key of [
+      "memberName",
+      "lastMessage",
+      "topic",
+      "following",
+      "alertsMuted",
+      "block",
+    ] as const) {
+      delete (bare as Partial<AdminV2InboxThread>)[key];
+    }
+    store.threads = [bare];
+    renderPage();
+    const row = await chatRow(/In-app chat/);
+    expect(row).toHaveTextContent("No message yet");
+  });
+});
+
+describe("a late answer lands on its own chat", () => {
+  it("a reply sent in one chat does not show in the next one opened", async () => {
+    let finish: () => void = () => undefined;
+    api.sendInboxReply.mockImplementation(
+      () =>
+        new Promise((_resolve, reject) => {
+          finish = () => reject(apiError(403, "Refused for Nattaya."));
+        }),
+    );
+    renderPage();
+    const user = await openChat("nattaya.s");
+    await user.type(
+      within(chat("nattaya.s")).getByRole("textbox", { name: "Reply" }),
+      "Hi",
+    );
+    await user.click(
+      within(chat("nattaya.s")).getByRole("button", { name: "Send reply" }),
+    );
+    await openChat("boss.t");
+    finish();
+    await waitFor(() => expect(api.sendInboxReply).toHaveBeenCalledTimes(1));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(
+      within(chat("boss.t")).queryByText("Refused for Nattaya."),
+    ).toBeNull();
+    expect(BOSS_ID).not.toBe(NATTAYA_ID);
+  });
+});

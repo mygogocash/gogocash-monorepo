@@ -1,0 +1,726 @@
+"use client";
+
+import {
+  ADMIN_V2_INBOX_BLOCK_REASON_MAX_LENGTH,
+  ADMIN_V2_INBOX_BLOCK_REASON_MESSAGE,
+  type AdminV2InboxMessage,
+  type AdminV2InboxSendResult,
+  type AdminV2InboxThread,
+} from "@gogocash/contracts";
+import { useMutation } from "@tanstack/react-query";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+
+import {
+  blockInboxThread,
+  getInboxPhotoLink,
+  getInboxThread,
+  markInboxThreadRead,
+  markInboxThreadUnread,
+  sendInboxReply,
+  setInboxThreadAlerts,
+  setInboxThreadFollowing,
+  unblockInboxThread,
+} from "@/lib/api/adminV2SettingsInboxStoreApi";
+import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
+
+import { formatDateTimeLine } from "../format";
+import Button, { IconButton } from "../ui/Button";
+import ConfirmDialog from "../ui/ConfirmDialog";
+import FormField from "../ui/FormField";
+import Notice from "../ui/Notice";
+import StateBlock from "../ui/StateBlock";
+import StatusPill from "../ui/StatusPill";
+import type { ToastMessage } from "../ui/Toast";
+import ChatMenu, { type ChatMenuAction } from "./ChatMenu";
+import {
+  canBlockChannel,
+  chatName,
+  composerPlaceholder,
+  headerFacts,
+  isRefusal,
+  messageLine,
+  messageTime,
+  photosReady,
+  replyProblem,
+  requestIdFor,
+  writeOutcome,
+  type MessageLine,
+  type ReplyAttempt,
+} from "./inboxModel";
+import MemberColumn from "./MemberColumn";
+import {
+  INBOX_WRITE_KEY,
+  useInboxReread,
+  useInboxThread,
+  useInboxWriting,
+} from "./useInboxData";
+
+type Props = {
+  threadId: string;
+  mayWrite: boolean;
+  /** `support_chat`: false draws 1M's "Replies in the app are off". */
+  chatOn: boolean | null;
+  now: number;
+  /** The last reply tried in this chat and its key; the page keeps it across chats. */
+  attempt: ReplyAttempt | null;
+  onAttempt: (attempt: ReplyAttempt | null) => void;
+  onToast: (message: ToastMessage) => void;
+};
+
+const NO_MESSAGES: readonly AdminV2InboxMessage[] = [];
+
+const NOT_SENT = "Not sent. Use Try again on the message.";
+
+const NO_SEND_ANSWER =
+  "No clear answer came back, so this reply may have been sent. The chat was read again.";
+
+/** What a flag change says once the server has it. */
+function doneWords(action: ChatMenuAction, name: string): string {
+  switch (action) {
+    case "unread":
+      return "Marked as unread";
+    case "follow":
+      return "Marked as following";
+    case "unfollow":
+      return "Stopped following";
+    case "mute":
+      return `Alerts muted for ${name}`;
+    case "unmute":
+      return `Alerts back on for ${name}`;
+    case "block":
+      return `Blocked ${name}`;
+    case "unblock":
+      return `Unblocked ${name}`;
+    default: {
+      const unreachable: never = action;
+      return unreachable;
+    }
+  }
+}
+
+async function runAction(
+  threadId: string,
+  action: ChatMenuAction,
+  reason: string,
+): Promise<void> {
+  switch (action) {
+    case "unread":
+      await markInboxThreadUnread(threadId);
+      return;
+    case "follow":
+    case "unfollow":
+      await setInboxThreadFollowing(threadId, {
+        following: action === "follow",
+      });
+      return;
+    case "mute":
+    case "unmute":
+      await setInboxThreadAlerts(threadId, { muted: action === "mute" });
+      return;
+    case "block":
+      await blockInboxThread(threadId, { reason });
+      return;
+    case "unblock":
+      await unblockInboxThread(threadId);
+      return;
+    default: {
+      const unreachable: never = action;
+      return unreachable;
+    }
+  }
+}
+
+function PhotoChips({
+  threadId,
+  line,
+}: {
+  threadId: string;
+  line: Extract<MessageLine, { kind: "bubble" }>;
+}) {
+  const [problem, setProblem] = useState<string | null>(null);
+  if (line.photoIds.length === 0) return null;
+  const ready = photosReady();
+  return (
+    <span className="flex flex-col gap-1">
+      {line.photoIds.map((photoId, index) => {
+        const known = line.photos.some((photo) => photo.id === photoId);
+        const label =
+          line.photoIds.length > 1 ? `Open photo ${index + 1}` : "Open photo";
+        if (!ready || !known) {
+          return (
+            <StateBlock key={photoId} variant="waiting">
+              <Button variant="text" icon="image">
+                {label}
+              </Button>
+            </StateBlock>
+          );
+        }
+        return (
+          <Button
+            key={photoId}
+            variant="text"
+            icon="image"
+            onClick={async () => {
+              setProblem(null);
+              try {
+                const link = await getInboxPhotoLink(threadId, photoId);
+                window.open(link.url, "_blank", "noopener,noreferrer");
+              } catch (error) {
+                setProblem(getApiErrorMessage(error));
+              }
+            }}
+          >
+            {label}
+          </Button>
+        );
+      })}
+      {problem ? (
+        <span role="alert" className="text-ggc-caption text-ggc-danger">
+          {problem}
+        </span>
+      ) : null}
+    </span>
+  );
+}
+
+function Message({
+  line,
+  threadId,
+  now,
+  retry,
+}: {
+  line: MessageLine;
+  threadId: string;
+  now: number;
+  /** Try again for this failed reply, when the page holds its key. */
+  retry: (() => void) | null;
+}) {
+  const when = messageTime(line.at, now);
+  if (line.kind === "line") {
+    return (
+      <li className="text-ggc-caption text-ggc-ink-faint text-center">
+        {`${line.text} · ${when}`}
+      </li>
+    );
+  }
+  if (line.kind === "record") {
+    return (
+      <li className="flex flex-col items-start gap-1">
+        <span className="text-ggc-caption text-ggc-ink-faint">
+          {`${line.who} · ${when}`}
+        </span>
+        <span className="rounded-ggc-lg bg-ggc-subtle text-ggc-body flex max-w-full flex-wrap items-center gap-2 px-3 py-2">
+          <span className="text-ggc-ink font-medium">{line.title}</span>
+          {line.detail ? (
+            <span className="text-ggc-ink-muted">{line.detail}</span>
+          ) : null}
+        </span>
+      </li>
+    );
+  }
+  const team = line.side === "team";
+  return (
+    <li className={`flex flex-col gap-1 ${team ? "items-end" : "items-start"}`}>
+      <span className="text-ggc-caption text-ggc-ink-faint">
+        {`${line.who} · ${when}`}
+      </span>
+      <div
+        className={`rounded-ggc-2xl text-ggc-body text-ggc-ink box-border flex max-w-[78%] flex-col gap-1 px-3.5 py-2.5 [overflow-wrap:anywhere] whitespace-pre-wrap ${
+          team ? "border-ggc-line bg-ggc-surface border" : "bg-ggc-accent-soft"
+        }`}
+      >
+        {line.text ? <span>{line.text}</span> : null}
+        <PhotoChips threadId={threadId} line={line} />
+      </div>
+      {line.delivery === "failed" ? (
+        <span className="text-ggc-caption text-ggc-danger flex items-center gap-2">
+          <span className="font-medium">Not sent</span>
+          {retry ? (
+            <Button
+              variant="textStrong"
+              onClick={retry}
+              aria-label="Try again: send this reply again"
+            >
+              Try again
+            </Button>
+          ) : null}
+        </span>
+      ) : line.delivery === "sending" ? (
+        <span className="text-ggc-caption text-ggc-ink-faint">Sending…</span>
+      ) : null}
+    </li>
+  );
+}
+
+/** Older messages, read on request through `before`; kept until the chat closes. */
+function useOlderMessages(
+  threadId: string,
+  firstBefore: string | null,
+  newestMessages: readonly AdminV2InboxMessage[],
+) {
+  const [older, setOlder] = useState<AdminV2InboxMessage[]>([]);
+  const [cursor, setCursor] = useState<string | null | undefined>(undefined);
+  const [loading, setLoading] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const next = cursor === undefined ? firstBefore : cursor;
+  async function load() {
+    if (!next) return;
+    setLoading(true);
+    setProblem(null);
+    try {
+      const page = await getInboxThread(threadId, { before: next, limit: 50 });
+      setOlder((current) => [...page.messages, ...current]);
+      setCursor(page.next_before);
+    } catch (error) {
+      setProblem(getApiErrorMessage(error));
+    } finally {
+      setLoading(false);
+    }
+  }
+  const newest = new Set(newestMessages.map((message) => message.id));
+  const messages = [
+    ...older.filter((message) => !newest.has(message.id)),
+    ...newestMessages,
+  ];
+  return { messages, hasOlder: Boolean(next), loading, problem, load };
+}
+
+function Composer({
+  draftId,
+  thread,
+  writing,
+  onSend,
+  problem,
+}: {
+  /** The reply box's id, so focus can come back to it after a send. */
+  draftId: string;
+  thread: AdminV2InboxThread;
+  writing: boolean;
+  onSend: (text: string) => Promise<boolean>;
+  problem: string | null;
+}) {
+  const [draft, setDraft] = useState("");
+  const tooLong = replyProblem(draft);
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (writing || tooLong || !draft.trim()) return;
+    const sent = draft;
+    const ok = await onSend(sent);
+    if (ok) {
+      setDraft((current) => (current === sent ? "" : current));
+    }
+    // The Send button turns off with an empty box: keep focus in the box.
+    document.getElementById(draftId)?.focus();
+  }
+  return (
+    <form onSubmit={submit} className="flex flex-col gap-1.5">
+      <FormField
+        as="textarea"
+        id={draftId}
+        label="Reply"
+        hideLabel
+        rows={2}
+        placeholder={composerPlaceholder(thread.channel)}
+        value={draft}
+        onChange={(event) => setDraft(event.target.value)}
+        state={tooLong ? "invalid" : "default"}
+        help={tooLong ?? undefined}
+      />
+      <div className="flex items-center gap-0.5">
+        <IconButton
+          label="Saved replies (waiting on the server)"
+          icon="doc"
+          size={36}
+          disabled
+        />
+        <IconButton
+          label="Add a photo (waiting on the server)"
+          icon="image"
+          size={36}
+          disabled
+        />
+        <span className="flex-auto" />
+        <Button
+          type="submit"
+          disabled={writing || Boolean(tooLong) || !draft.trim()}
+        >
+          Send reply
+        </Button>
+      </div>
+      {problem ? (
+        <p role="alert" className="text-ggc-body text-ggc-danger m-0">
+          {problem}
+        </p>
+      ) : null}
+    </form>
+  );
+}
+
+function Loading() {
+  return (
+    <>
+      <div
+        aria-busy="true"
+        className="border-ggc-line flex min-w-0 flex-auto flex-col gap-5 border-r px-7 py-5"
+      >
+        <StateBlock
+          variant="loading"
+          shape="lines"
+          count={6}
+          label="Loading the chat"
+        />
+      </div>
+      <div className="w-[270px] flex-none px-5 py-6">
+        <StateBlock
+          variant="loading"
+          shape="lines"
+          count={3}
+          label="Loading the member"
+        />
+      </div>
+    </>
+  );
+}
+
+/**
+ * One open chat (boards 1A to 1H, 1M): the header with its More menu, the
+ * messages, the reply box, and the member column on the right. Opening a chat
+ * marks it read (owner, 24 Oct), for admins who can change the inbox.
+ */
+export default function ChatView({
+  threadId,
+  mayWrite,
+  chatOn,
+  now,
+  attempt,
+  onAttempt,
+  onToast,
+}: Props) {
+  const threadQ = useInboxThread(threadId);
+  const reread = useInboxReread();
+  const writing = useInboxWriting();
+  const [problem, setProblem] = useState<string | null>(null);
+  const [sendProblem, setSendProblem] = useState<string | null>(null);
+  const [blockOpen, setBlockOpen] = useState(false);
+  const [blockProblem, setBlockProblem] = useState<string | null>(null);
+
+  const draftId = useId();
+
+  // Opening the chat marks it read, and so does each new member message
+  // while it is open (one read per member message, keyed by its time). After
+  // "Mark as unread" it stays unread until the chat is opened again.
+  const markRead = useMutation({
+    mutationFn: () => markInboxThreadRead(threadId),
+    onSettled: () => reread({ threadId }),
+  });
+  const readFor = useRef<string | null>(null);
+  const keepUnread = useRef(false);
+  const fresh = threadQ.isFetchedAfterMount ? threadQ.data : undefined;
+  const mutateRead = markRead.mutate;
+  useEffect(() => {
+    if (!mayWrite || !fresh || keepUnread.current) return;
+    if (!fresh.thread.unread) return;
+    if (readFor.current === fresh.thread.lastInboundAt) return;
+    readFor.current = fresh.thread.lastInboundAt;
+    mutateRead();
+  }, [fresh, mayWrite, mutateRead]);
+
+  const flag = useMutation({
+    mutationKey: INBOX_WRITE_KEY,
+    mutationFn: async ({
+      action,
+      reason,
+    }: {
+      action: ChatMenuAction;
+      reason: string;
+    }) => {
+      await runAction(threadId, action, reason);
+      await reread({ threadId });
+    },
+  });
+
+  const send = useMutation({
+    mutationKey: INBOX_WRITE_KEY,
+    mutationFn: async ({
+      text,
+      requestId,
+    }: {
+      text: string;
+      requestId: string;
+    }): Promise<AdminV2InboxSendResult> => {
+      const result = await sendInboxReply(threadId, {
+        body: text,
+        client_request_id: requestId,
+      });
+      await reread({ threadId });
+      return result;
+    },
+  });
+
+  const view = threadQ.data;
+  const older = useOlderMessages(
+    threadId,
+    view?.next_before ?? null,
+    view?.messages ?? NO_MESSAGES,
+  );
+
+  if (!view) {
+    if (threadQ.isError) {
+      const words = getApiErrorMessage(threadQ.error);
+      return (
+        <div className="flex min-w-0 flex-auto flex-col px-7 py-5">
+          {isRefusal(threadQ.error) ? (
+            <p role="alert" className="text-ggc-body text-ggc-danger m-0">
+              {words}
+            </p>
+          ) : (
+            <StateBlock
+              variant="error"
+              what="this chat"
+              reason={words}
+              onRetry={() => void threadQ.refetch()}
+            />
+          )}
+        </div>
+      );
+    }
+    return <Loading />;
+  }
+
+  const thread = view.thread;
+  const name = chatName(thread);
+  const { facts, waiting } = headerFacts(thread, now);
+  const appOff = chatOn === false && thread.channel === "in_app";
+
+  async function pick(action: ChatMenuAction) {
+    if (action === "block") {
+      setBlockProblem(null);
+      setBlockOpen(true);
+      return;
+    }
+    setProblem(null);
+    // Set before the call: the re-read after it shows the chat unread, and
+    // that read must not mark it read again.
+    if (action === "unread") keepUnread.current = true;
+    try {
+      await flag.mutateAsync({ action, reason: "" });
+      onToast({ title: doneWords(action, name) });
+    } catch (error) {
+      const outcome = writeOutcome(error);
+      // A refusal changed nothing; "may have saved" keeps the chat unread.
+      if (action === "unread" && outcome.kind === "refused") {
+        keepUnread.current = false;
+      }
+      if (outcome.kind === "unknown") await reread({ threadId });
+      setProblem(outcome.words);
+    }
+  }
+
+  async function confirmBlock(reason: string) {
+    if (reason.length > ADMIN_V2_INBOX_BLOCK_REASON_MAX_LENGTH) {
+      setBlockProblem(ADMIN_V2_INBOX_BLOCK_REASON_MESSAGE);
+      return;
+    }
+    setBlockProblem(null);
+    try {
+      await flag.mutateAsync({ action: "block", reason });
+      setBlockOpen(false);
+      onToast({ title: doneWords("block", name) });
+    } catch (error) {
+      const outcome = writeOutcome(error);
+      if (outcome.kind === "unknown") await reread({ threadId });
+      setBlockProblem(outcome.words);
+    }
+  }
+
+  async function sendReply(text: string): Promise<boolean> {
+    const words = text.trim();
+    const requestId = requestIdFor(words, attempt);
+    onAttempt({ text: words, requestId });
+    setSendProblem(null);
+    try {
+      const result = await send.mutateAsync({ text: words, requestId });
+      if (result.deliveryState === "failed") {
+        setSendProblem(NOT_SENT);
+        return false;
+      }
+      onAttempt(null);
+      onToast({
+        title: result.deliveryState === "sent" ? "Reply sent" : "Reply sending",
+      });
+      return true;
+    } catch (error) {
+      const outcome = writeOutcome(error);
+      if (outcome.kind === "unknown") {
+        // No clear answer: read the chat again and say what it now shows.
+        await reread({ threadId });
+        const after = await threadQ.refetch();
+        const failedRow = after.data?.messages.some(
+          (row) =>
+            row.direction === "outbound" &&
+            row.deliveryState === "failed" &&
+            row.body.trim() === words,
+        );
+        setSendProblem(failedRow ? NOT_SENT : NO_SEND_ANSWER);
+      } else {
+        setSendProblem(outcome.words);
+      }
+      return false;
+    }
+  }
+
+  // Try again sends the same words with the same key. The failed message
+  // then leaves the log, so focus goes to the reply box.
+  async function retryReply(text: string) {
+    await sendReply(text);
+    document.getElementById(draftId)?.focus();
+  }
+
+  const lines = older.messages.map((message) => messageLine(message, name));
+
+  return (
+    <>
+      <section
+        aria-label={`Chat with ${name}`}
+        className="border-ggc-line bg-ggc-surface flex min-w-0 flex-auto flex-col gap-5 border-r px-7 pt-5 pb-6"
+      >
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="flex min-w-0 flex-[1_1_240px] flex-col gap-0.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-ggc-section-title text-ggc-ink m-0 font-bold [overflow-wrap:anywhere]">
+                {name}
+              </h2>
+              {thread.following ? <StatusPill status="Following" /> : null}
+              {thread.block ? <StatusPill status="Blocked" /> : null}
+            </div>
+            <p className="text-ggc-body text-ggc-ink-faint m-0">
+              {facts.join(" · ")}
+              {waiting ? (
+                <>
+                  {" · "}
+                  <span className="text-ggc-warning font-medium whitespace-nowrap">
+                    {waiting}
+                  </span>
+                </>
+              ) : null}
+            </p>
+          </div>
+          {mayWrite ? (
+            <ChatMenu
+              name={name}
+              following={thread.following}
+              alertsMuted={thread.alertsMuted}
+              blocked={Boolean(thread.block)}
+              canBlock={canBlockChannel(thread)}
+              busy={writing}
+              onPick={(action) => void pick(action)}
+            />
+          ) : null}
+        </div>
+        {problem ? (
+          <p role="alert" className="text-ggc-body text-ggc-danger m-0">
+            {problem}
+          </p>
+        ) : null}
+        <div className="bg-ggc-line h-px" />
+        {older.hasOlder ? (
+          <div className="flex flex-col items-center gap-1">
+            <Button
+              variant="text"
+              onClick={() => void older.load()}
+              disabled={older.loading}
+            >
+              {older.loading
+                ? "Loading older messages…"
+                : "Show older messages"}
+            </Button>
+            {older.problem ? (
+              <span role="alert" className="text-ggc-caption text-ggc-danger">
+                {older.problem}
+              </span>
+            ) : null}
+          </div>
+        ) : null}
+        <ol
+          role="log"
+          aria-label="Messages"
+          className="m-0 flex list-none flex-col gap-4 p-0"
+        >
+          {lines.length === 0 ? (
+            <li className="text-ggc-body text-ggc-ink-muted">
+              No messages yet.
+            </li>
+          ) : (
+            lines.map((line) => (
+              <Message
+                key={line.id}
+                line={line}
+                threadId={threadId}
+                now={now}
+                retry={
+                  mayWrite &&
+                  !appOff &&
+                  line.kind === "bubble" &&
+                  line.delivery === "failed" &&
+                  attempt !== null &&
+                  attempt.text === line.text.trim() &&
+                  !writing
+                    ? () => void retryReply(attempt.text)
+                    : null
+                }
+              />
+            ))
+          )}
+        </ol>
+        <span className="flex-auto" />
+        {thread.block ? (
+          <Notice tone="rule">
+            {`Blocked by ${thread.block.byLabel} · ${formatDateTimeLine(thread.block.at)}. ${name} can’t send us messages until an admin unblocks them. Reason: ${thread.block.reason}`}
+          </Notice>
+        ) : null}
+        {!mayWrite ? (
+          <p className="text-ggc-body text-ggc-ink-muted m-0">
+            You can read this chat. Replying needs the Support role or the
+            “Reply in customer inbox” permission.
+          </p>
+        ) : appOff ? (
+          <div className="rounded-ggc-xl bg-ggc-subtle flex flex-col gap-0.5 px-4 py-3">
+            <span className="text-ggc-body text-ggc-ink font-bold">
+              Replies in the app are off
+            </span>
+            <span className="text-ggc-body text-ggc-ink-muted">
+              You can reply once in-app chat is switched back on. The team
+              switches it on the server.
+            </span>
+          </div>
+        ) : (
+          <Composer
+            draftId={draftId}
+            thread={thread}
+            writing={writing}
+            onSend={sendReply}
+            problem={sendProblem}
+          />
+        )}
+      </section>
+      <MemberColumn
+        view={view}
+        name={name}
+        mayWrite={mayWrite}
+        onToast={onToast}
+      />
+      <ConfirmDialog
+        open={blockOpen}
+        title={`Block ${name}?`}
+        consequence={`${name} can’t send us messages until an admin unblocks them. Their chats stay here.`}
+        confirmLabel={`Block ${name}`}
+        tone="danger"
+        reason={{ required: true, label: "Why are you blocking this member?" }}
+        busy={flag.isPending}
+        error={blockProblem}
+        onConfirm={(reason) => void confirmBlock(reason)}
+        onCancel={() => setBlockOpen(false)}
+      />
+    </>
+  );
+}

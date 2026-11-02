@@ -1,0 +1,201 @@
+"use client";
+
+import { useSearchParams } from "next/navigation";
+import { useState } from "react";
+
+import { useNowMs } from "@/components/flash-sale/useNowMs";
+import { usePermissions } from "@/hooks/usePermissions";
+import { isAdminApiConfigured } from "@/lib/adminApiMode";
+import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
+import { meetsApiRoleFloor } from "@/lib/rbac";
+
+import { useDebouncedState } from "../member/useDebounced";
+import PageHeader from "../PageHeader";
+import Notice from "../ui/Notice";
+import StateBlock from "../ui/StateBlock";
+import Toast, { type ToastMessage } from "../ui/Toast";
+import ChatList from "./ChatList";
+import ChatView from "./ChatView";
+import {
+  INBOX_VIEWS,
+  isRefusal,
+  isSearchProblem,
+  parseView,
+  searchToSend,
+  viewHref,
+  type ReplyAttempt,
+} from "./inboxModel";
+import { useInAppChatOn, useInboxList, useInboxSummary } from "./useInboxData";
+
+const SUBTITLE = "Member messages from the app, LINE and Messenger.";
+
+/**
+ * Page 12 · Customer inbox (#4275). Behind NEXT_PUBLIC_ADMIN_DESIGN_MIX=
+ * customer-inbox; the classic page stays with the piece off.
+ *
+ * Boards (approved 24 Oct 2026): 1A all chats; 1B the More menu; 1C a chat
+ * marked as following; 1D alerts muted; 1E block with a reason; 1F link a
+ * LINE chat; 1G a reply that did not send; 1H quick answers; 1I Waiting; 1J
+ * loading; 1K no one waiting; 1L could not load; 1M in-app chat switched off.
+ *
+ * Reads are `viewer` + inbox:view; every change is `support` + inbox:manage,
+ * so a viewer reads the chats with no menu, reply box, note box or link
+ * step. Chats never close, so no role has a Close. The views are in the URL
+ * (`?view=`); the open chat and the search stay in this component.
+ */
+export default function CustomerInboxPage() {
+  const params = useSearchParams();
+  const view = parseView(params.get("view"));
+  const { apiRole, can } = usePermissions();
+  const mayWrite =
+    can("inbox:manage") &&
+    meetsApiRoleFloor(apiRole, "support", () => can("inbox:manage"));
+  const sample = !isAdminApiConfigured(process.env.NEXT_PUBLIC_API_URL);
+
+  const [searchText, setSearchText] = useState("");
+  const wanted = searchToSend(searchText);
+  const [search] = useDebouncedState(wanted.search);
+  const listQ = useInboxList(view, search);
+  const summaryQ = useInboxSummary();
+  const chatOn = useInAppChatOn();
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [toast, setToast] = useState<ToastMessage | null>(null);
+  // The last reply tried per chat, kept across chats so Try again reuses
+  // its key (`client_request_id`).
+  const [attempts, setAttempts] = useState<Record<string, ReplyAttempt>>({});
+  // "waiting 3 h 12 m" moves on by itself between reads.
+  const now = useNowMs(30_000);
+
+  const allCount = summaryQ.data?.summary.counts.all;
+  const tabs = INBOX_VIEWS.map((item) => ({
+    label:
+      item.key === "all" && typeof allCount === "number"
+        ? `All (${allCount})`
+        : item.label,
+    href: viewHref(item.key),
+    current: item.key === view,
+  }));
+
+  const rows = listQ.data?.pages.flatMap((page) => page.items) ?? [];
+  const loading = listQ.isPending;
+  const listFailed = listQ.isError && !listQ.data;
+  // A search's own refusal (400) or its time cap (503) stays in the list
+  // column, so the admin can change the words; anything else is board 1L.
+  const searchFailed = listFailed && isSearchProblem(listQ.error, search);
+
+  let body;
+  if (listFailed && !searchFailed) {
+    body = isRefusal(listQ.error) ? (
+      <p role="alert" className="text-ggc-body text-ggc-danger m-0">
+        {getApiErrorMessage(listQ.error)}
+      </p>
+    ) : (
+      <StateBlock
+        variant="error"
+        what="the chats"
+        reason={getApiErrorMessage(listQ.error)}
+        onRetry={() => void listQ.refetch()}
+      />
+    );
+  } else {
+    // The open chat stays open when it leaves the list (a reply moves it out
+    // of Waiting), so an answer never closes the chat under the admin.
+    const open = openId;
+    body = (
+      <div
+        aria-busy={loading || undefined}
+        className="rounded-ggc-2xl border-ggc-line flex min-h-[820px] overflow-hidden border"
+      >
+        <ChatList
+          view={view}
+          rows={rows}
+          loading={loading}
+          problem={searchFailed ? getApiErrorMessage(listQ.error) : null}
+          searchText={searchText}
+          onSearchText={setSearchText}
+          searchProblem={wanted.problem}
+          searching={Boolean(search)}
+          openId={open}
+          onOpen={setOpenId}
+          hasMore={Boolean(listQ.hasNextPage)}
+          loadingMore={listQ.isFetchingNextPage}
+          onMore={() => void listQ.fetchNextPage()}
+          now={now}
+        />
+        {open ? (
+          <ChatView
+            key={open}
+            threadId={open}
+            mayWrite={mayWrite}
+            chatOn={chatOn}
+            now={now}
+            attempt={attempts[open] ?? null}
+            onAttempt={(attempt) =>
+              setAttempts((current) => {
+                const next = { ...current };
+                if (attempt) next[open] = attempt;
+                else delete next[open];
+                return next;
+              })
+            }
+            onToast={setToast}
+          />
+        ) : loading ? (
+          <div
+            aria-hidden="true"
+            className="border-ggc-line flex min-w-0 flex-auto border-l"
+          />
+        ) : (
+          <div className="flex min-w-0 flex-auto items-center justify-center p-6">
+            {rows.length === 0 ? (
+              <StateBlock
+                variant="empty"
+                title={
+                  search
+                    ? "No chat matches this search"
+                    : view === "waiting"
+                      ? "Every member has an answer"
+                      : "No chats yet"
+                }
+                text={
+                  search
+                    ? "Check the spelling, or search by User ID."
+                    : "New messages show up here."
+                }
+                onClearFilters={search ? () => setSearchText("") : undefined}
+              />
+            ) : (
+              <StateBlock
+                variant="empty"
+                title="Pick a chat"
+                text="Open a chat from the list to read it and reply."
+              />
+            )}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex flex-col gap-5">
+      <PageHeader
+        title="Customer inbox"
+        icon="chat"
+        subtitle={SUBTITLE}
+        sample={sample}
+        tabs={tabs}
+        tabsLabel="Chat views"
+      />
+      {chatOn === false ? (
+        <Notice tone="rule">
+          <strong>In-app chat is switched off.</strong> Members can’t write to
+          us in the app, and in-app replies don’t send. LINE and Messenger still
+          work.
+        </Notice>
+      ) : null}
+      {body}
+      <Toast message={toast} onClose={() => setToast(null)} />
+    </div>
+  );
+}

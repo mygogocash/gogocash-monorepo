@@ -1,0 +1,478 @@
+"use client";
+
+import {
+  ADMIN_V2_INBOX_NOTE_MAX_LENGTH,
+  ADMIN_V2_INBOX_NOTE_MESSAGE,
+  type AdminV2InboxNote,
+  type AdminV2InboxThreadView,
+  type AdminV2MemberLookupHit,
+} from "@gogocash/contracts";
+import { useMutation } from "@tanstack/react-query";
+import { useId, useState, type FormEvent } from "react";
+
+import {
+  addInboxNote,
+  deleteInboxNote,
+} from "@/lib/api/adminV2SettingsInboxStoreApi";
+import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
+
+import { formatDateTimeLine } from "../format";
+import { memberLinks } from "../member/memberLinks";
+import Button, { ButtonLink, IconButton } from "../ui/Button";
+import ConfirmDialog from "../ui/ConfirmDialog";
+import FormField from "../ui/FormField";
+import IdCopy from "../ui/IdCopy";
+import MemberLookupField from "../ui/MemberLookupField";
+import StateBlock from "../ui/StateBlock";
+import type { ToastMessage } from "../ui/Toast";
+import { linkInboxThread } from "./inboxApi";
+import {
+  CHANNEL_LABELS,
+  countryWords,
+  initials,
+  isRefusal,
+  isUnlinked,
+  lastConversionWords,
+  linkedHowWords,
+  notesReady,
+  writeOutcome,
+} from "./inboxModel";
+import {
+  INBOX_WRITE_KEY,
+  useInboxNotes,
+  useInboxReread,
+  useInboxWriting,
+} from "./useInboxData";
+
+type Props = {
+  view: AdminV2InboxThreadView;
+  name: string;
+  mayWrite: boolean;
+  onToast: (message: ToastMessage) => void;
+};
+
+const CAPTION_STRONG = "text-ggc-caption text-ggc-ink-muted font-bold";
+
+/** The member card's name, focused after a link replaces the link step. */
+function memberNameId(threadId: string): string {
+  return `inbox-member-${threadId}`;
+}
+
+function Fact({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="flex flex-col gap-0.5">
+      <dt className="text-ggc-caption text-ggc-ink-faint">{label}</dt>
+      <dd className="text-ggc-body text-ggc-ink m-0">{value}</dd>
+    </div>
+  );
+}
+
+/** The note box and Save note, as drawn: under the notes, Save on the right. */
+function NoteForm({
+  id,
+  value,
+  onChange,
+  disabled,
+  problem,
+  onSubmit,
+}: {
+  id?: string;
+  value: string;
+  onChange: (text: string) => void;
+  disabled: boolean;
+  problem: string | null;
+  onSubmit: (event: FormEvent<HTMLFormElement>) => void;
+}) {
+  return (
+    <form onSubmit={onSubmit} className="flex flex-col gap-1.5">
+      <FormField
+        as="textarea"
+        id={id}
+        label="Note for other admins"
+        hideLabel
+        rows={3}
+        placeholder="Add a note for other admins…"
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        state={problem ? "invalid" : "default"}
+        help={problem ?? undefined}
+      />
+      <span className="flex justify-end">
+        <Button
+          type="submit"
+          variant="secondary"
+          size="sm"
+          disabled={disabled || !value.trim()}
+        >
+          Save note
+        </Button>
+      </span>
+    </form>
+  );
+}
+
+/**
+ * Notes for admins (boards 1A to 1E): seen in all the member's chats, newest
+ * first, each with a bin to delete it. Notes are #4273's next slice: on the
+ * real API they are drawn greyed "Waiting on the server" and never asked for.
+ */
+function Notes({
+  userId,
+  mayWrite,
+  onToast,
+}: {
+  userId: string;
+  mayWrite: boolean;
+  onToast: (message: ToastMessage) => void;
+}) {
+  const ready = notesReady();
+  const notesQ = useInboxNotes(userId);
+  const reread = useInboxReread();
+  const writing = useInboxWriting();
+  const boxId = useId();
+  const headingId = useId();
+  const [draft, setDraft] = useState("");
+  const [problem, setProblem] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState<AdminV2InboxNote | null>(null);
+  const [deleteProblem, setDeleteProblem] = useState<string | null>(null);
+
+  const add = useMutation({
+    mutationKey: INBOX_WRITE_KEY,
+    mutationFn: async (text: string) => {
+      await addInboxNote(userId, { text });
+      await reread({ userId });
+    },
+  });
+  const remove = useMutation({
+    mutationKey: INBOX_WRITE_KEY,
+    mutationFn: async (noteId: string) => {
+      await deleteInboxNote(userId, noteId);
+      await reread({ userId });
+    },
+  });
+
+  const heading = (
+    <span className="flex flex-wrap items-baseline gap-1.5">
+      <h3
+        id={headingId}
+        tabIndex={-1}
+        className={`${CAPTION_STRONG} m-0 outline-none`}
+      >
+        Notes for admins
+      </h3>
+      <span className="text-ggc-caption text-ggc-ink-faint">
+        Seen in all their chats
+      </span>
+    </span>
+  );
+
+  if (!ready) {
+    return (
+      <section aria-labelledby={headingId} className="flex flex-col gap-2.5">
+        {heading}
+        <StateBlock variant="waiting">
+          <NoteForm
+            value=""
+            onChange={() => undefined}
+            disabled
+            problem={null}
+            onSubmit={(event) => event.preventDefault()}
+          />
+        </StateBlock>
+      </section>
+    );
+  }
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const text = draft.trim();
+    if (!text || writing) return;
+    if (text.length > ADMIN_V2_INBOX_NOTE_MAX_LENGTH) {
+      setProblem(ADMIN_V2_INBOX_NOTE_MESSAGE);
+      return;
+    }
+    setProblem(null);
+    try {
+      await add.mutateAsync(text);
+      setDraft("");
+      onToast({ title: "Note saved" });
+    } catch (error) {
+      const outcome = writeOutcome(error);
+      if (outcome.kind === "unknown") await reread({ userId });
+      setProblem(outcome.words);
+    }
+    document.getElementById(boxId)?.focus();
+  }
+
+  async function confirmDelete() {
+    if (!deleting) return;
+    setDeleteProblem(null);
+    try {
+      await remove.mutateAsync(deleting.id);
+      setDeleting(null);
+      onToast({ title: "Note deleted" });
+      // The note and its bin are gone, so the dialog cannot hand focus back
+      // to the bin: after it closes, focus goes to the notes heading.
+      window.setTimeout(() => document.getElementById(headingId)?.focus(), 0);
+    } catch (error) {
+      const outcome = writeOutcome(error);
+      if (outcome.kind === "unknown") await reread({ userId });
+      setDeleteProblem(outcome.words);
+    }
+  }
+
+  let list = null;
+  if (notesQ.isPending) {
+    list = (
+      <StateBlock
+        variant="loading"
+        shape="lines"
+        count={2}
+        label="Loading notes"
+      />
+    );
+  } else if (notesQ.isError) {
+    list = isRefusal(notesQ.error) ? (
+      <p role="alert" className="text-ggc-body text-ggc-danger m-0">
+        {getApiErrorMessage(notesQ.error)}
+      </p>
+    ) : (
+      <StateBlock
+        variant="error"
+        what="the notes"
+        reason={getApiErrorMessage(notesQ.error)}
+        onRetry={() => void notesQ.refetch()}
+      />
+    );
+  } else if (notesQ.data.items.length > 0) {
+    list = (
+      <ul className="m-0 flex list-none flex-col gap-2 p-0">
+        {notesQ.data.items.map((note) => (
+          <li
+            key={note.id}
+            className="rounded-ggc-lg border-ggc-notice-line bg-ggc-notice flex flex-col gap-0.5 border py-2.5 pr-1.5 pb-1.5 pl-3"
+          >
+            <span className="text-ggc-body text-ggc-ink pr-1.5 [overflow-wrap:anywhere] whitespace-pre-wrap">
+              {note.text}
+            </span>
+            <span className="flex items-center gap-1.5">
+              <span className="text-ggc-caption text-ggc-ink-faint flex-auto">
+                {`${note.authorLabel} · ${formatDateTimeLine(note.createdAt)}`}
+              </span>
+              {mayWrite ? (
+                <IconButton
+                  label="Delete note"
+                  icon="close"
+                  size={28}
+                  disabled={writing}
+                  onClick={() => {
+                    setDeleteProblem(null);
+                    setDeleting(note);
+                  }}
+                />
+              ) : null}
+            </span>
+          </li>
+        ))}
+      </ul>
+    );
+  } else if (!mayWrite) {
+    list = (
+      <p className="text-ggc-body text-ggc-ink-muted m-0">No notes yet.</p>
+    );
+  }
+
+  return (
+    <section aria-labelledby={headingId} className="flex flex-col gap-2.5">
+      {heading}
+      {list}
+      {mayWrite ? (
+        <NoteForm
+          id={boxId}
+          value={draft}
+          onChange={setDraft}
+          disabled={writing}
+          problem={problem}
+          onSubmit={(event) => void save(event)}
+        />
+      ) : null}
+      <ConfirmDialog
+        open={deleting !== null}
+        title="Delete this note?"
+        consequence="Other admins stop seeing it in this member’s chats. This can’t be undone."
+        confirmLabel="Delete note"
+        tone="danger"
+        busy={remove.isPending}
+        error={deleteProblem}
+        onConfirm={() => void confirmDelete()}
+        onCancel={() => setDeleting(null)}
+      />
+    </section>
+  );
+}
+
+/**
+ * Link a LINE or Messenger chat to a member (board 1F): a User ID or an email,
+ * the match as the member card, then Link. The lookup is BE-05's exact match
+ * (#4710), so it never lists partial matches.
+ */
+function LinkStep({
+  threadId,
+  onToast,
+}: {
+  threadId: string;
+  onToast: (message: ToastMessage) => void;
+}) {
+  const reread = useInboxReread();
+  const writing = useInboxWriting();
+  const [text, setText] = useState("");
+  const [member, setMember] = useState<AdminV2MemberLookupHit | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const link = useMutation({
+    mutationKey: INBOX_WRITE_KEY,
+    mutationFn: async (userId: string) => {
+      await linkInboxThread(threadId, { userId });
+      await reread({ threadId });
+    },
+  });
+
+  async function onLink() {
+    if (!member || writing) return;
+    setProblem(null);
+    const label = member.name.displayName ?? member.userId;
+    try {
+      await link.mutateAsync(member.userId);
+      onToast({ title: `Linked to ${label}` });
+      // The link step gives way to the member card: focus its name.
+      window.setTimeout(
+        () => document.getElementById(memberNameId(threadId))?.focus(),
+        0,
+      );
+    } catch (error) {
+      const outcome = writeOutcome(error);
+      if (outcome.kind === "unknown") await reread({ threadId });
+      setProblem(outcome.words);
+    }
+  }
+
+  return (
+    <section className="flex flex-col gap-2.5">
+      <h3 className={`${CAPTION_STRONG} m-0`}>Link to a member</h3>
+      <MemberLookupField
+        label="User ID or email"
+        hint="A User ID or an email. It is checked when you stop typing."
+        value={text}
+        onValueChange={setText}
+        onMemberChange={setMember}
+        disabled={writing}
+      />
+      {member ? (
+        <span className="flex justify-end">
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={writing}
+            onClick={() => void onLink()}
+          >
+            Link
+          </Button>
+        </span>
+      ) : null}
+      {problem ? (
+        <p role="alert" className="text-ggc-body text-ggc-danger m-0">
+          {problem}
+        </p>
+      ) : null}
+    </section>
+  );
+}
+
+/**
+ * The member column on the right of an open chat (boards 1A to 1H): the
+ * member card with the User ID and Copy, what the server knows about them,
+ * Open member profile and the notes; for a chat with no member, the link step.
+ */
+export default function MemberColumn({ view, name, mayWrite, onToast }: Props) {
+  const { thread, snapshot } = view;
+  const userId = thread.gogocashUserId;
+
+  if (isUnlinked(thread) || !userId) {
+    return (
+      <aside
+        aria-label="Member"
+        className="bg-ggc-surface box-border flex w-[270px] flex-none flex-col gap-4 px-5 py-6"
+      >
+        <div className="border-ggc-line flex flex-col gap-0.5 border-b pb-4">
+          <span className="text-ggc-card-title text-ggc-ink font-bold">
+            {name}
+          </span>
+          <span className="text-ggc-caption text-ggc-ink-faint">
+            {`${CHANNEL_LABELS[thread.channel] ?? thread.channel} · not linked`}
+          </span>
+        </div>
+        {mayWrite ? (
+          <LinkStep threadId={thread.id} onToast={onToast} />
+        ) : (
+          <p className="text-ggc-body text-ggc-ink-muted m-0">
+            Not linked to a member yet.
+          </p>
+        )}
+      </aside>
+    );
+  }
+
+  const facts = [
+    { label: "Country", value: countryWords(snapshot?.country ?? null) },
+    { label: "Last conversion", value: lastConversionWords(snapshot) },
+    {
+      label: "Open missing orders",
+      value:
+        typeof snapshot?.openMissingOrders === "number"
+          ? String(snapshot.openMissingOrders)
+          : null,
+    },
+    { label: "Linked by", value: linkedHowWords(thread.linkedHow) },
+  ].filter((fact): fact is { label: string; value: string } =>
+    Boolean(fact.value),
+  );
+
+  return (
+    <aside
+      aria-label="Member"
+      className="bg-ggc-surface box-border flex w-[270px] flex-none flex-col gap-[18px] px-5 py-6"
+    >
+      <div className="border-ggc-line flex flex-col items-center gap-1.5 border-b pb-[18px] text-center">
+        <span
+          aria-hidden="true"
+          className="rounded-ggc-pill bg-ggc-subtle text-ggc-card-title text-ggc-ink flex size-14 items-center justify-center font-bold"
+        >
+          {initials(name)}
+        </span>
+        <h3
+          id={memberNameId(thread.id)}
+          tabIndex={-1}
+          className="text-ggc-card-title text-ggc-ink m-0 font-bold [overflow-wrap:anywhere] outline-none"
+        >
+          {name}
+        </h3>
+        <IdCopy id={userId} copyLabel="Copy User ID" />
+      </div>
+      {facts.length > 0 ? (
+        <dl className="m-0 flex flex-col gap-3.5">
+          {facts.map((fact) => (
+            <Fact key={fact.label} label={fact.label} value={fact.value} />
+          ))}
+        </dl>
+      ) : null}
+      <ButtonLink
+        variant="text"
+        trailingIcon="chevronRight"
+        href={memberLinks(userId, null, false).hub}
+      >
+        Open member profile
+      </ButtonLink>
+      <div className="bg-ggc-line h-px" />
+      <Notes userId={userId} mayWrite={mayWrite} onToast={onToast} />
+    </aside>
+  );
+}
