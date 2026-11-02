@@ -16,6 +16,7 @@
 #
 # Exit: 0 landed, 1 setup, refusal or commit failed, 2 knip findings, 3 push not confirmed.
 # Env: CARD_SCRATCH (required to commit), CARD_KEY, CARD_PUSH_TRIES, CARD_PUSH_WAIT.
+[ -n "${BASH_VERSION:-}" ] || exec bash "$0" "$@"   # zsh and sh: rerun under bash
 set -uo pipefail
 
 [ $# -ge 3 ] || { echo "usage: ship.sh <card> <worktree> <branch> [<path>...]" >&2; exit 1; }
@@ -49,7 +50,9 @@ fi
 
 tries=${CARD_PUSH_TRIES:-3}; wait_s=${CARD_PUSH_WAIT:-120}; try=1
 while :; do
-  out=$(git push -u origin "$b" 2>&1)
+  # An explicit target: with push.default=upstream, a bare "$b" would follow a branch's
+  # upstream, which may be main.
+  out=$(git push -u origin "HEAD:refs/heads/$b" 2>&1)
   printf '%s\n' "$out" | grep -E 'FAILED|all gates|rejected|error|-> ' | tail -5
   if git fetch -q origin "$b" 2>/dev/null && [ "$(git rev-parse HEAD)" = "$(git rev-parse "origin/$b")" ]; then
     echo "#$n PUSH LANDED $(git rev-parse --short HEAD)"; exit 0

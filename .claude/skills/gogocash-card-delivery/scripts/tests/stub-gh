@@ -13,7 +13,10 @@ case "$1 $2" in
   "pr list") jq -r "$jqexpr" "$S/prs.json" ;;
   "issue view") jq -r "$jqexpr" "$S/issue.json" ;;
   "pr ready")
-    case " $* " in *" --undo "*) upd pr.json '.isDraft = true' ;; *) upd pr.json '.isDraft = false' ;; esac ;;
+    case " $* " in
+      *" --undo "*) [ "$(behaviour undo)" = ok ] || { echo "HTTP 502" >&2; exit 1; }; upd pr.json '.isDraft = true' ;;
+      *) upd pr.json '.isDraft = false' ;;
+    esac ;;
   "pr merge")
     want=""; prev=""; for a in "$@"; do [ "$prev" = "--match-head-commit" ] && want=$a; prev=$a; done
     if [ "$(behaviour merge)" = ok ] && [ "$want" = "$(jq -r .headRefOid "$S/pr.json")" ]; then

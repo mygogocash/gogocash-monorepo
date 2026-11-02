@@ -21,10 +21,14 @@
 #      CARD_PUSH_LOAD_LIMIT (default cores * 10 / 3, which is 60 on 18 cores),
 #      CARD_WAIT_PATTERN (pgrep -f pattern, default vm.loadavg).
 # git push authenticates through gh's git credential helper; no token is exported here.
+[ -n "${BASH_VERSION:-}" ] || exec bash "$0" "$@"   # zsh and sh: rerun under bash
 set -uo pipefail
 
 usage() { echo "usage: push-coord.sh [--once] <wf_xxxxxxxx-xxx|agent-<id>>..." >&2; exit 2; }
-valid_run() { printf '%s\n' "$1" | grep -Eq '^(wf_[0-9a-f]{8}-[0-9a-f]{3}|agent-[0-9a-f]{6,40})$'; }
+valid_run() {
+  case "$1" in *$'\n'*|*$'\r'*) return 1;; esac
+  printf '%s\n' "$1" | grep -Eq '^(wf_[0-9a-f]{8}-[0-9a-f]{3}|agent-[0-9a-f]{6,40})$'
+}
 once=0; [ "${1:-}" = "--once" ] && { once=1; shift; }
 [ $# -ge 1 ] || usage
 for run in "$@"; do valid_run "$run" || { echo "bad run '$run'" >&2; usage; }; done
@@ -56,7 +60,7 @@ mine() {
 landed() { [ "$(git -C "$1" rev-parse HEAD)" = "$(git -C "$1" rev-parse "$2")" ]; }
 release() { pkill -P "$1" 2>/dev/null; kill "$1" 2>/dev/null; }
 
-echo "push-coord: runs ${RUNS[*]} in $WT, load limit $LIMIT, pattern '$PAT'"
+echo "push-coord (bash ${BASH_VERSION:-none}): runs ${RUNS[*]} in $WT, load limit $LIMIT, pattern '$PAT'"
 while :; do
   for p in $(pgrep -f "$PAT"); do
     [ "$p" = "$$" ] && continue
@@ -79,7 +83,7 @@ while :; do
     l=$(load1)
     [ "$l" -ge "$LIMIT" ] && continue
     echo "PUSHING $b $(git -C "$top" rev-parse --short HEAD) load=$l"
-    out=$(cd "$top" && git push origin "$b" 2>&1 | grep -E 'FAILED|rejected|error' | head -2)
+    out=$(cd "$top" && git push origin "HEAD:refs/heads/$b" 2>&1 | grep -E 'FAILED|rejected|error' | head -2)
     git -C "$top" fetch -q origin "$b"
     if landed "$top" "$up"; then
       release "$p"; echo "LANDED $b $(git -C "$top" rev-parse --short HEAD), wait released"

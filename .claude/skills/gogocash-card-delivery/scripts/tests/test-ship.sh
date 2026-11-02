@@ -4,6 +4,7 @@
 set -uo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd -P)
 SHIP=${1:-$HERE/../ship.sh}
+RUNSH=${CARD_TEST_SHELL:-bash}   # zsh: ship.sh must hand itself to bash
 T=$(mktemp -d "${TMPDIR:-/tmp}/ship-test-XXXXXX"); T=$(cd "$T" && pwd -P)
 mkdir -p "$T/bin" "$T/hooks" "$T/scratch"
 # Stubs: gh would hand out a token (ship.sh must not ask for one); npm stands in for knip.
@@ -29,7 +30,7 @@ git init -q -b main "$T/wt" && cd "$T/wt" && git config core.hooksPath "$T/hooks
 g commit -q --allow-empty -m init && git remote add origin "$T/origin.git"
 git push -q --no-verify origin main && git switch -q -c feat/x-4365 && : > "$T/hook.log"
 cd "$T"
-run() { "$SHIP" "$@" > "$T/out" 2>&1; echo $?; }
+run() { "$RUNSH" "$SHIP" "$@" > "$T/out" 2>&1; echo $?; }
 
 check "branch main refused" 1 "$(run 4365 "$T/wt" main)" "refusing to push to 'main'"
 check "branch production refused" 1 "$(run 4365 "$T/wt" production)" "refusing to push to 'production'"
@@ -47,6 +48,16 @@ rm "$T/knip-fails"
 check "push-only with only .local/ lands" 0 "$(run 4365 "$T/wt" feat/x-4365)" "PUSH LANDED"
 grep -q 'hook GH_TOKEN=unset' "$T/hook.log" && ! grep -q 'stubtoken' "$T/hook.log" \
   && { echo "PASS  hooks get no GH_TOKEN"; pass=$((pass + 1)); } || { echo "FAIL  a hook saw GH_TOKEN"; failn=$((failn + 1)); }
+[ "$(git -C "$T/wt" rev-parse --abbrev-ref '@{u}')" = "origin/feat/x-4365" ] \
+  && { echo "PASS  upstream set to origin/feat/x-4365"; pass=$((pass + 1)); } || { echo "FAIL  upstream not set"; failn=$((failn + 1)); }
+# With push.default=upstream and the branch tracking main, the explicit target still wins.
+MAIN0=$(git -C "$T/origin.git" rev-parse main)
+git -C "$T/wt" config push.default upstream && git -C "$T/wt" config branch.feat/x-4365.merge refs/heads/main
+(cd "$T/wt" && g commit -q --allow-empty -m tracked-main)
+check "branch tracking main still pushes to its own name" 0 "$(run 4365 "$T/wt" feat/x-4365)" "PUSH LANDED"
+[ "$(git -C "$T/origin.git" rev-parse main)" = "$MAIN0" ] && [ "$(git -C "$T/origin.git" rev-parse feat/x-4365)" = "$(git -C "$T/wt" rev-parse HEAD)" ] \
+  && { echo "PASS  main untouched, feat/x-4365 updated"; pass=$((pass + 1)); } || { echo "FAIL  push went to main"; failn=$((failn + 1)); }
+git -C "$T/wt" config --unset push.default; git -C "$T/wt" config branch.feat/x-4365.merge refs/heads/feat/x-4365
 (cd "$T/wt" && g commit -q --allow-empty -m more)
 touch "$T/gate-fails"; : > "$T/hook.log"
 check "failing gate: at most 3 tries in total" 3 "$(CARD_PUSH_TRIES=3 run 4365 "$T/wt" feat/x-4365)" "after 3 tries"

@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # Throwaway-repo tests for closeout.sh with a stub gh. Nothing here talks to GitHub.
 # usage: test-closeout.sh [closeout.sh]   (needs git and jq)
+# CARD_TEST_SHELL=zsh runs closeout.sh through zsh (it must hand itself to bash).
 set -uo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd -P)
 CO=${1:-$HERE/../closeout.sh}; STUB=$HERE/stub-gh
+RUNSH=${CARD_TEST_SHELL:-bash}
 T=$(mktemp -d "${TMPDIR:-/tmp}/closeout-test-XXXXXX"); T=$(cd "$T" && pwd -P)
 mkdir -p "$T/bin" "$T/state"; cp "$STUB" "$T/bin/gh"; chmod +x "$T/bin/gh"
 export PATH="$T/bin:$PATH" STUB_STATE="$T/state" CARD_MAIN="$T/main" CARD_CLAIM_LABEL="claimed:test-session"
@@ -60,7 +62,7 @@ reset() { # reset [jq edits for pr.json] ; fresh state for one case
   : > "$T/state/calls.log"
 }
 edit() { jq "$2" "$T/state/$1" > "$T/state/x.tmp" && mv "$T/state/x.tmp" "$T/state/$1"; }
-run() { "$CO" "$@" > "$T/out" 2>&1; echo $?; }
+run() { "$RUNSH" "$CO" "$@" > "$T/out" 2>&1; echo $?; }
 SH=${H:0:12}
 
 # --- usage and argument guards (H1, H2, M2)
@@ -71,6 +73,8 @@ reset; expect "6-char reviewed head -> usage" 2 "$(run 5313 4365 "${H:0:6}" "$T/
 reset; expect "run prefix 'member' -> usage" 2 "$(run 5313 4365 "$SH" "$T/note.md" member)"
 reset; expect "run prefix 'agent' -> usage" 2 "$(run 5313 4365 "$SH" "$T/note.md" agent)"
 reset; expect "run prefix 'wf_dead' -> usage" 2 "$(run 5313 4365 "$SH" "$T/note.md" wf_dead)"
+reset; expect "run with a newline -> usage" 2 "$(run 5313 4365 "$SH" "$T/note.md" $'wf_deadbeef-abc\n../..')"
+reset; expect "reviewed head with a newline -> usage" 2 "$(run 5313 4365 "$SH"$'\nzz' "$T/note.md")"
 # --- identity guards: nothing written, PR untouched (H1, L7)
 reset; edit pr.json '.title = "feat(x): thing" | .body = "See #4365 for context, and #43650"'
 expect "mention without Part of -> refused" 5 "$(run 5313 4365 "$SH" "$T/note.md")" '!pr ready' '!pr merge' '!issue comment'
@@ -78,6 +82,12 @@ reset; edit pr.json '.title = "feat(x): thing (#43650)" | .body = "Part of #4365
 expect "Part of a longer number -> refused" 5 "$(run 5313 4365 "$SH" "$T/note.md")" '!pr merge'
 reset; edit pr.json '.title = "feat(x): thing" | .body = "Some text\n\npart of #4365\n"'
 expect "Part of in the body, any case -> accepted" 0 "$(run 5313 4365 "$SH" "$T/note.md")" 'CLOSEOUT DONE'
+reset; edit pr.json '.title = "docs(skills): card delivery (#5307)" | .body = "Fixes the #4365 failure mode (#4365).\n\nPart of #5307"'
+expect "(#N) only in the body -> refused" 5 "$(run 5313 4365 "$SH" "$T/note.md")" '!pr ready' '!pr merge' '!issue comment'
+reset; edit pr.json '.title = "fix (#4365) follow-up for #5307" | .body = "Part of #5307"'
+expect "(#N) inside the title, not at its end -> refused" 5 "$(run 5313 4365 "$SH" "$T/note.md")" '!pr merge'
+reset; edit pr.json '.title = "feat(x): thing (#4365)" | .body = ""'
+expect "(#N) ending the title -> accepted" 0 "$(run 5313 4365 "$SH" "$T/note.md")" 'CLOSEOUT DONE'
 reset; edit issue.json '.labels = [{name: "admin"}]'
 expect "card without our claim -> refused" 5 "$(run 5313 4365 "$SH" "$T/note.md")" '!pr ready' '!pr merge'
 reset; edit issue.json '.labels += [{name: "claimed:cursor-e278"}]'
@@ -90,16 +100,20 @@ expect "fork PR -> refused" 5 "$(run 5313 4365 "$SH" "$T/note.md")" '!pr merge'
 reset; edit pr.json '.isDraft = false'
 expect "head moved since review -> exit 3, Draft again" 3 "$(run 5313 4365 deadbeefcafe "$T/note.md")" 'pr ready 5313 --repo mygogocash/gogocash-monorepo --undo' '!pr merge'
 reset; edit pr.json '.mergeable = "CONFLICTING"'
-expect "conflicting -> exit 3, Draft again" 3 "$(run 5313 4365 "$SH" "$T/note.md")" '--undo' '!pr merge'
+expect "conflicting -> exit 3, never marked ready" 3 "$(run 5313 4365 "$SH" "$T/note.md")" '!pr ready' '!pr merge'
+[ "$(jq -r .isDraft "$T/state/pr.json")" = true ] && ok "  ...still a Draft" || bad "  ...conflicting PR left ready"
 reset; edit checks.json '.check_runs[0].conclusion = "failure"'
 expect "gate red -> exit 3, not merged" 3 "$(run 5313 4365 "$SH" "$T/note.md")" 'GATE NOT GREEN' '!pr merge'
 grep -v -- '--undo' "$T/state/calls.log" | grep -q '^gh pr ready' && bad "  ...gate red still marked ready" || ok "  ...gate red never marked ready"
 reset; echo fail > "$T/state/merge"
 expect "merge refused after ready -> exit 4, Draft again" 4 "$(run 5313 4365 "$SH" "$T/note.md")" 'NOT MERGED' 'pr ready 5313 --repo mygogocash/gogocash-monorepo --undo'
 [ "$(jq -r .isDraft "$T/state/pr.json")" = true ] && ok "  ...and the stub PR is a Draft" || bad "  ...stub PR left ready"
-# --- default close-out: note once, unclaim, card stays open (M1, M5)
+reset; echo fail > "$T/state/merge"; echo fail > "$T/state/undo"
+expect "merge refused and Draft fails -> exit 7, loud" 7 "$(run 5313 4365 "$SH" "$T/note.md")" 'IS STILL READY' 'NOT MERGED'
+[ "$(grep -c -- '--undo' "$T/state/calls.log")" = 2 ] && ok "  ...the undo was tried twice" || bad "  ...undo tries: $(grep -c -- '--undo' "$T/state/calls.log")"
+# --- default close-out: note once, unclaim with the last PR, card stays open In review (M1, M5)
 reset
-expect "merge, note, unclaim, card left open" 0 "$(run 5313 4365 "$SH" "$T/note.md")" 'CLOSEOUT DONE' 'note posted' 'removed claimed:test-session' 'left open' '!issue close' '!project item-edit'
+expect "merge, note, unclaim, card left open" 0 "$(run 5313 4365 "$SH" "$T/note.md")" 'CLOSEOUT DONE' 'note posted' 'removed claimed:test-session' 'left open' 'Status In review' '!issue close' '!awaiting-founder-proof'
 grep -q "abcdef123" "$T/state/issue.json" && ok "  ...note carries the merge sha" || bad "  ...merge sha missing from note"
 [ "$(jq '[.comments[] | select(.body | contains("card-closeout pr=5313"))] | length' "$T/state/issue.json")" = 1 ] && ok "  ...one note with the marker" || bad "  ...marker count wrong"
 : > "$T/state/calls.log"
@@ -124,12 +138,47 @@ expect "--close-card, comment awaits device proof -> kept open" 0 "$(run --close
 reset; jq -n '[{number: 5311, title: "docs: part A", body: "Part of #4365"}, {number: 5313, title: "x", body: "Part of #4365"}]' > "$T/state/prs.json"
 expect "--close-card, another open PR -> kept open" 0 "$(run --close-card 5313 4365 "$SH" "$T/note.md")" 'open PRs 5311' '!issue close'
 reset; jq -n '[{number: 5400, title: "y", body: "Part of #43650"}]' > "$T/state/prs.json"
-expect "--close-card, clean -> Done and closed" 0 "$(run --close-card 5313 4365 "$SH" "$T/note.md")" 'project item-edit 17' 'issue close 4365' 'CLOSEOUT DONE'
+expect "--close-card, clean -> Done and closed" 0 "$(run --close-card 5313 4365 "$SH" "$T/note.md")" 'Status Done' 'issue close 4365' 'removed claimed:test-session' 'CLOSEOUT DONE'
+# --- proof pending, in the house wording or only in this run's note (M2)
+reset; edit issue.json '.comments += [{body: "**Status: Draft PR open #5313**\n- Not done / needs a human: device check on the Pixel, founder sign-off"}]'
+expect "--close-card, 'Not done / needs a human: device check' -> kept, labelled" 0 "$(run --close-card 5313 4365 "$SH" "$T/note.md")" 'CARD KEPT OPEN' 'Status In review' '--add-label awaiting-founder-proof' '!issue close'
+printf 'Merged `@MERGE@`. Awaiting device proof on the founder phone.\n' > "$T/note-proof.md"
+reset
+expect "--close-card, only this note awaits device proof -> kept" 0 "$(run --close-card 5313 4365 "$SH" "$T/note-proof.md")" 'CARD KEPT OPEN' '--add-label awaiting-founder-proof' '!issue close'
+reset
+expect "default mode, note awaits proof -> In review and labelled" 0 "$(run 5313 4365 "$SH" "$T/note-proof.md")" 'Status In review' '--add-label awaiting-founder-proof' '!issue close'
+printf -- '- What changed: x\n- Not done / needs a human: nothing\n' > "$T/note-nothing.md"
+reset
+expect "--close-card, 'needs a human: nothing' -> closed" 0 "$(run --close-card 5313 4365 "$SH" "$T/note-nothing.md")" 'issue close 4365' '!awaiting-founder-proof'
+printf -- '- **Not done / needs a human:** "nothing"\n' > "$T/note-nothing2.md"
+reset
+expect "--close-card, bold 'needs a human: \"nothing\"' -> closed" 0 "$(run --close-card 5313 4365 "$SH" "$T/note-nothing2.md")" 'issue close 4365'
+# --- two PRs on one card: the claim stays until the last one (M1)
+reset; jq -n '[{number: 5313, title: "a (#4365)", body: "Part of #4365"}, {number: 5315, title: "b (#4365)", body: "Part of #4365"}]' > "$T/state/prs.json"
+expect "first of two PRs -> claim kept" 0 "$(run 5315 4365 "$SH" "$T/note.md")" 'claim kept: open PRs 5313' '!--remove-label'
+jq -e '.labels | map(.name) | index("claimed:test-session")' "$T/state/issue.json" >/dev/null && ok "  ...claim still on the card" || bad "  ...claim removed early"
+cp "$T/state/issue.json" "$T/issue.keep"
+reset; cp "$T/issue.keep" "$T/state/issue.json"; jq -n '[{number: 5313, title: "a (#4365)", body: "Part of #4365"}]' > "$T/state/prs.json"
+expect "last PR -> passes the claim guard and unclaims" 0 "$(run 5313 4365 "$SH" "$T/note.md")" 'removed claimed:test-session' 'CLOSEOUT DONE'
+# --- a rerun finishes cleanup after another session claimed the card (L6)
+reset; echo 403 > "$T/state/delete"
+expect "first run: delete fails -> exit 6" 6 "$(run 5313 4365 "$SH" "$T/note.md")" 'CLOSEOUT INCOMPLETE'
+edit issue.json '.labels += [{name: "claimed:cursor-e278"}]'; rm -f "$T/state/delete"; : > "$T/state/calls.log"
+expect "rerun with a new foreign claim -> cleanup only" 0 "$(run 5313 4365 "$SH" "$T/note.md")" 'card steps skipped' 'deleted remote' 'CLOSEOUT DONE' '!issue edit' '!project item-edit' '!issue comment'
+# --- a local PR branch holding commits past the merged head is kept (L4)
+c=$(git -C "$T/main" commit-tree -p "$H" -m "local only" "$H^{tree}")
+git -C "$T/main" branch -q feat/y-4365 "$c"; git -C "$T/main" branch -q feat/z-4365 "$H"
+reset; edit pr.json '.headRefName = "feat/y-4365"'
+expect "local branch with an unpushed commit -> kept" 0 "$(run 5313 4365 "$SH" "$T/note.md")" 'local feat/y-4365 kept'
+git -C "$T/main" rev-parse -q --verify refs/heads/feat/y-4365 >/dev/null && ok "  ...feat/y-4365 still exists" || bad "  ...feat/y-4365 deleted"
+reset; edit pr.json '.headRefName = "feat/z-4365"'
+expect "local branch at the merged head -> deleted" 0 "$(run 5313 4365 "$SH" "$T/note.md")" 'deleted local feat/z-4365'
 # --- token only reaches gh (L5)
-grep -q '^gh issue close.*\[GH_TOKEN set\]' "$T/state/calls.log" && ok "gh calls get the token" || bad "gh calls lack the token"
+if [ -s "$T/state/calls.log" ] && ! grep -v '^gh auth token' "$T/state/calls.log" | grep -qv 'GH_TOKEN set'; then ok "every gh call gets the token"; else bad "a gh call lacks the token"; fi
 # --- worktree cleanup with two run prefixes and one agent id (M2, L8)
 reset
-expect "cleanup across runs" 0 "$(run 5313 4365 "$SH" "$T/note.md" wf_deadbeef-abc wf_cafebabe-123 agent-0123456789abc)" 'CLOSEOUT DONE'
+# wf_00000000-000 has no worktrees: an empty glob must not stop the script (zsh nomatch).
+expect "cleanup across runs" 0 "$(run 5313 4365 "$SH" "$T/note.md" wf_deadbeef-abc wf_cafebabe-123 agent-0123456789abc wf_00000000-000)" 'CLOSEOUT DONE'
 sed 's/^/      /' "$T/out" | grep -E 'removed|kept|deleted|UNPUSHED|DIRTY|LOCKED|IN USE'
 gone() { [ ! -d "$W/$1" ] && ok "  removed $1" || bad "  $1 should be removed"; }
 kept() { [ -d "$W/$1" ] && ok "  kept $1" || bad "  $1 should be kept"; }

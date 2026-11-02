@@ -1,26 +1,33 @@
 #!/usr/bin/env bash
 # closeout.sh [--close-card] <pr> <card> <reviewed-head> <note-file> [<run>...]
 #
-# Main session only. Merge a Draft PR whose fresh review passed at <reviewed-head>, then
-# record it on the card.
+# Main session only. Merge a Draft PR whose fresh review PASSED at <reviewed-head> (the
+# workflow returns it only for a PASS), then record the merge on the card.
 #
 # Guards, checked before anything is written:
 #   - <pr> and <card> are digits; <reviewed-head> is 7 to 40 hex characters;
 #   - the PR targets main from this repo, not a fork;
-#   - its title or body says "Part of #<card>" or "(#<card>)";
-#   - the card carries $CARD_CLAIM_LABEL and no other claimed:* label (a rerun after the
-#     merge may instead find this script's own note on the card);
+#   - its body says "Part of #<card>" (a word boundary after the number), or its title
+#     ends with "(#<card>)";
+#   - the card carries $CARD_CLAIM_LABEL and no other claimed:* label;
 #   - the PR head is <reviewed-head>, the PR is not CONFLICTING, and `CI / CI gate` is
 #     "completed success" on that head.
 # Merge: mark ready, then squash-merge with --match-head-commit. Once the guards have
-# passed, every path that does not end MERGED puts the PR back to Draft, so cursor[bot]
-# cannot merge an unreviewed head.
-# After the merge: post <note-file> once (@MERGE@ becomes the short merge sha; a hidden
-# marker makes a rerun skip it), remove the claim, and delete the remote branch.
-# --close-card also sets the board Status to Done and closes the card. It keeps the card
-# open when it is labelled awaiting-founder-proof, a comment says it awaits founder or
-# device proof, or another open PR still says "Part of #<card>". Without it the card stays
-# open with its Status unchanged.
+# passed, every path that does not end MERGED puts the PR back to Draft (checked, retried
+# once), so cursor[bot] cannot merge an unreviewed head. If that fails, it says so loudly
+# and exits 7.
+# After the merge:
+#   - post <note-file> once (@MERGE@ becomes the short merge sha; a hidden marker makes a
+#     rerun skip it);
+#   - keep the claim while another open PR still cites the card; remove it with the last PR;
+#   - --close-card sets Status Done and closes the card, unless a proof is pending (the label
+#     awaiting-founder-proof, or this note or a comment says "needs a human" other than
+#     "nothing", or awaits a founder or device check) or another open PR cites the card;
+#   - a card left open gets Status In review, plus awaiting-founder-proof when a proof is
+#     pending;
+#   - delete the remote branch, and the local one only when it holds nothing past the head.
+# A rerun after the merge (this script's note is on the card) skips the claim guard; if
+# another session has claimed the card since, it skips the card writes and only cleans up.
 # Cleanup: each <run> is a workflow worktree prefix (wf_xxxxxxxx-xxx) or one exact
 # agent-<id> worktree. Pass only runs that have returned. A worktree is removed only when
 #   - it is clean (an untracked .local/ gh state folder is ignored),
@@ -29,22 +36,28 @@
 # Only the PR branch, r<k>-fix-<card> and worktree-<name> branches are deleted.
 #
 # Exit: 0 done, 2 usage, 3 head moved, conflict or gate not green, 4 not merged,
-#       5 guard refused, 6 merged but a later step failed (fix it and rerun; done steps skip).
+#       5 guard refused, 6 merged but a later step failed (fix it and rerun; done steps skip),
+#       7 not merged AND the PR could not be put back to Draft (act now).
 # Env: CARD_CLAIM_LABEL (required), CARD_REPO, CARD_PROJECT (17), CARD_PROJECT_OWNER,
 #      CARD_GH_USER (KunanonJ), CARD_MAIN (primary checkout; default from the current repo).
+[ -n "${BASH_VERSION:-}" ] || exec bash "$0" "$@"   # zsh and sh: rerun under bash
 set -uo pipefail
 
 usage() { echo "usage: closeout.sh [--close-card] <pr> <card> <reviewed-head> <note-file> [<run>...]" >&2; exit 2; }
 refuse() { echo "REFUSED: $*" >&2; exit 5; }
 is_num() { case "$1" in ''|*[!0-9]*) return 1;; esac; }
-valid_run() { printf '%s\n' "$1" | grep -Eq '^(wf_[0-9a-f]{8}-[0-9a-f]{3}|agent-[0-9a-f]{6,40})$'; }
+valid_run() {
+  case "$1" in *$'\n'*|*$'\r'*) return 1;; esac
+  printf '%s\n' "$1" | grep -Eq '^(wf_[0-9a-f]{8}-[0-9a-f]{3}|agent-[0-9a-f]{6,40})$'
+}
 
 close_card=0
 [ "${1:-}" = "--close-card" ] && { close_card=1; shift; }
 [ $# -ge 4 ] || usage
 pr=$1; card=$2; reviewed=$3; note=$4; shift 4
 is_num "$pr" && is_num "$card" || usage
-printf '%s\n' "$reviewed" | grep -Eq '^[0-9a-f]{7,40}$' || { echo "reviewed-head must be 7 to 40 hex characters" >&2; exit 2; }
+case "$reviewed" in ''|*[!0-9a-f]*) echo "reviewed-head must be 7 to 40 hex characters" >&2; exit 2;; esac
+[ ${#reviewed} -ge 7 ] && [ ${#reviewed} -le 40 ] || { echo "reviewed-head must be 7 to 40 hex characters" >&2; exit 2; }
 for run in "$@"; do valid_run "$run" || { echo "bad run '$run': use wf_xxxxxxxx-xxx or agent-<id>" >&2; exit 2; }; done
 [ -f "$note" ] || { echo "note file not found: $note" >&2; exit 2; }
 CLAIM=${CARD_CLAIM_LABEL:-}
@@ -61,12 +74,26 @@ fi
 # The token goes to gh calls only, never into the environment of git or its hooks.
 TOK=$(gh auth token --user "${CARD_GH_USER:-KunanonJ}" 2>/dev/null) || TOK=""
 ghk() { if [ -n "$TOK" ]; then GH_TOKEN="$TOK" gh "$@"; else gh "$@"; fi; }
+# CITES: gh --jq test that a PR cites the card: "Part of #<card>" in the body, or the title
+# ending with "(#<card>)". Plain mentions such as "see #<card>" or "(#<card>)" in the body
+# do not count. <card> is digits only, so it is safe inside the filter.
+CITES='(((.body // "") | test("(?i)part of #'"$card"'\\b")) or ((.title // "") | test("\\(#'"$card"'\\)\\s*$")))'
 
 pr_open=0; merged=0
+# back_to_draft: on exit without a merge, make sure the PR is a Draft; retry once, then shout.
 back_to_draft() {
-  if [ "$pr_open" = 1 ] && [ "$merged" = 0 ]; then
-    ghk pr ready "$pr" --repo "$R" --undo >/dev/null 2>&1 && echo "PR $pr is a Draft again" >&2
-  fi
+  [ "$pr_open" = 1 ] && [ "$merged" = 0 ] || return 0
+  local try s
+  for try in 1 2 3; do
+    s=$(ghk pr view "$pr" --repo "$R" --json state,isDraft --jq '"\(.state) \(.isDraft)"' 2>/dev/null)
+    case "$s" in
+      "OPEN true") [ "$try" = 1 ] || echo "PR $pr is a Draft again" >&2; return 0 ;;
+      MERGED*|CLOSED*) return 0 ;;
+    esac
+    [ "$try" = 3 ] || ghk pr ready "$pr" --repo "$R" --undo >/dev/null 2>&1
+  done
+  echo "!!! PR $pr IS STILL READY and not merged: run 'gh pr ready $pr --undo' NOW (cursor[bot] merges green ready PRs)" >&2
+  exit 7
 }
 trap back_to_draft EXIT
 
@@ -78,18 +105,22 @@ $view
 EOF
 [ "$BASE" = "main" ] || refuse "PR $pr targets $BASE, not main"
 [ "$CROSS" = "false" ] || refuse "PR $pr comes from a fork"
-text=$(ghk pr view "$pr" --repo "$R" --json title,body --jq '.title + "\n" + (.body // "")') || refuse "cannot read PR $pr text"
-printf '%s\n' "$text" | grep -Eiq "part of #${card}([^0-9]|\$)|\(#${card}\)" || refuse "PR $pr does not say 'Part of #$card' or '(#$card)'"
+cites=$(ghk pr view "$pr" --repo "$R" --json title,body --jq "$CITES") || refuse "cannot read PR $pr text"
+[ "$cites" = "true" ] || refuse "PR $pr neither says 'Part of #$card' in its body nor ends its title with '(#$card)'"
 
 labels=$(ghk issue view "$card" --repo "$R" --json labels --jq '.labels[].name') || refuse "cannot read #$card"
 comments=$(ghk issue view "$card" --repo "$R" --json comments --jq '.comments[].body') || refuse "cannot read #$card comments"
 MARK="<!-- card-closeout pr=$pr -->"
 noted=0; printf '%s\n' "$comments" | grep -qF "$MARK" && noted=1
 other=$(printf '%s\n' "$labels" | grep '^claimed:' | grep -vxF "$CLAIM" | tr '\n' ' ')
-[ -z "$other" ] || refuse "#$card is claimed by $other"
 ours=0; printf '%s\n' "$labels" | grep -qxF "$CLAIM" && ours=1
-if [ "$ours" = 0 ] && ! { [ "$STATE" = "MERGED" ] && [ "$noted" = 1 ]; }; then
-  refuse "#$card does not carry $CLAIM"
+rerun=0; [ "$STATE" = "MERGED" ] && [ "$noted" = 1 ] && rerun=1
+card_writes=1
+if [ "$rerun" = 1 ]; then
+  if [ -n "$other" ]; then card_writes=0; echo "#$card is now claimed by $other: card steps skipped, cleanup only"; fi
+else
+  [ -z "$other" ] || refuse "#$card is claimed by $other"
+  [ "$ours" = 1 ] || refuse "#$card does not carry $CLAIM"
 fi
 
 [ "$STATE" = "OPEN" ] && pr_open=1
@@ -115,37 +146,63 @@ MS=${ST#MERGED }; MS=${MS:0:9}
 
 fail=0
 failed() { echo "FAILED: $*" >&2; fail=1; }
+# pending_proof <text>: a founder or device check is still owed. A "Not done / needs a
+# human: nothing" line (the gogocash-solve-issue template) does not count.
+pending_proof() {
+  printf '%s\n' "$1" \
+    | awk '{ l = tolower($0) } l !~ /not done[[:space:]]*\/[[:space:]]*needs a human[*_:"[:space:]]*(nothing|none|n\/a)[*_."[:space:]]*$/' \
+    | grep -Eiq 'needs a human|awaiting[- ](founder|device)|device[- ](check|test|proof)|founder[- ](proof|check|sign-?off|approval)'
+}
 
-if [ "$noted" = 1 ]; then
-  echo "note for PR $pr already on #$card"
-else
-  { sed "s/@MERGE@/$MS/g" "$note"; printf '\n%s\n' "$MARK"; } > "$note.final"
-  ghk issue comment "$card" --repo "$R" --body-file "$note.final" >/dev/null && echo "note posted on #$card" || failed "note on #$card"
-fi
-# The claim stays until the note is on the card, so a rerun still passes the claim guard.
-if [ "$ours" = 1 ] && [ "$fail" = 0 ]; then
-  ghk issue edit "$card" --repo "$R" --remove-label "$CLAIM" >/dev/null && echo "removed $CLAIM" || failed "remove $CLAIM"
-fi
-
-if [ "$close_card" = 1 ]; then
-  keep=""
-  printf '%s\n' "$labels" | grep -qx 'awaiting-founder-proof' && keep="label awaiting-founder-proof"
-  printf '%s\n' "$comments" | grep -Eiq 'awaiting[- ](founder|device)|(founder|device)[- ]proof' && keep="${keep:+$keep; }a comment awaits founder or device proof"
-  others=$(ghk pr list --repo "$R" --state open --limit 100 --search "$card in:body,title" --json number,title,body \
-    --jq '.[] | "\(.number)\t\((.title + " " + (.body // "")) | gsub("\\s+"; " "))"') || { failed "list open PRs for #$card"; others=""; keep="${keep:+$keep; }open PRs unknown"; }
-  others=$(printf '%s\n' "$others" | grep -Ei "part of #${card}([^0-9]|\$)|\(#${card}\)" | cut -f1 | grep -vx "$pr" | tr '\n' ' ')
-  [ -n "$others" ] && keep="${keep:+$keep; }open PRs $others"
-  if [ -n "$keep" ]; then
-    echo "CARD KEPT OPEN: $keep"
+if [ "$card_writes" = 1 ]; then
+  if [ "$noted" = 1 ]; then
+    echo "note for PR $pr already on #$card"
   else
-    ghk project item-edit "$P" --owner "$PO" --url "https://github.com/$R/issues/$card" --field Status --value "Done" >/dev/null \
-      && echo "#$card Status Done" || failed "set #$card Status Done"
+    { sed "s/@MERGE@/$MS/g" "$note"; printf '\n%s\n' "$MARK"; } > "$note.final"
+    ghk issue comment "$card" --repo "$R" --body-file "$note.final" >/dev/null && echo "note posted on #$card" || failed "note on #$card"
+  fi
+
+  if others=$(ghk pr list --repo "$R" --state open --limit 100 --search "$card in:body,title" --json number,title,body \
+      --jq ".[] | select(.number != $pr) | select($CITES) | .number" | tr '\n' ' '); then
+    others=${others% }
+  else
+    failed "list open PRs for #$card"; others="(unknown)"
+  fi
+  proof=0
+  printf '%s\n' "$labels" | grep -qx 'awaiting-founder-proof' && proof=1
+  if [ "$proof" = 0 ] && pending_proof "$comments
+$(cat "$note")"; then proof=1; fi
+
+  closing=0
+  if [ "$close_card" = 1 ]; then
+    keep=""
+    [ "$proof" = 1 ] && keep="a founder or device proof is pending"
+    [ -n "$others" ] && keep="${keep:+$keep; }open PRs $others"
+    if [ -z "$keep" ]; then closing=1; else echo "CARD KEPT OPEN: $keep"; fi
+  fi
+
+  setstatus() { ghk project item-edit "$P" --owner "$PO" --url "https://github.com/$R/issues/$card" --field Status --value "$1" >/dev/null \
+    && echo "#$card Status $1" || failed "set #$card Status $1"; }
+  if [ "$closing" = 1 ]; then
+    setstatus "Done"
     state=$(ghk issue view "$card" --repo "$R" --json state --jq .state) || state=unknown
     if [ "$state" = "CLOSED" ]; then echo "#$card already closed"
     else ghk issue close "$card" --repo "$R" --reason completed >/dev/null && echo "#$card closed" || failed "close #$card"; fi
+  else
+    setstatus "In review"
+    if [ "$proof" = 1 ] && ! printf '%s\n' "$labels" | grep -qx 'awaiting-founder-proof'; then
+      ghk issue edit "$card" --repo "$R" --add-label awaiting-founder-proof >/dev/null \
+        && echo "#$card labelled awaiting-founder-proof" || failed "label #$card awaiting-founder-proof"
+    fi
+    [ "$close_card" = 1 ] || echo "#$card left open (pass --close-card when this PR finishes it)"
   fi
-else
-  echo "#$card left open, Status unchanged (pass --close-card to close it)"
+
+  # Keep the claim while another open PR cites the card, and until the note is posted.
+  if [ "$ours" = 1 ]; then
+    if [ -n "$others" ]; then echo "claim kept: open PRs $others"
+    elif [ "$fail" = 0 ]; then ghk issue edit "$card" --repo "$R" --remove-label "$CLAIM" >/dev/null && echo "removed $CLAIM" || failed "remove $CLAIM"
+    else echo "claim kept until the failed steps pass"; fi
+  fi
 fi
 
 case "$BR" in main|preview|production) failed "refusing to delete $BR";; *)
@@ -182,8 +239,8 @@ in_use() {
     | awk -v w="$1" 'index($0, w) == 1 && (length($0) == length(w) || substr($0, length(w) + 1, 1) == "/") { f = 1 } END { exit !f }'
 }
 
+git -C "$M" fetch -q origin "pull/$pr/head" 2>/dev/null
 if [ $# -gt 0 ]; then
-  git -C "$M" fetch -q origin "pull/$pr/head" 2>/dev/null
   WTD=$M/.claude/worktrees
   for run in "$@"; do
     for w in "$WTD/$run" "$WTD/$run"-*; do
@@ -222,7 +279,13 @@ if [ $# -gt 0 ]; then
   done
   git -C "$M" worktree prune
 fi
-git -C "$M" rev-parse --verify -q "refs/heads/$BR" >/dev/null && git -C "$M" branch -D "$BR" >/dev/null 2>&1 && echo "deleted local $BR"
+if git -C "$M" rev-parse --verify -q "refs/heads/$BR" >/dev/null; then
+  if git -C "$M" merge-base --is-ancestor "refs/heads/$BR" "$H" 2>/dev/null; then
+    git -C "$M" branch -D "$BR" >/dev/null 2>&1 && echo "deleted local $BR"
+  else
+    echo "local $BR kept: it holds commits past the merged head $H"
+  fi
+fi
 
 if [ "$fail" = 1 ]; then echo "CLOSEOUT INCOMPLETE $pr $card $MS: fix the FAILED steps and rerun"; exit 6; fi
 echo "CLOSEOUT DONE $pr $card $MS"

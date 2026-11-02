@@ -15,13 +15,15 @@ export const meta = {
 //   branch      its branch (required)
 //   state       one paragraph: what was done when it stopped (from git log and the run map)
 //   main, sp, claimLabel (required); scripts, lenses, avoid, repo, owner, project, ghUser,
-//   model, coAuthor as in card-build.js
-// Never edit this file while a run that may be resumed still uses it: copy it to card-finish-v2.js.
+//   buildModel, fixModel, reviewModel, coAuthor as in card-build.js
+// Never edit this file while a run that may be resumed still uses it (resumeFromRunId replays
+// cached results only for the unchanged prefix of agent() calls): copy it to card-finish-v2.js.
 
 const A = args || {}
 if (!A.card || !A.worktree || !A.branch || !A.main || !A.sp || !/^claimed:[a-z0-9._-]+$/.test(A.claimLabel || '')) {
   throw new Error('card-finish needs args.card, args.worktree, args.branch, args.main, args.sp and args.claimLabel (claimed:<session>)')
 }
+if (!/^\d+$/.test(String(A.card))) throw new Error('card-finish: args.card must be an issue number')
 const N = A.card
 const MAIN = A.main
 const SP = A.sp
@@ -32,7 +34,17 @@ const PO = A.owner || R.split('/')[0]
 const PROJ = A.project || 17
 const GH_USER = A.ghUser || 'KunanonJ'
 const GH = `GH_TOKEN="$(gh auth token --user ${GH_USER})"`
-const MODEL = A.model || 'opus'
+// Models are passed explicitly per stage (gogocash-founder-decisions: Opus plans and reviews,
+// Haiku executes).
+// - review: Opus. The review is the merge gate.
+// - fix: Opus by default. Fixes answer review findings, often on money, sign-in or other
+//   protected paths.
+// - build: Opus by default. A card build is feature work written test-first, not a
+//   mechanical step. For a mechanical card (copy, a count bump, a rename) pass
+//   buildModel: 'haiku'.
+const REVIEW_MODEL = A.reviewModel || 'opus'
+const FIX_MODEL = A.fixModel || 'opus'
+const BUILD_MODEL = A.buildModel || 'opus'
 const COAUTHOR = A.coAuthor || 'Claude Opus 5.5 <noreply@anthropic.com>'
 const AVOID = (A.avoid || []).length ? `- Never touch issues ${A.avoid.map((n) => '#' + n).join(', ')}.\n` : ''
 const LENSES = (A.lenses || []).length ? A.lenses : [null]
@@ -77,7 +89,7 @@ const REVIEW_SCHEMA = {
     verdict: { type: 'string', enum: ['PASS', 'FAIL'] },
     findings: { type: 'string' },
     report: { type: 'string' },
-    head: { type: 'string' },
+    head: { type: 'string', pattern: '^[0-9a-f]{40}$' },
   },
   required: ['verdict', 'findings', 'report', 'head'],
 }
@@ -100,7 +112,7 @@ Work ONLY in ${WT} (cd there for every command). Do not create another worktree 
    Also run the touched test folders under TZ=UTC, TZ=Asia/Bangkok and TZ=America/Los_Angeles. Then mutation-check the key guards: break each, see a test go red, restore from a backup.
 5. Ship (gogocash-ship-pr):
    - Stage explicit paths only. Commit (amend nothing that is already pushed) with \`type(scope): outcome (#${N})\`; the body ends with "Part of #${N}" and "Co-Authored-By: ${COAUTHOR}".
-   - \`git push -u origin ${A.branch}\` (the pre-push gate is slow; fix and retry on failure), then confirm the remote head equals HEAD.
+   - \`git push -u origin HEAD:refs/heads/${A.branch}\` (the pre-push gate is slow; fix and retry on failure), then confirm the remote head equals HEAD.
    - If no PR exists, \`gh pr create --draft\` (ALWAYS Draft: cursor[bot] merges a green ready PR before the review lands) with a body following .github/pull_request_template.md: the Risk tier output of \`node scripts/risk-tier.mjs --base origin/main\`, RED and GREEN evidence, the mutation results, and states. End the body with "Part of #${N}" and "🤖 Generated with [Claude Code](https://claude.com/claude-code)". If a PR exists, keep it, update its body if it is out of date, and keep it Draft.
    - Post a status comment on #${N}: "**Status: Draft PR open #<pr>** (not merged yet): what changed, verified, not done". Skip this if an equivalent comment is already there.
    - Set Project ${PROJ} Status to In review: \`gh project item-edit ${PROJ} --owner ${PO} --url https://github.com/${R}/issues/${N} --field Status --value "In review"\`.
@@ -112,7 +124,7 @@ const reviewPrompt = (pr, round, lens) => {
 READ-ONLY for code: no commits and no pushes. You may post ONE PR comment with your verdict.
 ${REVIEW_RULES}
 ${lens ? (LENS_TEXT[lens] || `LENS: ${lens}.`) + '\n' : ''}- Read \`gh pr view ${pr} --repo ${R} --comments\` (earlier rounds' findings and fixes), \`gh pr diff ${pr} --repo ${R}\`, and the card's spec on #${N} (the latest "Ready card", "Ready check" or "Refined spec" comment).
-- Note the head sha you review (\`gh pr view ${pr} --repo ${R} --json headRefOid\`). Read code at that head with \`git -C ${MAIN} show <sha>:<path>\` after \`git -C ${MAIN} fetch origin pull/${pr}/head\` (retry on a ref-lock error). Run probes and tests in a scratch copy under ${SP}/cards/${N}/review-r${round}${tag}/, never in the repo.
+- Note the FULL 40-character head sha you review (\`gh pr view ${pr} --repo ${R} --json headRefOid --jq .headRefOid\`). Read code at that head with \`git -C ${MAIN} show <sha>:<path>\` after \`git -C ${MAIN} fetch origin pull/${pr}/head\` (retry on a ref-lock error). Run probes and tests in a scratch copy under ${SP}/cards/${N}/review-r${round}${tag}/, never in the repo.
 - If \`gh pr view ${pr} --repo ${R} --json mergeable\` says CONFLICTING, that is a High finding: CI never runs on a conflicting PR. No CI run on the head is a High finding only when the head commit is 30 or more minutes old; a younger head is not a finding, so read the gate again before you finish.
 - Protected or shared server paths (withdraw, rewards, referral, auto-pick, sign-in, anything every request runs): check the live regression FIRST. What changes for a user who never touches this feature: query plans and indexes, body limits, event-loop blocking, new failure modes?
 - Confirm every earlier finding is really fixed and pinned by a test, and grep for sibling sites of the same class; a fix to one site that leaves its sibling open is a finding. Then attack:
@@ -132,14 +144,14 @@ ${lens ? (LENS_TEXT[lens] || `LENS: ${lens}.`) + '\n' : ''}- Read \`gh pr view $
 - Check the head's \`CI / CI gate\`: \`gh api "repos/${R}/commits/<sha>/check-runs?filter=latest&per_page=100" --jq '.check_runs[] | select(.name=="CI / CI gate") | "\\(.status) \\(.conclusion)"'\`. Completed red for a reason in this PR is a High finding.
 - Give every finding a severity (Critical, High, Medium or Low), its file:line, the scenario and a fix. Write the report to ${SP}/cards/${N}/review-r${round}${tag}.md.
 - Post ONE PR comment: "Fresh-context review, round ${round}${lens ? ` (${lens})` : ''}: PASS/FAIL (counts), head <short sha>", with one line per finding.
-RETURN: the verdict (PASS means no Critical, High or Medium findings), a one-line summary of the findings, the report path, and the head sha you reviewed.`
+RETURN: the verdict (PASS means no Critical, High or Medium findings), a one-line summary of the findings, the report path, and the full 40-character head sha you reviewed.`
 }
 
 const fixPrompt = (pr, round, report, findings) => `Review round ${round} of Draft PR #${pr} (card #${N}) FAILED. The report is at ${report} (if that file is missing, read the latest "Fresh-context review" comment on the PR instead). The findings: ${findings}
 ${RULES}
 In your isolated worktree:
 - Run \`git fetch origin pull/${pr}/head\`, retrying on a ref-lock error.
-- Get the PR's branch name with \`gh pr view ${pr} --repo ${R} --json headRefName\`. Create a local branch r${round}-fix-${N} from FETCH_HEAD, and push with \`git push origin HEAD:<that branch>\`.
+- Get the PR's branch name with \`gh pr view ${pr} --repo ${R} --json headRefName\`. Create a local branch r${round}-fix-${N} from FETCH_HEAD, and push with \`git push origin HEAD:refs/heads/<that branch>\`.
 - Run \`npm ci --no-audit --no-fund\` (fall back to \`--ignore-scripts\`). Never symlink node_modules.
 - If \`gh pr view ${pr} --repo ${R} --json mergeable\` says CONFLICTING, first merge origin/main into the branch and resolve the conflicts keeping both sides' intent (CI never runs on a conflicting PR). Pinned counts such as apps/api/src/audit/api-route-inventory.spec.ts take main's number plus this PR's delta; git can auto-merge the wrong number.
 - Fix EVERY Critical, High and Medium finding, plus the cheap Lows. For each fix, write a RED test, then make it GREEN. Grep for sibling sites of the same class and fix them too, so the next round does not find the same hole next door.
@@ -152,10 +164,11 @@ RETURN: pushed true/false, the new head sha, and a summary.`
 
 async function review(pr, round) {
   const res = await parallel(LENSES.map((lens) => () =>
-    agent(reviewPrompt(pr, round, lens), { label: `review #${N} r${round}${lens ? ' ' + lens : ''}`, phase: 'Review', model: MODEL, schema: REVIEW_SCHEMA })))
+    agent(reviewPrompt(pr, round, lens), { label: `review #${N} r${round}${lens ? ' ' + lens : ''}`, phase: 'Review', model: REVIEW_MODEL, schema: REVIEW_SCHEMA })))
   if (res.some((r) => !r)) return null
-  const heads = [...new Set(res.map((r) => r.head))]
-  if (heads.length > 1) {
+  // Every lens must have reviewed the same full sha; a short or different sha stops the run.
+  const heads = [...new Set(res.map((r) => String(r.head || '').trim().toLowerCase()))]
+  if (heads.length > 1 || !/^[0-9a-f]{40}$/.test(heads[0])) {
     log(`#${N} r${round}: the lenses reviewed different heads (${heads.join(', ')}); stopping, review again`)
     return { verdict: 'FAIL', mismatch: true, findings: `lenses reviewed different heads: ${heads.join(', ')}`, report: res.map((r) => r.report).join(' '), head: '' }
   }
@@ -163,13 +176,13 @@ async function review(pr, round) {
     verdict: res.every((r) => r.verdict === 'PASS') ? 'PASS' : 'FAIL',
     findings: res.map((r, i) => (LENSES[i] ? `[${LENSES[i]}] ` : '') + r.findings).join(' | '),
     report: res.map((r) => r.report).join(' '),
-    head: res[0].head,
+    head: heads[0],
   }
 }
 
 phase('Finish')
-const built = await agent(finishPrompt, { label: `finish #${N}`, phase: 'Finish', model: MODEL, schema: BUILD_SCHEMA })
-if (!built || built.status !== 'pr_open' || !built.pr) return { card: N, stage: 'finish', built }
+const built = await agent(finishPrompt, { label: `finish #${N}`, phase: 'Finish', model: BUILD_MODEL, schema: BUILD_SCHEMA })
+if (!built || built.status !== 'pr_open' || !built.pr) return { card: N, stage: 'finish', final: 'FAIL', reviewedHead: null, built }
 
 let verdict = null
 const rounds = []
@@ -178,9 +191,11 @@ for (let round = 1; round <= 3; round++) {
   rounds.push({ round, verdict: rev && rev.verdict, head: rev && rev.head, findings: rev && rev.findings })
   verdict = rev
   if (!rev || rev.verdict === 'PASS' || rev.mismatch || round === 3) break
-  const fix = await agent(fixPrompt(built.pr, round, rev.report, rev.findings), { label: `fix #${N} r${round}`, phase: 'Fix', isolation: 'worktree', model: MODEL, schema: FIX_SCHEMA })
+  const fix = await agent(fixPrompt(built.pr, round, rev.report, rev.findings), { label: `fix #${N} r${round}`, phase: 'Fix', isolation: 'worktree', model: FIX_MODEL, schema: FIX_SCHEMA })
   rounds[rounds.length - 1].fix = fix && fix.summary
   if (!fix || !fix.pushed) break
 }
+const passed = Boolean(verdict && verdict.verdict === 'PASS')
+// reviewedHead is returned only for a PASS: closeout.sh merges that exact head.
 if (verdict && verdict.verdict !== 'PASS') log(`#${N}: still ${verdict.verdict} after ${rounds.length} review rounds; continue with card-fix.js`)
-return { card: N, pr: built.pr, branch: built.branch, worktree: WT, final: verdict && verdict.verdict, reviewedHead: (verdict && verdict.head) || null, rounds, summary: built.summary }
+return { card: N, pr: built.pr, branch: built.branch, worktree: WT, final: passed ? 'PASS' : 'FAIL', reviewedHead: passed ? verdict.head : null, rounds, summary: built.summary }

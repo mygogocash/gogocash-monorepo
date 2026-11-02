@@ -4,6 +4,7 @@
 # "completed failure", or "none" when the gate has not started.
 #
 # Env: CARD_REPO (default mygogocash/gogocash-monorepo), CARD_GH_USER (default KunanonJ).
+[ -n "${BASH_VERSION:-}" ] || exec bash "$0" "$@"   # zsh and sh: rerun under bash
 set -uo pipefail
 
 [ $# -ge 1 ] || { echo "usage: gate.sh <pr>..." >&2; exit 2; }

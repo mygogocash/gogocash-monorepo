@@ -4,6 +4,7 @@
 set -uo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd -P)
 PC=${1:-$HERE/../push-coord.sh}
+RUNSH=${CARD_TEST_SHELL:-bash}   # zsh: push-coord.sh must hand itself to bash
 T=$(mktemp -d "${TMPDIR:-/tmp}/push-coord-test-XXXXXX"); T=$(cd "$T" && pwd -P)
 export CARD_MAIN="$T/main" CARD_WAIT_PATTERN="test5307-wait" CARD_PUSH_LOAD_LIMIT=100000
 pass=0; failn=0
@@ -44,15 +45,19 @@ wait_in "$W/wf_aaaaaaaa-111-5"; P5=${PIDS[4]}
 wait_in "$W/wf_bbbbbbbb-222-1"; P6=${PIDS[5]}
 sleep 1; cd "$T"
 
-"$PC" > "$T/out" 2>&1; [ $? = 2 ] && ok "no run -> usage" || bad "no run should be usage"
-"$PC" --once member > "$T/out" 2>&1; [ $? = 2 ] && ok "bad run -> usage" || bad "bad run should be usage"
-for i in 1 2 3; do "$PC" --once wf_aaaaaaaa-111 >> "$T/out" 2>&1; done
+"$RUNSH" "$PC" > "$T/out" 2>&1; [ $? = 2 ] && ok "no run -> usage" || bad "no run should be usage"
+"$RUNSH" "$PC" --once member > "$T/out" 2>&1; [ $? = 2 ] && ok "bad run -> usage" || bad "bad run should be usage"
+for i in 1 2 3; do "$RUNSH" "$PC" --once wf_aaaaaaaa-111 >> "$T/out" 2>&1; done
 sed 's/^/      /' "$T/out" | grep -E 'PUSHING|LANDED|RELEASED|SKIP|FAILED' | sort | uniq -c
+[ "$(grep -c '^push-coord (bash [0-9]' "$T/out")" = 3 ] && ok "every pass ran under bash (started by $RUNSH)" || bad "a pass did not run under bash"
 alive() { kill -0 "$1" 2>/dev/null; }
 [ "$(git -C "$T/origin.git" rev-parse feat/a-1)" = "$(git -C "$W/wf_aaaaaaaa-111-1" rev-parse HEAD)" ] && ok "own clean branch pushed" || bad "own branch not pushed"
 alive "$P1" && bad "its wait loop still runs" || ok "its wait loop released"
 [ "$(git -C "$T/origin.git" rev-parse main)" = "$MAIN0" ] && ok "origin main untouched" || bad "origin main moved"
 alive "$P2" && ok "branch tracking origin/main: skipped, loop alive" || bad "loop 2 killed"
+git -C "$T/origin.git" rev-parse -q --verify refs/heads/feat/b-2 >/dev/null && bad "  ...feat/b-2 was pushed" || ok "  ...feat/b-2 not pushed anywhere"
+[ "$(git -C "$T/origin.git" for-each-ref --format='%(refname)' refs/heads | sort | tr '\n' ' ')" = "refs/heads/feat/a-1 refs/heads/feat/c-4 refs/heads/feat/d-5 refs/heads/feat/e-1 refs/heads/main " ] \
+  && ok "  ...origin holds only the expected branches" || bad "  ...unexpected branches on origin: $(git -C "$T/origin.git" for-each-ref --format='%(refname)' refs/heads | tr '\n' ' ')"
 alive "$P3" && ok "branch main: skipped, loop alive" || bad "loop 3 killed"
 [ "$(git -C "$T/origin.git" rev-parse feat/c-4)" = "$MAIN0" ] && ok "tree with an untracked file not pushed" || bad "dirty tree pushed"
 alive "$P4" && ok "  ...its loop alive" || bad "loop 4 killed"

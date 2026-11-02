@@ -3,8 +3,8 @@ name: gogocash-card-delivery
 description: >
   Deliver many Project 17 cards on mygogocash/gogocash-monorepo in parallel:
   live check, claim, build as a Draft PR, fresh review, fix rounds, merge only
-  on a passing review plus a green CI gate on the exact head, then close the
-  card. Bundles the workflow templates and shell scripts that delivered about
+  on a passing review plus a green CI gate on the exact head, then record it
+  on the card. Bundles the workflow templates and shell scripts that delivered about
   30 cards on 1 and 2 Nov 2026. Use when the founder says "work through the
   board", "develop the cards in view N", "parallel development", "merge when
   reviews pass", "credit reset" or "resume the agents", or when many card
@@ -35,10 +35,9 @@ mkdir -p "$CARD_SCRATCH" && cp -R .claude/skills/gogocash-card-delivery/scripts/
 printf 'card\tkind\ttask\trun\tpr\tnote\n' > "$CARD_SCRATCH/card-runs.tsv"   # the run map
 ```
 
-Launch workflows from the copy (`$CARD_SCRATCH/workflows/card-build.js`), never
-from the checkout, where a pull changes the bytes under a resumable run. Add a
-row to the run map for every launch: card, script version and mode (`build-v1`,
-`fix-v2 resume`), task id, workflow run id, PR, note.
+Launch workflows from the copy, never from the checkout, where a pull changes
+the bytes under a resumable run. Log every launch in the run map (card, version
+and mode such as `fix-v2 resume`, task id, run id, PR, note).
 
 Cards in view N: read the view's filter, then list its Ready items.
 
@@ -57,20 +56,21 @@ gh project item-list 17 --owner mygogocash --limit 200 --format json --query '<f
 | Claim | main session | the claim label plus Status In progress (below), then check again |
 | Build | `card-build.js` | live check again, test-first build, Draft PR, status comment, Status In review |
 | Fresh review | workflow | rubric in section 3; report in `$CARD_SCRATCH/cards/<n>/` |
-| Fix rounds | workflow | up to 2 in `card-build.js`; more with `card-fix.js` |
+| Fix rounds | workflow | up to 2 in `card-build.js`; more with `card-fix.js`, capped at review round 6 (`maxRound`) |
 | Merge | main session only | `closeout.sh`: our claim on the card, PASS on the reviewed head, `CI / CI gate` `completed success` on that head, merged with `--match-head-commit` |
-| Close out | `closeout.sh` | card note once, unclaim, delete the branch and the runs' clean worktrees; Done and close only with `--close-card` |
+| Close out | `closeout.sh` | card note once; Status In review, or Done and closed with `--close-card`; `awaiting-founder-proof` when a proof is pending; claim removed with the card's last open PR; branch and worktree cleanup |
 
 Start a card only when its Status is Ready (or Backlog with a refined spec),
 with no other `claimed:*` label, no assignee, no open PR naming it, and no
 recent "working on it" comment. Otherwise skip it and say why.
 
 ```bash
-R=mygogocash/gogocash-monorepo
-gh label create "$CARD_CLAIM_LABEL" --repo $R --color FBCA04 --force \
+R=mygogocash/gogocash-monorepo   # the default gh account cannot see the repo: pin KunanonJ
+GH_TOKEN="$(gh auth token --user KunanonJ)" gh label create "$CARD_CLAIM_LABEL" --repo $R --color FBCA04 --force \
   --description "Card claim lock. Remove when the PR merges or the claim is abandoned."
-gh issue edit <n> --repo $R --add-label "$CARD_CLAIM_LABEL"
-gh project item-edit 17 --owner mygogocash --url https://github.com/$R/issues/<n> --field Status --value "In progress"
+GH_TOKEN="$(gh auth token --user KunanonJ)" gh issue edit <n> --repo $R --add-label "$CARD_CLAIM_LABEL"
+GH_TOKEN="$(gh auth token --user KunanonJ)" gh project item-edit 17 --owner mygogocash \
+  --url https://github.com/$R/issues/<n> --field Status --value "In progress"
 python3 "$CARD_SCRATCH/card-check.py" <n>   # another claim appeared: remove only yours, skip
 ```
 
@@ -82,37 +82,42 @@ PASS and report. Write the card note (what merged as `@MERGE@`, when it goes
 live, the Lows left as follow-ups), then run
 `closeout.sh [--close-card] <pr> <card> <reviewedHead> <note> [<run>...]`.
 
-- `reviewedHead` is required and comes from the workflow's result; a head that
-  moved after the PASS needs another review. Any refusal after the guards puts
-  the PR back to Draft.
+- `reviewedHead` is required. The workflows return it only for a PASS (`null`
+  with `final: FAIL`); a head that moved after the PASS needs another review.
+  Any refusal after the guards puts the PR back to Draft; if that fails, the
+  script says `IS STILL READY` and exits 7: run `gh pr ready <pr> --undo` at once.
+- The PR must say `Part of #<card>` in its body or end its title with
+  `(#<card>)`; a plain mention does not count.
 - Each `<run>` is a returned run's worktree prefix (`wf_124b419f-dde`) or one
   `agent-<id>`. Dirty, unpushed, locked or busy worktrees are kept.
-- The card stays open by default. Pass `--close-card` only when this PR finishes
-  the card (the close table in `gogocash-solve-issue`); it still keeps the card
-  open while it awaits founder or device proof, or another open PR says
-  `Part of #<card>`.
+- The card stays open by default with Status In review, as the board rule after
+  every merge wants. Pass `--close-card` only when this PR finishes the card
+  (the close table in `gogocash-solve-issue`). Either way the card stays open,
+  labelled `awaiting-founder-proof`, when the label is already there or this
+  note or a comment owes a founder or device check ("Not done / needs a human:"
+  anything but "nothing"), and while another open PR cites the card.
+- The claim stays while another open PR cites the card, and comes off with the
+  last one.
 - A partial failure exits 6; rerun the same command, and finished steps skip.
+  A rerun after the merge also finishes the cleanup when another session has
+  claimed the card since, without writing to the card.
 
 ## 2. Every PR is a Draft
 
 cursor[bot] merges any green ready PR within minutes. On 1 Nov #5138 merged at
 11:23Z, two minutes after its CI went green and before its fresh review came
 back FAIL with 2 High findings; #5149 had to carry the fixes. A fresh review
-gates every card PR, so every card PR opens with `gh pr create --draft`, small
-ones included, for the same reason `gogocash-ship-pr` keeps money, security
-and privacy PRs Draft. Only `closeout.sh` marks
-it ready, right before `gh pr merge --squash --match-head-commit <head>`. Bot
-merge symptoms: the head stops updating after a push, and closing fails with
-"already merged".
+gates every card PR, so each opens with `gh pr create --draft`, for the reason
+`gogocash-ship-pr` keeps money, security and privacy PRs Draft. Only
+`closeout.sh` marks it ready, right before `gh pr merge --match-head-commit`.
 
 ## 3. Fresh-review rubric
 
-A separate agent that has not seen the build's reasoning. It carries the
-reviewer rules: the gh account prefix, no production, env, Railway or database
-access, no merge, ready, push, label or board change, the avoid list, and no
-load wait. It writes `review-r<k>.md`, posts one PR comment "Fresh-context
-review, round k: PASS/FAIL (counts), head <sha>", and returns the verdict and
-the head it reviewed.
+A separate agent that has not seen the build's reasoning, under the reviewer
+rules (gh account prefix; no production, env, Railway or database access; no
+merge, ready, push, label or board change; the avoid list; no load wait). It
+writes `review-r<k>.md`, posts one PR comment, and returns the verdict and the
+full head sha it reviewed.
 
 - **Severity.** PASS means no Critical, High or Medium finding. Lows do not
   block; they are recorded on the card at close-out.
@@ -136,10 +141,9 @@ the head it reviewed.
 - **Sibling sites.** Most extra rounds came from fixing the one site named
   while its sibling failed next round. Fixers grep for the whole class.
 
-The prompts also attack the other recurring classes from the 2 Nov analysis:
-stale cached data, races, mocks that do not match the API, money rounded
-instead of cut, country-scoped roles treated as global, and lost focus.
-Per-page prevention lives in `gogocash-admin-redesign-page` (#5311).
+The prompts also attack stale cache, races, mocks unlike the API, rounded
+money, global-treated country roles and lost focus; per-page prevention lives
+in `gogocash-admin-redesign-page`.
 
 ## 4. Parallelism and load
 
@@ -148,6 +152,10 @@ Per-page prevention lives in `gogocash-admin-redesign-page` (#5311).
   agents running at once in one workflow at min(16, CPUs - 2). The 3-agent limit
   in `gogocash-founder-decisions` is for the 8 GB Mac; do not run this pipeline
   there.
+- **Models** are passed per stage: Opus reviews (the merge gate) and fixes
+  (often money or sign-in paths). Builds default to Opus as feature work; pass
+  `buildModel: "haiku"` for a mechanical card, as founder-decisions' "Haiku
+  executes" asks.
 - **Never wait for the load to drop.** With a dozen chains it never does, and
   agents that waited deadlocked. `gogocash-ship-pr` says the same since #5311,
   and every workflow prompt repeats it.
@@ -171,11 +179,11 @@ Per-page prevention lives in `gogocash-admin-redesign-page` (#5311).
   work in its worktree: `card-finish.js` with `worktree`, `branch` and a `state`
   paragraph from `git log`. A worktree with nothing in it: claim stays, launch
   `card-build.js` again.
-- **`resumeFromRunId`** replays only with the byte-identical script and args.
-  Never edit a script that a resumable run still uses: copy it to
+- **`resumeFromRunId`** returns cached results only for the longest unchanged
+  prefix of `agent()` calls; the first changed call and all after it run again.
+  So never edit a script a resumable run still uses: copy it to
   `card-build-v2.js`, change the copy, and record the version in the run map.
-- **Workflow agents cannot be messaged.** To change one's course, stop the
-  workflow and relaunch (resume, `card-fix.js` or `card-finish.js`).
+- **Workflow agents cannot be messaged.** Stop the workflow and relaunch.
 - **Stuck in a load wait after its push landed** (`gate.sh` shows the new
   head): stop the workflow and run `card-fix.js` with `startWithReview: true`
   and `round` set to the next review round.
@@ -195,9 +203,9 @@ Per-page prevention lives in `gogocash-admin-redesign-page` (#5311).
 - Never remove or reuse another session's `claimed:*` label. `card-check.py`
   prints TAKEN for it; skip the card. `closeout.sh` refuses such a card, and
   `push-coord.sh` and the cleanup touch only the run prefixes you pass.
-- Find live peer sessions with ListAgents and coordinate with SendMessage.
-  For sessions that are not listed, leave a dated note at the top of
-  `~/gogocash-pipeline/queue.md`.
+- Find live peer sessions with ListAgents where the harness offers it, and
+  coordinate with SendMessage. Otherwise, and for sessions not listed, leave a
+  dated note at the top of `~/gogocash-pipeline/queue.md`.
 - A merge sweep (even under a blanket "if ci pass merge it") skips every Draft
   whose card carries another session's claim, and tells the owner instead. On
   2 Nov a sweep merged #5204 while its owner's review loop was still open; the
@@ -208,8 +216,7 @@ Per-page prevention lives in `gogocash-admin-redesign-page` (#5311).
 
 - Record each passing review's Lows on the card in the close-out note, as
   follow-ups. File tickets for them only when the founder asks.
-- Collect founder questions in one file (`$CARD_SCRATCH/founder-questions-pending.md`)
-  and send them as one numbered batch with a recommended default per item, in
-  the shape from `gogocash-founder-decisions`. After his answer, record each
-  decision on its card first, then file any tickets, then build the follow-up
-  PRs.
+- Collect founder questions in `$CARD_SCRATCH/founder-questions-pending.md` and
+  send one numbered batch with a default per item (`gogocash-founder-decisions`).
+  After his answer: record each decision on its card, then file tickets, then
+  build the follow-up PRs.

@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url'
 
 const dir = process.argv[2] || join(dirname(fileURLToPath(import.meta.url)), '..', 'workflows')
 const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor
+const sha = (s) => s.padEnd(40, '0') // a full 40-character hex sha for the stub reviewers
 let pass = 0
 let failed = 0
 const check = (name, cond, detail) => {
@@ -20,22 +21,32 @@ async function dryRun(file, scenario, extra) {
   const problems = []
   let round = 0
   let lastRound = ''
+  const want = { build: extra.buildModel || 'opus', finish: extra.buildModel || 'opus', fix: extra.fixModel || 'opus', review: extra.reviewModel || 'opus' }
   const agent = async (prompt, opts) => {
     calls.push(opts.label)
+    const stage = opts.label.split(' ')[0]
+    if (opts.model !== want[stage]) problems.push(`${opts.label} model ${opts.model}, want ${want[stage]}`)
     if (/\$\{|undefined|\[object Object\]|\bnull\b/.test(prompt)) problems.push(`bad interpolation in ${opts.label}`)
     if (opts.label.startsWith('review')) {
       for (const must of ['REVIEWER RULES', 'GH_TOKEN="$(gh auth token --user', 'No production, staging, env var, Railway or database access',
-        'Never merge, never mark a PR ready', 'NEVER wait for the machine load', 'TZ=America/Los_Angeles', '30 or more minutes old']) {
+        'Never merge, never mark a PR ready', 'NEVER wait for the machine load', 'TZ=America/Los_Angeles', '30 or more minutes old',
+        'FULL 40-character head sha']) {
         if (!prompt.includes(must)) problems.push(`${opts.label} lacks "${must}"`)
       }
       for (const n of extra.avoid || []) if (!prompt.includes('#' + n)) problems.push(`${opts.label} lacks avoid #${n}`)
       const r = opts.label.split(' ')[2]
       if (r !== lastRound) { round++; lastRound = r }
       const ok = scenario === 'pass' || (scenario === 'fail-then-pass' && round > 1)
-      const head = scenario === 'mismatch' && opts.label.endsWith('money') ? 'cafe0002' : `beef000${round}`
+      let head = sha(`beef${round}`)
+      if (opts.label.endsWith('money')) {
+        if (scenario === 'mismatch') head = sha('cafe2')
+        if (scenario === 'upper') head = head.toUpperCase() // the same commit, other case
+        if (scenario === 'short') head = head.slice(0, 12) // the same commit, short
+      }
       return { verdict: ok ? 'PASS' : 'FAIL', findings: ok ? '0 C/H/M' : '1 Medium', report: '/sp/r.md', head }
     }
     if (opts.label.startsWith('fix') && !prompt.includes('at most 3 times in total')) problems.push(`${opts.label} lacks the 3-tries rule`)
+    if (opts.label.startsWith('fix') && !prompt.includes('HEAD:refs/heads/')) problems.push(`${opts.label} lacks the explicit push target`)
     if (opts.label.startsWith('build') || opts.label.startsWith('finish')) {
       return { status: 'pr_open', reason: '', pr: 9999, branch: 'feat/x-1', head: 'abc', worktree: '/wt', summary: 's' }
     }
@@ -53,17 +64,30 @@ async function dryRun(file, scenario, extra) {
 }
 
 const finish = { worktree: '/wt', branch: 'feat/x-1', state: 'half done' }
+const fixArgs = { pr: 9999, report: '/r', findings: '1 Medium' }
+const reviews = (r) => r.calls.filter((c) => c.startsWith('review')).length
+const fixes = (r) => r.calls.filter((c) => c.startsWith('fix')).length
+const failedRun = (r) => r.out && r.out.final === 'FAIL' && r.out.reviewedHead === null // M4: no head unless PASS
 const cases = [
-  ['card-build.js', 'fail-then-pass', { avoid: [4812] }, (r) => r.out.final === 'PASS' && r.out.reviewedHead === 'beef0002' && r.calls.join() === 'build #4365,review #4365 r1,fix #4365 r1,review #4365 r2'],
-  ['card-build.js', 'fail', { lenses: ['auth', 'money'] }, (r) => r.out.final === 'FAIL' && r.calls.filter((c) => c.startsWith('fix')).length === 2 && r.calls.filter((c) => c.startsWith('review')).length === 6],
-  ['card-build.js', 'mismatch', { lenses: ['auth', 'money'] }, (r) => r.out.final === 'FAIL' && r.out.reviewedHead === null && !r.calls.some((c) => c.startsWith('fix'))],
-  ['card-finish.js', 'pass', finish, (r) => r.out.final === 'PASS' && r.calls.join() === 'finish #4365,review #4365 r1'],
-  ['card-finish.js', 'mismatch', { ...finish, lenses: ['auth', 'money'] }, (r) => r.out.final === 'FAIL' && !r.calls.some((c) => c.startsWith('fix'))],
-  ['card-fix.js', 'fail', { pr: 9999, round: 2, report: '/r', findings: '1 Medium' }, (r) => r.out.final === 'FAIL' && r.calls.join() === 'fix #4365 r1,review #4365 r2,fix #4365 r2,review #4365 r3'],
-  ['card-fix.js', 'pass', { pr: 9999, round: 3, startWithReview: true }, (r) => r.out.final === 'PASS' && r.calls.join() === 'review #4365 r3'],
-  ['card-fix.js', 'mismatch', { pr: 9999, round: 2, report: '/r', findings: '1 Medium', lenses: ['auth', 'money'] }, (r) => r.out.final === 'FAIL' && r.out.reviewedHead === null && r.calls.filter((c) => c.startsWith('fix')).length === 1],
+  ['card-build.js', 'fail-then-pass', { avoid: [4812] }, (r) => r.out.final === 'PASS' && r.out.reviewedHead === sha('beef2') && r.calls.join() === 'build #4365,review #4365 r1,fix #4365 r1,review #4365 r2'],
+  ['card-build.js', 'fail', { lenses: ['auth', 'money'] }, (r) => failedRun(r) && fixes(r) === 2 && reviews(r) === 6],
+  ['card-build.js', 'fail', { buildModel: 'haiku' }, (r) => failedRun(r) && fixes(r) === 2],
+  ['card-build.js', 'mismatch', { lenses: ['auth', 'money'] }, (r) => failedRun(r) && fixes(r) === 0],
+  ['card-build.js', 'upper', { lenses: ['auth', 'money'] }, (r) => failedRun(r) && fixes(r) === 2],
+  ['card-build.js', 'short', { lenses: ['auth', 'money'] }, (r) => failedRun(r) && fixes(r) === 0],
+  ['card-finish.js', 'pass', finish, (r) => r.out.final === 'PASS' && r.out.reviewedHead === sha('beef1') && r.calls.join() === 'finish #4365,review #4365 r1'],
+  ['card-finish.js', 'fail', finish, (r) => failedRun(r) && fixes(r) === 2],
+  ['card-finish.js', 'mismatch', { ...finish, lenses: ['auth', 'money'] }, (r) => failedRun(r) && fixes(r) === 0],
+  ['card-fix.js', 'fail', { ...fixArgs, round: 2 }, (r) => failedRun(r) && r.calls.join() === 'fix #4365 r1,review #4365 r2,fix #4365 r2,review #4365 r3'],
+  ['card-fix.js', 'fail', { ...fixArgs, round: '2' }, (r) => failedRun(r) && reviews(r) === 2 && fixes(r) === 2],
+  ['card-fix.js', 'fail', { ...fixArgs, round: 6 }, (r) => failedRun(r) && reviews(r) === 1 && r.calls.some((c) => c.includes('cap of 6'))],
+  ['card-fix.js', 'fail', { ...fixArgs, round: 7 }, (r) => /past the cap of 6/.test(r.error || '')],
+  ['card-fix.js', 'fail', { ...fixArgs, round: 'x' }, (r) => /whole number/.test(r.error || '')],
+  ['card-fix.js', 'pass', { pr: 9999, round: 3, startWithReview: true }, (r) => r.out.final === 'PASS' && r.out.reviewedHead === sha('beef1') && r.calls.join() === 'review #4365 r3'],
+  ['card-fix.js', 'mismatch', { ...fixArgs, round: 2, lenses: ['auth', 'money'] }, (r) => failedRun(r) && fixes(r) === 1],
   ['card-fix.js', 'pass', { pr: 9999, round: 3 }, (r) => /needs args.findings/.test(r.error || '')],
   ['card-build.js', 'pass', { claimLabel: 'claimed:Claude X' }, (r) => /needs args.card/.test(r.error || '')],
+  ['card-build.js', 'pass', { card: '43x' }, (r) => /must be an issue number/.test(r.error || '')],
 ]
 for (const [file, scenario, extra, ok] of cases) {
   const r = await dryRun(file, scenario, extra)
