@@ -200,8 +200,16 @@ export function toggleCustomRolePermission(
   return inAllowedOrder(next);
 }
 
-/** The first problem of each field, in the server's words, or none. */
-export function roleDraftProblems(draft: RoleDraft): RoleDraftProblems {
+/**
+ * The first problem of each field, in the server's words, or none. On an edit
+ * (`original`), the actions are checked only once a tick changes: a save that
+ * leaves the ticks alone never sends them (`roleUpdateBody`), so a role that
+ * holds only actions outside the allowed list can still be renamed.
+ */
+export function roleDraftProblems(
+  draft: RoleDraft,
+  original?: AdminV2Role,
+): RoleDraftProblems {
   const problems: RoleDraftProblems = {};
   const label = draft.label.trim();
   if (label === "" || label.length > ADMIN_V2_ROLE_LABEL_MAX_LENGTH) {
@@ -210,9 +218,11 @@ export function roleDraftProblems(draft: RoleDraft): RoleDraftProblems {
   if (draft.description.trim().length > ADMIN_V2_ROLE_DESCRIPTION_MAX_LENGTH) {
     problems.description = ADMIN_V2_ROLE_DESCRIPTION_MESSAGE;
   }
+  const sendsActions = !original || ticksChanged(original, draft.permissions);
   if (
-    draft.permissions.length === 0 ||
-    !draft.permissions.every((permission) => ALLOWED.has(permission))
+    sendsActions &&
+    (draft.permissions.length === 0 ||
+      !draft.permissions.every((permission) => ALLOWED.has(permission)))
   ) {
     problems.permissions = ADMIN_V2_ROLE_PERMISSIONS_MESSAGE;
   }

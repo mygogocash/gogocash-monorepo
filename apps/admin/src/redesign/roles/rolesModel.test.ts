@@ -256,6 +256,50 @@ describe("roleDraftProblems", () => {
         .permissions,
     ).toBe(ADMIN_V2_ROLE_PERMISSIONS_MESSAGE);
   });
+
+  describe("on an edit", () => {
+    // Saved before the allowed list shrank: it holds nothing a tick can show.
+    const legacy: AdminV2Role = {
+      id: "legacy_fees",
+      label: "Legacy fees",
+      description: "",
+      system: false,
+      permissions: ["fee:manage"],
+      adminCount: 1,
+    };
+
+    it("leaves the actions alone when the ticks did not change, since a rename never sends them", () => {
+      expect(
+        roleDraftProblems(
+          { label: "Legacy fee desk", description: "", permissions: [] },
+          legacy,
+        ),
+      ).toEqual({});
+    });
+
+    it("still asks for an action once the ticks change", () => {
+      const nightShift: AdminV2Role = {
+        ...legacy,
+        id: "night_shift",
+        permissions: ["users:view"],
+      };
+      expect(
+        roleDraftProblems(
+          { label: "Night shift", description: "", permissions: [] },
+          nightShift,
+        ).permissions,
+      ).toBe(ADMIN_V2_ROLE_PERMISSIONS_MESSAGE);
+    });
+
+    it("still checks the name", () => {
+      expect(
+        roleDraftProblems(
+          { label: " ", description: "", permissions: [] },
+          legacy,
+        ).label,
+      ).toBe(ADMIN_V2_ROLE_LABEL_MESSAGE);
+    });
+  });
 });
 
 describe("roleCreateBody", () => {

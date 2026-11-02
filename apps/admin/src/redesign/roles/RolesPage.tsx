@@ -2,7 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import type { AdminV2Role } from "@gogocash/contracts";
+import type { AdminV2Role, AdminV2RolesResponse } from "@gogocash/contracts";
 
 import { usePermissions } from "@/hooks/usePermissions";
 import { ROLES_QUERY_KEY } from "@/hooks/useRoles";
@@ -73,22 +73,32 @@ export default function RolesPage() {
   const [deleteTarget, setDeleteTarget] = useState<AdminV2Role | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [leave, setLeave] = useState<Leave | null>(null);
+  /** A refused delete whose question closed: the server's words stay on the page. */
+  const [deleteRefusal, setDeleteRefusal] = useState<string | null>(null);
+  /** Bumped when the control that had focus leaves the page. */
+  const [focusMakeTick, setFocusMakeTick] = useState(0);
   const editorRef = useRef<RoleEditorHandle>(null);
   const makeRef = useRef<HTMLButtonElement>(null);
-  const focusMakeWhenClosed = useRef(false);
+  /** The role the delete question asks about, for callbacks that outlive a render. */
+  const askingId = useRef<string | null>(null);
 
-  // After a delete the row that opened the panel leaves the list, and focus
-  // would fall to the page body: hand it to Make a role, which stays. This
-  // runs after the panel hands focus back to that row.
+  // A deleted role's row, or a question with nothing left to send, leaves the
+  // page, and focus would fall to the page body: hand it to Make a role,
+  // which stays. This runs after the panel and the question hand focus back
+  // to their openers, so it has the last word.
   useEffect(() => {
-    if (viewId !== null || !focusMakeWhenClosed.current) return;
-    focusMakeWhenClosed.current = false;
+    if (focusMakeTick === 0) return;
     makeRef.current?.focus();
-  }, [viewId]);
+  }, [focusMakeTick]);
+  const focusMake = () => setFocusMakeTick((tick) => tick + 1);
 
   const rolesQuery = useQuery({
     queryKey: ROLES_V2_KEY,
     queryFn: getRoleList,
+    // `adminCount` is live: Admin users moves admins between roles and never
+    // marks this read stale, and Delete waits on the count. Read it again
+    // each time the page opens, over the app's 2 minute cache.
+    refetchOnMount: "always",
   });
   const roles = rolesQuery.data?.data ?? [];
   const viewed = roles.find((role) => role.id === viewId) ?? null;
@@ -99,6 +109,31 @@ export default function RolesPage() {
       // The sidebar, the route guard and Admin users read the shared catalog.
       queryClient.invalidateQueries({ queryKey: ROLES_QUERY_KEY }),
     ]);
+  };
+
+  const closeQuestion = () => {
+    askingId.current = null;
+    setDeleteTarget(null);
+  };
+
+  /**
+   * After a refused delete reads the list again: when the role is gone, or
+   * admins now hold it, the question could only be refused again. It closes,
+   * the refusal stays on the page, and a gone role's panel closes too. When
+   * the admin has already closed the question, the page is left as it is.
+   */
+  const settleRefusedDelete = (role: AdminV2Role, refusal: string) => {
+    if (askingId.current !== role.id) return;
+    const fresh = queryClient.getQueryData<AdminV2RolesResponse>(ROLES_V2_KEY);
+    const live = fresh?.data.find((candidate) => candidate.id === role.id);
+    const held = typeof live?.adminCount === "number" && live.adminCount > 0;
+    if (!fresh || (live && !held)) return;
+    closeQuestion();
+    if (!live) {
+      setViewId((current) => (current === role.id ? null : current));
+    }
+    setDeleteRefusal(`Could not delete ${role.label}: ${refusal}`);
+    focusMake();
   };
 
   const saveMutation = useMutation({
@@ -116,11 +151,13 @@ export default function RolesPage() {
       }
       return createCustomRole(roleCreateBody(draft));
     },
-    onSuccess: async (saved) => {
+    // The rereads are not awaited: a mutation stays pending until its
+    // callback ends, and the page ignores clicks while a save is pending.
+    onSuccess: (saved) => {
       setEditorError(null);
       setEditor(null);
       if (saved) setViewId(saved.id);
-      await refreshRoles();
+      void refreshRoles();
     },
     onError: (error) => {
       setEditorError(getApiErrorMessage(error, "Could not save the role."));
@@ -129,21 +166,24 @@ export default function RolesPage() {
 
   const deleteMutation = useMutation({
     mutationFn: async (role: AdminV2Role) => deleteCustomRole(role.id),
-    onSuccess: async () => {
-      focusMakeWhenClosed.current = true;
-      setDeleteTarget(null);
+    onSuccess: () => {
+      focusMake();
+      closeQuestion();
       setViewId(null);
-      await refreshRoles();
+      void refreshRoles();
     },
-    onError: async (error) => {
-      setDeleteError(getApiErrorMessage(error, "Could not delete the role."));
-      // A refusal usually means the list was stale (an admin took the role):
-      // read it again so the counts match what the server said.
-      await refreshRoles();
+    onError: (error, role) => {
+      const refusal = getApiErrorMessage(error, "Could not delete the role.");
+      setDeleteError(refusal);
+      // A refusal usually means the list was stale (an admin took the role,
+      // or another admin deleted it): read it again so the counts match what
+      // the server said. The question stays live meanwhile.
+      void refreshRoles().then(() => settleRefusedDelete(role, refusal));
     },
   });
 
   const go = (next: Leave) => {
+    setDeleteRefusal(null);
     if (next.to === "editor") {
       setViewId(null);
       setEditorError(null);
@@ -176,6 +216,8 @@ export default function RolesPage() {
     if (!canWrite || role.system) return;
     // Every question starts without the last one's refusal.
     setDeleteError(null);
+    setDeleteRefusal(null);
+    askingId.current = role.id;
     setDeleteTarget(role);
   };
 
@@ -321,6 +363,12 @@ export default function RolesPage() {
         }
       />
 
+      {deleteRefusal ? (
+        <p role="alert" className="text-ggc-body text-ggc-danger-strong m-0">
+          {deleteRefusal}
+        </p>
+      ) : null}
+
       {body}
 
       <DetailPanelDock>
@@ -359,7 +407,7 @@ export default function RolesPage() {
         error={deleteError}
         onCancel={() => {
           if (deleteMutation.isPending) return;
-          setDeleteTarget(null);
+          closeQuestion();
         }}
         onConfirm={() => {
           if (deleteTarget && canWrite) deleteMutation.mutate(deleteTarget);

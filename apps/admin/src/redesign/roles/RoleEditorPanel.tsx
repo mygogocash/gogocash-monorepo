@@ -3,10 +3,12 @@
 import {
   useId,
   useImperativeHandle,
+  useRef,
   useState,
   type ChangeEvent,
   type Ref,
 } from "react";
+import { flushSync } from "react-dom";
 import type { AdminV2Role } from "@gogocash/contracts";
 
 import Button from "../ui/Button";
@@ -93,9 +95,11 @@ export default function RoleEditorPanel({
   const [permissions, setPermissions] = useState<string[]>(start.permissions);
   const [leftOut, setLeftOut] = useState<string[]>(start.leftOut);
   const [tried, setTried] = useState(false);
+  const actionsRef = useRef<HTMLFieldSetElement>(null);
 
   const draft: RoleDraft = { label, description, permissions };
-  const problems = tried ? roleDraftProblems(draft) : {};
+  const original = editing ?? undefined;
+  const problems = tried ? roleDraftProblems(draft, original) : {};
   const ticked = new Set(permissions);
   const changed = draftChanged(
     {
@@ -139,10 +143,25 @@ export default function RoleEditorPanel({
     setLeftOut(set ? [...set.leftOut] : []);
   }
 
+  const labelId = `${idPrefix}-label`;
+  const descriptionId = `${idPrefix}-description`;
+
   function submit() {
-    setTried(true);
-    if (Object.keys(roleDraftProblems(draft)).length > 0) return;
-    onSubmit(draft);
+    // Draw the problems before focus moves, so the field it lands on is read
+    // out with its problem (WCAG 3.3.1).
+    flushSync(() => setTried(true));
+    const found = roleDraftProblems(draft, original);
+    if (Object.keys(found).length === 0) {
+      onSubmit(draft);
+      return;
+    }
+    if (found.label) document.getElementById(labelId)?.focus();
+    else if (found.description) document.getElementById(descriptionId)?.focus();
+    else {
+      actionsRef.current
+        ?.querySelector<HTMLInputElement>('input[type="checkbox"]')
+        ?.focus();
+    }
   }
 
   const title = editing ? `Edit ${editing.label}` : "Make a role";
@@ -178,6 +197,7 @@ export default function RoleEditorPanel({
       }
     >
       <FormField
+        id={labelId}
         label="Role name"
         value={label}
         disabled={busy}
@@ -190,6 +210,7 @@ export default function RoleEditorPanel({
         }
       />
       <FormField
+        id={descriptionId}
         as="textarea"
         label="What it is for"
         optional
@@ -221,6 +242,7 @@ export default function RoleEditorPanel({
         </div>
       ) : null}
       <fieldset
+        ref={actionsRef}
         className="m-0 flex min-w-0 flex-col gap-4 border-0 p-0"
         aria-describedby={problems.permissions ? actionsProblemId : undefined}
       >
@@ -228,8 +250,11 @@ export default function RoleEditorPanel({
           What it can do
         </legend>
         {problems.permissions ? (
+          // An alert: a group's description is not read out reliably when
+          // focus lands on its first tick.
           <p
             id={actionsProblemId}
+            role="alert"
             className="text-ggc-body text-ggc-danger-strong m-0"
           >
             {problems.permissions}
