@@ -6,6 +6,7 @@ import { getModelToken } from '@nestjs/mongoose';
 // before the app modules start loading.
 import { MemberSignInModule } from './member-sign-in.module';
 import { MemberSignInService } from './member-sign-in.service';
+import { MemberSignInIndexReporter } from './member-sign-in-index.reporter';
 import { MemberSignInEvent } from './schemas/member-sign-in-event.schema';
 import { AdminModule } from 'src/admin/admin.module';
 import { AuthModule } from 'src/auth/auth.module';
@@ -44,5 +45,11 @@ describe('MemberSignInModule wiring (#3478)', () => {
     expect(
       Reflect.getMetadata(MODULE_METADATA.EXPORTS, MemberSignInModule),
     ).toContain(MemberSignInService);
+  });
+
+  it('runs the TTL index check at boot (#3478 review L2)', () => {
+    expect(
+      Reflect.getMetadata(MODULE_METADATA.PROVIDERS, MemberSignInModule),
+    ).toContain(MemberSignInIndexReporter);
   });
 });

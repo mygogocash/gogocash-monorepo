@@ -1087,9 +1087,9 @@ describe('PdpaGatherService > GoGoPass billing', () => {
 });
 
 /**
- * #3478: sign-in log rows (time, IP and app build) are the member's own
- * security records, so an access (PDPA s.30) or portability (s.31) request
- * must include them. The owning module allowlists the fields.
+ * #3478: sign-in log rows (time, IP, User-Agent, any app build) are the
+ * member's own security records, so an access (PDPA s.30) or portability
+ * (s.31) request must include them. The owning module allowlists the fields.
  */
 describe('PdpaGatherService > sign-ins', () => {
   it('gatherForUser > given sign-in rows > then the bundle carries them', async () => {

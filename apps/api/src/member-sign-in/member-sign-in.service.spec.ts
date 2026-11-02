@@ -303,6 +303,26 @@ describe('MemberSignInService (#3478)', () => {
       );
     });
 
+    it('given the edge vouches for the request but its IP came from x-forwarded-for, not cf-connecting-ip > then the IP is stored unverified', async () => {
+      const { service, model } = serviceWith();
+
+      await service.record(
+        {
+          headers: {
+            'x-edge-auth': 'edge-secret',
+            'x-forwarded-for': '198.51.100.7, 10.0.0.1',
+          },
+        },
+        signedIn(),
+        'line',
+        NOW,
+      );
+
+      expect(model.create).toHaveBeenCalledWith(
+        expect.objectContaining({ ip: '198.51.100.7', ip_trusted: false }),
+      );
+    });
+
     it('given a client IP that is not an IP address > then no IP text is kept and the row is unverified, even through the edge', async () => {
       const { service, model } = serviceWith();
 
@@ -519,6 +539,20 @@ describe('MemberSignInService (#3478)', () => {
       expect(await ips('2001:DB8:ABC')).toEqual(['2001:db8:abc::1']);
       expect(await ips('10.1')).toEqual(['10.1.2.3']);
       expect(await ips('113.24')).toEqual([]);
+    });
+
+    it('given an IP filter written as an IPv4 address seen as IPv6, in any case > then it finds the row stored as plain IPv4', async () => {
+      const { service } = serviceWith([
+        stored('2026-10-28T05:00:00Z', { ip: '203.0.113.5' }),
+        stored('2026-10-28T04:00:00Z', { ip: '2001:db8::1' }),
+      ]);
+      const ips = async (ip: string) =>
+        (await service.pageForMember(MEMBER, { ip })).data.map((row) => row.ip);
+
+      expect(await ips('::FFFF:203.0.113.5')).toEqual(['203.0.113.5']);
+      expect(await ips('::ffff:203.0.113.')).toEqual(['203.0.113.5']);
+      // Only an IPv4 address after it is unwrapped: the prefix alone is kept.
+      expect(await ips('::ffff:')).toEqual([]);
     });
 
     it('given a page and a page size > then that slice, with the total and the page count', async () => {

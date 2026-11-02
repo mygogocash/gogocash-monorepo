@@ -150,7 +150,7 @@ export type PdpaDataBundle = {
   trackingTaps: Record<string, unknown>[];
   /** GoGoPass billing events (#4069): what was charged or refunded, when. */
   goGoPassBilling: Record<string, unknown>[];
-  /** Sign-ins and registrations (#3478): when, how, the IP, the app build. */
+  /** Sign-ins (#3478): when, how, the IP, the User-Agent, any app build. */
   signIns: Record<string, unknown>[];
 };
 

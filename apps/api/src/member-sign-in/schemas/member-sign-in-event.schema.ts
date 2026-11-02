@@ -19,6 +19,9 @@ export const MEMBER_SIGN_IN_RETENTION_DAYS = 90;
 /** #3478: the most of the User-Agent header a row keeps. */
 export const MEMBER_SIGN_IN_USER_AGENT_MAX = 256;
 
+/** #3478: the TTL index's name; MemberSignInIndexReporter checks it at boot. */
+export const MEMBER_SIGN_IN_TTL_INDEX = 'ttl_member_sign_in_event';
+
 /**
  * #3478: one row per member sign-in or registration that succeeded, written
  * by MemberSignInService.record while MEMBER_SIGN_IN_LOG_ENABLED is `1`.
@@ -27,10 +30,12 @@ export const MEMBER_SIGN_IN_USER_AGENT_MAX = 256;
  *
  * Privacy (PDPA): the member is the internal `user_id`. The IP is the one
  * the API saw, with `ip_trusted` false unless our Cloudflare edge vouched for
- * it (auth/client-ip.ts). The app build is a platform from a fixed list and a
- * numeric version from `X-GoGoCash-Client`. The User-Agent is cut short and
- * never sent to the admin; the member's own export carries it. No email,
- * phone or device id.
+ * the request and the IP is its `cf-connecting-ip` (auth/client-ip.ts). The
+ * app build (a platform from a fixed list and a numeric version) is stored
+ * only when the request sends `X-GoGoCash-Client`; the app's sign-in
+ * requests do not send it yet, so both stay null until they do (#3478 review
+ * M1). The User-Agent is cut short and never sent to the admin; the member's
+ * own export carries it. No email, phone or device id.
  */
 @Schema({ collection: 'member_sign_in_events', versionKey: false })
 export class MemberSignInEvent {
@@ -52,11 +57,11 @@ export class MemberSignInEvent {
   @Prop({ type: String, default: '' })
   ip: string;
 
-  /** True only when the edge secret proved the IP. */
+  /** True only when the edge proved the request and the IP is its own. */
   @Prop({ type: Boolean, required: true })
   ip_trusted: boolean;
 
-  /** From `X-GoGoCash-Client`: ios, android, web or miniapp; else null. */
+  /** From `X-GoGoCash-Client` when sent: ios, android, web or miniapp. */
   @Prop({ type: String, default: null })
   platform: string | null;
 
@@ -91,8 +96,10 @@ MemberSignInEventSchema.index(
  * gone. autoIndex stays on: a new, empty collection with no unique index, so
  * both indexes build on connect with no migration step, like
  * `gogosense_detection_events` (gototrack-detection-event.schema.ts).
+ * Mongoose swallows a failed build, so MemberSignInIndexReporter logs an
+ * error at boot when this index is missing (#3478 review L2).
  */
 MemberSignInEventSchema.index(
   { expires_at: 1 },
-  { name: 'ttl_member_sign_in_event', expireAfterSeconds: 0 },
+  { name: MEMBER_SIGN_IN_TTL_INDEX, expireAfterSeconds: 0 },
 );

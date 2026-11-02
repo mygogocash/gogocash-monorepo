@@ -141,7 +141,9 @@ export class MemberSignInService {
             : 'sign_in',
         auth_method: authMethod,
         ip,
-        ip_trusted: client.trusted && ip !== '',
+        // #3478 review L3: verified only when the edge vouched for the
+        // request and the IP is its own `cf-connecting-ip`.
+        ip_trusted: client.trusted && client.fromCfConnectingIp && ip !== '',
         platform: build?.platform ?? null,
         app_version: build?.version ?? null,
         user_agent: storedUserAgent(req),
@@ -185,8 +187,11 @@ export class MemberSignInService {
       };
     }
     if (query.ip) {
-      // The query DTO admits only 0-9, a-f, A-F, '.' and ':'.
-      filter.ip = { $regex: `^${escapeRegexLiteral(query.ip)}`, $options: 'i' };
+      // The query DTO admits only 0-9, a-f, A-F, '.' and ':'. Searched the
+      // way the writer stores an IP (#3478 review L7): lower case, and an
+      // IPv4 address written as IPv6 (`::ffff:203.0.113.5`) as plain IPv4.
+      const wanted = query.ip.toLowerCase().replace(/^::ffff:(?=\d)/, '');
+      filter.ip = { $regex: `^${escapeRegexLiteral(wanted)}`, $options: 'i' };
     }
     const [rows, total] = await Promise.all([
       this.signInModel

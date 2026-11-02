@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 
+import { MemberSignInIndexReporter } from './member-sign-in-index.reporter';
 import { MemberSignInService } from './member-sign-in.service';
 import {
   MemberSignInEvent,
@@ -13,6 +14,7 @@ import {
  * member page read), UserModule (erasure) and PdpaModule (the export).
  * AuthController, UserService and PdpaGatherService take the service
  * @Optional(), so member-sign-in.module.spec.ts pins those imports.
+ * MemberSignInIndexReporter checks the TTL index at boot (review L2).
  */
 @Module({
   imports: [
@@ -20,7 +22,7 @@ import {
       { name: MemberSignInEvent.name, schema: MemberSignInEventSchema },
     ]),
   ],
-  providers: [MemberSignInService],
+  providers: [MemberSignInService, MemberSignInIndexReporter],
   exports: [MemberSignInService],
 })
 export class MemberSignInModule {}

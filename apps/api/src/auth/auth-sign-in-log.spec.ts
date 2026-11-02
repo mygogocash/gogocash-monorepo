@@ -2,7 +2,11 @@
 // auth controller and its imports start loading.
 import { MemberSignInService } from 'src/member-sign-in/member-sign-in.service';
 import { MemberSignInEvent } from 'src/member-sign-in/schemas/member-sign-in-event.schema';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+
 import {
+  ExecutionContext,
   INestApplication,
   Logger,
   UnauthorizedException,
@@ -31,11 +35,25 @@ const authService = {
   signInTelegram: jest.fn(),
   signInTelegramMiniApp: jest.fn(),
   signInLine: jest.fn(),
+  // Routes that verify a member or renew a session but are not sign-ins.
+  refreshSession: jest.fn(),
+  verifyPhone: jest.fn(),
+  generateTempToken: jest.fn(),
+  changeEmailKeepingThisSession: jest.fn(),
+  revokeAllSessions: jest.fn(),
 };
+const otpService = { verifyOtp: jest.fn() };
 const notifications = {
   dispatch: jest.fn().mockResolvedValue({ status: 'sent' }),
 };
 const allow = { canActivate: () => true };
+/** FirebaseAuthGuard as it leaves a request: the signed-in member on it. */
+const memberSession = {
+  canActivate: (context: ExecutionContext) => {
+    context.switchToHttp().getRequest().user = { sub: MEMBER_ID };
+    return true;
+  },
+};
 
 type Route = {
   path: string;
@@ -135,7 +153,7 @@ describe('AuthController > member sign-in log (#3478)', () => {
       controllers: [AuthController],
       providers: [
         { provide: AuthService, useValue: authService },
-        { provide: OtpService, useValue: {} },
+        { provide: OtpService, useValue: otpService },
         { provide: EmailService, useValue: {} },
         {
           provide: AnalyticsService,
@@ -156,7 +174,7 @@ describe('AuthController > member sign-in log (#3478)', () => {
       .overrideGuard(RateLimitGuard)
       .useValue(allow)
       .overrideGuard(FirebaseAuthGuard)
-      .useValue(allow)
+      .useValue(memberSession)
       .overrideGuard(AuthAdminGuard)
       .useValue(allow)
       .overrideGuard(TermsAcceptanceGuard)
@@ -252,5 +270,139 @@ describe('AuthController > member sign-in log (#3478)', () => {
 
     expect(res.status).toBe(201);
     expect(signInModel.create).not.toHaveBeenCalled();
+  });
+
+  // #3478 review M1: the app's sign-in requests are plain fetches that send no
+  // X-GoGoCash-Client (apps/app/src/auth/firebaseLogin.ts), so a row has a
+  // platform and an app version only when a client sends that header.
+  it("POST /auth/log-in > given a request shaped like the app's sign-in, with no X-GoGoCash-Client > then platform and app version are null", async () => {
+    authService.signInFirebase.mockResolvedValue(signedIn());
+
+    const res = await request(app.getHttpServer())
+      .post('/auth/log-in')
+      // The headers the app's sign-in fetch sets ...
+      .set('Accept', 'application/json')
+      .set('Authorization', 'Bearer firebase-token')
+      .set('Content-Type', 'application/json')
+      .set('X-PDPA-Consent-ID', 'install-1')
+      .set('User-Agent', 'okhttp/4.12.0')
+      // ... and the two our Cloudflare edge adds.
+      .set('cf-connecting-ip', '203.0.113.24')
+      .set('x-edge-auth', 'edge-secret')
+      .send({ token: 'firebase-token', country: 'TH' });
+
+    expect(res.status).toBe(201);
+    expect(signInModel.create).toHaveBeenCalledTimes(1);
+    expect(signInModel.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        ip: '203.0.113.24',
+        ip_trusted: true,
+        platform: null,
+        app_version: null,
+        user_agent: 'okhttp/4.12.0',
+      }),
+    );
+  });
+
+  // #3478 review L1: the write is never awaited, so a write that hangs (Mongo
+  // down, up to its buffer timeout) cannot hold a sign-in.
+  it.each(ROUTES)(
+    '$path > given a sign-in log write that never finishes > then the sign-in answers without waiting for it',
+    async (route) => {
+      route.mock.mockResolvedValue(signedIn());
+      signInModel.create.mockReturnValue(new Promise(() => undefined));
+
+      const res = await send(route).timeout(2000);
+
+      expect(res.status).toBe(201);
+      expect(signInModel.create).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  // #3478 review L1: routes that verify a member or renew a session are not
+  // sign-ins, so they write no row: a refresh is a token rotation, and an
+  // email change re-issues this device's session.
+  it.each([
+    {
+      path: '/auth/refresh',
+      body: { refresh_token: 'refresh-1' },
+      succeed: () =>
+        authService.refreshSession.mockResolvedValue({
+          userId: MEMBER_ID,
+          token: 'jwt-2',
+          refresh_token: 'refresh-2',
+        }),
+    },
+    {
+      path: '/auth/firebase',
+      body: { idToken: 'firebase-id-token' },
+      succeed: () => authService.verifyPhone.mockResolvedValue(signedIn()),
+    },
+    {
+      path: '/auth/email/verify-otp',
+      body: { email: 'member@example.com', otp: '123456' },
+      succeed: () => {
+        otpService.verifyOtp.mockResolvedValue(true);
+        authService.generateTempToken.mockResolvedValue('temp-token');
+      },
+    },
+    {
+      path: '/auth/email/change',
+      body: {
+        temp_token: 'temp-token',
+        reauth_proof: 'proof',
+        idToken: 'firebase-id-token',
+      },
+      succeed: () =>
+        authService.changeEmailKeepingThisSession.mockResolvedValue(signedIn()),
+    },
+    {
+      path: '/auth/sign-out-everywhere',
+      body: {},
+      succeed: () =>
+        authService.revokeAllSessions.mockResolvedValue({ session_version: 2 }),
+    },
+  ])(
+    '$path > given it succeeds > then no sign-in row, because it is not a sign-in',
+    async ({ path: route, body, succeed }) => {
+      succeed();
+
+      const res = await request(app.getHttpServer())
+        .post(route)
+        .set('Authorization', 'Bearer session-token')
+        .set('cf-connecting-ip', '203.0.113.24')
+        .set('x-edge-auth', 'edge-secret')
+        .send(body);
+
+      expect(res.status).toBe(201);
+      expect(signInModel.create).not.toHaveBeenCalled();
+    },
+  );
+});
+
+/**
+ * #3478 review L1: the six routes above are a hand-kept list. This pins the
+ * source instead: every sign-in that sends the new sign-in alert also writes
+ * a log row with the same outcome and method, and no other line writes one.
+ * The admin parity test counts the notifyNewSignIn calls the same way.
+ */
+describe('AuthController > sign-in log calls match the sign-in alerts (#3478)', () => {
+  const source = readFileSync(
+    path.join(__dirname, 'auth.controller.ts'),
+    'utf8',
+  );
+  const calls = (pattern: RegExp) =>
+    [...source.matchAll(pattern)]
+      .map(([, outcome, method]) => `${outcome} ${method}`)
+      .sort();
+
+  it('pairs each notifyNewSignIn(outcome, method) call with one recordSignIn(req, outcome, method) call, and has no other', () => {
+    const alerts = calls(/this\.notifyNewSignIn\((\w+), '([a-z_]+)'\)/g);
+
+    expect(alerts).toHaveLength(6);
+    expect(calls(/this\.recordSignIn\(req, (\w+), '([a-z_]+)'\)/g)).toEqual(
+      alerts,
+    );
+    expect(source.match(/this\.recordSignIn\(/g)).toHaveLength(6);
   });
 });

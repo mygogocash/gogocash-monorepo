@@ -1,4 +1,5 @@
 import { resolveClientIp } from './client-ip';
+import { rateLimitClientKey } from './rate-limit.guard';
 
 /**
  * #3478: the one client-IP rule, shared by the rate limiter
@@ -31,7 +32,12 @@ describe('resolveClientIp (#3478)', () => {
         },
         ip: '10.0.0.2',
       }),
-    ).toEqual({ ip: '203.0.113.24', edgeSecretSet: true, trusted: true });
+    ).toEqual({
+      ip: '203.0.113.24',
+      edgeSecretSet: true,
+      trusted: true,
+      fromCfConnectingIp: true,
+    });
   });
 
   it('given the edge secret is set and the request has no edge header > then the IP is kept but not trusted', () => {
@@ -39,7 +45,12 @@ describe('resolveClientIp (#3478)', () => {
 
     expect(
       resolveClientIp({ headers: { 'cf-connecting-ip': '203.0.113.24' } }),
-    ).toEqual({ ip: '203.0.113.24', edgeSecretSet: true, trusted: false });
+    ).toEqual({
+      ip: '203.0.113.24',
+      edgeSecretSet: true,
+      trusted: false,
+      fromCfConnectingIp: true,
+    });
   });
 
   it('given a wrong edge secret, of the same length or another length > then the IP is not trusted', () => {
@@ -53,7 +64,12 @@ describe('resolveClientIp (#3478)', () => {
             'cf-connecting-ip': '203.0.113.24',
           },
         }),
-      ).toEqual({ ip: '203.0.113.24', edgeSecretSet: true, trusted: false });
+      ).toEqual({
+        ip: '203.0.113.24',
+        edgeSecretSet: true,
+        trusted: false,
+        fromCfConnectingIp: true,
+      });
     }
   });
 
@@ -67,7 +83,12 @@ describe('resolveClientIp (#3478)', () => {
           'cf-connecting-ip': '203.0.113.24',
         },
       }),
-    ).toEqual({ ip: '203.0.113.24', edgeSecretSet: false, trusted: false });
+    ).toEqual({
+      ip: '203.0.113.24',
+      edgeSecretSet: false,
+      trusted: false,
+      fromCfConnectingIp: true,
+    });
   });
 
   it('given CF_EDGE_HEADER names another header > then only that header proves the edge', () => {
@@ -104,6 +125,7 @@ describe('resolveClientIp (#3478)', () => {
       ip: undefined,
       edgeSecretSet: false,
       trusted: false,
+      fromCfConnectingIp: false,
     });
   });
 
@@ -117,6 +139,32 @@ describe('resolveClientIp (#3478)', () => {
           'cf-connecting-ip': ['203.0.113.24', '198.51.100.7'],
         },
       }),
-    ).toEqual({ ip: '203.0.113.24', edgeSecretSet: true, trusted: true });
+    ).toEqual({
+      ip: '203.0.113.24',
+      edgeSecretSet: true,
+      trusted: true,
+      fromCfConnectingIp: true,
+    });
+  });
+
+  // #3478 review L3: through the edge but with no cf-connecting-ip, the IP is
+  // the caller's own x-forwarded-for text. The rate limiter keeps bucketing on
+  // it exactly as before; only the sign-in log reads fromCfConnectingIp.
+  it('given the edge secret matches but there is no cf-connecting-ip > then the limiter keeps its key, and the IP is marked as not from cf-connecting-ip', () => {
+    process.env.CF_EDGE_SECRET = 'edge-secret';
+    const req = {
+      headers: {
+        'x-edge-auth': 'edge-secret',
+        'x-forwarded-for': '198.51.100.7, 10.0.0.1',
+      },
+    };
+
+    expect(resolveClientIp(req)).toEqual({
+      ip: '198.51.100.7',
+      edgeSecretSet: true,
+      trusted: true,
+      fromCfConnectingIp: false,
+    });
+    expect(rateLimitClientKey(req)).toBe('198.51.100.7');
   });
 });

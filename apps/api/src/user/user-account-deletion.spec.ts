@@ -722,8 +722,9 @@ describe('UserService account deletion', () => {
     expect(purged).toBe(0);
   });
 
-  // #3478: the sign-in log (time, IP and app build) expires after 90 days,
-  // but expiry is retention, not erasure, so the rows go with the account.
+  // #3478: the sign-in log (time, IP, User-Agent, any app build) expires
+  // after 90 days, but expiry is retention, not erasure, so the rows go with
+  // the account.
   // Which rows go (all of the member's) is pinned by
   // member-sign-in.service.spec.ts.
   it('purgeDueAccountDeletions > given due accounts > then erases their sign-in log before anonymizing', async () => {
@@ -761,6 +762,47 @@ describe('UserService account deletion', () => {
 
     expect(updateOne).not.toHaveBeenCalled();
     expect(purged).toBe(0);
+  });
+
+  // #3478 review L4: a sign-in in flight during the erasure can land its row
+  // after the first purge, so the log is purged once more after the
+  // anonymizing write. Best effort: a failure there undoes nothing.
+  it('purgeDueAccountDeletions > given due accounts > then purges the sign-in log again after the anonymizing write', async () => {
+    const dueUser = {
+      _id: new Types.ObjectId(),
+      id_firebase: 'firebase-uid-sign-in-log-late',
+    };
+    find.mockReturnValue({ exec: jest.fn().mockResolvedValue([dueUser]) });
+
+    const purged = await service.purgeDueAccountDeletions(
+      new Date('2026-08-11T00:00:00Z'),
+    );
+
+    expect(memberSignIns.purgeForUser).toHaveBeenCalledTimes(2);
+    expect(memberSignIns.purgeForUser).toHaveBeenNthCalledWith(2, dueUser._id);
+    expect(
+      memberSignIns.purgeForUser.mock.invocationCallOrder[1],
+    ).toBeGreaterThan(updateOne.mock.invocationCallOrder[0]);
+    expect(purged).toBe(1);
+  });
+
+  it('purgeDueAccountDeletions > given the second sign-in log purge fails > then the account still counts as erased', async () => {
+    const dueUser = {
+      _id: new Types.ObjectId(),
+      id_firebase: 'firebase-uid-sign-in-log-late-fail',
+    };
+    find.mockReturnValue({ exec: jest.fn().mockResolvedValue([dueUser]) });
+    memberSignIns.purgeForUser
+      .mockResolvedValueOnce({ signIns: 1 })
+      .mockRejectedValueOnce(new Error('mongo blip'));
+
+    const purged = await service.purgeDueAccountDeletions(
+      new Date('2026-08-11T00:00:00Z'),
+    );
+
+    expect(memberSignIns.purgeForUser).toHaveBeenCalledTimes(2);
+    expect(updateOne).toHaveBeenCalled();
+    expect(purged).toBe(1);
   });
 
   it('purgeDueAccountDeletions > given the R2 export purge fails > then the account is retried next run, not half-anonymized', async () => {
