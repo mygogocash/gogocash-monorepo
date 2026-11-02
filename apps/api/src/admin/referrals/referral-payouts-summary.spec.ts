@@ -1134,3 +1134,265 @@ describe('ReferralsService > a taken-back bonus stays paid and gross (18B slice 
     ]);
   });
 });
+
+/*
+ * #4195 BE-30b (page 13): the ledger's `state` filter, the split the Paid and
+ * "Waiting or voided" frames count (`ADMIN_V2_REFERRAL_PAYOUT_STATES`). A
+ * row's state is read from its bonus row, another collection, so the ledger
+ * narrows in memory: it reads every payout the search and period match, keeps
+ * the asked state, then cuts the page. Over the stored ledger above, newest
+ * first: P8 paid, P9 paid, P7 waiting (damaged), P4 voided, P3 waiting,
+ * P2 paid, P1 paid, P6 voided, P5 paid.
+ */
+describe('ReferralsService.listPayouts by state (#4195 BE-30b)', () => {
+  type StateQuery = LedgerQuery & { state?: string };
+  const list = (
+    service: ReferralsService,
+    query: StateQuery,
+    access: AdminGeoAccess = HQ_ACCESS,
+  ) => service.listPayouts(query, access);
+  const idsOf = (answer: { data: unknown[] }) =>
+    (answer.data as Doc[]).map((row) => row._id);
+  const ids = (...tails: number[]) => tails.map((n) => String(oid(`b${n}`)));
+
+  let warn: jest.SpyInstance;
+  beforeAll(() => {
+    // The damaged payout (P7) makes the state read warn, a count only.
+    warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => {});
+  });
+  afterAll(() => warn.mockRestore());
+
+  it('paid keeps only the paid rows, newest first, and counts only them', async () => {
+    const { service } = makeService();
+    const listed = await list(service, { state: 'paid' });
+    expect(idsOf(listed)).toEqual(ids(8, 9, 2, 1, 5));
+    expect((listed.data as Doc[]).map((row) => row.state)).toEqual(
+      Array(5).fill('paid'),
+    );
+    expect(listed.meta).toEqual({
+      total: 5,
+      page: 1,
+      limit: 20,
+      totalPages: 1,
+    });
+  });
+
+  it('not_paid keeps the waiting and the voided rows, the damaged one included, and counts only them', async () => {
+    const { service } = makeService();
+    const listed = await list(service, { state: 'not_paid' });
+    expect(idsOf(listed)).toEqual(ids(7, 4, 3, 6));
+    expect((listed.data as Doc[]).map((row) => row.state)).toEqual([
+      'pending',
+      'voided',
+      'pending',
+      'voided',
+    ]);
+    expect(listed.meta.total).toBe(4);
+  });
+
+  it('narrows before the page is cut: page 2 of the paid rows, two a page', async () => {
+    const { service } = makeService();
+    const listed = await list(service, {
+      state: 'paid',
+      page: '2',
+      limit: '2',
+    });
+    // Unnarrowed, page 2 of two would be P7 and P4, neither of them paid.
+    expect(idsOf(listed)).toEqual(ids(2, 1));
+    expect(listed.meta).toEqual({
+      total: 5,
+      page: 2,
+      limit: 2,
+      totalPages: 3,
+    });
+  });
+
+  it('a page past the end of the narrowed rows is empty and still counts them', async () => {
+    const { service } = makeService();
+    const listed = await list(service, {
+      state: 'not_paid',
+      page: '3',
+      limit: '2',
+    });
+    expect(listed.data).toEqual([]);
+    expect(listed.meta).toEqual({
+      total: 4,
+      page: 3,
+      limit: 2,
+      totalPages: 2,
+    });
+  });
+
+  it('only narrows: each kept row is the unfiltered row, unchanged, names and currency included', async () => {
+    const { service } = makeService();
+    const all = (await list(service, { limit: '1000' })).data as Doc[];
+    const paid = (await list(service, { state: 'paid', limit: '1000' }))
+      .data as Doc[];
+    const notPaid = (await list(service, { state: 'not_paid', limit: '1000' }))
+      .data as Doc[];
+    expect(paid).toEqual(all.filter((row) => row.state === 'paid'));
+    expect(notPaid).toEqual(all.filter((row) => row.state !== 'paid'));
+    expect(paid[0]).toEqual(
+      expect.objectContaining({
+        inviter: { _id: hex('a2'), username: 'member_a2' },
+        friend: { _id: hex('f7'), username: 'member_f7' },
+        bonus_currency: 'THB',
+      }),
+    );
+  });
+
+  const FRAME_QUERIES: Array<[string, AdminGeoAccess, LedgerQuery]> = [
+    ['the whole ledger', HQ_ACCESS, {}],
+    ['a Thailand admin', TH_ONLY, {}],
+    ['a region that includes Thailand', SEA_REGION, {}],
+    ['November', HQ_ACCESS, NOVEMBER],
+    ['from 5 November on', HQ_ACCESS, { from: '2026-11-05' }],
+    ['a period with nothing in it', HQ_ACCESS, { from: '2027-01-01' }],
+    ['a member id, on either side of the payment', HQ_ACCESS, { search: A }],
+    ['a member id in November', HQ_ACCESS, { search: A, ...NOVEMBER }],
+    ['a conversion id', HQ_ACCESS, { search: '700003' }],
+  ];
+
+  it.each(FRAME_QUERIES)(
+    'each state lists exactly the rows its frame counts (%s)',
+    async (_label, access, query) => {
+      const { service } = makeService();
+      const summary = await frames(service, query, access);
+      const paid = await list(
+        service,
+        { ...query, state: 'paid', limit: '1000' },
+        access,
+      );
+      const notPaid = await list(
+        service,
+        { ...query, state: 'not_paid', limit: '1000' },
+        access,
+      );
+      expect(paid.meta.total).toBe(summary.counts.paid);
+      expect(paid.data).toHaveLength(summary.counts.paid);
+      expect(notPaid.meta.total).toBe(summary.counts.not_paid);
+      expect(notPaid.data).toHaveLength(summary.counts.not_paid);
+      const all = await list(service, { ...query, limit: '1000' }, access);
+      expect(new Set([...idsOf(paid), ...idsOf(notPaid)])).toEqual(
+        new Set(idsOf(all)),
+      );
+    },
+  );
+
+  it('reads every matching payout once, newest first, then their bonus rows once, both lean and bounded at 5 s, and names only the page', async () => {
+    const { service, payouts, bonusRows, users } = makeService();
+    await list(service, { search: A, state: 'paid', page: '2', limit: '1' });
+    expect(payouts.reads).toEqual([
+      {
+        filter: {
+          $or: [{ referrer_id: oid('a1') }, { referee_id: oid('a1') }],
+        },
+        fields: [
+          'referrer_id',
+          'referee_id',
+          'source_conversion_id',
+          'bonus_amount',
+          'idempotency_key',
+          'voided_at',
+          'createdAt',
+        ],
+        sort: { createdAt: -1 },
+        skip: 0,
+        lean: true,
+        bound: 5_000,
+      },
+    ]);
+    // The rows are counted in memory, after the state is read.
+    expect(payouts.countDocuments).not.toHaveBeenCalled();
+    // Member A's payouts, newest first: P7 (A was invited), P2, P1 and P5.
+    expect(bonusRows.reads).toEqual([
+      {
+        filter: {
+          referral_bonus_payout_key: {
+            $in: [7, 2, 1, 5].map(keyOf),
+            $type: 'string',
+          },
+        },
+        fields: STATE_AND_CURRENCY.split(' '),
+        skip: 0,
+        lean: true,
+        bound: 5_000,
+      },
+    ]);
+    // Page 2 of A's paid rows (P2, P1, P5), one a page: P1 only.
+    const named = users.find.mock.calls[0]?.[0] as {
+      _id: { $in: string[] };
+    };
+    expect([...named._id.$in].sort()).toEqual([hex('a1'), hex('f1')].sort());
+  });
+
+  it('with no state reads one page and counts in Mongo, as before', async () => {
+    const { service, payouts } = makeService();
+    await list(service, { page: '2', limit: '4' });
+    expect(payouts.reads[0]).toEqual(
+      expect.objectContaining({ skip: 4, limit: 4 }),
+    );
+    expect(payouts.reads[0].bound).toBeUndefined();
+    expect(payouts.countDocuments).toHaveBeenCalledTimes(1);
+  });
+
+  it('a search that is neither an order number nor an id lists nothing in either state and reads nothing', async () => {
+    const { service, payouts, bonusRows } = makeService();
+    for (const state of ['paid', 'not_paid']) {
+      await expect(
+        list(service, { search: 'charlie', state }),
+      ).resolves.toEqual({
+        data: [],
+        meta: { total: 0, page: 1, limit: 20, totalPages: 1 },
+      });
+    }
+    expect(payouts.find).not.toHaveBeenCalled();
+    expect(bonusRows.find).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['an admin who cannot see Thailand', VN_ONLY],
+    ['an admin with no countries assigned', EMPTY_ASSIGNMENT],
+    ['a region without Thailand', REGION_WITHOUT_TH],
+  ])('refuses %s with a state, before any read', async (_label, access) => {
+    const { service, payouts, bonusRows } = makeService();
+    await expect(list(service, { state: 'paid' }, access)).rejects.toThrow(
+      new ForbiddenException(ADMIN_V2_OUT_OF_SCOPE_MESSAGE),
+    );
+    expect(payouts.find).not.toHaveBeenCalled();
+    expect(bonusRows.find).not.toHaveBeenCalled();
+  });
+
+  it.each(['pending', 'voided', 'PAID', ''])(
+    'an internal caller asking for state %p is refused before any read, never read as every row',
+    async (state) => {
+      const { service, payouts, bonusRows } = makeService();
+      await expect(list(service, { state })).rejects.toThrow(/state filter/);
+      expect(payouts.find).not.toHaveBeenCalled();
+      expect(bonusRows.find).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(['the payouts', 'their bonus rows'])(
+    'a read that times out (%s) fails the list instead of answering an empty page',
+    async (which) => {
+      const { service, payouts, bonusRows } = makeService();
+      const timedOut = Object.assign(
+        new Error('operation exceeded time limit'),
+        { code: 50, codeName: 'MaxTimeMSExpired' },
+      );
+      const model = which === 'the payouts' ? payouts : bonusRows;
+      model.find.mockImplementationOnce(() => failing(timedOut));
+      await expect(list(service, { state: 'paid' })).rejects.toBe(timedOut);
+    },
+  );
+
+  it('the summary ignores the state: both frames keep their counts whatever the list filters', async () => {
+    const { service } = makeService();
+    const plain = await frames(service, {});
+    for (const state of ['paid', 'not_paid']) {
+      const query: StateQuery = { state };
+      expect(await frames(service, query)).toEqual(plain);
+    }
+  });
+});

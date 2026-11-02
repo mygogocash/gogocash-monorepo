@@ -358,15 +358,15 @@ describe("FeeCouponsPage: an edit sends only what changed (#5157)", () => {
 
   it("a refused switch shows the server's words", async () => {
     const user = userEvent.setup();
-    // A Super Admin lowered to Admin after signing in: the API re-reads the
-    // role on each call, so it refuses what the page still offers.
+    // A Super Admin lowered to Editor after signing in: the API re-reads the
+    // role on each call, so it refuses what the page still offers (since
+    // #5216 it takes an Admin's switch off of any coupon).
     // The axios interceptor rejects with the response: { status, data }.
     api.updateFeeCoupon.mockRejectedValue({
       status: 403,
       data: {
         statusCode: 403,
-        message:
-          "Unlimited, waive, fixed, and 100% fee coupons require a superadmin.",
+        message: "You don't have permission to manage withdraw fee coupons.",
       },
     });
     renderPage();
@@ -375,7 +375,7 @@ describe("FeeCouponsPage: an edit sends only what changed (#5157)", () => {
       within(rowOf("Half fee")).getByRole("button", { name: "Switch off" }),
     );
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Unlimited, waive, fixed, and 100% fee coupons require a superadmin.",
+      "You don't have permission to manage withdraw fee coupons.",
     );
   });
 
@@ -449,47 +449,54 @@ async function retype(
 }
 
 describe("FeeCouponsPage: who sees the writes (#5158)", () => {
-  // PT1: label, role, API role, Add buttons, Edit (and Switch) buttons,
-  // "Super Admin only" cells, over the 4 fixture rows and the limited row.
-  it.each<[string, string, string | undefined, number, number, number]>([
-    ["Super Admin", "super_admin", "superadmin", 1, 5, 0],
-    ["Super Admin, invited", "super_admin", "super_admin", 1, 5, 0],
-    ["Admin", "admin", "approver", 1, 1, 4],
-    ["Admin, invited", "admin", "admin", 1, 1, 4],
-    ["Editor", "editor", "support", 0, 0, 0],
-    ["Editor, invited", "editor", "editor", 0, 0, 0],
-    ["Accountant", "accountant", "accountant", 0, 0, 0],
-    ["Viewer", "viewer", "viewer", 0, 0, 0],
+  // PT1: label, role, API role, Add buttons, Edit buttons, Switch buttons,
+  // "Super Admin only" cells, over the 4 fixture rows and the limited row,
+  // all switched on. Since #5216 an Admin may switch off every row.
+  it.each<[string, string, string | undefined, number, number, number, number]>(
     [
-      "a custom role holding coupon:manage",
-      "marketing-lead",
-      "marketing-lead",
-      0,
-      0,
-      0,
+      ["Super Admin", "super_admin", "superadmin", 1, 5, 5, 0],
+      ["Super Admin, invited", "super_admin", "super_admin", 1, 5, 5, 0],
+      ["Admin", "admin", "approver", 1, 1, 5, 0],
+      ["Admin, invited", "admin", "admin", 1, 1, 5, 0],
+      ["Editor", "editor", "support", 0, 0, 0, 0],
+      ["Editor, invited", "editor", "editor", 0, 0, 0, 0],
+      ["Accountant", "accountant", "accountant", 0, 0, 0, 0],
+      ["Viewer", "viewer", "viewer", 0, 0, 0, 0],
+      [
+        "a custom role holding coupon:manage",
+        "marketing-lead",
+        "marketing-lead",
+        0,
+        0,
+        0,
+        0,
+      ],
+      ["a session with no API role", "viewer", undefined, 0, 0, 0, 0],
     ],
-    ["a session with no API role", "viewer", undefined, 0, 0, 0],
-  ])("%s", async (_label, role, apiRole, adds, writes, superAdminOnly) => {
-    signIn(role, apiRole);
-    listRows(ALL_ROWS);
-    renderPage();
-    await screen.findByText("Twenty percent");
-    expect(
-      screen.queryAllByRole("button", { name: "Add a fee coupon" }),
-    ).toHaveLength(adds);
-    expect(screen.queryAllByRole("button", { name: "Edit" })).toHaveLength(
-      writes,
-    );
-    expect(
-      screen.queryAllByRole("button", { name: /^Switch (off|on)$/ }),
-    ).toHaveLength(writes);
-    expect(screen.queryAllByText("Super Admin only")).toHaveLength(
-      superAdminOnly,
-    );
-  });
+  )(
+    "%s",
+    async (_label, role, apiRole, adds, edits, switches, superAdminOnly) => {
+      signIn(role, apiRole);
+      listRows(ALL_ROWS);
+      renderPage();
+      await screen.findByText("Twenty percent");
+      expect(
+        screen.queryAllByRole("button", { name: "Add a fee coupon" }),
+      ).toHaveLength(adds);
+      expect(screen.queryAllByRole("button", { name: "Edit" })).toHaveLength(
+        edits,
+      );
+      expect(
+        screen.queryAllByRole("button", { name: /^Switch (off|on)$/ }),
+      ).toHaveLength(switches);
+      expect(screen.queryAllByText("Super Admin only")).toHaveLength(
+        superAdminOnly,
+      );
+    },
+  );
 
   // PT2
-  it("an Admin gets Edit and Switch on the limited percent row only", async () => {
+  it("an Admin gets Edit and Switch off on the limited percent row, and Switch off alone on the others (#5216)", async () => {
     listRows(ALL_ROWS);
     renderPage();
     await screen.findByText("Twenty percent");
@@ -498,9 +505,12 @@ describe("FeeCouponsPage: who sees the writes (#5158)", () => {
     expect(
       within(row).getByRole("button", { name: "Switch off" }),
     ).toBeTruthy();
+    const half = rowNamed("Half fee");
     expect(
-      within(rowNamed("Half fee")).getByText("Super Admin only"),
+      within(half).getByRole("button", { name: "Switch off" }),
     ).toBeTruthy();
+    expect(within(half).queryByRole("button", { name: "Edit" })).toBeNull();
+    expect(within(half).queryByText("Super Admin only")).toBeNull();
   });
 
   // PT3
@@ -789,5 +799,62 @@ describe("FeeCouponsPage: what an edit sends (#5158)", () => {
       "% off the fee",
       "USD off the fee",
     ]);
+  });
+});
+
+// #5216: an Admin may switch off any coupon; switching on and editing keep
+// the Super Admin rule.
+const PAUSED_WAIVER: FeeCoupon = {
+  ...FIXTURE_FEE_COUPONS[0]!,
+  _id: "wfc-paused",
+  code: "PAUSED12",
+  name: "Paused waiver",
+  disabled: true,
+};
+
+describe("FeeCouponsPage: an Admin switches off any coupon (#5216)", () => {
+  // PT16
+  it("an Admin's Switch off on a waiver sends exactly { disabled: true } and opens no panel", async () => {
+    const user = userEvent.setup();
+    listRows(ALL_ROWS);
+    renderPage();
+    await screen.findByText("Twenty percent");
+    await user.click(
+      within(rowNamed("12 free withdrawals")).getByRole("button", {
+        name: "Switch off",
+      }),
+    );
+    await waitFor(() => {
+      expect(api.updateFeeCoupon).toHaveBeenCalledTimes(1);
+    });
+    expect(api.updateFeeCoupon.mock.calls).toStrictEqual([
+      ["wfc-team-12", { disabled: true }],
+    ]);
+    expect(api.createFeeCoupon).not.toHaveBeenCalled();
+    expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
+  });
+
+  // PT17
+  it("an Admin sees Super Admin only on such a coupon that is off: no Switch on, no Edit", async () => {
+    listRows([PAUSED_WAIVER, FIXTURE_BOUNDED_FEE_COUPON]);
+    renderPage();
+    await screen.findByText("Paused waiver");
+    const row = rowNamed("Paused waiver");
+    expect(within(row).getByText("Super Admin only")).toBeTruthy();
+    expect(
+      within(row).queryByRole("button", { name: /^(Edit|Switch (off|on))$/ }),
+    ).toBeNull();
+  });
+
+  // PT18
+  it("a Super Admin keeps Edit and Switch on for such a coupon that is off", async () => {
+    signIn("super_admin", "superadmin");
+    listRows([PAUSED_WAIVER, FIXTURE_BOUNDED_FEE_COUPON]);
+    renderPage();
+    await screen.findByText("Paused waiver");
+    const row = rowNamed("Paused waiver");
+    expect(within(row).getByRole("button", { name: "Edit" })).toBeTruthy();
+    expect(within(row).getByRole("button", { name: "Switch on" })).toBeTruthy();
+    expect(within(row).queryByText("Super Admin only")).toBeNull();
   });
 });
