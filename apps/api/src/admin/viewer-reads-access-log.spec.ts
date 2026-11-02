@@ -273,11 +273,10 @@ describe('#5041 viewer reads carry a rate limit', () => {
     expect(Reflect.getMetadata(RATE_LIMIT_KEY, handler)).toEqual(
       GET_USER_BUDGET,
     );
-    // #4232 (page 50, decision 2): Super Admin only since; the limit stays.
+    // #4232 (page 50, decision 2): Super Admin only since, with no
+    // custom-role permission (D6, #4380); the limit stays.
     expect(Reflect.getMetadata(ROLES_KEY, handler)).toEqual(['superadmin']);
-    expect(Reflect.getMetadata(PERMISSIONS_KEY, handler)).toEqual([
-      'notification:view',
-    ]);
+    expect(Reflect.getMetadata(PERMISSIONS_KEY, handler)).toBeUndefined();
   });
 });
 
