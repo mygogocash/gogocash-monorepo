@@ -16,16 +16,19 @@ import {
   canExportTransactions,
   canFlagTransactions,
   countQuery,
+  exportCutLine,
   exportFileName,
   exportNote,
   exportQuery,
   flagActivityKey,
+  flagActivityQuery,
   flagNote,
   flagNoteProblem,
   flagSource,
   isFiltered,
   lastFlagBy,
   listQuery,
+  mayStillRemove,
   readFlagState,
   savedRow,
   transactionMoney,
@@ -166,6 +169,15 @@ describe("Export", () => {
   it("given 100 rows or fewer > then nothing to say", () => {
     expect(exportNote(100)).toBeNull();
     expect(exportNote(0)).toBeNull();
+  });
+
+  it("given a file the cap cut > then the toast says so, and at exactly 100 rows it says nothing", () => {
+    expect(exportCutLine(101)).toBe("The newest 100 of 101 matching rows.");
+    expect(exportCutLine(85857)).toBe(
+      "The newest 100 of 85,857 matching rows.",
+    );
+    expect(exportCutLine(100)).toBeNull();
+    expect(exportCutLine(0)).toBeNull();
   });
 
   it("names the file by the Bangkok day", () => {
@@ -390,7 +402,7 @@ describe("who flagged it, from Platform activity", () => {
     ).toBeNull();
     expect(
       flagSource([event({ actor_label: "", actor_id: "" })], true, "none"),
-    ).toEqual({ kind: "system", quarantined: false, alsoAdmin: null });
+    ).toEqual({ kind: "system", hold: "none", alsoAdmin: null });
   });
 
   it("given the newest event removed the flag > then nobody is named", () => {
@@ -409,7 +421,7 @@ describe("who flagged it, from Platform activity", () => {
 });
 
 describe("where the flag came from", () => {
-  const SYSTEM = { kind: "system", quarantined: false, alsoAdmin: null };
+  const SYSTEM = { kind: "system", hold: "none", alsoAdmin: null };
   const KRIT = { by: "krit.s", at: "2026-10-20T03:15:00.000Z" };
 
   it("given the newest flag event set it and no system hold > then an admin's flag, with who and when", () => {
@@ -440,24 +452,28 @@ describe("where the flag came from", () => {
     ).toEqual(SYSTEM);
   });
 
-  it("given the system's own reason on the record > then the system's, even over a newer admin flag, which is kept to say so", () => {
-    expect(flagSource([event()], true, "reason")).toEqual({
-      kind: "system",
-      quarantined: false,
-      alsoAdmin: KRIT,
-    });
-    expect(flagSource([], false, "reason")).toEqual(SYSTEM);
-  });
-
-  it("given a conversion held for review > then the system's, held for review", () => {
+  it("given a conversion held for review > then the system's, held for review, even over a newer admin flag, which is kept to say so", () => {
     expect(flagSource([event()], true, "quarantined")).toEqual({
       kind: "system",
-      quarantined: true,
+      hold: "quarantined",
       alsoAdmin: KRIT,
     });
     expect(flagSource([], false, "quarantined")).toEqual({
       kind: "system",
-      quarantined: true,
+      hold: "quarantined",
+      alsoAdmin: null,
+    });
+  });
+
+  it("given a conversion held until it is priced > then the system's, even over a newer admin flag", () => {
+    expect(flagSource([event()], true, "fx_pending")).toEqual({
+      kind: "system",
+      hold: "fx_pending",
+      alsoAdmin: KRIT,
+    });
+    expect(flagSource([], false, "fx_pending")).toEqual({
+      kind: "system",
+      hold: "fx_pending",
       alsoAdmin: null,
     });
   });
@@ -481,6 +497,7 @@ describe("the stored record, read when the panel opens", () => {
       flagged: true,
       note: "Member disputes it",
       systemHold: "none",
+      systemReason: null,
     });
     expect(
       readFlagState(record({ flagged: false }, { flag_reason: null }), ID),
@@ -488,17 +505,56 @@ describe("the stored record, read when the panel opens", () => {
       flagged: false,
       note: "Member disputes it",
       systemHold: "none",
+      systemReason: null,
     });
   });
 
-  it("given the system's own reason on the record > then a system hold, even one a release left behind", () => {
+  it("given a reason a release left on a record that is not held > then history, never a hold, and the reason kept to show", () => {
+    // The reviewed release, the claim attach and the SEC-9 and receipt lifts
+    // all keep `flag_reason` for the record (review round 3, F1).
     expect(
-      readFlagState(record({}, { flag_reason: "amount_out_of_range" }), ID)
-        ?.systemHold,
-    ).toBe("reason");
+      readFlagState(
+        record(
+          { status: "approved" },
+          { flag_reason: " missing_merchant_id " },
+        ),
+        ID,
+      ),
+    ).toEqual({
+      flagged: true,
+      note: "Member disputes it",
+      systemHold: "none",
+      systemReason: "missing_merchant_id",
+    });
     expect(
-      readFlagState(record({}, { flag_reason: "   " }), ID)?.systemHold,
+      readFlagState(record({}, { flag_reason: "   " }), ID)?.systemReason,
+    ).toBeNull();
+    expect(
+      readFlagState(record({}, { flag_reason: 42 }), ID)?.systemReason,
+    ).toBeNull();
+  });
+
+  it("given a conversion stored before it could be priced in US dollars > then held until it is priced", () => {
+    expect(
+      readFlagState(
+        record({ status: "pending" }, { ingest_fx_pending: true }),
+        ID,
+      )?.systemHold,
+    ).toBe("fx_pending");
+    // Only the stored true: a priced row stores false.
+    expect(
+      readFlagState(record({}, { ingest_fx_pending: false }), ID)?.systemHold,
     ).toBe("none");
+    expect(
+      readFlagState(record({}, { ingest_fx_pending: "true" }), ID)?.systemHold,
+    ).toBe("none");
+    // Held for review wins: Held conversions is where it is released.
+    expect(
+      readFlagState(
+        record({ status: "quarantined" }, { ingest_fx_pending: true }),
+        ID,
+      )?.systemHold,
+    ).toBe("quarantined");
   });
 
   it("given a conversion held for review > then quarantined, whatever its reason", () => {
@@ -524,6 +580,14 @@ describe("the stored record, read when the panel opens", () => {
     expect(readFlagState({ ...noRecord, raw: "x" }, ID)).toBeNull();
   });
 
+  it("asks Platform activity for the row's newest flag event only", () => {
+    expect(flagActivityQuery(ID)).toEqual({
+      action: "transaction.flag",
+      entity_id: ID,
+      limit: 1,
+    });
+  });
+
   it("keys each read by the row, under the page's root", () => {
     expect(transactionRecordKey(ID)).toEqual([
       ...TRANSACTIONS_QUERY_ROOT,
@@ -535,6 +599,87 @@ describe("the stored record, read when the panel opens", () => {
       "flag-activity",
       ID,
     ]);
+  });
+});
+
+describe("Remove flag's second look, read again on the yes", () => {
+  const ID = "665f0c0ffee0000000000c01";
+  function record(
+    overrides: Record<string, unknown> = {},
+    raw: Record<string, unknown> = {},
+  ) {
+    return {
+      ...row({ flagged: true, admin_flag_reason: "Member disputes it" }),
+      ...overrides,
+      raw: { _id: ID, flagged: true, ...raw },
+    };
+  }
+  const REMOVED = event({ metadata: { flagged: false } });
+
+  it("given the admin's flag the panel showed > then it may be sent", () => {
+    expect(mayStillRemove(record(), ID, [event()], null)).toBe(true);
+    expect(
+      mayStillRemove(
+        record({}, { flag_reason: "missing_merchant_id" }),
+        ID,
+        [event()],
+        "missing_merchant_id",
+      ),
+    ).toBe(true);
+    // Another admin flagged it again since: still an admin's flag.
+    expect(
+      mayStillRemove(record(), ID, [event({ actor_label: "nok.p" })], null),
+    ).toBe(true);
+  });
+
+  it("given the system flagged the row while the panel was open > then nothing is sent", () => {
+    // A reason appeared, or changed: only the system writes it.
+    expect(
+      mayStillRemove(
+        record({}, { flag_reason: "amount_out_of_range" }),
+        ID,
+        [event()],
+        null,
+      ),
+    ).toBe(false);
+    expect(
+      mayStillRemove(
+        record({}, { flag_reason: "amount_out_of_range" }),
+        ID,
+        [event()],
+        "missing_merchant_id",
+      ),
+    ).toBe(false);
+    // Now held for review, or until it is priced.
+    expect(
+      mayStillRemove(record({ status: "quarantined" }), ID, [event()], null),
+    ).toBe(false);
+    expect(
+      mayStillRemove(
+        record({}, { ingest_fx_pending: true }),
+        ID,
+        [event()],
+        null,
+      ),
+    ).toBe(false);
+  });
+
+  it("given the flag is no longer an admin's, or no longer there > then nothing is sent", () => {
+    expect(mayStillRemove(record(), ID, [REMOVED], null)).toBe(false);
+    expect(mayStillRemove(record(), ID, [], null)).toBe(false);
+    expect(
+      mayStillRemove(record({ flagged: false }), ID, [event()], null),
+    ).toBe(false);
+  });
+
+  it("given an answer that is not this row's record > then nothing is sent", () => {
+    expect(mayStillRemove(undefined, ID, [event()], null)).toBe(false);
+    expect(mayStillRemove(record({ _id: "other" }), ID, [event()], null)).toBe(
+      false,
+    );
+    expect(mayStillRemove(row({ flagged: true }), ID, [event()], null)).toBe(
+      false,
+    );
   });
 });
 

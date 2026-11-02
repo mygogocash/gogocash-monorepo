@@ -35,6 +35,11 @@ export function flagActivityKey(id: string) {
   return [...TRANSACTIONS_QUERY_ROOT, "flag-activity", id] as const;
 }
 
+/** What Platform activity is asked for that event: the row's newest one only. */
+export function flagActivityQuery(id: string) {
+  return { action: "transaction.flag", entity_id: id, limit: 1 } as const;
+}
+
 /** What the API keeps with a flag: the note trimmed, at most 500 characters. */
 export const FLAG_NOTE_MAX = 500;
 
@@ -313,17 +318,21 @@ export function lastFlagBy(
 const QUARANTINED_STATUS = "quarantined";
 
 /**
- * The system's own hold on a transaction, which the list row never says:
+ * A hold of the system's that the stored record shows is in place now, read
+ * as Held conversions reads it (the list row never says):
  *
  * - `quarantined`: a conversion held for review. Held conversions lists it
  *   and releases it after a check.
- * - `reason`: the record carries the system's own `flag_reason`. Every
- *   system flag sets one, and a release keeps it for the record, so it may
- *   be a past hold; either way Remove flag stays off (fail closed until
- *   #5305 puts the flag's source on the row).
- * - `none`: neither.
+ * - `fx_pending`: a conversion stored before it could be priced in US
+ *   dollars (`ingest_fx_pending`); the system holds it until it is priced.
+ * - `none`: neither. A `flag_reason` alone is not a hold: the reviewed
+ *   release, the claim attach and the SEC-9 and receipt lifts all clear the
+ *   flag and keep that reason for the record (review round 3, F1). On a
+ *   record that is not held it may be history or a live soft flag, and only
+ *   #5305 (the flag's source on the row) can tell them apart, so the panel
+ *   shows it and says so.
  */
-export type SystemHold = "quarantined" | "reason" | "none";
+export type SystemHold = "quarantined" | "fx_pending" | "none";
 
 /** What the panel's flag block is drawn from. */
 export type FlagState = {
@@ -331,17 +340,27 @@ export type FlagState = {
   /** The admin's note (`admin_flag_reason`), trimmed; null when none. */
   note: string | null;
   systemHold: SystemHold;
+  /**
+   * The reason stored with the system's last flag (`flag_reason`), trimmed;
+   * null when none. It may be a released hold's.
+   */
+  systemReason: string | null;
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 
+function trimmedText(value: unknown): string | null {
+  return (typeof value === "string" && value.trim()) || null;
+}
+
 /**
  * The flag as `GET /admin/transactions/:id` answers it now: the list's row
  * can be two minutes old, and only this read carries the stored record
- * (`raw`) with the system's own `flag_reason`. Null when the answer is not
- * this row with its record, so no flag control is drawn on a guess.
+ * (`raw`) with the system's own `flag_reason` and `ingest_fx_pending`. Null
+ * when the answer is not this row with its record, so no flag control is
+ * drawn on a guess.
  */
 export function readFlagState(answer: unknown, id: string): FlagState | null {
   if (!isRecord(answer) || answer._id !== id) return null;
@@ -351,20 +370,17 @@ export function readFlagState(answer: unknown, id: string): FlagState | null {
   const status = String(answer.status ?? "")
     .trim()
     .toLowerCase();
-  const reason = answer.raw.flag_reason;
   const systemHold: SystemHold =
     status === QUARANTINED_STATUS
       ? "quarantined"
-      : typeof reason === "string" && reason.trim()
-        ? "reason"
+      : answer.raw.ingest_fx_pending === true
+        ? "fx_pending"
         : "none";
-  const note = answer.admin_flag_reason;
   return {
     flagged: answer.flagged,
-    note: flagNote({
-      admin_flag_reason: typeof note === "string" ? note : undefined,
-    }),
+    note: trimmedText(answer.admin_flag_reason),
     systemHold,
+    systemReason: trimmedText(answer.raw.flag_reason),
   };
 }
 
@@ -373,7 +389,8 @@ export function readFlagState(answer: unknown, id: string): FlagState | null {
  *
  * - `admin`: the newest `transaction.flag` event set it and the record shows
  *   no hold of the system's, so an admin disputed the row, and Remove flag
- *   (with a note and a yes) undoes that.
+ *   (with a note and a yes) undoes that. A `flag_reason` left on the record
+ *   does not stop it (see `SystemHold`); the panel shows that reason.
  * - `system`: the record shows the system's hold, or no admin flag is the
  *   newest event (postback and ingest integrity holds, on-chain withdrawal
  *   records). Clearing it here would release the system's hold without its
@@ -389,7 +406,7 @@ export function readFlagState(answer: unknown, id: string): FlagState | null {
  */
 export type FlagSource =
   | ({ kind: "admin" } & FlaggedBy)
-  | { kind: "system"; quarantined: boolean; alsoAdmin: FlaggedBy | null }
+  | { kind: "system"; hold: SystemHold; alsoAdmin: FlaggedBy | null }
   | { kind: "hidden" };
 
 export function flagSource(
@@ -398,18 +415,38 @@ export function flagSource(
   hold: SystemHold,
 ): FlagSource {
   const by = lastFlagBy(events);
-  if (hold !== "none") {
-    return {
-      kind: "system",
-      quarantined: hold === "quarantined",
-      alsoAdmin: by,
-    };
-  }
+  if (hold !== "none") return { kind: "system", hold, alsoAdmin: by };
   if (by) return { kind: "admin", ...by };
   const seen = events.some((event) => event.action === "transaction.flag");
   return seen || isHq
-    ? { kind: "system", quarantined: false, alsoAdmin: null }
+    ? { kind: "system", hold: "none", alsoAdmin: null }
     : { kind: "hidden" };
+}
+
+/**
+ * Remove flag's second look, read again when the admin says yes (review
+ * round 3, F3): the panel may have stayed open for any length of time. True
+ * only when the record is still flagged, the flag is still an admin's
+ * (`flagSource`), and the system's reason on the record is the one the panel
+ * showed. A reason that appeared or changed since means the system flagged
+ * the row meanwhile (only the system writes it), so nothing is sent and the
+ * panel shows the flag as stored now.
+ */
+export function mayStillRemove(
+  answer: unknown,
+  id: string,
+  events: readonly AdminV2ActivityEvent[],
+  shownReason: string | null,
+): boolean {
+  const state = readFlagState(answer, id);
+  return (
+    state !== null &&
+    state.flagged &&
+    state.systemReason === shownReason &&
+    // HQ or not only tells the system's flag from a hidden one; neither is
+    // an admin's, so either value gives the same answer here.
+    flagSource(events, true, state.systemHold).kind === "admin"
+  );
 }
 
 /* ---------- After a flag write ---------- */

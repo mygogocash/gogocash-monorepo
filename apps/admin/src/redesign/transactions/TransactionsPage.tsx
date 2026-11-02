@@ -14,6 +14,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { usePermissions } from "@/hooks/usePermissions";
 import { getTransactionList } from "@/lib/api/adminV2MoneyHomeApi";
+import { getPlatformActivity } from "@/lib/api/adminV2SharedApi";
 import { downloadCsv } from "@/lib/csvExport";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import { canFetchForCountrySet } from "@/lib/rbac";
@@ -30,8 +31,15 @@ import RangeToggle, { FILED_RANGES, type FiledRange } from "../ui/RangeToggle";
 import StateBlock from "../ui/StateBlock";
 import SummaryFrames, { type SummaryType } from "../ui/SummaryFrames";
 import Toast, { type ToastMessage } from "../ui/Toast";
-import TransactionPanel, { TransactionStatus } from "./TransactionPanel";
-import { exportTransactionsCsv, setTransactionFlag } from "./transactionsApi";
+import TransactionPanel, {
+  TransactionStatus,
+  type FlagRequest,
+} from "./TransactionPanel";
+import {
+  exportTransactionsCsv,
+  getTransactionRecord,
+  setTransactionFlag,
+} from "./transactionsApi";
 import {
   FLAG_OPTIONS,
   NO_FILTERS,
@@ -46,9 +54,11 @@ import {
   exportNote,
   exportQuery,
   flagActivityKey,
+  flagActivityQuery,
   flagNote,
   isFiltered,
   listQuery,
+  mayStillRemove,
   savedRow,
   transactionMoney,
   transactionWhat,
@@ -87,9 +97,39 @@ const FRAMES: readonly {
 
 type FlagWrite = {
   row: AdminV2TransactionRow;
-  flagged: boolean;
-  note: string;
+  request: FlagRequest;
 };
+
+/**
+ * Remove flag's second look found the flag changed since the panel read it,
+ * so nothing was sent (review round 3, F3).
+ */
+class FlagChangedError extends Error {
+  constructor() {
+    super(
+      "It changed while this panel was open, so nothing was sent. The flag is shown again as stored now.",
+    );
+  }
+}
+
+/**
+ * Reads the stored record and the newest flag event again, then throws
+ * unless the flag is still the admin's flag the panel showed
+ * (`mayStillRemove`). A read that fails throws its own error: nothing is
+ * sent on a guess. The server's own refusal to clear a system flag is #5305.
+ */
+async function checkStillAdmins(
+  row: AdminV2TransactionRow,
+  shownReason: string | null,
+): Promise<void> {
+  const [record, activity] = await Promise.all([
+    getTransactionRecord(row._id),
+    getPlatformActivity(flagActivityQuery(row._id)),
+  ]);
+  if (!mayStillRemove(record, row._id, activity.data ?? [], shownReason)) {
+    throw new FlagChangedError();
+  }
+}
 
 type ExportRun = {
   query: ReturnType<typeof exportQuery>;
@@ -201,6 +241,20 @@ export default function TransactionsPage() {
     setPage(lastPage);
   }
 
+  // A write that ends with the flag read again (saved, or found changed by
+  // Remove flag's second look) redraws the panel's flag block and takes away
+  // the pressed button; the block then takes focus. Counted per row, so a
+  // write that ends after another row opened moves nothing.
+  const [redrawn, setRedrawn] = useState<Readonly<Record<string, number>>>({});
+
+  // Reads the row's flag again: who flagged it is dropped, never drawn again;
+  // the rest (the list, the counts, the stored record) is read again.
+  const readFlagAgain = (row: AdminV2TransactionRow) => {
+    setRedrawn((was) => ({ ...was, [row._id]: (was[row._id] ?? 0) + 1 }));
+    queryClient.removeQueries({ queryKey: flagActivityKey(row._id) });
+    void queryClient.invalidateQueries({ queryKey: TRANSACTIONS_QUERY_ROOT });
+  };
+
   // One flag write at a time, whichever transaction is open. The ref drops a
   // second press that lands before the page draws the first one as running.
   const writing = useRef(false);
@@ -208,18 +262,22 @@ export default function TransactionsPage() {
     onSettled: () => {
       writing.current = false;
     },
-    mutationFn: ({ row, flagged, note }: FlagWrite) =>
-      setTransactionFlag({
+    mutationFn: async ({ row, request }: FlagWrite) => {
+      if (!request.flagged) {
+        await checkStillAdmins(row, request.shownReason);
+      }
+      return setTransactionFlag({
         id: row._id,
         type: row.type,
-        flagged,
-        reason: note,
-      }),
-    onSuccess: (answer, { row, flagged, note }) => {
-      const saved = savedRow(answer, row, flagged, note);
+        flagged: request.flagged,
+        reason: request.note,
+      });
+    },
+    onSuccess: (answer, { row, request }) => {
+      const saved = savedRow(answer, row, request.flagged, request.note);
       setOpened((was) => (was?._id === row._id ? saved : was));
       setToast(
-        flagged
+        request.flagged
           ? {
               title: "Flag saved",
               text: `Flagged: ${transactionWhat(row)} · ${row._id}`,
@@ -229,13 +287,10 @@ export default function TransactionsPage() {
               text: `${transactionWhat(row)} · ${row._id}`,
             },
       );
-      // Who flagged this row has changed: its old answer is dropped, never
-      // drawn again. The rest (the list, the counts, the stored record) is
-      // read again.
-      queryClient.removeQueries({ queryKey: flagActivityKey(row._id) });
-      void queryClient.invalidateQueries({
-        queryKey: TRANSACTIONS_QUERY_ROOT,
-      });
+      readFlagAgain(row);
+    },
+    onError: (error, { row }) => {
+      if (error instanceof FlagChangedError) readFlagAgain(row);
     },
   });
 
@@ -265,14 +320,10 @@ export default function TransactionsPage() {
   const forgetFinishedWrite = () => {
     if (!flagWrite.isPending) flagWrite.reset();
   };
-  const sendFlag = (
-    row: AdminV2TransactionRow,
-    flagged: boolean,
-    note: string,
-  ) => {
+  const sendFlag = (row: AdminV2TransactionRow, request: FlagRequest) => {
     if (writing.current) return;
     writing.current = true;
-    flagWrite.mutate({ row, flagged, note });
+    flagWrite.mutate({ row, request });
   };
   const open = (row: AdminV2TransactionRow) => {
     forgetFinishedWrite();
@@ -594,10 +645,10 @@ export default function TransactionsPage() {
           flag={
             mayFlag && opened
               ? {
-                  onSubmit: (flagged, flagNoteText) =>
-                    sendFlag(opened, flagged, flagNoteText),
+                  onSubmit: (request) => sendFlag(opened, request),
                   pending: flagWrite.isPending,
                   error: flagError,
+                  redrawn: redrawn[opened._id] ?? 0,
                 }
               : null
           }

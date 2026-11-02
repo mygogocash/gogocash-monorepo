@@ -27,6 +27,7 @@ import { getTransactionRecord } from "./transactionsApi";
 import {
   FLAG_NOTE_MAX,
   flagActivityKey,
+  flagActivityQuery,
   flagNoteProblem,
   flagSource,
   readFlagState,
@@ -36,6 +37,8 @@ import {
   transactionWhat,
   typeWord,
   type FlagState,
+  type FlaggedBy,
+  type SystemHold,
 } from "./transactionsModel";
 
 const WAITING_ON_SERVER = "Waiting on the server";
@@ -75,20 +78,33 @@ const REMOVE_CONSEQUENCE: Record<AdminV2TransactionRow["type"], string> = {
 };
 
 /**
+ * What Remove flag adds to its question when the record keeps a reason of
+ * the system's: the page cannot tell a released hold's reason from a live
+ * one (review round 3, F1; #5305 puts the source on the row).
+ */
+function keptReasonRisk(reason: string): string {
+  return `If the system's flag (${reason}) is still on, this clears it too.`;
+}
+
+/**
  * Why the system's flag is not removed here. Only a conversion held for
- * review is on Held conversions; any other system flag is cleared by the
- * system's own checks.
+ * review is on Held conversions. Nothing here promises the flag clears on
+ * its own: the record does not say so.
  */
 function systemHoldWords(
   type: AdminV2TransactionRow["type"],
-  quarantined: boolean,
+  hold: SystemHold,
 ): string {
   if (type === "withdrawal") {
     return "The system flagged this withdrawal, for example when its on-chain record failed. It is not released from this page.";
   }
-  return quarantined
-    ? "The system holds this conversion for review, for example after a failed integrity check. Review and release it on Held conversions, which checks it first."
-    : "The system flagged this conversion, for example when a partner's postback failed a check. Its own checks clear the flag; it is not released from this page.";
+  if (hold === "quarantined") {
+    return "The system holds this conversion for review, for example after a failed integrity check. Review and release it on Held conversions, which checks it first.";
+  }
+  if (hold === "fx_pending") {
+    return "The system holds this conversion until it can price it in US dollars. It is not released from this page.";
+  }
+  return "The system flagged this conversion, for example when a partner's postback failed a check. It is not released from this page.";
 }
 
 /** The status in words, as the list and the panel both show it. */
@@ -101,13 +117,28 @@ export function TransactionStatus({ row }: { row: AdminV2TransactionRow }) {
   );
 }
 
+/**
+ * One press of Flag dispute or Remove flag, with its note. Remove flag
+ * carries the system's reason the panel showed, so the page can read the
+ * flag again on the yes and send only if it has not changed.
+ */
+export type FlagRequest =
+  | { flagged: true; note: string }
+  | { flagged: false; note: string; shownReason: string | null };
+
 /** Flag and Remove flag, for an admin the API lets do them. */
 export type FlagControl = {
-  onSubmit: (flagged: boolean, note: string) => void;
+  onSubmit: (request: FlagRequest) => void;
   /** A flag write is running: one at a time. */
   pending: boolean;
   /** The server's words when the last write on this transaction failed. */
   error: string | null;
+  /**
+   * How many writes on this transaction ended with its flag read again. Each
+   * redraws the flag block and takes away the pressed button, so the block
+   * takes focus.
+   */
+  redrawn: number;
 };
 
 type Props = {
@@ -232,8 +263,10 @@ export default function TransactionPanel({ row, onClose, flag, isHq }: Props) {
  * row: the list's row can be two minutes old, and only the record carries
  * the system's own hold. Until it answers there is no flag control at all.
  *
- * A Flag or Remove flag swaps the block, which takes away the button that
- * was pressed; focus then moves here instead of falling to the page.
+ * A write that ends with the flag read again swaps the block, which takes
+ * away the button that was pressed; focus then moves here instead of
+ * falling to the page. It follows the write, never the list's row, which can
+ * be stale (review round 3, F2).
  */
 function FlagArea({
   row,
@@ -245,14 +278,15 @@ function FlagArea({
   isHq: boolean;
 }) {
   const area = useRef<HTMLDivElement>(null);
-  const seen = useRef({ id: row._id, flagged: row.flagged });
+  const redrawn = flag?.redrawn ?? 0;
+  const seen = useRef({ id: row._id, redrawn });
   useEffect(() => {
     const was = seen.current;
-    seen.current = { id: row._id, flagged: row.flagged };
-    if (was.id === row._id && was.flagged !== row.flagged) {
+    seen.current = { id: row._id, redrawn };
+    if (was.id === row._id && was.redrawn !== redrawn) {
       area.current?.focus();
     }
-  }, [row._id, row.flagged]);
+  }, [row._id, redrawn]);
 
   const record = useQuery({
     queryKey: transactionRecordKey(row._id),
@@ -336,8 +370,9 @@ function FlagDispute({
           key={`${row._id}:flag`}
           label="Reason"
           actionLabel="Flag dispute"
-          flagged
+          variant="dangerOutline"
           flag={flag}
+          send={(note) => flag.onSubmit({ flagged: true, note })}
         />
       ) : (
         <p className="text-ggc-body text-ggc-ink-muted m-0">
@@ -400,18 +435,45 @@ function LastAdminNote({ note }: { note: string | null }) {
   return note ? <Line>{`Last admin note: ${note}`}</Line> : null;
 }
 
+/** The system's reason as stored, which may be a released hold's. */
+function StoredReason({ reason }: { reason: string | null }) {
+  return reason ? (
+    <Line>{`Reason stored on the record: ${reason}`}</Line>
+  ) : null;
+}
+
+/** The words for a failed flag write on this transaction, or null. */
+function failureWords(flag: FlagControl | null): string | null {
+  return flag?.error ? `Could not save the flag. ${flag.error}` : null;
+}
+
+/**
+ * A failed write said under a box that has no note form of its own: Remove
+ * flag's second look found the flag changed, and the block was drawn again.
+ */
+function FlagFailure({ flag }: { flag: FlagControl | null }) {
+  const words = failureWords(flag);
+  return words ? (
+    <p role="alert" className="text-ggc-body text-ggc-danger m-0">
+      {words}
+    </p>
+  ) : null;
+}
+
 /**
  * Board 1C. Who set the flag decides what is drawn, read from the stored
  * record and the newest `transaction.flag` event in Platform activity:
  *
  * - an admin's flag, with no hold of the system's on the record: the red box
  *   with the note, who flagged it and when, then Remove flag, which asks
- *   first;
+ *   first. A reason the system stored with an earlier flag is said in the
+ *   box and in the question: a release keeps it, so the page cannot tell
+ *   whether that flag is still on (review round 3, F1);
  * - the system's (a hold on the record, or no admin flag as the newest
- *   event): "Held by the system", with no Remove flag, even when an admin
- *   flagged it too, since clearing the flag would release the system's hold
- *   as well. Only a conversion held for review links to Held conversions,
- *   whose reviewed release checks it first;
+ *   event): "Held by the system", with its stored reason and no Remove flag,
+ *   even when an admin flagged it too, since clearing the flag would release
+ *   the system's hold as well. Only a conversion held for review links to
+ *   Held conversions, whose reviewed release checks it first;
  * - unknown (still loading, failed, or hidden from a country scope): no
  *   Remove flag, and it says why.
  *
@@ -431,12 +493,7 @@ function FlaggedBlock({
 }) {
   const activity = useQuery({
     queryKey: flagActivityKey(row._id),
-    queryFn: () =>
-      getPlatformActivity({
-        action: "transaction.flag",
-        entity_id: row._id,
-        limit: 1,
-      }),
+    queryFn: () => getPlatformActivity(flagActivityQuery(row._id)),
     ...FRESH_READ,
   });
 
@@ -452,8 +509,9 @@ function FlaggedBlock({
       </FlagBox>
     );
   }
+  let box: ReactNode;
   if (activity.isError) {
-    return (
+    box = (
       <FlagBox tone="danger" heading="Flagged">
         <StateBlock
           variant="error"
@@ -465,46 +523,76 @@ function FlaggedBlock({
         <Line>Remove flag is off until it is known who flagged it.</Line>
       </FlagBox>
     );
-  }
-
-  const source = flagSource(activity.data?.data ?? [], isHq, state.systemHold);
-  if (source.kind === "system") {
-    const also = source.alsoAdmin;
-    return (
-      <FlagBox tone="notice" heading="Held by the system">
-        <Line>{systemHoldWords(row.type, source.quarantined)}</Line>
-        {also ? (
+  } else {
+    const source = flagSource(
+      activity.data?.data ?? [],
+      isHq,
+      state.systemHold,
+    );
+    if (source.kind === "admin") {
+      return <AdminFlag row={row} state={state} source={source} flag={flag} />;
+    }
+    const also = source.kind === "system" ? source.alsoAdmin : null;
+    box =
+      source.kind === "system" ? (
+        <FlagBox tone="notice" heading="Held by the system">
+          <Line>{systemHoldWords(row.type, source.hold)}</Line>
+          <StoredReason reason={state.systemReason} />
+          {also ? (
+            <Line>
+              {`An admin also flagged it: ${also.by} · ${formatDateTimeLine(also.at)}. Remove flag is off here, because it would clear the system's hold too.`}
+            </Line>
+          ) : null}
+          <LastAdminNote note={state.note} />
+          {row.type === "conversion" && source.hold === "quarantined" ? (
+            <div className="flex flex-wrap gap-2 pt-1">
+              <ButtonLink
+                variant="secondary"
+                icon="clock"
+                href={HELD_CONVERSIONS_PATH}
+              >
+                Open Held conversions
+              </ButtonLink>
+            </div>
+          ) : null}
+        </FlagBox>
+      ) : (
+        <FlagBox tone="danger" heading="Flagged">
           <Line>
-            {`An admin also flagged it: ${also.by} · ${formatDateTimeLine(also.at)}. Remove flag is off here, because it would clear the system's hold too.`}
+            Who flagged it is not shown for your country scope, so Remove flag
+            is off here. An HQ admin can check it in Platform activity and
+            remove it.
           </Line>
-        ) : null}
-        <LastAdminNote note={state.note} />
-        {row.type === "conversion" && source.quarantined ? (
-          <div className="flex flex-wrap gap-2 pt-1">
-            <ButtonLink
-              variant="secondary"
-              icon="clock"
-              href={HELD_CONVERSIONS_PATH}
-            >
-              Open Held conversions
-            </ButtonLink>
-          </div>
-        ) : null}
-      </FlagBox>
-    );
+          <LastAdminNote note={state.note} />
+        </FlagBox>
+      );
   }
-  if (source.kind === "hidden") {
-    return (
-      <FlagBox tone="danger" heading="Flagged">
-        <Line>
-          Who flagged it is not shown for your country scope, so Remove flag is
-          off here. An HQ admin can check it in Platform activity and remove it.
-        </Line>
-        <LastAdminNote note={state.note} />
-      </FlagBox>
-    );
-  }
+  // No note form under these boxes, so a failed write is said here.
+  return (
+    <>
+      {box}
+      <FlagFailure flag={flag} />
+    </>
+  );
+}
 
+/**
+ * 1C on an admin's flag: the red box with the note, who flagged it and when,
+ * and the system's stored reason when the record keeps one; then Remove
+ * flag, which asks first and carries the reason it showed.
+ */
+function AdminFlag({
+  row,
+  state,
+  source,
+  flag,
+}: {
+  row: AdminV2TransactionRow;
+  state: FlagState;
+  source: FlaggedBy;
+  flag: FlagControl | null;
+}) {
+  const kept = state.systemReason;
   return (
     <>
       <FlagBox tone="danger" heading="Flagged as a dispute">
@@ -518,17 +606,27 @@ function FlaggedBlock({
         <p className="text-ggc-caption text-ggc-ink-muted m-0 tabular-nums">
           {`Flagged by ${source.by} · ${formatDateTimeLine(source.at)}`}
         </p>
+        {kept ? (
+          <Line>
+            {`The record also keeps a reason the system stored with an earlier flag: ${kept}. A release keeps that reason, so this page cannot tell whether the system's flag is still on. If it is, Remove flag clears it too.`}
+          </Line>
+        ) : null}
       </FlagBox>
       {flag ? (
         <NoteForm
           key={`${row._id}:remove`}
           label="Why remove the flag"
           actionLabel="Remove flag"
-          flagged={false}
+          variant="secondary"
           flag={flag}
+          send={(note) =>
+            flag.onSubmit({ flagged: false, note, shownReason: kept })
+          }
           confirm={{
             title: "Remove the flag?",
-            consequence: REMOVE_CONSEQUENCE[row.type],
+            consequence: kept
+              ? `${REMOVE_CONSEQUENCE[row.type]} ${keptReasonRisk(kept)}`
+              : REMOVE_CONSEQUENCE[row.type],
           }}
         />
       ) : null}
@@ -545,22 +643,26 @@ function FlaggedBlock({
 function NoteForm({
   label,
   actionLabel,
-  flagged,
+  variant,
   flag,
+  send: sendNote,
   confirm,
 }: {
   label: string;
   actionLabel: string;
-  flagged: boolean;
+  variant: "dangerOutline" | "secondary";
   flag: FlagControl;
+  /** Sends the note, trimmed. */
+  send: (note: string) => void;
+  /** Remove flag asks first; Flag dispute does not. */
   confirm?: { title: string; consequence: string };
 }) {
   const [note, setNote] = useState("");
   // "sent": the yes was pressed in this opening, so a failure belongs here.
   const [asking, setAsking] = useState<"no" | "open" | "sent">("no");
   const problem = flagNoteProblem(note);
-  const send = () => flag.onSubmit(flagged, note.trim());
-  const failure = flag.error ? `Could not save the flag. ${flag.error}` : null;
+  const send = () => sendNote(note.trim());
+  const failure = failureWords(flag);
   const questionOpen = confirm !== undefined && asking !== "no";
   return (
     <div className="flex min-w-0 flex-col gap-2.5">
@@ -583,7 +685,7 @@ function NoteForm({
       ) : null}
       <div className="flex flex-wrap gap-2">
         <Button
-          variant={flagged ? "dangerOutline" : "secondary"}
+          variant={variant}
           icon="flag"
           disabled={flag.pending || problem !== null}
           onClick={() => (confirm ? setAsking("open") : send())}
