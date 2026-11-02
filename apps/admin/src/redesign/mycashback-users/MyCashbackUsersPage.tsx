@@ -8,7 +8,7 @@ import { usePermissions } from "@/hooks/usePermissions";
 import { getMyCashbackUsersSummary } from "@/lib/api/adminV2SharedApi";
 import { listMyCashbackUsers } from "@/lib/api/myCashbackUsersApi";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
-import { isHqCountrySet } from "@/lib/rbac";
+import { isHqCountrySet, meetsApiRoleFloor } from "@/lib/rbac";
 import { formatPhoneDisplay } from "@/utils/helper";
 
 import PageHeader from "../PageHeader";
@@ -21,7 +21,7 @@ import StateBlock from "../ui/StateBlock";
 import SummaryFrames from "../ui/SummaryFrames";
 import Toast, { type ToastMessage } from "../ui/Toast";
 import MyCashbackAccountPanel, {
-  McbStatusPill,
+  McbStatusPills,
 } from "./MyCashbackAccountPanel";
 import {
   NO_FILTERS,
@@ -54,15 +54,21 @@ const CONTESTED_PATH = "/users/mycashback/contested";
  * 1D Loading, 1E Could not load. Support finds an old MyCashback account, sees
  * its balance and whether a GoGoCash member is linked to it: pick linked, not
  * linked or banned, search, open the account. Read only. The three counts are
- * served (#4361); what the list read does not carry waits on the server.
+ * served (#4361); the panel's Open member reaches the page today's View info
+ * opens; what no read gives yet waits on the server.
  *
  * Accounts from the old app have no country, so the server shows them to head
  * office only; any other admin is told why instead of an empty list.
  */
 export default function MyCashbackUsersPage() {
   const searchParams = useSearchParams();
-  const { countrySet = "all" } = usePermissions();
+  const { countrySet = "all", apiRole, can } = usePermissions();
   const canFetch = isHqCountrySet(countrySet);
+  // MyCashback contested as the menu shows it: withdraw:approve, with the
+  // approver floor (AppSidebarContent).
+  const canOpenContested = meetsApiRoleFloor(apiRole, "approver", () =>
+    can("withdraw:approve"),
+  );
 
   // A link from the global search: `/users/mycashback?search=<text>`.
   const searchFromUrl = (searchParams?.get("search") ?? "").trim();
@@ -128,9 +134,12 @@ export default function MyCashbackUsersPage() {
   const opened = openedId
     ? (rows.find((row) => row._id === openedId) ?? null)
     : null;
-  // Once a new page or filter has loaded without it, forget it, so it does
-  // not open again on its own when the list comes back to it.
-  if (openedId && !opened && listQ.isSuccess && !listQ.isPlaceholderData) {
+  // Once a new page or filter has loaded without it, or failed to load, forget
+  // it, so it does not open again on its own when the list comes back to it.
+  // While the next read runs, the previous rows (with the open account) stay.
+  const listSettled =
+    listQ.isError || (listQ.isSuccess && !listQ.isPlaceholderData);
+  if (openedId && !opened && listSettled) {
     setOpenedId(null);
   }
 
@@ -200,7 +209,7 @@ export default function MyCashbackUsersPage() {
       key: "status",
       header: "Status",
       width: "120px",
-      cell: (row) => <McbStatusPill row={row} />,
+      cell: (row) => <McbStatusPills row={row} />,
     },
     {
       key: "action",
@@ -257,8 +266,10 @@ export default function MyCashbackUsersPage() {
       <div className="flex flex-col gap-2">
         {counts}
         {/* Board 1A draws "37 still hold money" on Not linked. No count
-            carries it yet (#4209): greyed, never a number. The pointer to
-            MyCashback contested works today. */}
+            carries it yet: greyed, never a number. The kit's frame is a
+            button, so neither this nor the link can sit inside it. The
+            pointer to MyCashback contested shows to whoever the menu shows
+            that page to. */}
         <div className="flex flex-wrap items-start gap-x-3 gap-y-1">
           <div
             role="group"
@@ -270,9 +281,11 @@ export default function MyCashbackUsersPage() {
               </span>
             </StateBlock>
           </div>
-          <ButtonLink variant="text" href={CONTESTED_PATH}>
-            See MyCashback contested
-          </ButtonLink>
+          {canOpenContested ? (
+            <ButtonLink variant="text" href={CONTESTED_PATH}>
+              See MyCashback contested
+            </ButtonLink>
+          ) : null}
         </div>
       </div>
     );

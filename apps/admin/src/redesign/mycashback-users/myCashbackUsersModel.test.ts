@@ -4,9 +4,12 @@ import {
   accountBalanceLines,
   accountListBalance,
   accountName,
-  accountStatus,
+  accountPageHref,
+  accountStatuses,
+  accountSubtitle,
   emptyCopy,
   frameTypes,
+  linkedMemberOf,
   listQuery,
   pressedFrame,
   sortCaption,
@@ -47,34 +50,80 @@ describe("accountName", () => {
   });
 });
 
-describe("accountStatus", () => {
-  it("says Banned first, whatever the link", () => {
-    expect(accountStatus({ ...ROW, banned: true })).toEqual({
-      key: "banned",
-      label: "Banned",
-      tone: "danger",
-    });
-  });
+describe("accountStatuses", () => {
+  const BANNED = { key: "banned", label: "Banned", tone: "danger" };
+  const LINKED = { key: "linked", label: "Linked", tone: "positive" };
+  const NOT_LINKED = { key: "unlinked", label: "Not linked", tone: "neutral" };
 
   it("says Linked only when the server says a member links to it", () => {
-    expect(accountStatus(ROW)).toEqual({
-      key: "linked",
-      label: "Linked",
-      tone: "positive",
-    });
+    expect(accountStatuses(ROW)).toEqual([LINKED]);
   });
 
   it("reads a missing link flag as Not linked, never as Linked", () => {
     const { hasLinkedGoGoCashUser: _drop, ...rest } = ROW;
     void _drop;
-    expect(accountStatus(rest as McbRow)).toEqual({
-      key: "unlinked",
-      label: "Not linked",
-      tone: "neutral",
-    });
-    expect(accountStatus({ ...ROW, hasLinkedGoGoCashUser: false }).label).toBe(
-      "Not linked",
+    expect(accountStatuses(rest as McbRow)).toEqual([NOT_LINKED]);
+    expect(accountStatuses({ ...ROW, hasLinkedGoGoCashUser: false })).toEqual([
+      NOT_LINKED,
+    ]);
+  });
+
+  it("puts Banned first and never hides the link: a linked member can still withdraw a banned account's balance", () => {
+    expect(accountStatuses({ ...ROW, banned: true })).toEqual([BANNED, LINKED]);
+    expect(
+      accountStatuses({ ...ROW, banned: true, hasLinkedGoGoCashUser: false }),
+    ).toEqual([BANNED, NOT_LINKED]);
+  });
+
+  it("names every status in the panel subtitle", () => {
+    expect(accountSubtitle(ROW)).toBe(
+      "MyCashback account · linked · 980.00 THB",
     );
+    expect(accountSubtitle({ ...ROW, banned: true })).toBe(
+      "MyCashback account · banned · linked · 980.00 THB",
+    );
+  });
+});
+
+describe("accountPageHref", () => {
+  it("opens the account page today's View info opens: the linked member, or the MyCashback account", () => {
+    expect(accountPageHref(ROW._id)).toBe(
+      "/withdraw/5f7c0e93a1d4b28f6c3e9a17?from=mycashback",
+    );
+    expect(accountPageHref("a/b c")).toBe(
+      "/withdraw/a%2Fb%20c?from=mycashback",
+    );
+  });
+});
+
+describe("linkedMemberOf", () => {
+  it("names the member the server resolved from the link, as the member page heads it", () => {
+    expect(
+      linkedMemberOf({
+        user: {
+          _id: "64b0c0ffee0000000000a001",
+          firstName: "Somsak",
+          lastName: "T.",
+          username: "somsak88",
+        },
+      }),
+    ).toEqual({ id: "64b0c0ffee0000000000a001", name: "Somsak T." });
+    expect(
+      linkedMemberOf({
+        user: { _id: "64b0c0ffee0000000000a001", username: "somsak88" },
+      }),
+    ).toEqual({ id: "64b0c0ffee0000000000a001", name: "somsak88" });
+  });
+
+  it("is no member when the server answers with the MyCashback account alone", () => {
+    expect(
+      linkedMemberOf({
+        myCashbackOnly: true,
+        user: { _id: ROW._id, firstName: "Somsak" },
+      }),
+    ).toBeNull();
+    expect(linkedMemberOf({ user: { firstName: "No id" } })).toBeNull();
+    expect(linkedMemberOf(undefined)).toBeNull();
   });
 });
 
@@ -121,6 +170,27 @@ describe("balances", () => {
     ).toEqual(["0.00 THB"]);
     expect(accountListBalance({ ...ROW, balance: [] })).toEqual(["—"]);
   });
+
+  it("cuts before it compares: 0.004 holds no money", () => {
+    expect(
+      accountListBalance({
+        ...ROW,
+        balance: [
+          { amount: 0.004, currency: "THB", lastUpdated: "", _id: "a" },
+          { amount: 5, currency: "USD", lastUpdated: "", _id: "b" },
+        ],
+      }),
+    ).toEqual(["5.00 USD"]);
+  });
+
+  it("reads a line with no currency as THB, as the server does", () => {
+    expect(
+      accountBalanceLines({
+        ...ROW,
+        balance: [{ amount: 10, currency: " ", lastUpdated: "", _id: "a" }],
+      }),
+    ).toEqual([{ currency: "THB", text: "10.00 THB" }]);
+  });
 });
 
 describe("frames", () => {
@@ -134,7 +204,9 @@ describe("frames", () => {
     expect(types[2].unit).toBe("account");
     expect(types[0].unit).toBe("accounts");
     expect(types[0].sub).toBe("The member can withdraw in GoGoCash");
-    expect(types[2].sub).toBe("Cannot sign in or withdraw");
+    // What the server enforces on a ban: a claim never links the account.
+    // It does not stop a linked member withdrawing its balance.
+    expect(types[2].sub).toBe("Cannot be claimed by a member");
     expect(types[1].title).toBe("Show only accounts not linked");
     expect(types[1].pressedTitle).toBe("Show every account");
   });

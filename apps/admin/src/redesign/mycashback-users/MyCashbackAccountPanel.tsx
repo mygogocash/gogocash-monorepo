@@ -1,11 +1,14 @@
 "use client";
 
+import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 
+import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import { formatPhoneDisplay } from "@/utils/helper";
 
 import { EMPTY_VALUE, formatDateTimeLine } from "../format";
-import Button from "../ui/Button";
+import { memberDetailQuery } from "../member/memberQueries";
+import Button, { ButtonLink } from "../ui/Button";
 import DetailPanel, { DetailPanelSection } from "../ui/DetailPanel";
 import KeyValueList, { type KeyValueItem } from "../ui/KeyValueList";
 import StateBlock from "../ui/StateBlock";
@@ -13,15 +16,22 @@ import StatusPill from "../ui/StatusPill";
 import {
   accountBalanceLines,
   accountName,
-  accountStatus,
+  accountPageHref,
+  accountStatuses,
   accountSubtitle,
+  linkedMemberOf,
   type McbRow,
 } from "./myCashbackUsersModel";
 
+const NO_ANSWER = "The server did not answer. Try again in a moment.";
+
 /** The status in words, as the list and the panel both show it. */
-export function McbStatusPill({ row }: { row: McbRow }) {
-  const status = accountStatus(row);
-  return <StatusPill label={status.label} tone={status.tone} />;
+export function McbStatusPills({ row }: { row: McbRow }) {
+  const pills = accountStatuses(row).map((status) => (
+    <StatusPill key={status.key} label={status.label} tone={status.tone} />
+  ));
+  if (pills.length === 1) return pills[0];
+  return <span className="inline-flex flex-wrap gap-1">{pills}</span>;
 }
 
 /**
@@ -37,6 +47,87 @@ function Waiting({ name, children }: { name: string; children: ReactNode }) {
   );
 }
 
+/**
+ * The linked member card. It reads what today's View info page reads,
+ * `POST /withdraw/list-check-admin/<mcbId>`, under the member page's own key:
+ * the server resolves the member from the stored link. The member's name
+ * opens the member profile.
+ */
+function LinkedMember({ mcbId, href }: { mcbId: string; href: string }) {
+  const detailQ = useQuery({
+    ...memberDetailQuery(mcbId),
+    // Opening the panel again within a minute reuses the answer; the member
+    // page itself always reads again.
+    refetchOnMount: true,
+    staleTime: 60_000,
+    retry: false,
+  });
+
+  let body: ReactNode;
+  if (detailQ.isError) {
+    body = (
+      <StateBlock
+        variant="error"
+        what="the linked member"
+        reason={getApiErrorMessage(detailQ.error, NO_ANSWER)}
+        onRetry={() => void detailQ.refetch()}
+      />
+    );
+  } else if (!detailQ.data) {
+    body = (
+      <StateBlock
+        variant="loading"
+        shape="lines"
+        count={2}
+        label="Loading the linked member"
+      />
+    );
+  } else {
+    const member = linkedMemberOf(detailQ.data);
+    body = member ? (
+      <KeyValueList
+        parts={[
+          {
+            items: [
+              {
+                label: "Member",
+                value: (
+                  <ButtonLink variant="text" href={href}>
+                    {member.name}
+                  </ButtonLink>
+                ),
+              },
+              {
+                label: "User ID",
+                value: member.id,
+                mono: true,
+                copy: { text: member.id, label: `Copy user ID ${member.id}` },
+              },
+            ],
+          },
+        ]}
+      />
+    ) : (
+      <p className="text-ggc-body text-ggc-ink-muted m-0">
+        The server finds no GoGoCash member linked to this account now.
+      </p>
+    );
+  }
+
+  return (
+    <div
+      role="group"
+      aria-label="Linked member"
+      className="flex flex-col gap-2"
+    >
+      <p className="text-ggc-caption text-ggc-ink-muted m-0">
+        Opens the member profile.
+      </p>
+      {body}
+    </div>
+  );
+}
+
 type Props = {
   row: McbRow | null;
   onClose: () => void;
@@ -47,9 +138,11 @@ type Props = {
 /**
  * Board 1B, One account opened: the 440px side panel for one MyCashback
  * account. Read only: its facts, the balance per currency, the linked member
- * and the withdrawals. What the list read does not carry (what can be
- * withdrawn in GoGoCash, which member links to it, its withdrawals) waits on
- * the server.
+ * and the withdrawals. Open member (or Open account, when no member links to
+ * it) goes where today's View info goes, which shows the member, the
+ * MyCashback wallet and the withdrawals. What no read gives for this one
+ * account (what it can withdraw in GoGoCash, its own withdrawals) waits on the
+ * server.
  */
 export default function MyCashbackAccountPanel({
   row,
@@ -66,6 +159,7 @@ export default function MyCashbackAccountPanel({
   const id = row._id;
   const name = accountName(row);
   const linked = row.hasLinkedGoGoCashUser === true;
+  const href = accountPageHref(id);
   const phone = formatPhoneDisplay(row.phoneNumber) || EMPTY_VALUE;
   const email = typeof row.email === "string" && row.email.trim();
 
@@ -85,7 +179,7 @@ export default function MyCashbackAccountPanel({
       value: phone,
       tone: phone === EMPTY_VALUE ? "muted" : undefined,
     },
-    { label: "Status", value: <McbStatusPill row={row} /> },
+    { label: "Status", value: <McbStatusPills row={row} /> },
     row.createdAt
       ? { label: "Registered", value: formatDateTimeLine(row.createdAt) }
       : { label: "Registered", value: EMPTY_VALUE, tone: "muted" },
@@ -106,7 +200,7 @@ export default function MyCashbackAccountPanel({
       open
       density="roomy"
       title={name}
-      status={<McbStatusPill row={row} />}
+      status={<McbStatusPills row={row} />}
       meta={
         <span className="text-ggc-caption text-ggc-ink-faint">
           {accountSubtitle(row)}
@@ -120,13 +214,9 @@ export default function MyCashbackAccountPanel({
           <Button variant="secondary" icon="copy" onClick={() => onCopyId(id)}>
             Copy MyCashback ID
           </Button>
-          {linked ? (
-            <Waiting name="Open member">
-              <Button variant="secondary" icon="user" disabled>
-                Open member
-              </Button>
-            </Waiting>
-          ) : null}
+          <ButtonLink variant="secondary" icon="user" href={href}>
+            {linked ? "Open member" : "Open account"}
+          </ButtonLink>
         </div>
       }
     >
@@ -134,23 +224,7 @@ export default function MyCashbackAccountPanel({
       <KeyValueList title="Balance" parts={[{ items: balanceItems }]} />
       <DetailPanelSection title="Linked member">
         {linked ? (
-          <>
-            <p className="text-ggc-caption text-ggc-ink-muted m-0">
-              Opens the member profile.
-            </p>
-            <Waiting name="Linked member">
-              <KeyValueList
-                parts={[
-                  {
-                    items: [
-                      { label: "Member", value: EMPTY_VALUE },
-                      { label: "User ID", value: EMPTY_VALUE },
-                    ],
-                  },
-                ]}
-              />
-            </Waiting>
-          </>
+          <LinkedMember mcbId={id} href={href} />
         ) : (
           <p className="text-ggc-body text-ggc-ink-muted m-0">
             No GoGoCash member is linked to this account.

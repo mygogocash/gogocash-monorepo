@@ -10,6 +10,8 @@ import type {
 import type { MyCashbackResponse } from "@/types/user";
 
 import { EMPTY_VALUE, formatMoney } from "../format";
+import { memberLinks } from "../member/memberLinks";
+import { memberHeading, type MemberUser } from "../member/memberModel";
 import type { SummaryType } from "../ui/SummaryFrames";
 import type { StatusTone } from "../ui/statusTones";
 
@@ -73,20 +75,26 @@ export type McbStatus = {
   tone: StatusTone;
 };
 
+const BANNED: McbStatus = { key: "banned", label: "Banned", tone: "danger" };
+const LINKED: McbStatus = { key: "linked", label: "Linked", tone: "positive" };
+const NOT_LINKED: McbStatus = {
+  key: "unlinked",
+  label: "Not linked",
+  tone: "neutral",
+};
+
 /**
- * The status in words. Banned comes first, whatever the link: it is rare and
- * it is what stops the account. Linked only when the server says a GoGoCash
- * member links to it (`users.mycashback_linked_ids`); a missing flag is Not
- * linked, never a link the database did not record.
+ * The status in words, one pill per fact. The link always shows: Linked only
+ * when the server says a GoGoCash member links to it
+ * (`users.mycashback_linked_ids`); a missing flag is Not linked, never a link
+ * the database did not record. Banned comes first when set, but never hides
+ * the link: the server reads the ban only when an account is claimed, so a
+ * member already linked to a banned account can still withdraw its balance
+ * (`checkWithdrawMyCashback` adds up every linked account).
  */
-export function accountStatus(row: McbRow): McbStatus {
-  if (row.banned === true) {
-    return { key: "banned", label: "Banned", tone: "danger" };
-  }
-  if (row.hasLinkedGoGoCashUser === true) {
-    return { key: "linked", label: "Linked", tone: "positive" };
-  }
-  return { key: "unlinked", label: "Not linked", tone: "neutral" };
+export function accountStatuses(row: McbRow): McbStatus[] {
+  const link = row.hasLinkedGoGoCashUser === true ? LINKED : NOT_LINKED;
+  return row.banned === true ? [BANNED, link] : [link];
 }
 
 export type McbBalanceLine = { currency: string; text: string };
@@ -137,8 +145,39 @@ export function accountListBalance(row: McbRow): string[] {
 
 /** The panel's subtitle: "MyCashback account · linked · 980.00 THB". */
 export function accountSubtitle(row: McbRow): string {
-  const status = accountStatus(row).label.toLowerCase();
-  return ["MyCashback account", status, ...accountListBalance(row)].join(" · ");
+  const statuses = accountStatuses(row).map((status) =>
+    status.label.toLowerCase(),
+  );
+  return ["MyCashback account", ...statuses, ...accountListBalance(row)].join(
+    " · ",
+  );
+}
+
+/**
+ * The page today's View info opens, `/withdraw/<mcbId>?from=mycashback`. The
+ * server resolves the linked member from the stored link and shows the member,
+ * the MyCashback wallet and the withdrawals; an account no member links to
+ * opens as the MyCashback account alone.
+ */
+export function accountPageHref(mcbId: string): string {
+  return memberLinks(mcbId, "mycashback", false).hub;
+}
+
+export type McbLinkedMember = { id: string; name: string };
+
+/**
+ * The member `POST /withdraw/list-check-admin/<mcbId>` resolved from the
+ * stored link, named as the member page heads it. Null when the server
+ * answers with the MyCashback account alone (`myCashbackOnly`): no member
+ * links to it now, and the account is never shown as one.
+ */
+export function linkedMemberOf(
+  detail: { user?: MemberUser | null; myCashbackOnly?: boolean } | undefined,
+): McbLinkedMember | null {
+  if (!detail || detail.myCashbackOnly === true) return null;
+  const id = text(detail.user?._id);
+  if (!id) return null;
+  return { id, name: memberHeading(detail.user) };
 }
 
 /* ---------- The frames ---------- */
@@ -166,10 +205,12 @@ const FRAMES: readonly {
     title: "Show only accounts not linked",
   },
   {
+    // What the server enforces on a ban: a claim skips the account. It does
+    // not stop a member already linked to it from withdrawing its balance.
     key: "banned",
     label: "Banned",
     color: "red",
-    sub: "Cannot sign in or withdraw",
+    sub: "Cannot be claimed by a member",
     title: "Show only banned accounts",
   },
 ];
