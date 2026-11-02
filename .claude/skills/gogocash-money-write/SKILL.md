@@ -94,14 +94,18 @@ paid replay wins even over the merged refusal.
   compensated order, also its three order fields. Copy the key order from that
   function, never from a list: the string must match the admin's twin
   (`apps/admin/src/lib/walletAdjustmentCommandStorage.ts`) byte for byte.
-  Change both, and keep the old hash when a new field is absent.
-- A scheduled payout (#3504) adds only `pay_at` to the effect, as the instant
-  in UTC milliseconds (`adminV2RewardPayAtMs`), never the text: the same
-  instant written with another offset is the same `pay_at`
+  Change both. A request to an existing route that sends no new field keeps
+  its old hash.
+- #3504's reward list adds only `pay_at` to the effect, for a row paid now
+  and a later payout alike: the instant in UTC milliseconds
+  (`adminV2RewardPayAtMs`), or null when the row sent none, never the text.
+  The same instant written with another offset is the same `pay_at`
   (`packages/contracts/src/admin-v2-rewards.ts`). `scheduled_id` (minted by
   the server) and `late` (set when the payout runs) are stored on the record
   and never hashed (#5197 round 2 L5), so the same list sent again replays,
-  even after its `pay_at` has passed.
+  even after its `pay_at` has passed. A later payout has no wallet
+  adjustment until it pays, so its effect is kept on the scheduled payout
+  under the same key.
 
 ## 4. Amounts: minor units, cut, per currency
 

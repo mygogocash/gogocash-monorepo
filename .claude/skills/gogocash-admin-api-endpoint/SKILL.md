@@ -43,7 +43,8 @@ Running tests: `gogocash-api-testing`. The page side: `gogocash-admin`.
   route whose `@Roles` floor is `approver` or lower (#4262): a
   `@Roles('superadmin')` route admits none, except a `@MoneyApproval()` route
   while `WITHDRAW_APPROVAL_ACCOUNTANT_ONLY=1` (next point). A built-in rank
-  never skips `@Roles` with a permission.
+  never skips `@Roles` with a permission, except the built-in Accountant on a
+  `@MoneyApproval()` route (next point).
 - Money approval routes carry `@MoneyApproval()` (`admin/money-approval.ts`).
   `RolesGuard.decideMoneyApproval` checks `withdraw:approve` before any rank.
   With `WITHDRAW_APPROVAL_ACCOUNTANT_ONLY=1`, every holder passes, a custom
@@ -65,8 +66,10 @@ helpers in `admin/scope/admin-geo-scope.ts`:
 - Lists: `clampRequestedMarket(query.market, access.countrySet)` (or
   `clampRequestedCountry`). `{ kind: 'empty' }` answers an empty page, and an
   assignment with no country (`isEmptyCountryAssignment`) reads nothing.
-- One record: `assertInScope(marketCodes, access.countrySet)` (403
-  `ADMIN_GEO_OUT_OF_SCOPE`) before anything else is read or written.
+- One record: `assertInScope(marketCodes, access.countrySet)` before anything
+  else is read or written. Its 403 carries the message
+  `ADMIN_GEO_OUT_OF_SCOPE` ("This record is outside your assigned markets.")
+  and no code, so a client cannot branch on it.
 - Personal data or money with no `AdminScopeService`: 403, as
   `exportConversionList` does. `HQ_ACCESS` is a fallback for specs, not for
   new routes.

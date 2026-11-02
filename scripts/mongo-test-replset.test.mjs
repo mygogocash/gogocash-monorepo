@@ -10,6 +10,7 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  statSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -265,6 +266,10 @@ test("ensureMongod > verified archive > extracts only bin/mongod, then re-checks
   assert.deepEqual(readdirSync(path.dirname(mongod)).sort(), ["SOURCE.txt", "mongod"]);
   assert.deepEqual(tar.calls[1].slice(-1), ["mongodb-test-1/bin/mongod"]);
   assert.deepEqual(readdirSync(cacheRoot), [MONGODB_VERSION]);
+  // The cache folders this run made are this user's alone (mode 0o700).
+  for (const folder of [cacheRoot, path.join(cacheRoot, MONGODB_VERSION), path.dirname(mongod)]) {
+    assert.equal(statSync(folder).mode & 0o077, 0, folder);
+  }
 
   // Second run: no download, the cached binary is verified.
   const noNetwork = async () => {
