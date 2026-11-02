@@ -25,8 +25,8 @@ import { ProductAccessService } from './product-access.service';
  * GoGoSpend or GoGoCompare to Everyone or Off for every country, so it is
  * head office's (founder decision, 2 Nov 2026). A region lead and a
  * country-scoped Super Admin are refused with 403 and an allowlisted code,
- * and nothing is stored. Head office still switches it. The list read is
- * unchanged.
+ * and nothing is stored. Head office still switches it. The list read stays
+ * open to them, inside their own countries (#5302).
  *
  * The real route table, the real global ValidationPipe and the real
  * SanitisedExceptionFilter, behind stand-in guards (who may reach the route
@@ -57,7 +57,7 @@ const LIST = {
 describe('PATCH /admin/product-access/:product is head office only (#5301, #5326)', () => {
   let app: INestApplication;
   const productAccess = {
-    getAdminView: jest.fn(async () => LIST),
+    getAdminView: jest.fn(async (..._args: unknown[]) => LIST),
     setMode: jest.fn(async (product: string, mode: string) => ({
       product,
       mode,
@@ -167,15 +167,20 @@ describe('PATCH /admin/product-access/:product is head office only (#5301, #5326
     },
   );
 
-  it.each(['sea-admin', 'th-admin'])(
-    'given a Super Admin who is not head office (%s) > then the product list still reads',
-    async (admin) => {
+  it.each<[string, AdminGeoAccess]>([
+    ['sea-admin', SEA_REGION],
+    ['th-admin', TH_ONLY],
+  ])(
+    'given a Super Admin who is not head office (%s) > then the product list still reads, in their own countries',
+    async (admin, access) => {
       const response = await request(app.getHttpServer())
         .get('/admin/product-access')
         .set('x-test-admin', admin);
 
       expect(response.status).toBe(200);
       expect(response.body).toEqual(LIST);
+      // #5302: the list reads in the admin's own countries.
+      expect(productAccess.getAdminView.mock.calls).toEqual([[access]]);
     },
   );
 

@@ -18,6 +18,8 @@ import { ReferralsController } from './referrals/referrals.controller';
 import { ReferralsService } from './referrals/referrals.service';
 import { ROLES_KEY } from './roles.decorator';
 import { RolesGuard } from './roles.guard';
+import { HQ_ACCESS } from './scope/admin-geo-scope';
+import { AdminScopeService } from './scope/admin-scope.service';
 import { WalletsController } from './wallets/wallets.controller';
 import { WalletsService } from './wallets/wallets.service';
 
@@ -203,6 +205,11 @@ async function readGrants({
     { provide: ProductAccessService, useValue: service },
     // #4361: the controller also serves the reach (GET summary).
     { provide: ProductAccessSummaryService, useValue: { summary: jest.fn() } },
+    // #5302: the list follows the admin's countries; this admin is head office.
+    {
+      provide: AdminScopeService,
+      useValue: { resolveFromRequest: jest.fn(async () => HQ_ACCESS) },
+    },
   ]);
   const result = await controller.grants(
     product,
@@ -323,7 +330,11 @@ describe('#4703 viewer member lists write one access-log entry per read', () => 
 
     expect(result).toBe(GRANTS);
     expect(appendRead).toHaveBeenCalledTimes(1);
-    expect(service.listGrants).toHaveBeenCalledWith('spend', '0812345678');
+    expect(service.listGrants).toHaveBeenCalledWith(
+      'spend',
+      HQ_ACCESS,
+      '0812345678',
+    );
     expect(appendRead).toHaveBeenCalledWith({
       actor_id: 'admin-1',
       actor_label: 'ops@gogocash.co',

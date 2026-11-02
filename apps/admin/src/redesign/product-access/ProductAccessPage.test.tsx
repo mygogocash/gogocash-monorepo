@@ -2181,6 +2181,25 @@ describe("ProductAccessPage Everyone to Off", () => {
     expect(api.updateProductAccessMode).not.toHaveBeenCalled();
   });
 
+  // #5302 review r1 L1 asked a region lead's question about its own
+  // countries, as its count is theirs only. Since #5326 a region lead does
+  // not choose the mode at all, so no question opens and the page never
+  // calls its countries' list empty. The countries-only words stay pinned
+  // in productAccessModel.test.ts, should a non-head-office admin ever
+  // choose the mode again.
+  it("a region lead with nobody on the list in its countries > no mode question opens, and the list is never called empty", async () => {
+    perms.scope = "region";
+    api.getProductAccess.mockResolvedValue(view("everyone", "off", true, 0));
+    renderPage();
+    const spend = await screen.findByRole("region", { name: "GoGoSpend" });
+
+    expect(within(spend).queryByRole("radio")).toBeNull();
+    expect(within(spend).getByText("Everyone")).toBeTruthy();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByText(/The list is empty\./)).toBeNull();
+    expect(api.updateProductAccessMode).not.toHaveBeenCalled();
+  });
+
   it("an arrow key from Everyone onto an empty list > asks; Limit to the list saves it once", async () => {
     api.getProductAccess.mockResolvedValue(view("everyone", "off", true, 0));
     api.getProductAccessGrants.mockResolvedValue({ grants: [] });
