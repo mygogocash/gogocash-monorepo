@@ -301,8 +301,10 @@ export type NotificationCampaign = {
   /**
    * True when the send needs `approved_by` from an admin other than the
    * author and the last editor. Since D5 (#4232) the API answers true for
-   * every campaign; older APIs answered true only for promotional, or `inbox`
-   * copy with a claim token.
+   * every campaign that can still send (draft, scheduled, review_required)
+   * and for every campaign that started sending or was cancelled under D5. A
+   * campaign that left draft before D5 answers the earlier rule: true only for
+   * promotional, or `inbox` copy with a claim token.
    */
   approval_required?: boolean;
   /** Admin id of the second admin who approved the current copy. */

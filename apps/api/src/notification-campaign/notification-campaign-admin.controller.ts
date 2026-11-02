@@ -110,6 +110,35 @@ export class NotificationCampaignAdminController {
     return this.adminScope.resolveFromRequest(req ?? {});
   }
 
+  /**
+   * True when the Platform activity entry for this exact change is missing:
+   * the newest `action` entry on the campaign is not this admin's with this
+   * `metadata[key]`. The service answers a repeat as a no-op, but when the
+   * first attempt committed the campaign change and then failed to write its
+   * entry (a 500), the retry still owes that one entry (#4232, review round
+   * 1, L3). Newest first is enough: a later change by anyone would have
+   * replaced the stored change, and the service would not answer a no-op.
+   */
+  private async activityMissing(input: {
+    campaignId: string;
+    action: string;
+    actorId: string;
+    key: 'sent_back_at' | 'approved_at';
+    at: string | null | undefined;
+  }): Promise<boolean> {
+    if (!this.adminActivity) return false;
+    const { rows } = await this.adminActivity.listEntityHistory({
+      entity_type: 'notification_campaign',
+      entity_id: input.campaignId,
+      actions: [input.action],
+      limit: 1,
+    });
+    const newest = rows[0];
+    if (!newest || newest.actor_id !== input.actorId) return true;
+    const metadata = (newest.metadata ?? {}) as Record<string, unknown>;
+    return (input.at ?? null) !== (metadata[input.key] ?? null);
+  }
+
   @Get()
   @Roles('viewer')
   @RequirePermission('notification:view')
@@ -291,7 +320,17 @@ export class NotificationCampaignAdminController {
       market,
       dto.expected_updated_at,
     );
-    if (result.changed) {
+    const approvedAt = result.campaign.approved_at ?? null;
+    if (
+      result.changed ||
+      (await this.activityMissing({
+        campaignId: result.campaign.id,
+        action: 'notification_campaign.approved',
+        actorId: actor.id,
+        key: 'approved_at',
+        at: approvedAt,
+      }))
+    ) {
       await this.adminActivity?.append({
         actor_type: 'admin',
         actor_id: actor.id,
@@ -300,7 +339,7 @@ export class NotificationCampaignAdminController {
         entity_type: 'notification_campaign',
         entity_id: result.campaign.id,
         summary: 'Approved a notification campaign for sending',
-        metadata: { market: market ?? null },
+        metadata: { market: market ?? null, approved_at: approvedAt },
       });
     }
     return { campaign: result.campaign };
@@ -311,7 +350,8 @@ export class NotificationCampaignAdminController {
    * Same access as approve, the writer and last editor included (403). The
    * campaign returns to draft with the note, who and when; any approval
    * clears. One Platform activity entry, with the note's length, never its
-   * text; a repeat by the same admin writes none.
+   * text; a repeat by the same admin writes none, unless the first attempt
+   * lost its entry.
    */
   @Post(':id/send-back')
   @Roles('approver')
@@ -337,7 +377,17 @@ export class NotificationCampaignAdminController {
       market,
       dto.expected_updated_at,
     );
-    if (result.changed) {
+    const sentBackAt = result.campaign.send_back?.at ?? null;
+    if (
+      result.changed ||
+      (await this.activityMissing({
+        campaignId: result.campaign.id,
+        action: 'notification_campaign.sent_back',
+        actorId: actor.id,
+        key: 'sent_back_at',
+        at: sentBackAt,
+      }))
+    ) {
       await this.adminActivity?.append({
         actor_type: 'admin',
         actor_id: actor.id,
@@ -349,6 +399,9 @@ export class NotificationCampaignAdminController {
         metadata: {
           market: market ?? null,
           note_length: [...String(dto.note ?? '').trim()].length,
+          // Ties the entry to this send back, so a retry can tell whether
+          // the first attempt wrote it.
+          sent_back_at: sentBackAt,
         },
       });
     }

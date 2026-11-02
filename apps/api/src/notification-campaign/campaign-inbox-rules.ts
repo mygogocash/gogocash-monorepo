@@ -2,6 +2,7 @@ import {
   CAMPAIGN_CATEGORIES,
   CAMPAIGN_EXPIRED_VISIBLE_DAYS,
   CAMPAIGN_EXPIRY_MAX_DAYS,
+  campaignCopyHasClaimToken,
   DEFAULT_USER_LOCALE,
   isCampaignCtaPathAllowed,
   type CampaignCategory,
@@ -137,6 +138,22 @@ export function campaignUpdateFieldsError(
   }
 
   return null;
+}
+
+/**
+ * The approval rule before D5 (#4232): every promotional campaign, and in-app
+ * copy that makes a claim (a number, `%`, a currency, or "up to"). Push-only
+ * and email-only campaigns needed no second admin. Since D5 every campaign
+ * does; this only answers `approval_required` for a campaign that left draft
+ * before the D5 stamp existed.
+ */
+export function campaignRequiredApprovalBeforeD5(args: {
+  channels: readonly string[] | undefined;
+  category?: string | null;
+  copy?: NotificationCampaignCopyByLocale;
+}): boolean {
+  if (args.category === 'promotional') return true;
+  return wantsInbox(args.channels) && campaignCopyHasClaimToken(args.copy);
 }
 
 /** Everything a second-admin approval signs off: what is sent, where, to whom. */

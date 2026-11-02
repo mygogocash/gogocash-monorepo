@@ -381,6 +381,71 @@ describe('NotificationCampaignAdminController delegation', () => {
     );
   });
 
+  describe('a repeated approval (review round 1, L3)', () => {
+    const APPROVED = {
+      id: 'c1',
+      approved_by: 'admin-3',
+      approved_at: '2026-10-30T09:00:00.000Z',
+    };
+
+    function approveController(history: Record<string, unknown>[]) {
+      const approve = jest
+        .fn()
+        .mockResolvedValue({ campaign: APPROVED, changed: false });
+      const append = jest.fn().mockResolvedValue(undefined);
+      const listEntityHistory = jest.fn().mockResolvedValue({
+        rows: history,
+        total: history.length,
+        page: 1,
+        limit: 1,
+      });
+      const controller = new NotificationCampaignAdminController(
+        { approve } as unknown as NotificationCampaignService,
+        scopeResolving(),
+        { append, listEntityHistory } as never,
+      );
+      return { controller, append, listEntityHistory };
+    }
+
+    it('writes the entry when the first attempt approved but lost it', async () => {
+      const { controller, append, listEntityHistory } = approveController([]);
+
+      await controller.approve('c1', {}, 'TH', {
+        user: { sub: 'admin-3', email: 'ops@gogocash.com' },
+      } as never);
+
+      expect(listEntityHistory).toHaveBeenCalledWith({
+        entity_type: 'notification_campaign',
+        entity_id: 'c1',
+        actions: ['notification_campaign.approved'],
+        limit: 1,
+      });
+      expect(append).toHaveBeenCalledTimes(1);
+      expect(append).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'notification_campaign.approved',
+          actor_id: 'admin-3',
+          metadata: { market: 'TH', approved_at: '2026-10-30T09:00:00.000Z' },
+        }),
+      );
+    });
+
+    it('writes no second entry when the history already holds it', async () => {
+      const { controller, append } = approveController([
+        {
+          actor_id: 'admin-3',
+          metadata: { market: 'TH', approved_at: '2026-10-30T09:00:00.000Z' },
+        },
+      ]);
+
+      await controller.approve('c1', {}, 'TH', {
+        user: { sub: 'admin-3' },
+      } as never);
+
+      expect(append).not.toHaveBeenCalled();
+    });
+  });
+
   it('passes the version the approver saw through to the service', async () => {
     const approve = jest
       .fn()
@@ -554,15 +619,24 @@ describe('NotificationCampaignAdminController delegation', () => {
       changed: true,
     };
 
-    function sendBackController(result: unknown = SENT_BACK) {
+    function sendBackController(
+      result: unknown = SENT_BACK,
+      history: Record<string, unknown>[] = [],
+    ) {
       const sendBack = jest.fn().mockResolvedValue(result);
       const append = jest.fn().mockResolvedValue(undefined);
+      const listEntityHistory = jest.fn().mockResolvedValue({
+        rows: history,
+        total: history.length,
+        page: 1,
+        limit: 1,
+      });
       const controller = new NotificationCampaignAdminController(
         { sendBack } as unknown as NotificationCampaignService,
         scopeResolving(),
-        { append } as never,
+        { append, listEntityHistory } as never,
       );
-      return { controller, sendBack, append };
+      return { controller, sendBack, append, listEntityHistory };
     }
 
     it('sends back as the verified admin, recorded by their email', async () => {
@@ -638,22 +712,102 @@ describe('NotificationCampaignAdminController delegation', () => {
         entity_type: 'notification_campaign',
         entity_id: 'c1',
         summary: 'Sent a notification campaign back to its writer',
-        metadata: { market: 'TH', note_length: 37 },
+        metadata: {
+          market: 'TH',
+          note_length: 37,
+          sent_back_at: '2026-10-30T09:00:00.000Z',
+        },
       });
       expect(JSON.stringify(append.mock.calls)).not.toContain('0812345678');
     });
 
-    it('writes no second entry for a repeated send back', async () => {
-      const { controller, append } = sendBackController({
-        ...SENT_BACK,
-        changed: false,
-      });
+    it('writes no second entry for a repeated send back whose entry exists', async () => {
+      const { controller, append, listEntityHistory } = sendBackController(
+        { ...SENT_BACK, changed: false },
+        [
+          {
+            actor_id: 'admin-3',
+            metadata: {
+              market: 'TH',
+              note_length: 1,
+              sent_back_at: '2026-10-30T09:00:00.000Z',
+            },
+          },
+        ],
+      );
 
       await controller.sendBack('c1', { note: 'n' }, 'TH', {
         user: { sub: 'admin-3' },
       } as never);
 
+      expect(listEntityHistory).toHaveBeenCalledWith({
+        entity_type: 'notification_campaign',
+        entity_id: 'c1',
+        actions: ['notification_campaign.sent_back'],
+        limit: 1,
+      });
       expect(append).not.toHaveBeenCalled();
+    });
+
+    /**
+     * Review round 1, L3: the campaign write committed, then the entry
+     * failed (a 500). The retry is a no-op in the service, and must still
+     * leave the one entry the send back owes Platform activity.
+     */
+    it.each([
+      ['no entry at all', []],
+      [
+        'only an earlier send back by the same admin',
+        [
+          {
+            actor_id: 'admin-3',
+            metadata: { sent_back_at: '2026-10-29T09:00:00.000Z' },
+          },
+        ],
+      ],
+      [
+        'only another admin’s entry',
+        [
+          {
+            actor_id: 'admin-9',
+            metadata: { sent_back_at: '2026-10-30T09:00:00.000Z' },
+          },
+        ],
+      ],
+    ])(
+      'writes the entry on a repeat when the history holds %s',
+      async (_name, history) => {
+        const { controller, append } = sendBackController(
+          { ...SENT_BACK, changed: false },
+          history,
+        );
+
+        await controller.sendBack('c1', { note: 'n' }, 'TH', {
+          user: { sub: 'admin-3', email: 'reviewer@gogocash.co' },
+        } as never);
+
+        expect(append).toHaveBeenCalledTimes(1);
+        expect(append).toHaveBeenCalledWith(
+          expect.objectContaining({
+            action: 'notification_campaign.sent_back',
+            actor_id: 'admin-3',
+            entity_id: 'c1',
+            metadata: {
+              market: 'TH',
+              note_length: 1,
+              sent_back_at: '2026-10-30T09:00:00.000Z',
+            },
+          }),
+        );
+      },
+    );
+
+    it('reads no history for a first send back', async () => {
+      const { controller, listEntityHistory } = sendBackController();
+      await controller.sendBack('c1', { note: 'n' }, 'TH', {
+        user: { sub: 'admin-3' },
+      } as never);
+      expect(listEntityHistory).not.toHaveBeenCalled();
     });
   });
 

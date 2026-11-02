@@ -3,6 +3,7 @@ import { Types } from 'mongoose';
 
 import {
   campaignApprovalHash,
+  campaignRequiredApprovalBeforeD5,
   campaignUpdateFieldsError,
   decodeUpdatesCursor,
   encodeUpdatesCursor,
@@ -178,8 +179,61 @@ describe('campaignUpdateFieldsError', () => {
   });
 });
 
-// Which campaigns need a second admin is no longer a rule here: since D5
-// (#4232) every campaign does, pinned in notification-campaign.service.spec.ts.
+// Since D5 (#4232) every campaign that can still send needs a second admin,
+// pinned in notification-campaign.service.spec.ts. The earlier rule answers
+// only for a campaign that left draft before D5 (review round 1, M1).
+describe('campaignRequiredApprovalBeforeD5', () => {
+  it('covered promotional campaigns and in-app copy with a claim', () => {
+    expect(
+      campaignRequiredApprovalBeforeD5({
+        channels: ['inbox'],
+        category: 'promotional',
+        copy: EN,
+      }),
+    ).toBe(true);
+    expect(
+      campaignRequiredApprovalBeforeD5({
+        channels: ['push'],
+        category: 'promotional',
+        copy: EN,
+      }),
+    ).toBe(true);
+    expect(
+      campaignRequiredApprovalBeforeD5({
+        channels: ['inbox'],
+        category: 'service',
+        copy: { en: { title: 'Earn up to 12% back', body: 'Now' } },
+      }),
+    ).toBe(true);
+    expect(
+      campaignRequiredApprovalBeforeD5({
+        channels: ['inbox'],
+        category: 'service',
+        copy: { en: { title: 'New shops', body: 'บาท' } },
+      }),
+    ).toBe(true);
+  });
+
+  it('did not cover push-only or email-only campaigns, claims included', () => {
+    expect(
+      campaignRequiredApprovalBeforeD5({
+        channels: ['push', 'email'],
+        copy: { en: { title: 'Earn 12% back', body: 'Now' } },
+      }),
+    ).toBe(false);
+    expect(
+      campaignRequiredApprovalBeforeD5({
+        channels: ['inbox'],
+        category: 'service',
+        copy: EN,
+      }),
+    ).toBe(false);
+    expect(campaignRequiredApprovalBeforeD5({ channels: undefined })).toBe(
+      false,
+    );
+  });
+});
+
 describe('approval rules', () => {
   const CONTENT = {
     market: 'TH',

@@ -53,6 +53,7 @@ import {
 } from './campaign-inbox-enabled';
 import {
   campaignApprovalHash,
+  campaignRequiredApprovalBeforeD5,
   campaignUpdateFieldsError,
   hasValidApproval,
 } from './campaign-inbox-rules';
@@ -150,6 +151,7 @@ type CampaignRow = {
   retracted_by?: string;
   retract_reason?: string;
   send_back?: { note?: string; by?: string; at?: Date | null } | null;
+  approval_required?: boolean;
   created_by?: string;
   updated_by?: string;
   sent_by?: string;
@@ -195,6 +197,27 @@ function sendBackRecord(
   return at ? { note: row.note, by: row.by, at } : null;
 }
 
+/**
+ * Whether the campaign needs, or needed, a second admin's approval. Since D5
+ * (#4232) every campaign that can still send does, and every create, save and
+ * send start stamps `approval_required` on the row. A campaign that started
+ * sending or was cancelled without the stamp left draft before D5, so it
+ * answers the rule in force then: it must not read as an unapproved campaign
+ * when no approval was asked for.
+ */
+function answersApprovalRequired(
+  row: CampaignRow,
+  status: NotificationCampaignStatus,
+): boolean {
+  if (EDITABLE_STATUSES.includes(status)) return true;
+  if (row.approval_required === true) return true;
+  return campaignRequiredApprovalBeforeD5({
+    channels: normalizeCampaignChannels(row.channels),
+    category: row.category,
+    copy: row.copy,
+  });
+}
+
 /** 409 for a campaign that changed after the reviewer loaded it. */
 const CAMPAIGN_CHANGED_WHILE_REVIEWING =
   'This campaign changed while you were reviewing it. Reload it and try again.';
@@ -236,9 +259,7 @@ function toContract(row: CampaignRow): NotificationCampaign {
     ...(row.expires_at !== undefined
       ? { expires_at: iso(row.expires_at) }
       : {}),
-    // D5 (#4232): every campaign goes to members, so every send needs a
-    // second admin's approval of its current content.
-    approval_required: true,
+    approval_required: answersApprovalRequired(row, status),
     ...(row.approved_by ? { approved_by: row.approved_by } : {}),
     ...(row.approved_at ? { approved_at: iso(row.approved_at) } : {}),
     ...(row.retracted_at ? { retracted_at: iso(row.retracted_at) } : {}),
@@ -383,6 +404,8 @@ export class NotificationCampaignService {
       ...(dto.category ? { category: dto.category } : {}),
       ...(dto.expires_at ? { expires_at: new Date(dto.expires_at) } : {}),
       ...(actorId ? { created_by: actorId, updated_by: actorId } : {}),
+      // D5 (#4232): the rule this campaign is written under.
+      approval_required: true,
       scheduled_at: dto.scheduled_at ? new Date(dto.scheduled_at) : null,
       ...(scheduledRecipientCount === undefined
         ? {}
@@ -441,6 +464,8 @@ export class NotificationCampaignService {
             ...(dto.category ? { category: dto.category } : {}),
             ...(dto.expires_at ? { expires_at: new Date(dto.expires_at) } : {}),
             ...(actorId ? { updated_by: actorId } : {}),
+            // D5 (#4232): a campaign saved before D5 now falls under it.
+            approval_required: true,
             schedule_attempts: 0,
           },
           $unset: {
@@ -645,6 +670,8 @@ export class NotificationCampaignService {
             dispatched_count: 0,
             sent_at: recipientCount === 0 ? new Date() : null,
             cancelled_at: null,
+            // The rule it was sent under (D5, #4232).
+            approval_required: true,
             ...(adminId ? { sent_by: adminId } : {}),
             ...(audit ? { audience_audit: audit } : {}),
           },
@@ -818,6 +845,8 @@ export class NotificationCampaignService {
             recipient_count: freshCount,
             dispatched_count: 0,
             sent_at: freshCount === 0 ? now : null,
+            // The rule it was sent under (D5, #4232).
+            approval_required: true,
             ...(audit ? { audience_audit: audit } : {}),
           },
           $unset: {
@@ -946,8 +975,9 @@ export class NotificationCampaignService {
    * of an approval for copy nobody reviewed, and it stores
    * `approved_content_hash` of that version: if an edit still slips in, the
    * hash no longer matches the document and send refuses with
-   * `APPROVAL_REQUIRED`. Any later edit clears it. Legacy campaigns saved
-   * before authorship was recorded have no author to exclude.
+   * `APPROVAL_REQUIRED`. Any later edit clears it. A campaign saved before
+   * authorship was recorded (18 Oct 2026) names no writer to exclude, so it
+   * gets 409 `APPROVAL_NOT_ALLOWED` until someone saves it once.
    *
    * `expectedUpdatedAt` is the `updated_at` of the copy on the approver's
    * screen. This request loads the campaign itself, so without it a stale
@@ -987,6 +1017,16 @@ export class NotificationCampaignService {
         403,
         'SELF_APPROVAL_FORBIDDEN',
         'You wrote or last edited this campaign, so another admin must approve it.',
+      );
+    }
+    if (!existing.created_by && !existing.updated_by) {
+      // Its writer is unknown, so the bar above cannot hold: the writer could
+      // approve their own campaign. A save records the saver as the last
+      // editor, who then may not approve it either.
+      throw campaignHttpError(
+        409,
+        'APPROVAL_NOT_ALLOWED',
+        'This campaign was saved before its writer was recorded. Save it once, then ask another admin to approve it.',
       );
     }
     if (existing.approved_by === approver) {
