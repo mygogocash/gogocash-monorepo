@@ -12,6 +12,8 @@ import { usePermissions } from "@/hooks/usePermissions";
 import { filterCountryOptions } from "@/lib/rbac/geoScope";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import { apiClient, type AffiliateIntegrationCandidate } from "@/lib/api";
+import { fetcher } from "@/lib/axios/client";
+import type { ResCategoryList } from "@/types/category";
 import {
   featureReportedOff,
   useFeatureStatus,
@@ -78,7 +80,33 @@ export default function BrandFirstCreateForm() {
     (apiRole === "superadmin" || apiRole === "super_admin") && !routingOff;
   const [submitting, setSubmitting] = useState(false);
   const [brandName, setBrandName] = useState("");
-  const [categories, setCategories] = useState("Shopping");
+  // #4365: the API takes a brand's categories from the category list and
+  // refuses any other, so the form offers the list's names to pick.
+  const categoryList = useQuery<ResCategoryList[]>({
+    queryKey: ["getCategory", "brand-first-create"],
+    queryFn: () => fetcher("/offer/admin/category/list"),
+    staleTime: 60_000,
+  });
+  const listedCategoryNames = [
+    ...new Set(
+      (Array.isArray(categoryList.data) ? categoryList.data : [])
+        .map((row) => (typeof row?.name === "string" ? row.name.trim() : ""))
+        .filter(Boolean),
+    ),
+  ];
+  const [pickedCategories, setPickedCategories] = useState<string[] | null>(
+    null,
+  );
+  // Until the admin picks, a new brand starts on Shopping when the list has it.
+  const chosenCategories =
+    pickedCategories ??
+    listedCategoryNames.filter((entry) => entry.toLowerCase() === "shopping");
+  const toggleCategory = (entry: string) =>
+    setPickedCategories(
+      chosenCategories.includes(entry)
+        ? chosenCategories.filter((picked) => picked !== entry)
+        : [...chosenCategories, entry],
+    );
   const [country, setCountry] = useState<(typeof COUNTRIES)[number]>(
     () => countryOptions[0] ?? "Thailand",
   );
@@ -197,15 +225,16 @@ export default function BrandFirstCreateForm() {
       return;
     }
 
-    const categoryList = categories
-      .split(",")
-      .map((category) => category.trim())
-      .filter(Boolean);
     const formData = new FormData();
     formData.append("brand_name", name);
     formData.append("default_country", selectedCountry);
     formData.append("is_global", String(mayMutateGlobal && isGlobal));
-    formData.append("categories", JSON.stringify(categoryList));
+    formData.append(
+      "categories",
+      JSON.stringify(
+        listedCategoryNames.filter((entry) => chosenCategories.includes(entry)),
+      ),
+    );
     if (shopSlug.trim()) formData.append("shop_slug", shopSlug.trim());
     formData.append("shop_visible", String(shopVisible));
     formData.append("logo", logoFile);
@@ -330,15 +359,41 @@ export default function BrandFirstCreateForm() {
               placeholder="e.g. Shopee"
             />
           </label>
-          <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">
-            Categories (comma-separated)
-            <input
-              value={categories}
-              onChange={(event) => setCategories(event.target.value)}
-              className="mt-1.5 w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-900 dark:text-white"
-              placeholder="Shopping, Fashion"
-            />
-          </label>
+          <fieldset>
+            <legend className="text-head-sm font-medium text-gray-800 dark:text-gray-300">
+              Categories
+            </legend>
+            {categoryList.isPending ? (
+              <p className="text-head-md-desc mt-1.5 text-gray-600 dark:text-gray-400">
+                Loading categories…
+              </p>
+            ) : categoryList.isError ? (
+              <p className="text-head-md-desc mt-1.5 text-red-600 dark:text-red-300">
+                The category list cannot be read right now. Reload the page to
+                pick categories.
+              </p>
+            ) : listedCategoryNames.length === 0 ? (
+              <p className="text-head-md-desc mt-1.5 text-gray-600 dark:text-gray-400">
+                No categories yet. Add one in Category first.
+              </p>
+            ) : (
+              <div className="mt-1.5 flex flex-wrap gap-x-5 gap-y-2">
+                {listedCategoryNames.map((name) => (
+                  <label
+                    key={name}
+                    className="text-head-sm flex items-center gap-2 text-gray-800 dark:text-gray-300"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={chosenCategories.includes(name)}
+                      onChange={() => toggleCategory(name)}
+                    />
+                    {name}
+                  </label>
+                ))}
+              </div>
+            )}
+          </fieldset>
           <div className="grid gap-4 sm:grid-cols-2">
             <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">
               Default country

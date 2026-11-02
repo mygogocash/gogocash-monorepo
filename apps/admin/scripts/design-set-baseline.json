@@ -1426,7 +1426,7 @@
       "file": "src/components/brand/BrandFirstCreateForm.tsx",
       "rule": "color",
       "token": "text-gray-700",
-      "count": 14
+      "count": 13
     },
     {
       "file": "src/components/brand/BrandFirstCreateForm.tsx",
@@ -1438,7 +1438,7 @@
       "file": "src/components/brand/BrandFirstCreateForm.tsx",
       "rule": "size",
       "token": "text-sm",
-      "count": 24
+      "count": 22
     },
     {
       "file": "src/components/brand/BrandFirstCreateForm.tsx",
