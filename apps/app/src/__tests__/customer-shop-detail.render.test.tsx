@@ -3757,6 +3757,164 @@ describe("CustomerShopDetailScreen D9 affiliate click-out analytics", () => {
       visibility.mockRestore();
     });
 
+    // #5242 review N1: a browser can hand the merchant link to the merchant's
+    // app and keep this page. Coming back must never mint or navigate again.
+    it("never mints again after the tab was hidden and came back before the stall timer (#5242 review N1)", async () => {
+      vi.useFakeTimers({
+        toFake: ["setTimeout", "clearTimeout"],
+        shouldAdvanceTime: true,
+      });
+      mountMerchant("Returned Tab Merchant", "merchant-returned-tab");
+      const navigate = webNavigationSpy();
+      let shown: DocumentVisibilityState = "visible";
+      const visibility = vi
+        .spyOn(document, "visibilityState", "get")
+        .mockImplementation(() => shown);
+
+      renderScreen();
+      clickShopNow("Returned Tab Merchant");
+      await waitFor(() => expect(navigate).toHaveBeenCalledTimes(1));
+      shown = "hidden";
+      act(() => {
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+      shown = "visible";
+      act(() => {
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(12_500);
+      });
+
+      expect(couponRedirectMocks.mintUserTrackingLink).toHaveBeenCalledTimes(1);
+      expect(navigate).toHaveBeenCalledTimes(1);
+      expect(
+        capture.mock.calls.some((call) => call[0] === "mint_retry_attempted"),
+      ).toBe(false);
+      visibility.mockRestore();
+    });
+
+    it("never mints again when the tab comes back after the stall timer and the screen re-renders (#5242 review N1)", async () => {
+      vi.useFakeTimers({
+        toFake: ["setTimeout", "clearTimeout"],
+        shouldAdvanceTime: true,
+      });
+      mountMerchant("Rerender Tab Merchant", "merchant-rerender-tab");
+      const navigate = webNavigationSpy();
+      let shown: DocumentVisibilityState = "visible";
+      const visibility = vi
+        .spyOn(document, "visibilityState", "get")
+        .mockImplementation(() => shown);
+      const client = new QueryClient({
+        defaultOptions: { queries: { retry: false } },
+      });
+      const tree = () =>
+        createElement(
+          QueryClientProvider,
+          { client },
+          createElement(
+            ToastProvider,
+            {},
+            createElement(CustomerShopDetailScreen, {}),
+          ),
+        );
+
+      const view = render(tree());
+      clickShopNow("Rerender Tab Merchant");
+      await waitFor(() => expect(navigate).toHaveBeenCalledTimes(1));
+      shown = "hidden";
+      act(() => {
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(12_500);
+      });
+      shown = "visible";
+      act(() => {
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+      act(() => {
+        view.rerender(tree());
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(12_500);
+      });
+
+      expect(couponRedirectMocks.mintUserTrackingLink).toHaveBeenCalledTimes(1);
+      expect(navigate).toHaveBeenCalledTimes(1);
+      expect(
+        capture.mock.calls.some((call) => call[0] === "mint_retry_attempted"),
+      ).toBe(false);
+      visibility.mockRestore();
+    });
+
+    it("a re-render does not restart the stall timer: it still fires 12 s after the navigation (#5242 review N1)", async () => {
+      vi.useFakeTimers({
+        toFake: ["setTimeout", "clearTimeout"],
+        shouldAdvanceTime: true,
+      });
+      mountMerchant("Steady Timer Merchant", "merchant-steady-timer");
+      const navigate = webNavigationSpy();
+      const client = new QueryClient({
+        defaultOptions: { queries: { retry: false } },
+      });
+      const tree = () =>
+        createElement(
+          QueryClientProvider,
+          { client },
+          createElement(
+            ToastProvider,
+            {},
+            createElement(CustomerShopDetailScreen, {}),
+          ),
+        );
+
+      const view = render(tree());
+      clickShopNow("Steady Timer Merchant");
+      await waitFor(() => expect(navigate).toHaveBeenCalledTimes(1));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(6_000);
+      });
+      act(() => {
+        view.rerender(tree());
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(6_500);
+      });
+
+      // Visible and still here 12.5 s after the navigation: the one stall
+      // retry ran on time, not 12 s after the re-render.
+      expect(
+        capture.mock.calls.some((call) => call[0] === "mint_retry_attempted"),
+      ).toBe(true);
+    });
+
+    it("never mints again when the stall timer fires long after the navigation (#5242 review N1)", async () => {
+      vi.useFakeTimers({
+        toFake: ["setTimeout", "clearTimeout"],
+        shouldAdvanceTime: true,
+      });
+      mountMerchant("Late Timer Merchant", "merchant-late-timer");
+      const navigate = webNavigationSpy();
+
+      renderScreen();
+      clickShopNow("Late Timer Merchant");
+      await waitFor(() => expect(navigate).toHaveBeenCalledTimes(1));
+      // A frozen timer runs a minute late, when the page shows again.
+      const realNow = Date.now();
+      const clock = vi.spyOn(Date, "now").mockReturnValue(realNow + 60_000);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(12_500);
+      });
+      clock.mockRestore();
+
+      expect(couponRedirectMocks.mintUserTrackingLink).toHaveBeenCalledTimes(1);
+      expect(navigate).toHaveBeenCalledTimes(1);
+      expect(
+        capture.mock.calls.some((call) => call[0] === "mint_retry_attempted"),
+      ).toBe(false);
+    });
+
     it("never mints again for a click-out whose route changed after the navigation (#5242)", async () => {
       vi.useFakeTimers({
         toFake: ["setTimeout", "clearTimeout"],

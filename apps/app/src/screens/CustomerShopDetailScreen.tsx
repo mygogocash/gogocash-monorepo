@@ -220,6 +220,13 @@ function currentClickoutRoute(): string | null {
   return `${window.location.pathname}${window.location.search}`;
 }
 
+/**
+ * #5242 review N1: a stall timer is set for 12 s after the web navigation. One
+ * that runs later than this was frozen with a hidden or suspended tab, so it
+ * never retries.
+ */
+const STALL_RETRY_LATE_AFTER_MS = 20_000;
+
 export function CustomerShopDetailScreen({
   shopId,
   isXtra = false,
@@ -423,6 +430,11 @@ export function CustomerShopDetailScreen({
   const lastRetryStageRef = useRef<MintRetryStage>("affiliate_link_failed");
   const lastRetryReasonRef = useRef("unknown");
   const pendingEpochRef = useRef(0);
+  // #5242 review N1 (web): when this attempt's navigation was issued, and
+  // whether the page was hidden after it, which means the browser handed the
+  // link to the merchant's app and kept this page.
+  const navigationIssuedAtRef = useRef<number | null>(null);
+  const navigationLeftRef = useRef(false);
   type LoginResume =
     | { kind: "shop" }
     | { kind: "coupon"; couponId: string }
@@ -524,6 +536,8 @@ export function CustomerShopDetailScreen({
         // #5242: the stall timer counts from this navigation, not from the tap.
         // A mint that took 11 s must not make a page that only just started
         // loading the merchant look stalled one second later.
+        navigationIssuedAtRef.current = Date.now();
+        navigationLeftRef.current = false;
         restartStallTimer();
       }
       trackAffiliateLinkOpened(null, {
@@ -1002,11 +1016,18 @@ export function CustomerShopDetailScreen({
       redirectOpenedRef.current && !clickoutInFlightRef.current;
     const pageHidden =
       typeof document !== "undefined" && document.visibilityState === "hidden";
+    // A timer that runs far later than it was set for was frozen with its tab,
+    // so the member may have been at the merchant all along (#5242 review N1).
+    const firedLate =
+      navigationIssuedAtRef.current !== null &&
+      Date.now() - navigationIssuedAtRef.current > STALL_RETRY_LATE_AFTER_MS;
     if (
       !navigationIssued ||
       !attempt ||
       isStaleClickout(attempt) ||
-      pageHidden
+      pageHidden ||
+      navigationLeftRef.current ||
+      firedLate
     ) {
       return "show_escape";
     }
@@ -1300,6 +1321,34 @@ export function CustomerShopDetailScreen({
     };
     window.addEventListener("pageshow", handlePageShow);
     return () => window.removeEventListener("pageshow", handlePageShow);
+  }, []);
+
+  /**
+   * #5242 review N1: on web a browser can hand the merchant link to the
+   * merchant's app and keep this page. A hide after the navigation means the
+   * member left for the merchant: that attempt never takes the stall retry,
+   * and when the page shows again the overlay closes quietly, as the native
+   * AppState handler below does.
+   */
+  useEffect(() => {
+    if (Platform.OS !== "web") return;
+    if (typeof document === "undefined" || !document.addEventListener) return;
+    const handleVisibility = () => {
+      if (document.visibilityState === "hidden") {
+        if (redirectOpenedRef.current) navigationLeftRef.current = true;
+        return;
+      }
+      if (!navigationLeftRef.current) return;
+      navigationLeftRef.current = false;
+      setRedirecting(false);
+      setRedirectFailed(false);
+      setFailureKind(null);
+      redirectOpenedRef.current = false;
+      clickoutInFlightRef.current = false;
+    };
+    document.addEventListener("visibilitychange", handleVisibility);
+    return () =>
+      document.removeEventListener("visibilitychange", handleVisibility);
   }, []);
 
   useEffect(() => {

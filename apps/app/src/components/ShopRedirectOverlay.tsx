@@ -153,9 +153,13 @@ export function ShopRedirectOverlay({
     }).start();
   }, [fade]);
 
+  // #5242 review N1: the timer depends on whether a cancel handler exists,
+  // not on its identity, so a parent re-render never restarts it.
+  const hasCancelPending = onCancelPending != null;
+
   useEffect(() => {
     setEscapeVisible(false);
-    if (failed || !onCancelPending) return;
+    if (failed || !hasCancelPending) return;
     const timer = setTimeout(() => {
       const handler = onPendingTimeoutRef.current;
       const decision = handler?.();
@@ -164,7 +168,7 @@ export function ShopRedirectOverlay({
       }
     }, pendingEscapeAfterMs);
     return () => clearTimeout(timer);
-  }, [failed, onCancelPending, pendingEpoch, pendingEscapeAfterMs]);
+  }, [failed, hasCancelPending, pendingEpoch, pendingEscapeAfterMs]);
 
   /*
    * The interstitial heading paints the brand in the partner green, so it needs
