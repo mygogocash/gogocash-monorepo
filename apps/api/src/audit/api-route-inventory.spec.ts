@@ -2899,10 +2899,10 @@ describe('API route inventory', () => {
     });
   });
 
-  // #5301: the three settings that apply to every country stay Super Admin
-  // writes behind the admin guards. The country-team refusal is inside each
-  // handler (`requireGlobalSettingWrite`), not a guard, so no route, guard
-  // or count moves. The reads keep their roles.
+  // #5301 and #5326: the three settings that apply to every country stay
+  // Super Admin writes behind the admin guards. The head-office-only check is
+  // inside each handler (`requireGlobalSettingWrite`), not a guard, so no
+  // route, guard or count moves. The reads keep their roles.
   it('classifies the global-setting writes as Super Admin, with their reads unchanged (#5301)', () => {
     const superAdminWrite = {
       classification: 'role-gated',

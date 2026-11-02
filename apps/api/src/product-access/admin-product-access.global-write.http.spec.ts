@@ -21,10 +21,11 @@ import { ProductAccessSummaryService } from './product-access-summary.service';
 import { ProductAccessService } from './product-access.service';
 
 /*
- * #5301: PATCH /admin/product-access/:product (page 29) sets GoGoSpend or
- * GoGoCompare to Everyone or Off for every country. A country-scoped Super
- * Admin is refused with 403 and an allowlisted code, and nothing is stored.
- * Head office and a region lead still switch it. The list read is
+ * #5301 / #5326: PATCH /admin/product-access/:product (page 29) sets
+ * GoGoSpend or GoGoCompare to Everyone or Off for every country, so it is
+ * head office's (founder decision, 2 Nov 2026). A region lead and a
+ * country-scoped Super Admin are refused with 403 and an allowlisted code,
+ * and nothing is stored. Head office still switches it. The list read is
  * unchanged.
  *
  * The real route table, the real global ValidationPipe and the real
@@ -53,7 +54,7 @@ const LIST = {
   ],
 };
 
-describe('PATCH /admin/product-access/:product refuses a country team (#5301)', () => {
+describe('PATCH /admin/product-access/:product is head office only (#5301, #5326)', () => {
   let app: INestApplication;
   const productAccess = {
     getAdminView: jest.fn(async () => LIST),
@@ -123,11 +124,11 @@ describe('PATCH /admin/product-access/:product refuses a country team (#5301)', 
 
   it.each<[string, string, string]>([
     ['hq-admin', 'spend', 'everyone'],
+    ['hq-admin', 'spend', 'off'],
+    ['hq-admin', 'compare', 'everyone'],
     ['hq-admin', 'compare', 'off'],
-    ['sea-admin', 'spend', 'off'],
-    ['sea-admin', 'compare', 'everyone'],
   ])(
-    'given a worldwide Super Admin (%s) > then %s is set to %s',
+    'given a head-office Super Admin (%s) > then %s is set to %s',
     async (admin, product, mode) => {
       const response = await patch(admin, product, mode);
 
@@ -141,35 +142,42 @@ describe('PATCH /admin/product-access/:product refuses a country team (#5301)', 
     },
   );
 
-  it.each<[string, string]>([
-    ['spend', 'everyone'],
-    ['spend', 'off'],
-    ['compare', 'everyone'],
-    ['compare', 'off'],
+  it.each<[string, string, string]>([
+    ['sea-admin', 'spend', 'everyone'],
+    ['sea-admin', 'spend', 'off'],
+    ['sea-admin', 'compare', 'everyone'],
+    ['sea-admin', 'compare', 'off'],
+    ['th-admin', 'spend', 'everyone'],
+    ['th-admin', 'spend', 'off'],
+    ['th-admin', 'compare', 'everyone'],
+    ['th-admin', 'compare', 'off'],
   ])(
-    'given a Thailand-scoped Super Admin > then %s to %s is 403 with the allowlisted code, and nothing is stored',
-    async (product, mode) => {
-      const response = await patch('th-admin', product, mode);
+    'given a Super Admin who is not head office (%s) > then %s to %s is 403 with the allowlisted code, and nothing is stored',
+    async (admin, product, mode) => {
+      const response = await patch(admin, product, mode);
 
       expect(response.status).toBe(403);
       expect(response.body).toMatchObject({
         statusCode: 403,
         code: 'GLOBAL_SETTING_COUNTRY_SCOPED',
         message:
-          'This setting applies to every country, so a country team cannot change it. Nothing was saved.',
+          'This setting applies to every country, so only head office can change it. Nothing was saved.',
       });
       expect(productAccess.setMode).not.toHaveBeenCalled();
     },
   );
 
-  it('given a Thailand-scoped Super Admin > then the product list still reads', async () => {
-    const response = await request(app.getHttpServer())
-      .get('/admin/product-access')
-      .set('x-test-admin', 'th-admin');
+  it.each(['sea-admin', 'th-admin'])(
+    'given a Super Admin who is not head office (%s) > then the product list still reads',
+    async (admin) => {
+      const response = await request(app.getHttpServer())
+        .get('/admin/product-access')
+        .set('x-test-admin', admin);
 
-    expect(response.status).toBe(200);
-    expect(response.body).toEqual(LIST);
-  });
+      expect(response.status).toBe(200);
+      expect(response.body).toEqual(LIST);
+    },
+  );
 
   it('given a session with no admin identity > then 401 before any scope read', async () => {
     const response = await patch('', 'spend', 'off');
