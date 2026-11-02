@@ -31,7 +31,7 @@ import {
   buildFeeCouponEditBody,
   buildFeeCouponSavePayload,
   emptyFeeCouponForm,
-  feeCouponNeedsSuperadmin,
+  feeCouponRowControls,
   feeCouponStatusWords,
   feeCouponTitle,
   feeCouponToForm,
@@ -73,12 +73,11 @@ export default function FeeCouponsPage() {
   const queryClient = useQueryClient();
   const { apiRole, canMutateGlobal, countrySet } = usePermissions();
   // Only the admins the API takes a fee coupon write from (#5158). Below
-  // Super Admin, a coupon only a Super Admin may save gets no Edit or Switch:
-  // the API refuses every write to it, switching off included.
+  // Super Admin, a coupon only a Super Admin may save gets no Edit and no
+  // Switch on, but keeps Switch off, which the API takes alone from any
+  // admin who may write (#5216, feeCouponRowControls).
   const access = feeCouponWriteAccess({ apiRole, canMutateGlobal, countrySet });
   const mayWrite = access.mayWrite;
-  const mayWriteRow = (row: FeeCoupon) =>
-    mayWrite && (access.mayManageElevated || !feeCouponNeedsSuperadmin(row));
 
   const [search, setSearch] = useState("");
   const [frame, setFrame] = useState<FeeCouponFrameKey | null>(null);
@@ -305,7 +304,8 @@ export default function FeeCouponsPage() {
       width: "168px",
       cell: (row) => {
         if (!mayWrite) return null;
-        if (!mayWriteRow(row)) {
+        const controls = feeCouponRowControls(access, row);
+        if (!controls.mayEdit && !controls.maySwitch) {
           return (
             <span className="text-ggc-caption text-ggc-ink-muted">
               Super Admin only
@@ -314,28 +314,32 @@ export default function FeeCouponsPage() {
         }
         return (
           <div className="flex flex-wrap gap-1">
-            <Button
-              type="button"
-              variant="text"
-              size="sm"
-              onClick={() => {
-                setSaveError(null);
-                const loaded = feeCouponToForm(row);
-                setForm(loaded);
-                setPanel({ kind: "edit", id: row._id, from: loaded });
-              }}
-            >
-              Edit
-            </Button>
-            <Button
-              type="button"
-              variant="text"
-              size="sm"
-              disabled={switchMutation.isPending}
-              onClick={() => switchMutation.mutate(row)}
-            >
-              {row.disabled ? "Switch on" : "Switch off"}
-            </Button>
+            {controls.mayEdit ? (
+              <Button
+                type="button"
+                variant="text"
+                size="sm"
+                onClick={() => {
+                  setSaveError(null);
+                  const loaded = feeCouponToForm(row);
+                  setForm(loaded);
+                  setPanel({ kind: "edit", id: row._id, from: loaded });
+                }}
+              >
+                Edit
+              </Button>
+            ) : null}
+            {controls.maySwitch ? (
+              <Button
+                type="button"
+                variant="text"
+                size="sm"
+                disabled={switchMutation.isPending}
+                onClick={() => switchMutation.mutate(row)}
+              >
+                {row.disabled ? "Switch on" : "Switch off"}
+              </Button>
+            ) : null}
           </div>
         );
       },

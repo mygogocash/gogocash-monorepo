@@ -1,4 +1,5 @@
 import type {
+  AdminV2ReferralPayoutsQuery,
   AuthPlatform,
   AuthProviderAvailability,
   AuthProviderId,
@@ -734,6 +735,9 @@ export async function getReferrals(params: {
  * is carried as a STRING even though the API sends a number — it is an
  * identifier to copy and paste, never a figure to do arithmetic on, and a long
  * one would lose its last digits to a float.
+ *
+ * `state` (#4195 BE-30b) keeps one frame's rows, paid or "Waiting or voided",
+ * as `AdminV2ReferralPayoutsQuery` types it.
  */
 export async function getReferralPayouts(params: {
   page?: number;
@@ -741,6 +745,7 @@ export async function getReferralPayouts(params: {
   search?: string;
   from?: string;
   to?: string;
+  state?: AdminV2ReferralPayoutsQuery["state"];
 }): Promise<ReferralPayoutPage> {
   const { data } = await client.get<{
     data?: {

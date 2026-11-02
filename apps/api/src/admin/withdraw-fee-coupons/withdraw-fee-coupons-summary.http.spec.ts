@@ -489,6 +489,123 @@ describe('The fee coupon routes for every kind of admin, through the real scope 
       expect(regionModel.find).toHaveBeenCalledTimes(3);
     },
   );
+
+  // #5216: an Admin switches off any coupon, through the real ValidationPipe
+  // and the real service. findById answers a waiver with no limit, which
+  // only a Super Admin may save.
+  const SUPERADMIN_WORDS =
+    'Unlimited, waive, fixed, and 100% fee coupons require a superadmin.';
+  const NO_PERMISSION =
+    "You don't have permission to manage withdraw fee coupons.";
+  const withRole = (token: Record<string, unknown>, role: string) => ({
+    ...token,
+    role,
+  });
+
+  // HT1
+  it.each<[string, Record<string, unknown>]>([
+    ['an Admin at head office', withRole(HQ_ADMIN, 'approver')],
+    [
+      'an invited Admin in a region with Thailand',
+      withRole(SEES[2][1], 'admin'),
+    ],
+  ])(
+    'lets %s switch off a waiver with no limit: only disabled changes, logged with the actor (#5216)',
+    async (_label, token) => {
+      user = token;
+      const off = await request(app.getHttpServer())
+        .patch(`${LIST}/${COUPON._id}`)
+        .send({ disabled: true })
+        .expect(200);
+      expect(off.body).toEqual({
+        name: 'Team 12 free withdrawals',
+        disabled: true,
+      });
+      expect(coupons.findById).toHaveBeenCalledTimes(1);
+      const doc = (await coupons.findById.mock.results[0]!.value) as Record<
+        string,
+        unknown
+      >;
+      expect(doc.save).toHaveBeenCalledTimes(1);
+      expect({ ...doc, save: undefined, toObject: undefined }).toEqual({
+        ...COUPON,
+        discount_mode: 'waive',
+        discount_value: 0,
+        disabled: true,
+      });
+      expect(activity.appendRequired).toHaveBeenCalledTimes(1);
+      expect(activity.appendRequired).toHaveBeenCalledWith(
+        {
+          actor_type: 'admin',
+          actor_id: token.sub,
+          actor_label: token.sub,
+          action: 'fee_coupon.updated',
+          entity_type: 'withdraw_fee_coupon',
+          entity_id: COUPON._id,
+          summary: 'Updated fee coupon TEAM12',
+          metadata: { code: 'TEAM12', disabled: true, discount_mode: 'waive' },
+        },
+        session,
+      );
+    },
+  );
+
+  // HT2
+  it.each<[string, Record<string, unknown>]>([
+    ['switch on', { disabled: false }],
+    [
+      'switch off sending the stored name again',
+      { disabled: true, name: 'Team 12 free withdrawals' },
+    ],
+    [
+      'switch off sending the minimum withdrawal as null',
+      { disabled: true, min_withdraw_amount: null },
+    ],
+    ['switch off and rename', { disabled: true, name: 'Team 12 off' }],
+  ])(
+    "refuses an Admin's %s on that waiver with the Super Admin rule, and writes nothing (#5216)",
+    async (_label, body) => {
+      user = withRole(HQ_ADMIN, 'approver');
+      const res = await request(app.getHttpServer())
+        .patch(`${LIST}/${COUPON._id}`)
+        .send(body)
+        .expect(403);
+      expect(res.body.message).toBe(SUPERADMIN_WORDS);
+      expect(coupons.findById).toHaveBeenCalledTimes(1);
+      const doc = (await coupons.findById.mock.results[0]!.value) as Record<
+        string,
+        unknown
+      >;
+      expect(doc.save).not.toHaveBeenCalled();
+      expect(doc).toMatchObject({
+        name: 'Team 12 free withdrawals',
+        disabled: false,
+      });
+      expect(activity.appendRequired).not.toHaveBeenCalled();
+    },
+  );
+
+  // HT3
+  it.each<[string, string]>([
+    ['an Editor', 'support'],
+    ['an invited Editor', 'editor'],
+    ['a viewer', 'viewer'],
+    ['a custom role that manages coupons', 'coupon_manager'],
+  ])(
+    'refuses %s a switch off with 403, before any read or write (#5216)',
+    async (_label, role) => {
+      user = withRole(HQ_ADMIN, role);
+      storeOpen = false;
+      const res = await request(app.getHttpServer())
+        .patch(`${LIST}/${COUPON._id}`)
+        .send({ disabled: true })
+        .expect(403);
+      expect(res.body.message).toBe(NO_PERMISSION);
+      expect(coupons.findById).not.toHaveBeenCalled();
+      expect(connection.startSession).not.toHaveBeenCalled();
+      expect(activity.appendRequired).not.toHaveBeenCalled();
+    },
+  );
 });
 
 describe('WithdrawFeeCouponsController list and summary (#4361)', () => {

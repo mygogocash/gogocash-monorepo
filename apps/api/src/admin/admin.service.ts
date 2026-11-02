@@ -41,7 +41,13 @@ import {
 } from './dto/update-admin.dto';
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { UserAdmin } from './user-admin/schemas/user-admin.schema';
-import { ClientSession, Connection, Model, Types } from 'mongoose';
+import {
+  ClientSession,
+  Connection,
+  Model,
+  Types,
+  type PipelineStage,
+} from 'mongoose';
 import {
   Withdraw,
   type WithdrawDocument,
@@ -190,7 +196,17 @@ import {
 } from 'src/common/partner-reversal';
 import { escapeRegexLiteral } from 'src/common/escape-regex';
 import { adminListPaging } from 'src/common/admin-list-paging';
-import { parseIso2 } from '@gogocash/contracts';
+import {
+  ADMIN_V2_CONVERSION_EXPORT_MAX_ROWS,
+  ADMIN_V2_CONVERSION_EXPORT_TOO_LARGE_MESSAGE,
+  parseIso2,
+} from '@gogocash/contracts';
+import {
+  CONVERSION_EXPORT_MARKET_MESSAGE,
+  CONVERSION_EXPORT_PROJECTION,
+  renderConversionCsv,
+  type ConversionExportRow,
+} from './conversion-export';
 import { CountriesService } from 'src/countries/countries.service';
 import { marketListFilterMatch, parseMarketListFilter } from 'src/utils/market';
 import {
@@ -2524,42 +2540,7 @@ export class AdminService {
         },
         { $skip: skip },
         { $limit: limit },
-        {
-          // offer_id is unique only WITHIN a source (Involve vs Optimise/
-          // Accesstrade can share a numeric offer_id). Match the offer on BOTH
-          // source and offer_id so $unwind can't duplicate the conversion by
-          // joining a same-id offer from another network. For Involve-only data
-          // $$src === 'involve', i.e. byte-identical to the previous behaviour.
-          $lookup: {
-            from: 'offers',
-            let: buildConversionOfferLookupVariables(),
-            pipeline: [
-              {
-                $match: {
-                  $expr: {
-                    $and: [
-                      { $eq: [{ $ifNull: ['$source', 'involve'] }, '$$src'] },
-                      { $eq: ['$offer_id', '$$oid'] },
-                    ],
-                  },
-                },
-              },
-              { $limit: 1 },
-            ],
-            as: 'offer',
-          },
-        },
-        { $unwind: { path: '$offer', preserveNullAndEmptyArrays: true } },
-        // #2848: the wallet's own payoutNew rule (fee and Max cap exemptions,
-        // Max cap only from the enforcement cutoff), so support reads the
-        // amount the wallet actually pays.
-        ...buildConversionPayoutStages({
-          feeSystemPercent: fee.system,
-          feeMaxCap: fee.max_cap,
-          maxCapEnforceFrom: resolveMaxCapEnforceFrom(
-            process.env.MAX_CAP_ENFORCE_FROM,
-          ),
-        }),
+        ...this.conversionListOfferPayoutStages(fee),
         {
           $project: {
             conversion_id: 1,
@@ -2666,6 +2647,123 @@ export class AdminService {
         totalPages,
       },
     };
+  }
+
+  /**
+   * #4364 (BE-23): the conversion list as a CSV file, page 20's "Export
+   * (CSV)". Every matching row, newest first, with the list's own filter and
+   * country scope (`buildConversionListFilter` + `mergeMarketScope`) and the
+   * list's member cashback (`conversionListOfferPayoutStages`), so the file
+   * and the list cannot disagree. `access` has no head-office default: the
+   * controller refuses when it cannot resolve the admin's countries.
+   *
+   * Two refusals the list does not make, so the file is always the whole
+   * answer to what was asked:
+   * - a `market` that is not one ISO-2 code is a 400 (the list drops it,
+   *   which would widen the file to every market);
+   * - more than ADMIN_V2_CONVERSION_EXPORT_MAX_ROWS matches is a 400 with the
+   *   agreed message, never a cut file. The count runs first, so a refusal
+   *   joins no offers; the read takes one row past the cap, so rows that
+   *   arrive after the count are refused too.
+   */
+  async exportConversionList(
+    query: { search?: string; key?: string; status?: string; market?: string },
+    access: AdminGeoAccess,
+  ): Promise<{ csv: string; rowCount: number }> {
+    const market = query.market?.trim() ?? '';
+    if (market !== '' && parseIso2(market) === undefined) {
+      throw new BadRequestException(CONVERSION_EXPORT_MARKET_MESSAGE);
+    }
+    const clamped = clampRequestedMarket(market, access.countrySet);
+    if (clamped.kind === 'empty') {
+      return { csv: renderConversionCsv([]), rowCount: 0 };
+    }
+    const filter = mergeMarketScope(
+      this.buildConversionListFilter(
+        query.search,
+        query.key,
+        query.status,
+        clamped.kind === 'value' ? clamped.value : undefined,
+      ),
+      access.countrySet,
+    );
+    const counted = await this.conversionModel
+      .aggregate<{ total: number }>([{ $match: filter }, { $count: 'total' }])
+      .exec();
+    if ((counted[0]?.total ?? 0) > ADMIN_V2_CONVERSION_EXPORT_MAX_ROWS) {
+      throw new BadRequestException(
+        ADMIN_V2_CONVERSION_EXPORT_TOO_LARGE_MESSAGE,
+      );
+    }
+    const fee = await this.feeRateModel.findOne().exec();
+    if (!fee) {
+      throw new HttpException({ message: 'Fee rate not found' }, 400);
+    }
+    const rows = await this.conversionModel
+      .aggregate<ConversionExportRow>([
+        { $match: filter },
+        { $sort: { datetime_conversion: -1 } },
+        { $limit: ADMIN_V2_CONVERSION_EXPORT_MAX_ROWS + 1 },
+        ...this.conversionListOfferPayoutStages(fee),
+        { $project: CONVERSION_EXPORT_PROJECTION },
+      ])
+      .exec();
+    if (rows.length > ADMIN_V2_CONVERSION_EXPORT_MAX_ROWS) {
+      throw new BadRequestException(
+        ADMIN_V2_CONVERSION_EXPORT_TOO_LARGE_MESSAGE,
+      );
+    }
+    return { csv: renderConversionCsv(rows), rowCount: rows.length };
+  }
+
+  /**
+   * The conversion list's offer join and member cashback (`payoutNew`), shared
+   * by the list and its CSV export (#4364) so both read the same amount. Run
+   * after the rows are cut to a page (or the export cap): every stage is 1:1
+   * per conversion.
+   */
+  private conversionListOfferPayoutStages(fee: {
+    system: number;
+    max_cap: number;
+  }): PipelineStage[] {
+    return [
+      {
+        // offer_id is unique only WITHIN a source (Involve vs Optimise/
+        // Accesstrade can share a numeric offer_id). Match the offer on BOTH
+        // source and offer_id so $unwind can't duplicate the conversion by
+        // joining a same-id offer from another network. For Involve-only data
+        // $$src === 'involve', i.e. byte-identical to the previous behaviour.
+        $lookup: {
+          from: 'offers',
+          let: buildConversionOfferLookupVariables(),
+          pipeline: [
+            {
+              $match: {
+                $expr: {
+                  $and: [
+                    { $eq: [{ $ifNull: ['$source', 'involve'] }, '$$src'] },
+                    { $eq: ['$offer_id', '$$oid'] },
+                  ],
+                },
+              },
+            },
+            { $limit: 1 },
+          ],
+          as: 'offer',
+        },
+      },
+      { $unwind: { path: '$offer', preserveNullAndEmptyArrays: true } },
+      // #2848: the wallet's own payoutNew rule (fee and Max cap exemptions,
+      // Max cap only from the enforcement cutoff), so support reads the
+      // amount the wallet actually pays.
+      ...buildConversionPayoutStages({
+        feeSystemPercent: fee.system,
+        feeMaxCap: fee.max_cap,
+        maxCapEnforceFrom: resolveMaxCapEnforceFrom(
+          process.env.MAX_CAP_ENFORCE_FROM,
+        ),
+      }),
+    ];
   }
 
   async getConversionInWithdraw(

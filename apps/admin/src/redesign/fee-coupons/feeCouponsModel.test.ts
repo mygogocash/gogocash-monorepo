@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import type { FeeCoupon } from "./feeCouponApi";
 import {
   FIXTURE_BOUNDED_FEE_COUPON,
   FIXTURE_FEE_COUPONS,
@@ -10,6 +11,7 @@ import {
   buildFeeCouponSavePayload,
   emptyFeeCouponForm,
   feeCouponNeedsSuperadmin,
+  feeCouponRowControls,
   feeCouponStatusWords,
   feeCouponTitle,
   feeCouponToForm,
@@ -394,5 +396,95 @@ describe("fee coupons model: generated codes (#5158)", () => {
   // MT14
   it("makes GGC and six of the 32 letters, never I or O", () => {
     expect(randomFeeCouponCode()).toMatch(/^GGC[A-HJ-NP-Z2-9]{6}$/);
+  });
+});
+
+describe("fee coupons model: the row controls (#5216)", () => {
+  const SUPER_ADMIN = { mayWrite: true, mayManageElevated: true };
+  const ADMIN = { mayWrite: true, mayManageElevated: false };
+  const NO_WRITE = { mayWrite: false, mayManageElevated: false };
+  const WAIVER = FIXTURE_FEE_COUPONS[0]!;
+  const LIMITED = FIXTURE_BOUNDED_FEE_COUPON;
+  const off = (row: FeeCoupon): FeeCoupon => ({ ...row, disabled: true });
+
+  // MT15
+  it.each<
+    [string, typeof ADMIN, FeeCoupon, { mayEdit: boolean; maySwitch: boolean }]
+  >([
+    [
+      "a Super Admin, a waiver that is on",
+      SUPER_ADMIN,
+      WAIVER,
+      { mayEdit: true, maySwitch: true },
+    ],
+    [
+      "a Super Admin, a waiver that is off",
+      SUPER_ADMIN,
+      off(WAIVER),
+      { mayEdit: true, maySwitch: true },
+    ],
+    [
+      "an Admin, a waiver that is on",
+      ADMIN,
+      WAIVER,
+      { mayEdit: false, maySwitch: true },
+    ],
+    [
+      "an Admin, a waiver that is off",
+      ADMIN,
+      off(WAIVER),
+      { mayEdit: false, maySwitch: false },
+    ],
+    [
+      "an Admin, the limited percent that is on",
+      ADMIN,
+      LIMITED,
+      { mayEdit: true, maySwitch: true },
+    ],
+    [
+      "an Admin, the limited percent that is off",
+      ADMIN,
+      off(LIMITED),
+      { mayEdit: true, maySwitch: true },
+    ],
+    [
+      "no write, a waiver that is on",
+      NO_WRITE,
+      WAIVER,
+      { mayEdit: false, maySwitch: false },
+    ],
+    [
+      "no write, the limited percent that is on",
+      NO_WRITE,
+      LIMITED,
+      { mayEdit: false, maySwitch: false },
+    ],
+    [
+      "no write, the limited percent that is off",
+      NO_WRITE,
+      off(LIMITED),
+      { mayEdit: false, maySwitch: false },
+    ],
+  ])("%s", (_label, access, row, controls) => {
+    expect(feeCouponRowControls(access, row)).toStrictEqual(controls);
+  });
+
+  // MT16
+  it("an Admin may switch off every kind only a Super Admin may save, and switch none of them on", () => {
+    const elevated: FeeCoupon[] = [
+      ...FIXTURE_FEE_COUPONS,
+      { ...LIMITED, discount_value: 100 },
+      { ...LIMITED, discount_mode: "fixed", discount_value: 5 },
+      { ...LIMITED, discount_mode: "waive", discount_value: 0 },
+    ];
+    expect(elevated.map((row) => feeCouponNeedsSuperadmin(row))).toEqual(
+      elevated.map(() => true),
+    );
+    expect(elevated.map((row) => feeCouponRowControls(ADMIN, row))).toEqual(
+      elevated.map(() => ({ mayEdit: false, maySwitch: true })),
+    );
+    expect(
+      elevated.map((row) => feeCouponRowControls(ADMIN, off(row))),
+    ).toEqual(elevated.map(() => ({ mayEdit: false, maySwitch: false })));
   });
 });
