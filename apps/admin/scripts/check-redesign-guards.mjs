@@ -1,15 +1,14 @@
 #!/usr/bin/env node
 /**
- * Fails the build when a redesign page rounds money, a redesign test builds
- * its own QueryClient, or a redesign page formats a date in the viewer's time
+ * Fails the build when a redesign page rounds money, redesign code builds its
+ * own QueryClient, or a redesign page formats a date in the viewer's time
  * zone. These were the review findings that kept coming back on the admin
  * redesign v2 pages (#5307): every page failed its first fresh review, and
  * these three classes alone sent PRs back for another round. The rules live in
  * `redesign-guards.mjs`; this file is the whole-tree gate over `src/redesign`.
  *
- * A sibling of `check-control-system.mjs` in every respect: the same walk,
- * comment masking, suppression window, fingerprint baseline and output shape,
- * so a reviewer reads one house style.
+ * A sibling of `check-control-system.mjs`: the same walk, fingerprint baseline
+ * and output shape, so a reviewer reads one house style.
  *
  * WHY A BASELINE. The redesign already holds findings that predate this gate,
  * and fixing each one changes what a page shows or how its test behaves, which
@@ -17,29 +16,34 @@
  * (file + rule + the call's text, no line number). A file with a known finding
  * is still gated on every other call, and a second copy of a known call still
  * fails, because the baseline records how many were known. Fixing one makes its
- * entry stale, and a stale entry fails too, so the baseline only shrinks.
+ * entry stale, and a stale entry fails too.
  *
- * Suppress a finding with a `guard-ok:` comment on the same line or within the
- * five lines above, and say WHY. Suppression is for a permanently correct
- * exception; the baseline is for "not fixed yet".
+ * THE BASELINE ONLY SHRINKS. `--update-baseline` removes fixed entries and
+ * refuses to add a new one; adding needs `--allow-new` as well, on purpose, so
+ * a new finding cannot ride in on a fix.
+ *
+ * Suppress a correct exception with `// guard-ok: <rule> <reason>` (see
+ * `redesign-guards.mjs`): it covers one line, names the rule, gives a reason,
+ * and fails the build when malformed or unused. Suppression is for a
+ * permanently correct exception; the baseline is for "not fixed yet".
  *
  * Usage: node scripts/check-redesign-guards.mjs [paths...]  (default: src/redesign)
- *        node scripts/check-redesign-guards.mjs --update-baseline
+ *        node scripts/check-redesign-guards.mjs --update-baseline [--allow-new]
+ *        --baseline <file>  read and write that baseline instead (the meta-test)
  */
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { redesignGuardFindings } from "./redesign-guards.mjs";
+import { scanSource } from "./redesign-guards.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const adminRoot = path.join(__dirname, "..");
-const BASELINE_PATH = path.join(__dirname, "redesign-guards-baseline.json");
+const DEFAULT_BASELINE = path.join(__dirname, "redesign-guards-baseline.json");
 const DEFAULT_ROOT = "src/redesign";
 
 const EXTS = new Set([".ts", ".tsx"]);
 const SKIP_DIRS = new Set(["node_modules", ".next", "coverage", "dist"]);
-const SUPPRESS_LOOKBEHIND = 6; // the line itself plus five above
 
 function walk(dir, files = []) {
   if (!fs.existsSync(dir)) return files;
@@ -54,51 +58,6 @@ function walk(dir, files = []) {
     else if (EXTS.has(path.extname(ent.name))) files.push(full);
   }
   return files;
-}
-
-/**
- * Blanks out comment bodies while preserving every byte offset and newline, so
- * line numbers stay exact and a doc comment that quotes `toFixed(2)` in prose
- * is not reported as code.
- */
-function maskComments(text) {
-  return text.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, (match) =>
-    match.replace(/[^\n]/g, " "),
-  );
-}
-
-function lineOf(text, index) {
-  let line = 1;
-  for (let i = 0; i < index; i += 1) if (text[i] === "\n") line += 1;
-  return line;
-}
-
-function isSuppressed(lines, lineNumber) {
-  const first = Math.max(0, lineNumber - SUPPRESS_LOOKBEHIND);
-  for (let i = lineNumber - 1; i >= first; i -= 1) {
-    if (lines[i]?.includes("guard-ok:")) return true;
-  }
-  return false;
-}
-
-function findingsFor(file) {
-  const raw = fs.readFileSync(file, "utf8");
-  const text = maskComments(raw);
-  const lines = raw.split("\n");
-  const relFile = path.relative(adminRoot, file).split(path.sep).join("/");
-  const findings = [];
-  for (const finding of redesignGuardFindings(text, relFile)) {
-    const line = lineOf(text, finding.index);
-    if (isSuppressed(lines, line)) continue;
-    findings.push({
-      file: relFile,
-      line,
-      rule: finding.rule,
-      token: finding.token,
-      use: finding.use,
-    });
-  }
-  return findings;
 }
 
 /**
@@ -118,56 +77,96 @@ function countByFingerprint(entries) {
   return counts;
 }
 
-function readBaseline() {
-  if (!fs.existsSync(BASELINE_PATH)) return null;
-  return JSON.parse(fs.readFileSync(BASELINE_PATH, "utf8"));
+function readBaseline(file) {
+  if (!fs.existsSync(file)) return null;
+  return JSON.parse(fs.readFileSync(file, "utf8"));
 }
 
 const argv = process.argv.slice(2);
-const updating = argv.includes("--update-baseline");
-const targets = argv.filter((arg) => arg !== "--update-baseline");
+const flag = (name) => argv.includes(name);
+const baselineAt = argv.indexOf("--baseline");
+const baselinePath =
+  baselineAt >= 0 ? path.resolve(argv[baselineAt + 1] ?? "") : DEFAULT_BASELINE;
+const updating = flag("--update-baseline");
+const allowNew = flag("--allow-new");
+const targets = argv.filter(
+  (arg, i) =>
+    !arg.startsWith("--") && !(baselineAt >= 0 && i === baselineAt + 1),
+);
+/**
+ * The whole-tree run consults the baseline. A run over explicit paths, which
+ * is how the meta-test drives this script, reports everything it sees unless
+ * it names a baseline, because a fixture's whole purpose is to be a violation.
+ */
+const useBaseline = targets.length === 0 || baselineAt >= 0;
 const roots = (targets.length > 0 ? targets : [DEFAULT_ROOT]).map((t) =>
   path.isAbsolute(t) ? t : path.join(adminRoot, t),
 );
 
 const files = roots.flatMap((root) => walk(root));
-const found = files.flatMap((file) => findingsFor(file));
-
-if (updating) {
-  if (targets.length > 0) {
-    console.error(
-      "check-redesign-guards: --update-baseline runs on the whole tree only.",
-    );
-    process.exit(2);
-  }
-  const entries = found
-    .map((f) => ({ file: f.file, rule: f.rule, token: f.token }))
-    .sort((a, b) => fingerprint(a).localeCompare(fingerprint(b)));
-  fs.writeFileSync(
-    BASELINE_PATH,
-    `${JSON.stringify({ findings: entries }, null, 2)}\n`,
-  );
-  console.log(
-    `check-redesign-guards: baseline written with ${entries.length} known finding(s).`,
-  );
-  process.exit(0);
+const found = [];
+const badSuppressions = [];
+let suppressed = 0;
+for (const file of files) {
+  const rel = path.relative(adminRoot, file).split(path.sep).join("/");
+  const scan = scanSource(fs.readFileSync(file, "utf8"), rel);
+  suppressed += scan.suppressed;
+  for (const f of scan.findings) found.push({ file: rel, ...f });
+  for (const s of scan.badSuppressions)
+    badSuppressions.push({ file: rel, ...s });
 }
 
-/**
- * Only the whole-tree run consults the baseline. A run over explicit paths,
- * which is how the meta-test drives this script, reports everything it sees,
- * because a fixture's whole purpose is to be a violation.
- */
-const baseline = targets.length > 0 ? null : readBaseline();
+const baseline = useBaseline ? readBaseline(baselinePath) : null;
 const known = countByFingerprint(baseline?.findings ?? []);
 
 const unknown = [];
+const kept = [];
 const seen = new Map();
 for (const finding of found) {
   const key = fingerprint(finding);
   const soFar = (seen.get(key) ?? 0) + 1;
   seen.set(key, soFar);
   if (soFar > (known.get(key) ?? 0)) unknown.push(finding);
+  else kept.push(finding);
+}
+
+const entry = (f) => ({ file: f.file, rule: f.rule, token: f.token });
+
+if (updating) {
+  if (!useBaseline) {
+    console.error(
+      "check-redesign-guards: --update-baseline runs on the whole tree, or with --baseline.",
+    );
+    process.exit(2);
+  }
+  if (unknown.length > 0 && !allowNew) {
+    console.error(
+      "\nNot added to the baseline (fix them, or pass --allow-new on purpose):\n",
+    );
+    for (const f of unknown) {
+      console.error(
+        `  ${f.file}:${f.line}  ${f.rule.toUpperCase()}  ::  ${f.token}`,
+      );
+    }
+    console.error(
+      `\n${unknown.length} new finding(s); the baseline is unchanged.\n`,
+    );
+    process.exit(1);
+  }
+  const entries = [...kept, ...(allowNew ? unknown : [])]
+    .map(entry)
+    .sort((a, b) => fingerprint(a).localeCompare(fingerprint(b)));
+  const before = baseline?.findings?.length ?? 0;
+  fs.writeFileSync(
+    baselinePath,
+    `${JSON.stringify({ findings: entries }, null, 2)}\n`,
+  );
+  const added = allowNew ? unknown.length : 0;
+  console.log(
+    `check-redesign-guards: baseline written with ${entries.length} known finding(s) ` +
+      `(${before - kept.length} removed, ${added} added).`,
+  );
+  process.exit(0);
 }
 
 /**
@@ -183,7 +182,10 @@ for (const [key, count] of known) {
   }
 }
 
+let failed = false;
+
 if (unknown.length > 0) {
+  failed = true;
   console.error("\nRedesign review findings caught before review:\n");
   for (const f of unknown) {
     console.error(
@@ -194,13 +196,25 @@ if (unknown.length > 0) {
   const fileCount = new Set(unknown.map((f) => f.file)).size;
   console.error(
     `\n${unknown.length} finding(s) in ${fileCount} file(s).\n` +
-      "Money is cut, never rounded (#3106); tests use the app's query client; dates are Bangkok's.\n" +
-      "Or add a `guard-ok:` comment on/above the line explaining why it is correct.\n",
+      "Money is cut, never rounded (#3106); code uses the app's query client; dates are Bangkok's.\n" +
+      "A permanently correct exception takes `// guard-ok: <rule> <reason>` on its line or the line above.\n",
   );
-  process.exit(1);
+}
+
+if (badSuppressions.length > 0) {
+  failed = true;
+  console.error("\nguard-ok comments that do not hold:\n");
+  for (const s of badSuppressions) {
+    console.error(`  ${s.file}:${s.line}  BAD-SUPPRESSION  ::  ${s.text}`);
+    console.error(`      it ${s.problem}`);
+  }
+  console.error(
+    "\nWrite `// guard-ok: <rule> <reason of three words or more>` on the line, or alone on the line above.\n",
+  );
 }
 
 if (stale.length > 0) {
+  failed = true;
   console.error("\nBaseline entries that no longer match anything:\n");
   for (const s of stale) {
     console.error(`  ${s.file}  ${s.rule}  ::  ${s.token}  x${s.remaining}`);
@@ -208,13 +222,15 @@ if (stale.length > 0) {
   console.error(
     `\n${stale.length} stale baseline entr(y/ies).\n` +
       "These were fixed. Run `npm run lint:redesign-guards -- --update-baseline`\n" +
-      "and commit the smaller baseline alongside the fix.\n",
+      "(it only removes entries) and commit the smaller baseline alongside the fix.\n",
   );
-  process.exit(1);
 }
+
+if (failed) process.exit(1);
 
 const carried = baseline?.findings?.length ?? 0;
 console.log(
   `check-redesign-guards: ${files.length} file(s) clean` +
-    (carried > 0 ? `, ${carried} known finding(s) still to fix.` : "."),
+    (carried > 0 ? `, ${carried} known finding(s) still to fix` : "") +
+    `, ${suppressed} suppressed by guard-ok.`,
 );

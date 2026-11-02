@@ -5,49 +5,143 @@
  * MONEY (non-test files). Money is cut to 2 decimals, never rounded (#3106).
  * The kit's `formatMoney` in `src/redesign/format.ts` cuts; these flag the
  * hand-rolled formatting that rounds instead:
- *   - `money-to-fixed`: `.toFixed(` on a money value that was not cut first
- *     (`cutMoney2(x).toFixed(2)` is fine: it prints a value already cut);
+ *   - `money-to-fixed`: `.toFixed(` on a money value, unless it prints an
+ *     amount already cut to 2 decimals (`cutMoney2(x).toFixed(2)`);
  *   - `money-math-round`: `Math.round(` over a money value;
- *   - `money-fraction-digits`: `Intl.NumberFormat(` or `.toLocaleString(` with
- *     fixed money decimals (`minimumFractionDigits`, or `maximumFractionDigits`
- *     next to a money name), anywhere but the kit formatter.
+ *   - `money-fraction-digits`: `Intl.NumberFormat(` or `.toLocaleString(` that
+ *     sets money decimals (`style: "currency"`, or fraction digits next to a
+ *     money name), anywhere but the kit formatter. Options passed in a
+ *     variable or spread from one declared in the same file are read too.
  *
- * QUERY CLIENT (test files). `test-query-client`: `new QueryClient(` in a
- * redesign test. A test on the library defaults refetches on every mount, so a
- * stale-cache bug the app's own client (`makeQueryClient`: a 2 minute
- * `staleTime`, no refetch on mount) would show never shows. Use
- * `makeTestQueryClient()` or `renderWithAppQueryClient()` from
- * `src/redesign/testing/appQueryClient.tsx`.
+ * QUERY CLIENT (every file). `test-query-client`: `new QueryClient(`, also
+ * aliased (`QueryClient as QC`) or namespaced (`RQ.QueryClient`). A test on
+ * the library defaults refetches on every mount, so a stale-cache bug the
+ * app's own client (`makeQueryClient`: a 2 minute `staleTime`, no refetch on
+ * mount) would show never shows. Use `makeTestQueryClient()` or
+ * `renderWithAppQueryClient()` from `src/redesign/testing/appQueryClient.tsx`.
  *
  * TIME ZONE (non-test files). `viewer-zone-date`: `toLocaleDateString(`,
  * `toLocaleTimeString(`, `Intl.DateTimeFormat(`, or a date `toLocaleString(`
- * whose own arguments do not pin `timeZone` to Asia/Bangkok (the literal, or a
- * name with "bangkok" in it such as `BANGKOK_TIMEZONE`). Without it the day is
- * the viewer's: right on a Bangkok laptop, wrong in CI (UTC) and for a
- * reviewer in Los Angeles. The Bangkok helpers to reach for instead are
- * `bangkokDayKey`, `bangkokDayStartUtcMs`, `bangkokMidnight` and
- * `nextBangkokMidnight` from `@gogocash/contracts`, and `bangkokToday`
- * (`src/lib/programmeRules.ts`) and `bangkokYearMonth`
- * (`src/lib/scoreHistoryRange.ts`) in the admin.
+ * (on `new Date(...)`, a date-named value, or with date options) whose options
+ * do not pin `timeZone` to Asia/Bangkok (the literal, or a name with "bangkok"
+ * in it such as `BANGKOK_TIMEZONE`). Without it the day is the viewer's: right
+ * on a Bangkok laptop, wrong in CI (UTC) and for a reviewer in Los Angeles.
+ * The Bangkok helpers to reach for instead are `bangkokDayKey`,
+ * `bangkokDayStartUtcMs`, `bangkokMidnight` and `nextBangkokMidnight` from
+ * `@gogocash/contracts`, and `bangkokToday` (`src/lib/programmeRules.ts`) and
+ * `bangkokYearMonth` (`src/lib/scoreHistoryRange.ts`) in the admin.
  *
- * All of it is text matching on comment-masked source, tuned to keep false
- * positives low rather than to catch everything. Known false negatives,
- * accepted: options passed as a variable, a receiver named for neither money
- * nor a date, and `.getDate()`-style reads.
+ * SUPPRESSION. `// guard-ok: <rule> <reason>` in a real comment (never in a
+ * string) covers one line: its own line when it trails code, else the line
+ * right below it. The rule must be named and the reason must be at least
+ * three words. A malformed or unused `guard-ok:` is itself a failure.
+ *
+ * Comments are found with the TypeScript parser, so `accept="image/*"` or a
+ * URL in a string hides nothing. The rules are text patterns over that
+ * comment-masked source, tuned to keep false positives low rather than to
+ * catch everything. Known false negatives, accepted: a receiver named for
+ * neither money nor a date, options built at runtime, and `.getDate()`-style
+ * reads.
  */
+import { parse } from "@typescript-eslint/parser";
 
-const MONEY_WORD =
-  /amount|satang|baht|cashback|commission|payout|balance|reward|prize|price|earned|earning|money/i;
+export const RULES = [
+  "money-to-fixed",
+  "money-math-round",
+  "money-fraction-digits",
+  "test-query-client",
+  "viewer-zone-date",
+];
 
-/** `fee` and `thb` as names (`feePercent`, `totalFee`, `target_thb_minor`), not inside `feed` or `coffee`. */
-const MONEY_SHORT =
-  /(?<![A-Za-z])(?:fee|thb)(?![a-z])|(?:Fee|Thb|THB)(?![a-z])/;
+const USE = {
+  "money-to-fixed":
+    "formatMoney from src/redesign/format.ts (it cuts), or cutMoney2(x).toFixed(2)",
+  "money-math-round":
+    "cutMoney2 / cutMoneyToMinor from @gogocash/contracts: money is cut, never rounded",
+  "money-fraction-digits":
+    "formatMoney from src/redesign/format.ts, the one place that sets money decimals",
+  "test-query-client":
+    "makeTestQueryClient() or renderWithAppQueryClient() from src/redesign/testing/appQueryClient.tsx",
+  "viewer-zone-date":
+    "timeZone: BANGKOK_TIMEZONE in the options, or bangkokDayKey / bangkokMidnight from @gogocash/contracts",
+};
 
-const isMoneyName = (text) => MONEY_WORD.test(text) || MONEY_SHORT.test(text);
+/** Name words that make an identifier money: `max_cap`, `totalFees`, `target_thb_minor`. */
+const MONEY_WORDS = new Set([
+  "amount",
+  "amounts",
+  "satang",
+  "baht",
+  "thb",
+  "cashback",
+  "commission",
+  "commissions",
+  "payout",
+  "payouts",
+  "balance",
+  "balances",
+  "reward",
+  "rewards",
+  "prize",
+  "prizes",
+  "price",
+  "prices",
+  "earned",
+  "earning",
+  "earnings",
+  "money",
+  "fee",
+  "fees",
+  "cap",
+  "gmv",
+  "minor",
+  "cents",
+  "payment",
+  "payments",
+]);
 
-/** Receivers that are already cut, so printing them with `.toFixed` is fine. */
+/** Name words that make an identifier a count or a ratio: `priceInPoints`, `feePercent`. */
+const NOT_MONEY_WORDS = new Set([
+  "point",
+  "points",
+  "percent",
+  "percentage",
+  "pct",
+  "rate",
+  "rates",
+  "ratio",
+  "count",
+  "counts",
+  "score",
+  "scores",
+  "weight",
+  "weights",
+  "share",
+  "shares",
+]);
+
+/** `totalFees` -> ["total", "fees"]; `target_thb_minor` -> ["target", "thb", "minor"]. */
+function nameWords(identifier) {
+  return identifier
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2")
+    .split(/[\s_$]+/)
+    .filter(Boolean)
+    .map((word) => word.toLowerCase());
+}
+
+function isMoneyIdentifier(identifier) {
+  const words = nameWords(identifier);
+  if (words.some((word) => NOT_MONEY_WORDS.has(word))) return false;
+  return words.some((word) => MONEY_WORDS.has(word));
+}
+
+const hasMoneyName = (text) =>
+  (text.match(/[A-Za-z_$][\w$]*/g) ?? []).some(isMoneyIdentifier);
+
+/** Receivers already cut to 2 decimals, so `.toFixed(2)` only prints them. */
 const CUT_FIRST =
-  /^(?:[\w$]+\.)?(?:cutMoney2|cutMoneyToMinor|cutMoneyToMicro|sumMoneyLines)\s*\(/;
+  /^(?:[\w$]+\.)?(?:cutMoney2|cutMoneyToMinor|sumMoneyLines)\s*\(/;
 
 const DATE_OPTION =
   /\b(?:timeZone|dateStyle|timeStyle|weekday|era|year|month|day|hour|minute|second|hour12|hourCycle)\s*:/;
@@ -64,16 +158,20 @@ const KIT_FORMATTER = "src/redesign/format.ts";
 
 const TEST_FILE = /\.(?:test|spec)\.[cm]?tsx?$/;
 
+const SUPPRESSION = /^\s*\**\s*guard-ok:(.*)$/s;
+
 /**
- * The balanced `( ... )` that opens at `open`, skipping parentheses inside
- * string and template literals. Returns the text including both parentheses.
+ * The balanced group that opens at `open` (`(` or `{`), skipping brackets
+ * inside string and template literals. Returns the text including both ends.
  */
 function balancedFrom(text, open) {
+  const close = text[open] === "{" ? "}" : ")";
+  const opener = text[open];
   let depth = 0;
   for (let i = open; i < text.length; i += 1) {
     const ch = text[i];
-    if (ch === "(") depth += 1;
-    else if (ch === ")") {
+    if (ch === opener) depth += 1;
+    else if (ch === close) {
       depth -= 1;
       if (depth === 0) return text.slice(open, i + 1);
     } else if (ch === "'" || ch === '"' || ch === "`") {
@@ -88,7 +186,8 @@ function balancedFrom(text, open) {
 /**
  * The expression a `.method(` is called on: identifiers, dots, optional
  * chaining and whole bracket or parenthesis groups, read backwards from the
- * dot. `cutMoney2(row.amount).toFixed(2)` gives `cutMoney2(row.amount)`.
+ * dot, plus a `new ` in front. `cutMoney2(row.amount).toFixed(2)` gives
+ * `cutMoney2(row.amount)`; `new Date(x).toLocaleString()` gives `new Date(x)`.
  */
 function receiverBefore(text, dot) {
   let i = dot - 1;
@@ -110,108 +209,250 @@ function receiverBefore(text, dot) {
       break;
     }
   }
-  return text.slice(i + 1, dot);
+  const receiver = text.slice(i + 1, dot);
+  const before = text.slice(Math.max(0, i - 3), i + 1);
+  return /\bnew\s$/.test(before) ? `new ${receiver}` : receiver;
+}
+
+/**
+ * The options a formatter call really gets: its own argument text, plus the
+ * object literal behind an identifier passed as an argument or spread into
+ * one, when that identifier is declared in the same file.
+ */
+function optionsText(code, args) {
+  const names = new Set();
+  for (const m of args.matchAll(/(?:^\(|,)\s*([A-Za-z_$][\w$]*)\s*(?=[,)])/g)) {
+    names.add(m[1]);
+  }
+  for (const m of args.matchAll(/\.\.\.\s*([A-Za-z_$][\w$]*)/g))
+    names.add(m[1]);
+  let resolved = args;
+  for (const name of names) {
+    const decl = new RegExp(
+      `\\b(?:const|let|var)\\s+${name.replace(/\$/g, "\\$")}\\s*(?::[^=;]+)?=\\s*\\{`,
+    ).exec(code);
+    if (decl)
+      resolved += ` ${balancedFrom(code, decl.index + decl[0].length - 1)}`;
+  }
+  return resolved;
+}
+
+/** `MONEY` in `const MONEY = new Intl.NumberFormat(`. */
+function assignedName(code, index) {
+  const before = code.slice(Math.max(0, index - 120), index);
+  const m = /(?:const|let|var)\s+([\w$]+)\s*(?::[^=]+)?=\s*(?:new\s+)?$/.exec(
+    before,
+  );
+  return m ? m[1] : "";
 }
 
 const squash = (value) => value.replace(/\s+/g, " ").trim().slice(0, 100);
 
-const USE = {
-  "money-to-fixed":
-    "formatMoney from src/redesign/format.ts (it cuts), or cutMoney2(x).toFixed(2)",
-  "money-math-round":
-    "cutMoney2 / cutMoneyToMinor from @gogocash/contracts: money is cut, never rounded",
-  "money-fraction-digits":
-    "formatMoney from src/redesign/format.ts, the one place that sets money decimals",
-  "test-query-client":
-    "makeTestQueryClient() or renderWithAppQueryClient() from src/redesign/testing/appQueryClient.tsx",
-  "viewer-zone-date":
-    "timeZone: BANGKOK_TIMEZONE in the options, or bangkokDayKey / bangkokMidnight from @gogocash/contracts",
-};
+/**
+ * The source with every comment blanked (offsets and newlines kept), and the
+ * comments themselves. Comments come from the TypeScript parser, so a `/*` or
+ * `//` inside a string, a template or JSX text is never taken for one.
+ */
+function maskComments(source, relFile) {
+  let comments;
+  try {
+    comments = parse(source, {
+      comment: true,
+      jsx: /\.[cm]?[jt]sx$/.test(relFile),
+      range: true,
+    }).comments;
+  } catch (error) {
+    throw new Error(`${relFile}: cannot parse (${error.message})`);
+  }
+  let code = "";
+  let cursor = 0;
+  for (const comment of comments) {
+    const [start, end] = comment.range;
+    code += source.slice(cursor, start);
+    code += source.slice(start, end).replace(/[^\n]/g, " ");
+    cursor = end;
+  }
+  code += source.slice(cursor);
+  return { code, comments };
+}
+
+function lineStarts(text) {
+  const starts = [0];
+  for (let i = 0; i < text.length; i += 1)
+    if (text[i] === "\n") starts.push(i + 1);
+  return starts;
+}
+
+function lineAt(starts, index) {
+  let lo = 0;
+  let hi = starts.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (starts[mid] <= index) lo = mid;
+    else hi = mid - 1;
+  }
+  return lo + 1;
+}
 
 /**
- * Every finding in one comment-masked source file. `relFile` is the path
- * relative to the admin root; a test file only gets the test rule, any other
- * file only the money and time-zone rules.
+ * Every `guard-ok:` comment: the line it covers, the rule it names, and
+ * whether it is well formed.
  */
-export function redesignGuardFindings(text, relFile) {
-  const findings = [];
+function suppressionsIn(source, comments, starts) {
+  const found = [];
+  for (const comment of comments) {
+    const m = SUPPRESSION.exec(comment.value);
+    if (!m) continue;
+    const [start, end] = comment.range;
+    const line = lineAt(starts, start);
+    const endLine = lineAt(starts, end);
+    const lineStart = starts[line - 1];
+    const trails = source.slice(lineStart, start).trim() !== "";
+    const words = m[1].trim().split(/\s+/).filter(Boolean);
+    const [rule = "", ...reason] = words;
+    let problem = null;
+    if (!RULES.includes(rule))
+      problem = `names no rule (one of ${RULES.join(", ")})`;
+    else if (reason.length < 3)
+      problem = "gives no reason (three words or more)";
+    found.push({
+      line,
+      covers: trails ? line : endLine + 1,
+      rule,
+      problem,
+      text: squash(comment.value),
+      used: false,
+    });
+  }
+  return found;
+}
+
+/**
+ * Every finding in one source file, after `guard-ok:` suppressions, plus the
+ * suppressions that are malformed or cover nothing. `relFile` is the path
+ * relative to the admin root.
+ */
+export function scanSource(source, relFile) {
+  const { code, comments } = maskComments(source, relFile);
+  const starts = lineStarts(source);
+  const raw = [];
   const add = (index, rule, token) =>
-    findings.push({ index, rule, token: squash(token), use: USE[rule] });
+    raw.push({ index, rule, token: squash(token) });
+  const isTest = TEST_FILE.test(relFile);
 
-  if (TEST_FILE.test(relFile)) {
-    for (const m of text.matchAll(/\bnew\s+QueryClient\s*\(/g)) {
-      const open = m.index + m[0].length - 1;
-      add(
-        m.index,
-        "test-query-client",
-        `new QueryClient${balancedFrom(text, open)}`,
-      );
-    }
-    return findings;
+  const clientNames = ["(?:[\\w$]+\\.)*QueryClient"];
+  for (const m of code.matchAll(/\bQueryClient\s+as\s+([A-Za-z_$][\w$]*)/g)) {
+    clientNames.push(m[1].replace(/\$/g, "\\$"));
   }
-
-  for (const m of text.matchAll(/\.toFixed\s*\(/g)) {
-    const receiver = receiverBefore(text, m.index);
-    if (CUT_FIRST.test(receiver) || !isMoneyName(receiver)) continue;
+  const newClient = new RegExp(
+    `\\bnew\\s+(${clientNames.join("|")})\\s*\\(`,
+    "g",
+  );
+  for (const m of code.matchAll(newClient)) {
     const open = m.index + m[0].length - 1;
-    add(
-      m.index,
-      "money-to-fixed",
-      `${receiver}.toFixed${balancedFrom(text, open)}`,
-    );
+    add(m.index, "test-query-client", `new ${m[1]}${balancedFrom(code, open)}`);
   }
 
-  for (const m of text.matchAll(/\bMath\.round\s*\(/g)) {
-    const args = balancedFrom(text, m.index + m[0].length - 1);
-    if (isMoneyName(args))
-      add(m.index, "money-math-round", `Math.round${args}`);
-  }
+  if (!isTest) {
+    for (const m of code.matchAll(/\.toFixed\s*\(/g)) {
+      const receiver = receiverBefore(code, m.index);
+      const args = balancedFrom(code, m.index + m[0].length - 1);
+      const printsCut = CUT_FIRST.test(receiver) && /^\(\s*2\s*\)$/.test(args);
+      if (printsCut || !hasMoneyName(receiver)) continue;
+      add(m.index, "money-to-fixed", `${receiver}.toFixed${args}`);
+    }
 
-  const isKitFormatter = relFile.split("\\").join("/") === KIT_FORMATTER;
-  for (const m of text.matchAll(
-    /\bIntl\.NumberFormat\s*\(|\.toLocaleString\s*\(/g,
-  )) {
-    if (isKitFormatter) break;
-    const args = balancedFrom(text, m.index + m[0].length - 1);
-    const receiver = m[0].startsWith(".") ? receiverBefore(text, m.index) : "";
-    const fixedDecimals =
-      /\bminimumFractionDigits\b/.test(args) ||
-      (/\bmaximumFractionDigits\b/.test(args) &&
-        isMoneyName(`${receiver} ${args}`));
-    if (fixedDecimals) {
+    for (const m of code.matchAll(/\bMath\.round\s*\(/g)) {
+      const args = balancedFrom(code, m.index + m[0].length - 1);
+      if (hasMoneyName(args))
+        add(m.index, "money-math-round", `Math.round${args}`);
+    }
+
+    if (relFile.split("\\").join("/") !== KIT_FORMATTER) {
+      for (const m of code.matchAll(
+        /\bIntl\.NumberFormat\s*\(|\.toLocaleString\s*\(/g,
+      )) {
+        const args = balancedFrom(code, m.index + m[0].length - 1);
+        const options = optionsText(code, args);
+        if (/\bstyle\s*:\s*["'`]percent["'`]/.test(options)) continue;
+        const receiver = m[0].startsWith(".")
+          ? receiverBefore(code, m.index)
+          : "";
+        // What is formatted: the receiver, the name the formatter is kept
+        // under, and an inline `.format(...)` right after the call.
+        const after = m.index + m[0].length - 1 + args.length;
+        const formatCall = /^\s*\.format\s*\(/.exec(
+          code.slice(after, after + 40),
+        );
+        const formatted = formatCall
+          ? balancedFrom(code, after + formatCall[0].length - 1)
+          : "";
+        const named = `${receiver} ${assignedName(code, m.index)} ${formatted} ${options}`;
+        const money =
+          /\bstyle\s*:\s*["'`]currency["'`]/.test(options) ||
+          (/\b(?:minimum|maximum)FractionDigits\b/.test(options) &&
+            hasMoneyName(named));
+        if (money) {
+          add(
+            m.index,
+            "money-fraction-digits",
+            `${receiver}${m[0].trim()}${args.slice(1)}`,
+          );
+        }
+      }
+    }
+
+    for (const m of code.matchAll(
+      /\.toLocale(Date|Time)?String\s*\(|\bIntl\.DateTimeFormat\s*\(/g,
+    )) {
+      const args = balancedFrom(code, m.index + m[0].length - 1);
+      const options = optionsText(code, args);
+      const receiver = m[0].startsWith(".")
+        ? receiverBefore(code, m.index)
+        : "";
+      if (m[0].startsWith(".") && !m[1]) {
+        const last =
+          receiver
+            .replace(/[?!]+$/, "")
+            .split(".")
+            .pop() ?? "";
+        const looksLikeDate =
+          DATE_OPTION.test(options) ||
+          /^(?:new\s+)?Date\s*\(/.test(receiver) ||
+          DATE_RECEIVER.test(last);
+        if (!looksLikeDate) continue;
+      }
+      if (BANGKOK_ZONE.test(options)) continue;
       add(
         m.index,
-        "money-fraction-digits",
+        "viewer-zone-date",
         `${receiver}${m[0].trim()}${args.slice(1)}`,
       );
     }
   }
 
-  for (const m of text.matchAll(
-    /\.toLocale(Date|Time)?String\s*\(|\bIntl\.DateTimeFormat\s*\(/g,
-  )) {
-    const args = balancedFrom(text, m.index + m[0].length - 1);
-    const isPlainToLocaleString = m[0].startsWith(".") && !m[1];
-    const receiver = m[0].startsWith(".") ? receiverBefore(text, m.index) : "";
-    if (isPlainToLocaleString) {
-      const last =
-        receiver
-          .replace(/[?!]+$/, "")
-          .split(".")
-          .pop() ?? "";
-      const looksLikeDate =
-        DATE_OPTION.test(args) ||
-        /\bnew\s+Date\s*\(/.test(receiver) ||
-        DATE_RECEIVER.test(last);
-      if (!looksLikeDate) continue;
-    }
-    if (BANGKOK_ZONE.test(args)) continue;
-    add(
-      m.index,
-      "viewer-zone-date",
-      `${receiver}${m[0].trim()}${args.slice(1)}`,
+  const suppressions = suppressionsIn(source, comments, starts);
+  const findings = [];
+  for (const finding of raw.sort((a, b) => a.index - b.index)) {
+    const line = lineAt(starts, finding.index);
+    const hatch = suppressions.find(
+      (s) => !s.problem && s.covers === line && s.rule === finding.rule,
     );
+    if (hatch) {
+      hatch.used = true;
+      continue;
+    }
+    findings.push({ ...finding, line, use: USE[finding.rule] });
   }
-
-  return findings;
+  return {
+    findings,
+    suppressed: suppressions.filter((s) => s.used).length,
+    badSuppressions: suppressions
+      .filter((s) => s.problem || !s.used)
+      .map((s) => ({
+        line: s.line,
+        text: s.text,
+        problem: s.problem ?? `covers no ${s.rule} finding on line ${s.covers}`,
+      })),
+  };
 }

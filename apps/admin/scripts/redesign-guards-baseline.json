@@ -16,11 +16,6 @@
       "token": "new QueryClient({ defaultOptions: { queries: { retry: false } }, })"
     },
     {
-      "file": "src/redesign/bulk-attach/bulkAttachModel.ts",
-      "rule": "money-fraction-digits",
-      "token": "Intl.NumberFormat(\"en-US\", { minimumFractionDigits: 2, maximumFractionDigits: 2, })"
-    },
-    {
       "file": "src/redesign/conversions/ConversionListsPage.test.tsx",
       "rule": "test-query-client",
       "token": "new QueryClient({ defaultOptions: { queries: { retry: false } }, })"

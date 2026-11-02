@@ -143,6 +143,73 @@ describe("formatMoney", () => {
     expect(formatMoney(-987654321.999)).toBe("-987,654,321.99 THB");
   });
 
+  it("given a large exact amount as a number > then no satang is lost (review M1 on #5318)", () => {
+    // Scaling by 100 in a double first printed these one satang low.
+    expect(formatMoney(74835839.85)).toBe("74,835,839.85 THB");
+    expect(formatMoney(80489876.96)).toBe("80,489,876.96 THB");
+    expect(formatMoney(999999999.99)).toBe("999,999,999.99 THB");
+    expect(formatMoney(68000000.01)).toBe("68,000,000.01 THB");
+    expect(formatMoney(-74835839.85)).toBe("-74,835,839.85 THB");
+    // Near 2^52 and 2^53, where a double still holds a half or is whole.
+    expect(formatMoney(4503599627370495.5)).toBe(
+      "4,503,599,627,370,495.50 THB",
+    );
+    expect(formatMoney(2 ** 53)).toBe("9,007,199,254,740,992.00 THB");
+    expect(formatMoney(2 ** 53 + 2)).toBe("9,007,199,254,740,994.00 THB");
+    expect(formatMoney(2 ** 60)).toBe("1,152,921,504,606,846,976.00 THB");
+  });
+
+  it("given a number in exponent form > then it is cut as its plain digits", () => {
+    expect(formatMoney(1e21)).toBe("1,000,000,000,000,000,000,000.00 THB");
+    expect(formatMoney(5e-7)).toBe("0.00 THB");
+    expect(formatMoney(-5e-7)).toBe("0.00 THB");
+    expect(formatMoney(1.5e-7)).toBe("0.00 THB");
+    // 0.009999999999 is a millionth of a satang from 1 satang: the guard.
+    expect(formatMoney(0.009999999999)).toBe("0.01 THB");
+  });
+
+  /**
+   * A seeded million-sample sweep against a reference cut done on the decimal
+   * text. Each sample has at most 15 significant digits, so the number spells
+   * back exactly the text it came from, and at most 6 decimals, so the
+   * millionth-of-a-satang guard never moves it: the reference is plain
+   * truncation. Half the samples are exact satang up to 10 trillion, half carry
+   * 3 to 6 decimals up to 1 billion. No sample may lose or gain a satang, and
+   * cutting the printed amount again must print it unchanged.
+   */
+  it("given a million random amounts > then each number prints its text cut, and a second cut changes nothing", () => {
+    let seed = 0x5307;
+    const random = () => {
+      seed = (seed + 0x6d2b79f5) | 0;
+      let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+    const digits = (count: number) =>
+      Array.from({ length: count }, () => Math.floor(random() * 10)).join("");
+    const grouped = (whole: string) =>
+      whole.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+
+    const failures: string[] = [];
+    for (let i = 0; i < 1_000_000 && failures.length < 5; i += 1) {
+      const exactSatang = i % 2 === 0;
+      const whole = String(Math.floor(random() * (exactSatang ? 1e13 : 1e9)));
+      const fraction = digits(exactSatang ? 2 : 3 + Math.floor(random() * 4));
+      const negative = random() < 0.1;
+      const text = `${negative ? "-" : ""}${whole}.${fraction}`;
+      const cutFraction = fraction.slice(0, 2);
+      const isZero = /^0+$/.test(whole + cutFraction);
+      const expected = `${negative && !isZero ? "-" : ""}${grouped(whole)}.${cutFraction} THB`;
+
+      const fromNumber = formatMoney(Number(text));
+      const again = formatMoney(Number(fromNumber.replace(/,| THB$/g, "")));
+      if (fromNumber !== expected || again !== expected) {
+        failures.push(`${text}: ${fromNumber} then ${again}, not ${expected}`);
+      }
+    }
+    expect(failures).toEqual([]);
+  });
+
   it("given anything that is not a plain number > then one em dash", () => {
     for (const value of [
       "1,290",

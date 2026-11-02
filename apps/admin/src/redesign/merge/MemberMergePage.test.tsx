@@ -39,7 +39,6 @@ import {
   type MockInstance,
 } from "vitest";
 
-import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
 import {
   mergeMemberAccounts,
   previewMemberMerge,
@@ -564,7 +563,8 @@ describe("MemberMergePage > one read per pair per visit (a logged personal-data 
 
   it.each([
     ["the app's query client", makeQueryClient],
-    ["the library's defaults", () => makeTestQueryClient()],
+    // guard-ok: test-query-client this row pins the page's own per-query options on the library defaults
+    ["the library's defaults", () => new QueryClient()],
   ])(
     "within one visit, %s > swap, a radio, focus, reconnect and finding the pair again send no second read",
     async (_name, makeClient) => {

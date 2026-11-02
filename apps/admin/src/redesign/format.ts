@@ -12,8 +12,6 @@
  * (and an empty `time` in the parts form, so a table cell shows one dash, not
  * two).
  */
-import { cutMoneyToMinor } from "@gogocash/contracts";
-
 import { formatDate, formatTime, type DateInput } from "@/lib/dateFormat";
 
 export const EMPTY_VALUE = "—";
@@ -46,13 +44,16 @@ const ONE = BigInt(1);
 const HUNDRED = BigInt(100);
 const MICRO_PER_MINOR = BigInt(1_000_000);
 
+const EXPONENT_FORM = /^(-?)(\d+)(?:\.(\d+))?e([+-]?\d+)$/i;
+
 /**
- * Whole satang (or cents) in a plain decimal string, cut toward zero, never
- * rounded, done on the digits so no binary float is involved at any size.
+ * Whole satang (or cents) in a plain decimal, cut toward zero, never rounded,
+ * done on the digits so no binary float is involved at any size.
  *
- * It applies the float guard of `cutMoneyToMinor` (the satang is read to a
- * millionth, half-up, before the cut), so a string and the number it spells
- * cut the same way: "0.7999999999999999" is 80 satang, as 0.7 + 0.1 is.
+ * The satang is read to a millionth, half-up, before the cut: the float guard
+ * of the shared `cutMoney2` rule, so binary noise cannot cost a satang.
+ * "0.7999999999999999" (0.7 + 0.1) is 80 satang, and a string and the number
+ * it spells always cut the same way.
  */
 function minorOfDecimal(sign: string, whole: string, fraction = ""): bigint {
   const digits = `${fraction}000000000`.slice(0, 9);
@@ -62,15 +63,41 @@ function minorOfDecimal(sign: string, whole: string, fraction = ""): bigint {
   return sign === "-" ? -minor : minor;
 }
 
+/** "5e-7" or "1.5e+21" as plain sign, whole and fraction digits. */
+function plainDigits(
+  sign: string,
+  whole: string,
+  fraction: string,
+  power: number,
+): [string, string, string] {
+  const digits = `${whole}${fraction}`;
+  const point = whole.length + power;
+  if (point <= 0) return [sign, "0", `${"0".repeat(-point)}${digits}`];
+  if (point >= digits.length) {
+    return [sign, `${digits}${"0".repeat(point - digits.length)}`, ""];
+  }
+  return [sign, digits.slice(0, point), digits.slice(point)];
+}
+
 /**
- * Whole satang (or cents) in a number, through the shared cut
- * (`cutMoneyToMinor`, the core of `cutMoney2`). A whole number is taken as it
- * is: every double past 2^52 is whole, and scaling one by 100 could step a
- * satang.
+ * Whole satang (or cents) in a number, cut on the digits of its shortest
+ * round-trip decimal (`String(amount)`), the same digits a person reads, with
+ * no float arithmetic. A whole number is taken as it is, exactly, at any size.
+ *
+ * Not `cutMoneyToMinor(amount)`: it scales by 100 in a double first, and from
+ * about 67 million up that product can land below the satang, so
+ * 74,835,839.85 would print 74,835,839.84.
  */
 function minorOfNumber(amount: number): bigint {
   if (Number.isInteger(amount)) return BigInt(amount) * HUNDRED;
-  return BigInt(cutMoneyToMinor(amount));
+  const text = String(amount);
+  const plain = NUMERIC_STRING.exec(text);
+  if (plain) return minorOfDecimal(plain[1], plain[2], plain[3]);
+  const exp = EXPONENT_FORM.exec(text);
+  if (!exp) return ZERO;
+  return minorOfDecimal(
+    ...plainDigits(exp[1], exp[2], exp[3] ?? "", Number(exp[4])),
+  );
 }
 
 /** `-1,234.56` from whole satang, with no float in between. */
@@ -84,11 +111,11 @@ function printMinor(minor: bigint): string {
 /**
  * `1,290.00 THB`: two decimals, thousands commas, then the currency code.
  *
- * Cut to 2 decimals, never rounded (#3106, the shared `cutMoney2` rule):
- * 49.995 is "49.99", 1.239 is "1.23", -1.239 is "-1.23" (toward zero, so a
- * reversal cancels its line). A number goes through the shared cut; a numeric
- * string is cut on its digits, so "12345678901234567890.129" keeps every digit
- * and prints "12,345,678,901,234,567,890.12". Cutting an amount that was
+ * Cut to 2 decimals, never rounded (#3106, the `cutMoney2` rule): 49.995 is
+ * "49.99", 1.239 is "1.23", -1.239 is "-1.23" (toward zero, so a reversal
+ * cancels its line). Numbers and numeric strings are both cut on their decimal
+ * digits, so 74835839.85 prints "74,835,839.85" and
+ * "12345678901234567890.129" keeps every digit. Cutting an amount that was
  * already cut changes nothing. Anything that is not a finite number or a plain
  * decimal string prints "—".
  */
