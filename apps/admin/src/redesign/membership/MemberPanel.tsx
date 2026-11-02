@@ -35,6 +35,7 @@ const CANCEL_NOTE =
   "Cancel marks the membership Cancelled now, so it does not renew.";
 const PROVIDER_MANAGED =
   "The billing provider manages this membership, so it cannot be changed here.";
+const ACTIVE_ONLY = "Only an active membership can be moved or cancelled.";
 
 export type MemberChange =
   | { kind: "tier"; member: UserMembership; tier: TierRow }
@@ -54,9 +55,9 @@ type Props = {
 /**
  * Board 1C, One member opened: the plan, the payments from the GoGoPass
  * billing record (#4069), and, for a Super Admin, Move to tier and Cancel
- * membership. A membership the billing provider manages is offered no
- * change, since the API always refuses it; any refusal shows the server's
- * words.
+ * membership on an active membership. A membership the billing provider
+ * manages is offered no change, since the API always refuses it; any
+ * refusal shows the server's words.
  */
 export default function MemberPanel({
   member,
@@ -65,6 +66,10 @@ export default function MemberPanel({
   onClose,
   onChanged,
 }: Props) {
+  // A change can take away the control that made it (Cancel membership goes
+  // once the member is cancelled), so the panel takes focus back after each
+  // change: DetailPanel moves focus in when `recordId` changes.
+  const [changes, setChanges] = useState(0);
   const name = member ? (memberName(member) ?? member.userId) : "";
   return (
     <DetailPanel
@@ -74,7 +79,7 @@ export default function MemberPanel({
         member ? <StatusPill {...memberStatusPill(member.status)} /> : null
       }
       density="roomy"
-      recordId={member?.userId}
+      recordId={member ? `${member.userId}#${changes}` : undefined}
       closeLabel="Close member"
       onClose={onClose}
       footer={
@@ -95,7 +100,10 @@ export default function MemberPanel({
           name={name}
           tiers={tiers}
           canChange={canChange}
-          onChanged={onChanged}
+          onChanged={(change) => {
+            setChanges((n) => n + 1);
+            onChanged(change);
+          }}
         />
       ) : null}
     </DetailPanel>
@@ -132,6 +140,16 @@ function PanelBody({
                 copy: { text: member.userId, label: "Copy user ID" },
               },
               { label: "Tier", value: member.tierName || EMPTY_VALUE },
+              // Drawn as "GoGoPass Plus · monthly"; the server sends no
+              // billing period yet.
+              {
+                label: "Billing period",
+                value: (
+                  <StateBlock variant="waiting">
+                    <span>{EMPTY_VALUE}</span>
+                  </StateBlock>
+                ),
+              },
               { label: "Started", value: formatDateTimeLine(member.startDate) },
               {
                 label: period?.label ?? "Renews",
@@ -145,10 +163,11 @@ function PanelBody({
         ]}
       />
       <Payments userId={member.userId} />
-      {!canChange ? null : managedByProvider(member) ? (
+      {!canChange ? null : managedByProvider(member) ||
+        member.status !== "active" ? (
         <DetailPanelSection title="Change for this member">
           <p className="text-ggc-body text-ggc-ink-muted m-0">
-            {PROVIDER_MANAGED}
+            {managedByProvider(member) ? PROVIDER_MANAGED : ACTIVE_ONLY}
           </p>
         </DetailPanelSection>
       ) : (
@@ -257,7 +276,11 @@ function Changes({
           label="Move to tier"
           options={[
             { value: "", label: "Pick a tier" },
-            ...others.map((tier) => ({ value: tier.id, label: tier.name })),
+            // The API moves a member onto an Off tier too: say it is Off.
+            ...others.map((tier) => ({
+              value: tier.id,
+              label: tier.isOn ? tier.name : `${tier.name} (Off)`,
+            })),
           ]}
           value={moveTo}
           disabled={change.isPending}
@@ -278,24 +301,18 @@ function Changes({
           >
             Change tier
           </Button>
-          {member.status === "active" ? (
-            <Button
-              variant="dangerOutline"
-              disabled={change.isPending}
-              onClick={() => {
-                setCancelError(null);
-                setCancelOpen(true);
-              }}
-            >
-              Cancel membership
-            </Button>
-          ) : null}
+          <Button
+            variant="dangerOutline"
+            disabled={change.isPending}
+            onClick={() => {
+              setCancelError(null);
+              setCancelOpen(true);
+            }}
+          >
+            Cancel membership
+          </Button>
         </div>
-        {member.status === "active" ? (
-          <p className="text-ggc-caption text-ggc-ink-muted m-0">
-            {CANCEL_NOTE}
-          </p>
-        ) : null}
+        <p className="text-ggc-caption text-ggc-ink-muted m-0">{CANCEL_NOTE}</p>
         {changeError ? (
           <p role="alert" className="text-ggc-body text-ggc-danger-strong m-0">
             {changeError}

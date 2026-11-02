@@ -4,8 +4,10 @@ import Button from "../ui/Button";
 import Notice from "../ui/Notice";
 import PopUp from "./PopUp";
 
+// Off also refuses a store renewal (customer-entitlement.service.ts): the
+// store charges the member, and the membership is not extended.
 const TURN_OFF_RULE =
-  "Turn the tier Off instead: nobody new can buy it, and members already on it keep it until their period ends. Delete opens once no member is on it.";
+  "Turn the tier Off instead: nobody new can buy it, and members already on it keep it until their period ends. While it is Off, store renewals are not applied. Delete opens once no member is on it.";
 
 type Props = {
   tierName: string;

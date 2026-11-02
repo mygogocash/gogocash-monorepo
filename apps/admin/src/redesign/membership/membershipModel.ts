@@ -286,7 +286,9 @@ export function membersQuery(input: ListInput & { page: number }): {
 
 /**
  * "Renews 14/11/2026" while it renews on its own, "Ends …" while the period
- * runs and it will not renew, "Ended …" once the date has passed.
+ * runs and it will not renew, "Ended …" once the date has passed. A row
+ * still marked active and auto-renewing past its date (a late sync) says
+ * "Ended", never "Renews" a past date.
  */
 export function memberPeriod(
   m: UserMembership,
@@ -295,8 +297,11 @@ export function memberPeriod(
   const end = Date.parse(m.expiryDate);
   if (!m.expiryDate || Number.isNaN(end)) return null;
   const date = formatDate(m.expiryDate);
-  if (m.status === "active" && m.autoRenew) return { label: "Renews", date };
-  return { label: end > now ? "Ends" : "Ended", date };
+  if (end <= now) return { label: "Ended", date };
+  return {
+    label: m.status === "active" && m.autoRenew ? "Renews" : "Ends",
+    date,
+  };
 }
 
 export function memberPeriodLine(m: UserMembership, now: number): string {
@@ -379,6 +384,8 @@ export function memberFrames(
   ];
 }
 
+export const LEFT_THIS_MONTH = "Left this month";
+
 /**
  * Left this month and Paid this month, from the #4361 summary. Paid is null
  * while the GoGoPass billing record is not recording: "Not recorded yet",
@@ -390,13 +397,13 @@ export function monthFrames(
 ): SummaryTotal[] {
   if (!summary) {
     return [
-      { label: "Left this month", value: EMPTY_VALUE, unit: "" },
+      { label: LEFT_THIS_MONTH, value: EMPTY_VALUE, unit: "" },
       { label: "Paid this month", value: EMPTY_VALUE, unit: "" },
     ];
   }
   const { left_this_month: left, paid_this_month: paid } = summary.counts;
   return [
-    countFrame("Left this month", left, "Cancelled or expired"),
+    countFrame(LEFT_THIS_MONTH, left, "Cancelled or expired"),
     paid === null
       ? {
           label: "Paid this month",

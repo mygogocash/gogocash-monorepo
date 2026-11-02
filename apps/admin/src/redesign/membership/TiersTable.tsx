@@ -15,8 +15,13 @@ const NUMBER = new Intl.NumberFormat("en-US");
 
 type Props = {
   tiers: readonly TierRow[];
-  /** Super Admin only: Add a tier, Edit and Delete. */
+  /**
+   * Add a tier, Edit and Delete: a Super Admin who may change worldwide
+   * records. Tiers have no country, so a country team only reads them.
+   */
   canChange: boolean;
+  /** A Super Admin scoped to some countries: says why there is no change. */
+  countryTeam: boolean;
   onAdd: () => void;
   onEdit: (tier: TierRow) => void;
   onDelete: (tier: TierRow) => void;
@@ -135,6 +140,7 @@ function columns(
 export default function TiersTable({
   tiers,
   canChange,
+  countryTeam,
   onAdd,
   onEdit,
   onDelete,
@@ -155,6 +161,12 @@ export default function TiersTable({
           <p className="text-ggc-body text-ggc-ink-muted m-0">
             What each paid tier gives. Only a Super Admin can change prices.
           </p>
+          {countryTeam ? (
+            <p className="text-ggc-body text-ggc-ink-muted m-0">
+              Country teams cannot change tiers: one tier list serves every
+              country.
+            </p>
+          ) : null}
         </div>
         {canChange ? (
           <Button size="header" icon="plus" onClick={onAdd}>

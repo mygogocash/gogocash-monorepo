@@ -2,6 +2,7 @@
 
 import type { ChangeEvent } from "react";
 
+import { EMPTY_VALUE } from "../format";
 import Button from "../ui/Button";
 import FormField from "../ui/FormField";
 import Notice from "../ui/Notice";
@@ -13,9 +14,13 @@ const PRICE_RULE =
   "A new price applies to new members and at each member's next renewal, never mid-period.";
 const SUPER_ADMIN_RULE = "Only a Super Admin can change prices.";
 
+// Off also refuses a store renewal (customer-entitlement.service.ts).
 const ON_OFF_OPTIONS = [
   { value: "on", label: "On: members can buy it in the app" },
-  { value: "off", label: "Off: nobody new can buy it" },
+  {
+    value: "off",
+    label: "Off: nobody new can buy it, and store renewals are not applied",
+  },
 ] as const;
 
 type Props = {
@@ -48,6 +53,7 @@ function subtitle(editing: Props["editing"]): string {
  * The API keeps a tier's name, on or off, benefits, monthly price and extra
  * cashback; the yearly price, the monthly cap and the colour are drawn but
  * have no server field yet, so they show greyed as "Waiting on the server".
+ * So does the member count on Edit when the read carries none (the API).
  */
 export default function TierDialog({
   editing,
@@ -81,6 +87,13 @@ export default function TierDialog({
         </>
       }
     >
+      {editing && editing.members === null ? (
+        <StateBlock variant="waiting">
+          <p className="text-ggc-body text-ggc-ink-muted m-0">
+            {`Members on this tier ${EMPTY_VALUE}`}
+          </p>
+        </StateBlock>
+      ) : null}
       <FormField
         label="Tier name"
         value={draft.name}

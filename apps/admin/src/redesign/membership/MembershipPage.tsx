@@ -24,6 +24,7 @@ import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import { isSuperadminApiRole } from "@/lib/rbac/roles";
 import type { UserMembership } from "@/types/adminModules";
 
+import { EMPTY_VALUE } from "../format";
 import { useDebouncedState } from "../member/useDebounced";
 import PageHeader from "../PageHeader";
 import ConfirmDialog from "../ui/ConfirmDialog";
@@ -42,6 +43,7 @@ import {
   updateTier,
 } from "./membershipApi";
 import {
+  LEFT_THIS_MONTH,
   MEMBERSHIP_PAGE_SIZE,
   MEMBER_STATUS_OPTIONS,
   checkTierDraft,
@@ -90,15 +92,23 @@ type Blocked = { tier: TierRow; reason: string; error: string | null };
  * 1D delete blocked; 1E no members yet; 1F loading; 1G could not load.
  * Every route is Super Admin only (membership.controller.ts): other roles
  * see no change control, and the server's refusal shows its own words.
+ * Tiers have no country: one THB list serves every market, and turning one
+ * Off closes it everywhere. So Add, Edit, Delete and Turn tier off also need
+ * an admin who may change worldwide records (`canMutateGlobal`, as on
+ * Category and Fee structure); the API's tier writes check the role only.
+ * Move to tier and Cancel stay with every Super Admin: the server scopes the
+ * members list to the admin's countries.
  * A drawn part the server does not send (Left and Paid this month before
- * #4361 is live, a tier's yearly price, cap, colour and member count) shows
- * greyed as "Waiting on the server", never as 0. So do Active members and
- * New this month for an admin scoped to some countries: the stats count
- * every country, while the list and the summary follow the admin's scope.
+ * #4361 is live, the share that left, a tier's yearly price, cap, colour and
+ * member count, a member's billing period) shows greyed as "Waiting on the
+ * server", never as 0. So do Active members and New this month for an admin
+ * scoped to some countries: the stats count every country, while the list
+ * and the summary follow the admin's scope.
  */
 export default function MembershipPage() {
-  const { apiRole, isHq } = usePermissions();
+  const { apiRole, isHq, canMutateGlobal } = usePermissions();
   const canChange = isSuperadminApiRole(apiRole);
+  const canChangeTiers = canChange && canMutateGlobal;
   const qc = useQueryClient();
 
   // Every country's counts: read only for an admin who sees every country.
@@ -141,17 +151,22 @@ export default function MembershipPage() {
   const [deleting, setDeleting] = useState<TierRow | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [blocked, setBlocked] = useState<Blocked | null>(null);
-  const [done, setDone] = useState<{ text: string; n: number } | null>(null);
+  const [done, setDone] = useState<{
+    text: string;
+    n: number;
+    focus: boolean;
+  } | null>(null);
   const doneRef = useRef<HTMLDivElement>(null);
 
-  // A finished change closes its pop-up; focus goes to the message, which
-  // also reads it out.
+  // A change made in a pop-up closes it; focus goes to the message, which
+  // also reads it out. A change made in the open member panel keeps focus
+  // in the panel: the message is still read out (role="status").
   useEffect(() => {
-    if (done) doneRef.current?.focus();
+    if (done?.focus) doneRef.current?.focus();
   }, [done]);
 
-  function say(text: string) {
-    setDone((previous) => ({ text, n: (previous?.n ?? 0) + 1 }));
+  function say(text: string, { focus }: { focus: boolean }) {
+    setDone((previous) => ({ text, n: (previous?.n ?? 0) + 1, focus }));
   }
 
   function readAgain() {
@@ -168,7 +183,9 @@ export default function MembershipPage() {
     },
     onSuccess: (name, edit) => {
       setTierEdit(null);
-      say(edit.tier ? `You saved ${name}.` : `You added ${name}.`);
+      say(edit.tier ? `You saved ${name}.` : `You added ${name}.`, {
+        focus: true,
+      });
       readAgain();
     },
     onError: (error) =>
@@ -183,7 +200,7 @@ export default function MembershipPage() {
     mutationFn: (tier: TierRow) => deleteTier(tier.id),
     onSuccess: (_data, tier) => {
       setDeleting(null);
-      say(`You deleted ${tier.name}.`);
+      say(`You deleted ${tier.name}.`, { focus: true });
       readAgain();
     },
     onError: (error, tier) => {
@@ -201,7 +218,7 @@ export default function MembershipPage() {
     mutationFn: (tier: TierRow) => updateTier(tier.id, { is_active: false }),
     onSuccess: (_data, tier) => {
       setBlocked(null);
-      say(`You turned ${tier.name} off.`);
+      say(`You turned ${tier.name} off.`, { focus: true });
       readAgain();
     },
     onError: (error) =>
@@ -234,14 +251,14 @@ export default function MembershipPage() {
         tierId: change.tier.id,
         tierName: change.tier.name,
       });
-      say(`You moved ${name} to ${change.tier.name}.`);
+      say(`You moved ${name} to ${change.tier.name}.`, { focus: false });
     } else {
       setOpenMember({
         ...change.member,
         status: "cancelled",
         autoRenew: false,
       });
-      say(`You cancelled ${name}'s membership.`);
+      say(`You cancelled ${name}'s membership.`, { focus: false });
     }
     readAgain();
   }
@@ -280,7 +297,8 @@ export default function MembershipPage() {
         />
         <TiersTable
           tiers={tiers}
-          canChange={canChange}
+          canChange={canChangeTiers}
+          countryTeam={canChange && !canMutateGlobal}
           onAdd={() =>
             setTierEdit({
               tier: null,
@@ -427,7 +445,7 @@ export default function MembershipPage() {
         <DeleteBlockedDialog
           tierName={blocked.tier.name}
           reason={blocked.reason}
-          canTurnOff={blocked.tier.isOn}
+          canTurnOff={canChangeTiers && blocked.tier.isOn}
           busy={turnOff.isPending}
           error={blocked.error}
           onTurnOff={() => {
@@ -524,7 +542,21 @@ function Frames({
   );
   let month: ReactNode;
   if (summaryQ.isSuccess) {
-    month = <SummaryFrames totals={monthFrames(summaryQ.data.summary)} />;
+    // The board draws the share that left ("2.4%"); the summary serves the
+    // count only, so the share shows greyed.
+    const totals = monthFrames(summaryQ.data.summary).map((total) =>
+      total.label === LEFT_THIS_MONTH
+        ? {
+            ...total,
+            foot: (
+              <StateBlock variant="waiting">
+                <span>{`${EMPTY_VALUE}% of members`}</span>
+              </StateBlock>
+            ),
+          }
+        : total,
+    );
+    month = <SummaryFrames totals={totals} />;
   } else if (summaryQ.isPending) {
     month = (
       <StateBlock

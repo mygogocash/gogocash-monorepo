@@ -26,7 +26,11 @@ const h = vi.hoisted(() => ({
   post: vi.fn(),
   put: vi.fn(),
   delete: vi.fn(),
-  perms: { apiRole: "superadmin" as string | undefined, isHq: true },
+  perms: {
+    apiRole: "superadmin" as string | undefined,
+    isHq: true,
+    canMutateGlobal: true,
+  },
 }));
 
 vi.mock("@/lib/axios/client", () => ({
@@ -38,6 +42,7 @@ vi.mock("@/hooks/usePermissions", () => ({
   usePermissions: () => ({
     apiRole: h.perms.apiRole,
     isHq: h.perms.isHq,
+    canMutateGlobal: h.perms.canMutateGlobal,
   }),
 }));
 
@@ -61,6 +66,12 @@ const FORBIDDEN =
   "You don't have permission for this action. Ask an administrator if you need access.";
 const REVENUECAT =
   "This membership is managed by RevenueCat and must be changed through the billing provider.";
+const TURN_OFF_RULE =
+  "Turn the tier Off instead: nobody new can buy it, and members already on it keep it until their period ends. While it is Off, store renewals are not applied. Delete opens once no member is on it.";
+const OFF_OPTION =
+  "Off: nobody new can buy it, and store renewals are not applied";
+const COUNTRY_TEAM_TIERS =
+  "Country teams cannot change tiers: one tier list serves every country.";
 
 /** GET /admin/membership/tiers as the API answers: raw documents, no count. */
 const TIERS = [
@@ -201,10 +212,11 @@ function callsTo(url: string) {
   return h.get.mock.calls.filter(([called]) => called === url);
 }
 
-function renderPage() {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
+function newClient() {
+  return new QueryClient({ defaultOptions: { queries: { retry: false } } });
+}
+
+function renderPage(client = newClient()) {
   return render(
     <QueryClientProvider client={client}>
       <MembershipPage />
@@ -219,6 +231,7 @@ beforeEach(() => {
   h.delete.mockReset();
   h.perms.apiRole = "superadmin";
   h.perms.isHq = true;
+  h.perms.canMutateGlobal = true;
   routes = {
     stats: ok({ active_memberships: 1284, new_this_month: 96 }),
     tiers: ok(TIERS),
@@ -484,6 +497,82 @@ describe("1A Membership", () => {
   });
 });
 
+describe("1A Membership, round 2", () => {
+  it("never shows every country's counts to a scoped admin, even from the cache", async () => {
+    h.perms.isHq = false;
+    const client = newClient();
+    client.setQueryData(["admin", "membership", "stats"], {
+      totalActiveMembers: 1284,
+      newThisMonth: 96,
+    });
+    renderPage(client);
+    await membersTable();
+    for (const label of ["Active members", "New this month"]) {
+      expect(screen.getByText(label).closest("[inert]")).not.toBeNull();
+    }
+    expect(screen.queryByText("1,284")).toBeNull();
+    expect(screen.queryByText("96")).toBeNull();
+  });
+
+  it("greys a member's billing period in the list: the server sends none", async () => {
+    renderPage();
+    const members = await membersTable();
+    const tierCell = within(
+      within(members).getAllByRole("row")[1],
+    ).getAllByRole("cell")[1];
+    expect(within(tierCell).getByText("GoGoPass Plus")).toBeTruthy();
+    expect(within(tierCell).getByText("Waiting on the server")).toBeTruthy();
+    expect(tierCell.querySelector("[inert]")?.textContent).toBe(
+      "Billing period —",
+    );
+  });
+
+  it("greys the share that left this month: the server sends a count only", async () => {
+    renderPage();
+    await membersTable();
+    await waitFor(() =>
+      expect(frame("Left this month").textContent).toContain("31"),
+    );
+    const greyed = frame("Left this month").querySelector("[inert]");
+    expect(greyed?.textContent).toBe("—% of members");
+    expect(
+      within(frame("Left this month")).getByText("Waiting on the server"),
+    ).toBeTruthy();
+  });
+
+  it("draws a dash and offers no View for a membership whose account is gone", async () => {
+    routes.members = ok(
+      membersPage([
+        apiMember({ _id: "m-gone-1", user_id: null }),
+        apiMember({ _id: "m-gone-2", user_id: null }),
+        apiMember(),
+      ]),
+    );
+    const consoleError = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => undefined);
+    try {
+      renderPage();
+      const members = await membersTable();
+      const rows = within(members).getAllByRole("row");
+      expect(rows).toHaveLength(4);
+      for (const row of rows.slice(1, 3)) {
+        expect(within(row).getAllByRole("cell")[0].textContent).toBe("—");
+        expect(within(row).queryByRole("button", { name: /^View/ })).toBeNull();
+      }
+      expect(
+        within(rows[3]).getByRole("button", { name: "View somchai.j" }),
+      ).toBeTruthy();
+      // Two rows with no account still get their own keys.
+      expect(consoleError.mock.calls.flat().join(" ")).not.toContain(
+        "same key",
+      );
+    } finally {
+      consoleError.mockRestore();
+    }
+  });
+});
+
 describe("1B A tier on edit mode", () => {
   it("edits a tier and sends the API's own fields only", async () => {
     const user = userEvent.setup();
@@ -666,6 +755,83 @@ describe("1B A tier on edit mode", () => {
     expect(dialog.contains(document.activeElement)).toBe(true);
   });
 
+  it("says what Off does to store renewals", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const tiers = await tiersTable();
+    await user.click(
+      within(tiers).getByRole("button", { name: "Edit GoGoPass Plus" }),
+    );
+    const dialog = screen.getByRole("dialog", {
+      name: "Edit tier: GoGoPass Plus",
+    });
+    expect(
+      within(dialog).getByRole("option", { name: OFF_OPTION }),
+    ).toBeTruthy();
+  });
+
+  it("names the tier's member count in the pop-up when the read carries one", async () => {
+    routes.tiers = ok({
+      data: [
+        {
+          id: "tier_plus",
+          name: "GoGoPass Plus",
+          monthlyPrice: 149,
+          cashbackRate: 8,
+          isActive: true,
+          memberCount: 1284,
+        },
+      ],
+    });
+    const user = userEvent.setup();
+    renderPage();
+    const tiers = await tiersTable();
+    await user.click(
+      within(tiers).getByRole("button", { name: "Edit GoGoPass Plus" }),
+    );
+    const dialog = screen.getByRole("dialog", {
+      name: "Edit tier: GoGoPass Plus",
+    });
+    expect(
+      within(dialog).getByText(
+        "1,284 members are on this tier. Only a Super Admin can change prices.",
+      ),
+    ).toBeTruthy();
+    expect(within(dialog).queryByText("Members on this tier —")).toBeNull();
+  });
+
+  it("greys the member count in the pop-up when the read has none (the API)", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const tiers = await tiersTable();
+    await user.click(
+      within(tiers).getByRole("button", { name: "Edit GoGoPass Plus" }),
+    );
+    const dialog = screen.getByRole("dialog", {
+      name: "Edit tier: GoGoPass Plus",
+    });
+    expect(
+      within(dialog).getByText("Members on this tier —").closest("[inert]"),
+    ).not.toBeNull();
+  });
+
+  it("moves focus to the message once a save closes the pop-up", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const tiers = await tiersTable();
+    await user.click(
+      within(tiers).getByRole("button", { name: "Edit GoGoPass Plus" }),
+    );
+    await user.click(
+      within(
+        screen.getByRole("dialog", { name: "Edit tier: GoGoPass Plus" }),
+      ).getByRole("button", { name: "Save tier" }),
+    );
+    const message = await screen.findByText("You saved GoGoPass Plus.");
+    await waitFor(() => expect(document.activeElement).toBe(message));
+    expect(message.getAttribute("role")).toBe("status");
+  });
+
   it("stays open on Escape while a save is running", async () => {
     h.put.mockReturnValueOnce(new Promise(() => {}));
     const user = userEvent.setup();
@@ -710,11 +876,7 @@ describe("1D Delete blocked", () => {
       name: "GoGoPass Plus cannot be deleted",
     });
     expect(within(blocked).getByText(IN_USE)).toBeTruthy();
-    expect(
-      within(blocked).getByText(
-        "Turn the tier Off instead: nobody new can buy it, and members already on it keep it until their period ends. Delete opens once no member is on it.",
-      ),
-    ).toBeTruthy();
+    expect(within(blocked).getByText(TURN_OFF_RULE)).toBeTruthy();
     await user.click(
       within(blocked).getByRole("button", { name: "Turn tier off" }),
     );
@@ -799,6 +961,54 @@ describe("1D Delete blocked", () => {
     );
     expect(await screen.findByText("You deleted GoGoPass Max.")).toBeTruthy();
     expect(h.delete).toHaveBeenCalledWith(`/admin/membership/tiers/${MAX_ID}`);
+  });
+
+  it("reads the tiers again after a delete", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const tiers = await tiersTable();
+    const before = callsTo("/admin/membership/tiers").length;
+    await user.click(
+      within(tiers).getByRole("button", { name: "Delete GoGoPass Max" }),
+    );
+    await user.click(
+      within(
+        screen.getByRole("dialog", { name: "Delete GoGoPass Max?" }),
+      ).getByRole("button", { name: "Delete tier" }),
+    );
+    await screen.findByText("You deleted GoGoPass Max.");
+    await waitFor(() =>
+      expect(callsTo("/admin/membership/tiers").length).toBeGreaterThan(before),
+    );
+  });
+
+  it("reads the tiers again after Turn tier off", async () => {
+    h.delete.mockRejectedValueOnce({
+      status: 409,
+      data: { statusCode: 409, message: IN_USE },
+    });
+    const user = userEvent.setup();
+    renderPage();
+    const tiers = await tiersTable();
+    await user.click(
+      within(tiers).getByRole("button", { name: "Delete GoGoPass Plus" }),
+    );
+    await user.click(
+      within(
+        screen.getByRole("dialog", { name: "Delete GoGoPass Plus?" }),
+      ).getByRole("button", { name: "Delete tier" }),
+    );
+    const blocked = await screen.findByRole("dialog", {
+      name: "GoGoPass Plus cannot be deleted",
+    });
+    const before = callsTo("/admin/membership/tiers").length;
+    await user.click(
+      within(blocked).getByRole("button", { name: "Turn tier off" }),
+    );
+    await screen.findByText("You turned GoGoPass Plus off.");
+    await waitFor(() =>
+      expect(callsTo("/admin/membership/tiers").length).toBeGreaterThan(before),
+    );
   });
 
   it("shows any other refusal inside the delete question", async () => {
@@ -981,6 +1191,146 @@ describe("1C One member opened", () => {
     expect(document.activeElement).toBe(view);
   });
 
+  it("greys the billing period: the server sends none", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const { panel } = await openSomchai(user);
+    const row = within(panel).getByText("Billing period").parentElement;
+    if (!row) throw new Error("no Billing period row");
+    expect(within(row).getByText("Waiting on the server")).toBeTruthy();
+    expect(row.querySelector("[inert]")).not.toBeNull();
+  });
+
+  it("greys the payments while the billing read is not live (404), never as an error", async () => {
+    routes.billing = fail(404, `Cannot GET /admin/members/${SOMCHAI}/billing`);
+    const user = userEvent.setup();
+    renderPage();
+    const { panel } = await openSomchai(user);
+    const payments = within(panel).getByText("Payments").closest("section");
+    if (!payments) throw new Error("no Payments section");
+    expect(
+      await within(payments).findByText("Waiting on the server"),
+    ).toBeTruthy();
+    expect(within(panel).queryByRole("alert")).toBeNull();
+  });
+
+  it("marks the open member's row in the list", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await openSomchai(user);
+    const rows = within(await membersTable()).getAllByRole("row");
+    expect(rows[1].getAttribute("aria-current")).toBe("true");
+    expect(rows[2].getAttribute("aria-current")).toBeNull();
+  });
+
+  it("never offers the member's own tier in Move to tier", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const { panel } = await openSomchai(user);
+    const select = within(panel).getByRole("combobox", {
+      name: "Move to tier",
+    }) as HTMLSelectElement;
+    expect(Array.from(select.options).map((option) => option.text)).toEqual([
+      "Pick a tier",
+      "GoGoPass Max",
+    ]);
+  });
+
+  it("marks a tier that is Off in Move to tier", async () => {
+    routes.tiers = ok([TIERS[0], { ...TIERS[1], is_active: false }]);
+    const user = userEvent.setup();
+    renderPage();
+    const { panel } = await openSomchai(user);
+    const select = within(panel).getByRole("combobox", {
+      name: "Move to tier",
+    }) as HTMLSelectElement;
+    expect(Array.from(select.options).map((option) => option.text)).toEqual([
+      "Pick a tier",
+      "GoGoPass Max (Off)",
+    ]);
+  });
+
+  it("offers no change to a cancelled or expired membership, and says why", async () => {
+    const NOK = "64b1c2d3e4f5a6b7c8d9e0f1";
+    routes.members = ok(
+      membersPage([
+        PLOY_ROW,
+        apiMember({
+          userKey: NOK,
+          user_id: { _id: NOK, username: "nok.s", email: "nok@example.com" },
+          status: "expired",
+          will_renew: false,
+        }),
+      ]),
+    );
+    const user = userEvent.setup();
+    renderPage();
+    const members = await membersTable();
+    for (const name of ["ploy.k", "nok.s"]) {
+      await user.click(
+        within(members).getByRole("button", { name: `View ${name}` }),
+      );
+      const panel = screen.getByRole("dialog", { name });
+      expect(
+        within(panel).getByText(
+          "Only an active membership can be moved or cancelled.",
+        ),
+      ).toBeTruthy();
+      expect(
+        within(panel).queryByRole("combobox", { name: "Move to tier" }),
+      ).toBeNull();
+      expect(
+        within(panel).queryByRole("button", { name: "Change tier" }),
+      ).toBeNull();
+    }
+  });
+
+  it("keeps focus in the open panel after a cancel, and reads the list again", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const { panel } = await openSomchai(user);
+    const before = callsTo("/admin/membership/users").length;
+    await user.click(
+      within(panel).getByRole("button", { name: "Cancel membership" }),
+    );
+    const confirm = screen.getByRole("dialog", {
+      name: "Cancel somchai.j's membership?",
+    });
+    await user.type(
+      within(confirm).getByRole("textbox", { name: "Reason" }),
+      "Asked by the member",
+    );
+    await user.click(
+      within(confirm).getByRole("button", { name: "Cancel membership" }),
+    );
+    await screen.findByText("You cancelled somchai.j's membership.");
+    const after = screen.getByRole("dialog", { name: "somchai.j" });
+    await waitFor(() =>
+      expect(after.contains(document.activeElement)).toBe(true),
+    );
+    await waitFor(() =>
+      expect(callsTo("/admin/membership/users").length).toBeGreaterThan(before),
+    );
+  });
+
+  it("keeps focus in the open panel after a move", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const { panel } = await openSomchai(user);
+    await user.selectOptions(
+      within(panel).getByRole("combobox", { name: "Move to tier" }),
+      MAX_ID,
+    );
+    await user.click(
+      within(panel).getByRole("button", { name: "Change tier" }),
+    );
+    await screen.findByText("You moved somchai.j to GoGoPass Max.");
+    const after = screen.getByRole("dialog", { name: "somchai.j" });
+    await waitFor(() =>
+      expect(after.contains(document.activeElement)).toBe(true),
+    );
+  });
+
   it("says Not recorded yet when the billing record is not recording", async () => {
     routes.billing = ok({ data: [], recording: false });
     const user = userEvent.setup();
@@ -1052,6 +1402,30 @@ describe("1G Could not load", () => {
     routes.tiers = ok(TIERS);
     await user.click(within(alert).getByRole("button", { name: "Try again" }));
     expect(await tiersTable()).toBeTruthy();
+  });
+
+  it("never reads every country's counts on Try again for a scoped admin", async () => {
+    h.perms.isHq = false;
+    routes.tiers = fail(500, "Internal server error");
+    const user = userEvent.setup();
+    renderPage();
+    const alert = await screen.findByRole("alert");
+    routes.tiers = ok(TIERS);
+    await user.click(within(alert).getByRole("button", { name: "Try again" }));
+    await tiersTable();
+    expect(callsTo("/admin/membership/stats")).toHaveLength(0);
+  });
+
+  it("says when only the members did not load, and tries them again", async () => {
+    routes.members = fail(500, "Internal server error");
+    const user = userEvent.setup();
+    renderPage();
+    await tiersTable();
+    const alert = await screen.findByRole("alert");
+    expect(within(alert).getByText("Could not load members")).toBeTruthy();
+    routes.members = ok(membersPage([apiMember()]));
+    await user.click(within(alert).getByRole("button", { name: "Try again" }));
+    expect(await membersTable()).toBeTruthy();
   });
 });
 
@@ -1132,5 +1506,38 @@ describe("Who can change what", () => {
     const alert = await screen.findByRole("alert");
     expect(within(alert).getByText(FORBIDDEN)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Add a tier" })).toBeNull();
+  });
+
+  // Tiers have no country: one THB list for every market, and the API's
+  // tier writes check the role only. A country team must not turn a tier
+  // Off for every country.
+  it("gives a Super Admin scoped to some countries no tier change, and keeps the member changes", async () => {
+    h.perms.isHq = false;
+    h.perms.canMutateGlobal = false;
+    const user = userEvent.setup();
+    renderPage();
+    const tiers = await tiersTable();
+    expect(screen.queryByRole("button", { name: "Add a tier" })).toBeNull();
+    expect(within(tiers).queryByRole("button", { name: /^Edit/ })).toBeNull();
+    expect(within(tiers).queryByRole("button", { name: /^Delete/ })).toBeNull();
+    expect(screen.getByText(COUNTRY_TEAM_TIERS)).toBeTruthy();
+    // The members list is scoped by the server: Move and Cancel stay.
+    const members = await membersTable();
+    await user.click(
+      within(members).getByRole("button", { name: "View somchai.j" }),
+    );
+    const panel = screen.getByRole("dialog", { name: "somchai.j" });
+    expect(
+      within(panel).getByRole("combobox", { name: "Move to tier" }),
+    ).toBeTruthy();
+    expect(
+      within(panel).getByRole("button", { name: "Cancel membership" }),
+    ).toBeTruthy();
+  });
+
+  it("says nothing about country teams to a Super Admin who may change tiers", async () => {
+    renderPage();
+    await tiersTable();
+    expect(screen.queryByText(COUNTRY_TEAM_TIERS)).toBeNull();
   });
 });

@@ -325,6 +325,11 @@ describe("members", () => {
       ),
     ).toBe("Ended 20/09/2026");
     expect(memberPeriodLine(member({ expiryDate: "" }), now)).toBe("");
+    // Active and auto-renewing, but the date has passed (a late sync): never
+    // "Renews" a past date.
+    expect(
+      memberPeriodLine(member({ expiryDate: "2026-10-01T00:00:00.000Z" }), now),
+    ).toBe("Ended 01/10/2026");
     expect(autoRenewWords(true)).toBe("Auto-renew on");
     expect(autoRenewWords(false)).toBe("Auto-renew off");
   });

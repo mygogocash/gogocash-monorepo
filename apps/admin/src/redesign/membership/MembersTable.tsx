@@ -13,6 +13,7 @@ import DataTable, {
   type DataTablePagerProps,
 } from "../ui/DataTable";
 import MemberCell from "../ui/MemberCell";
+import StateBlock from "../ui/StateBlock";
 import StatusPill from "../ui/StatusPill";
 import {
   autoRenewWords,
@@ -38,14 +39,30 @@ function columns(
       header: "Member",
       width: "minmax(0, 1.4fr)",
       // D3: the username over the ID; the kit cell shows the ID alone when
-      // there is none.
-      cell: (row) => <MemberCell name={memberName(row)} id={row.userId} />,
+      // there is none. An account that is gone (no user ref) is a dash.
+      cell: (row) =>
+        row.userId ? (
+          <MemberCell name={memberName(row)} id={row.userId} />
+        ) : (
+          <TextCell>{EMPTY_VALUE}</TextCell>
+        ),
     },
     {
       key: "tier",
       header: "Tier",
       width: "minmax(0, 1fr)",
-      cell: (row) => <TextCell>{row.tierName || EMPTY_VALUE}</TextCell>,
+      // The board draws "GoGoPass Plus · monthly"; the server sends no
+      // billing period yet, so it shows greyed.
+      cell: (row) => (
+        <div className="flex min-w-0 flex-col gap-1">
+          <TextCell>{row.tierName || EMPTY_VALUE}</TextCell>
+          <StateBlock variant="waiting">
+            <span className="text-ggc-caption text-ggc-ink-faint">
+              {`Billing period ${EMPTY_VALUE}`}
+            </span>
+          </StateBlock>
+        </div>
+      ),
     },
     {
       key: "started",
@@ -75,16 +92,18 @@ function columns(
       hideHeader: true,
       width: "88px",
       align: "end",
-      cell: (row) => (
-        <Button
-          variant="secondary"
-          size="sm"
-          aria-label={`View ${memberName(row) ?? row.userId}`}
-          onClick={() => onView(row)}
-        >
-          View
-        </Button>
-      ),
+      // No account, nothing to open: its payments and Open member need one.
+      cell: (row) =>
+        row.userId ? (
+          <Button
+            variant="secondary"
+            size="sm"
+            aria-label={`View ${memberName(row) ?? row.userId}`}
+            onClick={() => onView(row)}
+          >
+            View
+          </Button>
+        ) : null,
     },
   ];
 }
@@ -103,7 +122,9 @@ export default function MembersTable({
       title="Members on a paid tier"
       columns={columns(onView, now)}
       rows={rows}
-      rowKey={(row) => row.userId}
+      // One membership per user; rows whose account is gone share an empty
+      // ID, so they are keyed by place.
+      rowKey={(row) => row.userId || `no-account-${rows.indexOf(row)}`}
       selectedKey={selectedId}
       minWidth={900}
       pager={pager}
