@@ -6,6 +6,7 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
   within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -23,6 +24,7 @@ const h = vi.hoisted(() => ({
   apiRole: "admin" as string | undefined,
   ready: true,
   replace: vi.fn(),
+  getMemberSignIns: vi.fn(),
 }));
 
 vi.mock("next/navigation", () => ({
@@ -58,6 +60,13 @@ vi.mock("@/lib/api/adminModulesApi", () => ({
 vi.mock("@/lib/axios/client", () => ({
   fetcher: async () => ({}),
   fetcherPost: async () => ({}),
+}));
+
+vi.mock("@/lib/api/adminV2MembersQuestApi", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("@/lib/api/adminV2MembersQuestApi")
+  >()),
+  getMemberSignIns: h.getMemberSignIns,
 }));
 
 const quests = vi.hoisted(() => ({
@@ -99,12 +108,20 @@ vi.mock("next-auth/react", () => ({
   useSession: () => ({ data: null, status: "authenticated" }),
 }));
 
+beforeEach(() => {
+  h.getMemberSignIns.mockResolvedValue({
+    data: [],
+    meta: { total: 0, page: 1, limit: 7, totalPages: 0 },
+  });
+});
+
 afterEach(() => {
   cleanup();
   h.search = "";
   h.apiRole = "admin";
   h.ready = true;
   h.replace.mockReset();
+  h.getMemberSignIns.mockReset();
 });
 
 const ready: MemberSource = {
@@ -184,6 +201,7 @@ const ready: MemberSource = {
     ],
   },
   claims: { state: "ready", open: 2, fresh: 1 },
+  signIns: { state: "ready", rows: [] },
 };
 
 const pending = {
@@ -751,6 +769,44 @@ function questFixtures() {
     },
   };
 }
+
+describe("MemberRoute > the hub's sign-ins (#3478)", () => {
+  it("given the hub > then Last login is the newest sign-in in Bangkok time, read as the newest 7 for this member", async () => {
+    h.getMemberSignIns.mockResolvedValue({
+      data: [
+        {
+          at: "2026-10-27T17:05:00.000Z",
+          action: "sign_in",
+          authMethod: "line",
+          ip: "203.0.113.24",
+          ipTrusted: true,
+          platform: null,
+          appVersion: null,
+        },
+      ],
+      meta: { total: 1, page: 1, limit: 7, totalPages: 1 },
+    });
+    h.record = { phase: "ready", source: { ...ready, signIns: undefined } };
+    h.search = "";
+    renderRoute();
+    const lastLogin = screen.getByText("Last login").parentElement;
+    await waitFor(() =>
+      expect(lastLogin?.textContent).toBe("Last login28/10/2026 · 00:05"),
+    );
+    expect(h.getMemberSignIns).toHaveBeenCalledWith("user-1", {
+      page: 1,
+      limit: 7,
+    });
+  });
+
+  it("given a section page > then the sign-ins are never read, nor logged as read", async () => {
+    h.record = { phase: "ready", source: { ...ready, signIns: undefined } };
+    h.search = "section=wallet";
+    renderRoute();
+    await act(async () => {});
+    expect(h.getMemberSignIns).not.toHaveBeenCalled();
+  });
+});
 
 describe("MemberRoute > Profile details > quest points (#4068)", () => {
   beforeEach(() => {

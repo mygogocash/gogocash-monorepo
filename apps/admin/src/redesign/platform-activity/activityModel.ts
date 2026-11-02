@@ -53,6 +53,7 @@ const ACTION_LABELS: Record<string, string> = {
   "brand.grouping.undone": "Brand group undone",
   "member.activity_viewed": "Viewed a member's activity",
   "member.billing_viewed": "Viewed a member's billing",
+  "member.sign_ins_viewed": "Viewed a member's sign-ins",
   "member.lookup_viewed": "Looked up a member",
   "gogopass.members_viewed": "Viewed GoGoPass members",
   "gogopass.member_viewed": "Viewed a member's GoGoPass",

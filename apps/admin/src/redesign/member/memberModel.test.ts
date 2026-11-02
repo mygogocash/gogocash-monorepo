@@ -1,3 +1,4 @@
+import type { AdminV2MemberSignIn } from "@gogocash/contracts";
 import { describe, expect, it } from "vitest";
 
 import type { TrackingLinkRow } from "@/types/adminModules";
@@ -31,7 +32,9 @@ function source(patch: Partial<MemberSource> = {}): MemberSource {
       hasLinkedMyCashback: true,
       buyerId: "B-20931",
       country: "TH",
-      createdAt: "2025-03-02T07:22:10.000Z",
+      // 09:22 UTC: 2 March in Bangkok, UTC and Los Angeles alike, since the
+      // header's Member since is the viewer's own day.
+      createdAt: "2025-03-02T09:22:10.000Z",
       creditScore: 712,
       wallet: "0xabc",
       streetAddress: "99/1 Sukhumvit Rd",
@@ -108,6 +111,7 @@ function source(patch: Partial<MemberSource> = {}): MemberSource {
     activity: { state: "ready", events: [] },
     tracking: { state: "ready", links: [] },
     claims: { state: "ready", open: 2, fresh: 1 },
+    signIns: { state: "ready", rows: [] },
     ...patch,
   };
 }
@@ -139,9 +143,24 @@ function link(patch: Partial<TrackingLinkRow>): TrackingLinkRow {
     offerName: "Shopee",
     deeplink: "",
     clicks: 1,
-    lastClickAt: new Date(2026, 9, 10, 13, 58).toISOString(),
+    // 13:58 on 10/10/2026 in Bangkok: the Login and tracking card shows Bangkok time.
+    lastClickAt: "2026-10-10T06:58:00.000Z",
     createDate: new Date(2026, 9, 1).toISOString(),
     updateDate: "",
+    ...patch,
+  };
+}
+
+/** A sign-in as the sign-in read sends it (#3478): a UTC instant. */
+function signIn(patch: Partial<AdminV2MemberSignIn> = {}): AdminV2MemberSignIn {
+  return {
+    at: "2026-10-14T02:05:00.000Z",
+    action: "sign_in",
+    authMethod: "line",
+    ip: "203.0.113.24",
+    ipTrusted: true,
+    platform: null,
+    appVersion: null,
     ...patch,
   };
 }
@@ -158,6 +177,27 @@ describe("member hub as the MemberC board draws it (owner, 25 Oct 2026)", () => 
       ["MyCashback", "Linked"],
       ["Credit score", "712"],
     ]);
+  });
+
+  it("header > Last login is the newest sign-in in Bangkok time, … while it loads, and says so when it could not load (#3478)", () => {
+    const lastLogin = (patch: Partial<MemberSource>) =>
+      buildMemberHub(source(patch)).stats.find(
+        (stat) => stat.label === "Last login",
+      )?.value;
+    expect(
+      lastLogin({
+        signIns: {
+          state: "ready",
+          rows: [
+            signIn({ at: "2026-10-27T17:05:00.000Z" }),
+            signIn({ at: "2026-10-12T08:00:00.000Z" }),
+          ],
+        },
+      }),
+    ).toBe("28/10/2026 · 00:05");
+    expect(lastLogin({ signIns: { state: "loading" } })).toBe("…");
+    expect(lastLogin({ signIns: undefined })).toBe("…");
+    expect(lastLogin({ signIns: { state: "error" } })).toBe("Could not load");
   });
 
   it("wallet > the member's open claims counted, the new ones in a pill (#3481)", () => {
@@ -371,7 +411,7 @@ describe("member hub as the MemberC board draws it (owner, 25 Oct 2026)", () => 
         id: "1",
         offerName: "Agoda",
         source: "optimise",
-        lastClickAt: new Date(2026, 9, 5, 11, 2).toISOString(),
+        lastClickAt: "2026-10-05T04:02:00.000Z",
       }),
       link({ id: "2" }),
     ];
@@ -385,36 +425,44 @@ describe("member hub as the MemberC board draws it (owner, 25 Oct 2026)", () => 
     ]);
   });
 
-  it("login and tracking > sign-ins and brand links together, newest first, the IP or the partner at the right", () => {
-    const user = {
-      ...source().user,
-      userLog: [
-        {
-          action: "Login",
-          at: new Date(2026, 9, 14, 9, 5).toISOString(),
-          ip: "203.0.113.24",
-        },
-        {
-          action: "Login",
-          at: new Date(2026, 9, 9, 19, 40).toISOString(),
-          ip: "198.51.100.7",
-        },
-      ],
-    };
+  it("login and tracking > sign-ins and brand links together, newest first, in Bangkok time, the IP or the partner at the right (#3478)", () => {
     const hub = buildMemberHub(
       source({
-        user,
+        signIns: {
+          state: "ready",
+          rows: [
+            signIn(),
+            signIn({
+              at: "2026-10-09T12:40:00.000Z",
+              authMethod: "firebase",
+              ip: "198.51.100.7",
+              ipTrusted: false,
+            }),
+          ],
+        },
         tracking: { state: "ready", links: [link({ id: "2" })] },
       }),
     );
     const login = hub.cards.find((card) => card.kind === "login");
     if (login?.kind !== "login") throw new Error("missing login");
     expect(
-      login.rows.map((row) => [row.label, row.value, row.aside, row.asideMono]),
+      login.rows.map((row) => [
+        row.label,
+        row.value,
+        row.aside,
+        row.asideMono,
+        row.pill,
+      ]),
     ).toEqual([
-      ["14/10/2026 · 09:05", "Login", "203.0.113.24", true],
-      ["10/10/2026 · 13:58", "Opened Shopee", "Involve", undefined],
-      ["09/10/2026 · 19:40", "Login", "198.51.100.7", true],
+      ["14/10/2026 · 09:05", "Sign in · LINE", "203.0.113.24", true, undefined],
+      ["10/10/2026 · 13:58", "Opened Shopee", "Involve", undefined, undefined],
+      [
+        "09/10/2026 · 19:40",
+        "Sign in · Firebase",
+        "198.51.100.7",
+        true,
+        { label: "Unverified", tone: "warning" },
+      ],
     ]);
     // The header's Last login reads the same sign-ins.
     expect(hub.stats.find((stat) => stat.label === "Last login")?.value).toBe(

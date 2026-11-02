@@ -4,11 +4,12 @@
  * the current member page already shows, plus the activity timeline (#3477)
  * and the member's tracking links (#2882).
  *
- * Drawn but not served yet, so shown in words: the sign-in log behind Last
- * login (#3478) and the member's missing claims (#3481). Score history and the
+ * Last login and the sign-ins on the Login and tracking card come from the
+ * sign-in log (#3478), which only the hub reads. Drawn but not served yet, so
+ * shown in words: the member's missing claims (#3481). Score history and the
  * invite QR stay off this view (#3480, #3482).
  */
-import { cutMoney2 } from "@gogocash/contracts";
+import { cutMoney2, type AdminV2MemberSignIn } from "@gogocash/contracts";
 import { parsePhoneNumberFromString } from "libphonenumber-js";
 
 import {
@@ -23,6 +24,7 @@ import {
 } from "@/lib/cashbackTotals";
 import { tierFromScore } from "@/lib/creditTier";
 import { marketDisplayName, parseMarketFilter } from "@/lib/marketFilter";
+import { bangkokLine, signInAction } from "@/lib/memberSignIns";
 import { formatDate } from "@/lib/dateFormat";
 import { CYCLE_LABEL, planCycle } from "@/lib/subscriptionCycle";
 import type { Subscription, UserMembership } from "@/types/adminModules";
@@ -163,8 +165,6 @@ export type MemberUser = {
   phoneVerified?: boolean;
   /** #4066: when the nightly purge anonymized the member; null until then. */
   anonymizedAt?: string | null;
-  /** Sign-ins and the like, as today's page lists them. */
-  userLog?: readonly { action?: string; at?: string; ip?: string }[];
 };
 
 export type WalletRead =
@@ -199,6 +199,12 @@ export type TrackingRead =
   | { state: "error" }
   | { state: "ready"; links: readonly TrackingLinkRow[] };
 
+/** The member's newest sign-ins, newest first (#3478). */
+export type SignInsRead =
+  | { state: "loading" }
+  | { state: "error" }
+  | { state: "ready"; rows: readonly AdminV2MemberSignIn[] };
+
 /** The member's open missing-conversion claims (#3481): all, and the New ones. */
 export type ClaimsRead =
   | { state: "loading" }
@@ -227,6 +233,12 @@ export type MemberSource = {
   activity: ActivityRead;
   tracking: TrackingRead;
   claims: ClaimsRead;
+  /**
+   * #3478: the newest sign-ins. Only the hub fills it, the one view that
+   * draws them, so a section page never reads (or logs a read of) sign-ins
+   * it does not show. Absent reads as loading.
+   */
+  signIns?: SignInsRead;
   /**
    * #4068: the member's points on the live GGQ. Only the Profile details
    * section fills it, the one page that draws it. Absent reads as loading.
@@ -612,6 +624,17 @@ function pendingTotal(source: MemberSource): number {
   return typeof amount === "number" && Number.isFinite(amount) ? amount : 0;
 }
 
+/**
+ * The newest row of the sign-in log (#3478), in Bangkok time as the Login
+ * page shows it; Not recorded while the log holds none for this member.
+ */
+function lastLoginText(read: SignInsRead | undefined): string {
+  if (!read || read.state === "loading") return "…";
+  if (read.state === "error") return "Could not load";
+  const newest = read.rows[0];
+  return newest ? bangkokLine(newest.at) : "Not recorded";
+}
+
 function contactStat(
   emailVerified: boolean | undefined,
   phoneVerified: boolean | undefined,
@@ -641,13 +664,7 @@ function headerStats(
   if (created) {
     stats.push({ label: "Member since", value: formatDate(created) });
   }
-  // The newest sign-in in the user log; the server does not record them yet
-  // (#3478), so on the live API this reads Not recorded.
-  const lastLogin = signIns(user ?? null)[0];
-  stats.push({
-    label: "Last login",
-    value: lastLogin ? formatDateTimeLine(lastLogin.at) : "Not recorded",
-  });
+  stats.push({ label: "Last login", value: lastLoginText(source.signIns) });
 
   if (source.gogoPassEnabled) {
     const membership = source.membership;
@@ -928,40 +945,39 @@ function activityCard(read: ActivityRead): HubCard {
   };
 }
 
-/** The member's sign-ins from the user log, newest first. */
-function signIns(user: MemberUser | null): { at: string; ip: string }[] {
-  return (user?.userLog ?? [])
-    .filter(
-      (entry) =>
-        String(entry.action ?? "")
-          .trim()
-          .toLowerCase() === "login" && timeOf(entry.at ?? "") > 0,
-    )
-    .map((entry) => ({ at: entry.at ?? "", ip: entry.ip?.trim() ?? "" }))
-    .sort((a, b) => timeOf(b.at) - timeOf(a.at));
-}
+const UNVERIFIED_PILL: MemberPill = { label: "Unverified", tone: "warning" };
 
 /**
- * Login and tracking: sign-ins (the user log, which only the sample data fills
- * until #3478) and the brand links the member opened, newest first together.
+ * Login and tracking: the newest sign-ins (#3478) and the brand links the
+ * member opened, newest first together. Both in Bangkok time, as the Login
+ * page shows sign-ins, so the list reads in order in any zone.
  */
-function loginCard(read: TrackingRead, user: MemberUser | null): HubCard {
+function loginCard(
+  read: TrackingRead,
+  signIns: SignInsRead | undefined,
+): HubCard {
   const opened = (row: TrackingLinkRow) => row.lastClickAt || row.createDate;
-  const logins = signIns(user).map((entry) => ({
-    at: timeOf(entry.at),
-    row: {
-      label: formatDateTimeLine(entry.at),
-      value: "Login",
-      aside: entry.ip || undefined,
-      asideMono: entry.ip ? true : undefined,
+  const logins = (signIns?.state === "ready" ? signIns.rows : []).map(
+    (entry) => {
+      const ip = entry.ip.trim();
+      return {
+        at: timeOf(entry.at),
+        row: {
+          label: bangkokLine(entry.at),
+          value: signInAction(entry),
+          pill: ip && !entry.ipTrusted ? UNVERIFIED_PILL : undefined,
+          aside: ip || undefined,
+          asideMono: ip ? true : undefined,
+        },
+      };
     },
-  }));
+  );
   const brands =
     read.state === "ready"
       ? read.links.map((row) => ({
           at: timeOf(opened(row)),
           row: {
-            label: formatDateTimeLine(opened(row)),
+            label: bangkokLine(opened(row)),
             value: `Opened ${row.offerName.trim() || "a brand"}`,
             aside: trackingLinkSourceLabel(row.source) || undefined,
           },
@@ -1071,7 +1087,7 @@ export function buildMemberHub(source: MemberSource): MemberHubModel {
     rows: byNewest(source.withdrawals).slice(0, 5).map(withdrawalRow),
   });
   cards.push(activityCard(source.activity));
-  cards.push(loginCard(source.tracking, source.user));
+  cards.push(loginCard(source.tracking, source.signIns));
   cards.push({ kind: "referrals", rows: referralRows(source.referral) });
   cards.push({ kind: "delete" });
   return {
