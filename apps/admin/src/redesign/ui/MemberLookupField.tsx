@@ -25,7 +25,6 @@ import type { FrameIconName } from "../frame/frameIcons";
 import { formatDateTimeLine } from "../format";
 import Button from "./Button";
 import FormField, { type FormFieldState } from "./FormField";
-import IdCopy from "./IdCopy";
 import MemberCell from "./MemberCell";
 import StatusPill from "./StatusPill";
 
@@ -300,11 +299,8 @@ export default function MemberLookupField({
             Looking up the member
           </span>
         ) : null}
-        {member && member.name.displayName ? (
+        {member ? (
           <MemberCell name={member.name.displayName} id={member.userId} />
-        ) : null}
-        {member && !member.name.displayName ? (
-          <IdCopy id={member.userId} copyLabel="Copy user ID" />
         ) : null}
         {canRetry ? (
           <Button variant="text" onClick={retry}>

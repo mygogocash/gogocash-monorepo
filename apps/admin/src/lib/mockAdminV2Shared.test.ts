@@ -196,13 +196,6 @@ const SUMMARY_CASES: SummaryCase[] = [
     },
   },
   {
-    path: "admin/subscription/subscriptions/summary",
-    key: "subscriptions-summary",
-    superadmin: true,
-    success: { counts: { free_trial: 12 }, totals: {}, items: {} },
-    empty: { counts: { free_trial: 0 }, totals: {}, items: {} },
-  },
-  {
     path: "admin/product-access/summary",
     key: "product-access-summary",
     success: {
@@ -385,9 +378,11 @@ describe("GET admin/membership/users/summary while the billing record is not rec
 
   it("draws unrecorded for the membership summary only: another summary still answers success", () => {
     draw("*:unrecorded");
-    expect(
-      summaryOf(call("admin/subscription/subscriptions/summary"))?.counts,
-    ).toEqual({ free_trial: 12 });
+    expect(summaryOf(call("admin/conversion-all/summary"))?.counts).toEqual({
+      pending: 1834,
+      approved: 83120,
+      rejected: 757,
+    });
     expect(summaryOf(call("admin/membership/users/summary"))?.counts).toEqual({
       left_this_month: 3,
       paid_this_month: null,
@@ -914,6 +909,16 @@ describe("routes it does not own", () => {
     ["GET", "point/admin-quest/q1/score-status"],
   ])("%s %s is left to the other handlers", (method, path) => {
     expect(rawCall(method, path)).toBeNull();
+  });
+});
+
+describe("GET admin/subscription/subscriptions/summary: page 27 has no summary (#4361)", () => {
+  it("page 27 is left to the other handlers: as super_admin, as admin, and with every route drawn refused", () => {
+    const path = "admin/subscription/subscriptions/summary";
+    expect(call(path)).toBeNull();
+    expect(call(path, {}, "admin")).toBeNull();
+    draw("*:refused");
+    expect(call(path)).toBeNull();
   });
 });
 

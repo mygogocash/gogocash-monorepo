@@ -299,6 +299,45 @@ describe("WithdrawPanel: a pending bank transfer", () => {
     expect(onDone).toHaveBeenCalledWith("Rejected the request from somchai.p.");
   });
 
+  it("a member without a username: the confirmation names the user ID, never an empty name or the email (#5014 review F1)", async () => {
+    h.patch.mockResolvedValue({ data: {} });
+    const { onDone } = renderPanel({
+      ...pendingBank,
+      user_id: { ...pendingBank.user_id, username: "" },
+    });
+    fireEvent.change(screen.getByLabelText("Payment slip"), {
+      target: { files: [slipFile()] },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Approve withdrawal" }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Yes, approve" }));
+    });
+    expect(onDone).toHaveBeenCalledWith(
+      "Approved 1,980.00 THB to 66f1c2a9e4b07d3a1c5e8f20.",
+    );
+    expect(String(onDone.mock.calls[0]?.[0])).not.toContain("@");
+  });
+
+  it("a request whose member is gone: the reject confirmation says 'the member' (#5014 review F1)", async () => {
+    h.patch.mockResolvedValue({ data: {} });
+    const { onDone } = renderPanel({
+      ...pendingBank,
+      user_id: null as unknown as DataWithdrawsList["user_id"],
+    });
+    fireEvent.click(screen.getByRole("radio", { name: /^Reject/ }));
+    fireEvent.change(screen.getByLabelText("Reason for rejection"), {
+      target: { value: "The account was closed." },
+    });
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole("button", { name: "Reject withdrawal" }),
+      );
+    });
+    expect(onDone).toHaveBeenCalledWith(
+      "Rejected the request from the member.",
+    );
+  });
+
   it("ask: tick what is wrong, then it sends those fields and the note", async () => {
     h.patch.mockResolvedValue({ data: {} });
     renderPanel(pendingBank);

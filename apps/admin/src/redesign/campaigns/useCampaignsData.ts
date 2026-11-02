@@ -1,0 +1,115 @@
+"use client";
+
+import type {
+  NotificationCampaignAudience,
+  NotificationCampaignInput,
+} from "@gogocash/contracts";
+import {
+  useIsMutating,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
+
+import {
+  approveNotificationCampaign,
+  cancelNotificationCampaign,
+  createNotificationCampaign,
+  fetchAdminNotificationCampaigns,
+  previewNotificationCampaignAudience,
+  sendNotificationCampaign,
+  updateNotificationCampaign,
+} from "@/lib/notificationCampaignApi";
+
+/** Every read on this page sits under this key. */
+const ROOT = ["admin", "campaigns"] as const;
+/** Every write carries this key, so the page can tell one is running. */
+const WRITE_KEY = [...ROOT, "write"] as const;
+/** One queue for every write: a save, a send, an approval or a cancel never overlaps another. */
+const WRITE_SCOPE = { id: "admin-campaigns-write" };
+
+function listKey(market: string) {
+  return [...ROOT, "list", market] as const;
+}
+
+/**
+ * GET /admin/notification-campaigns (viewer): the newest 200 campaigns and
+ * the sending and In-app switches. Another admin can approve, send or switch
+ * sending off, so every visit reads the server.
+ */
+export function useCampaignList(market: string) {
+  return useQuery({
+    queryKey: listKey(market),
+    queryFn: () => fetchAdminNotificationCampaigns(market),
+    retry: false,
+    refetchOnMount: "always",
+  });
+}
+
+/**
+ * POST /admin/notification-campaigns/preview for the number only: no
+ * options, so `list_emails` is false and no member email is listed or
+ * written to the access log (notification-campaign-admin.controller.ts).
+ */
+export function useCountRecipients(market: string) {
+  return useMutation({
+    mutationFn: (audience: NotificationCampaignAudience) =>
+      previewNotificationCampaignAudience(audience, market),
+  });
+}
+
+/** Save, send, approve and cancel: one queue, and the list is read again after each. */
+export function useCampaignWrites(market: string) {
+  const queryClient = useQueryClient();
+  const reread = () => {
+    void queryClient.invalidateQueries({ queryKey: listKey(market) });
+  };
+  const save = useMutation({
+    mutationKey: WRITE_KEY,
+    scope: WRITE_SCOPE,
+    mutationFn: ({
+      id,
+      input,
+    }: {
+      id: string | null;
+      input: NotificationCampaignInput;
+    }) =>
+      id === null
+        ? createNotificationCampaign(input, market)
+        : updateNotificationCampaign(id, input, market),
+    onSettled: reread,
+  });
+  const send = useMutation({
+    mutationKey: WRITE_KEY,
+    scope: WRITE_SCOPE,
+    mutationFn: ({ id, count }: { id: string; count: number }) =>
+      sendNotificationCampaign(id, count, market),
+    onSettled: reread,
+  });
+  const approve = useMutation({
+    mutationKey: WRITE_KEY,
+    scope: WRITE_SCOPE,
+    mutationFn: ({
+      id,
+      shownVersion,
+    }: {
+      id: string;
+      shownVersion: string | undefined;
+    }) => approveNotificationCampaign(id, shownVersion, market),
+    onSettled: reread,
+  });
+  const cancel = useMutation({
+    mutationKey: WRITE_KEY,
+    scope: WRITE_SCOPE,
+    mutationFn: (id: string) => cancelNotificationCampaign(id, market),
+    onSettled: reread,
+  });
+  return { save, send, approve, cancel };
+}
+
+export type CampaignWrites = ReturnType<typeof useCampaignWrites>;
+
+/** True while any campaign write runs. */
+export function useWriting(): boolean {
+  return useIsMutating({ mutationKey: WRITE_KEY }) > 0;
+}

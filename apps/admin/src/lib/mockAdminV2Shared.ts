@@ -11,7 +11,6 @@
  *   /admin/list-mycashback-users/summary          mycashback-users-summary
  *   /admin/credit-scores/summary                  credit-scores-summary
  *   /admin/membership/users/summary               membership-summary
- *   /admin/subscription/subscriptions/summary     subscriptions-summary
  *   /admin/product-access/summary                 product-access-summary
  *   /offer/admin/category/list/summary            categories-summary
  *   /admin/withdraw-fee-coupons/summary           fee-coupons-summary
@@ -41,7 +40,7 @@
  *   NEXT_PUBLIC_ADMIN_V2_MOCK="feature-status:empty,member-lookup:refused" npm run dev
  * Unset: every route answers success. Tests set it with vi.stubEnv.
  *
- * Roles, as the API: membership and subscription summaries are superadmin,
+ * Roles, as the API: the membership summary is superadmin,
  * the member lookup is support and up, plus the built-in Accountant (rewards
  * and points). Reads at the viewer floor are not checked.
  */
@@ -88,8 +87,6 @@ import type {
   AdminV2RewardsSummary,
   AdminV2RewardsSummaryItem,
   AdminV2SharedErrorBody,
-  AdminV2SubscriptionsCounts,
-  AdminV2SubscriptionsSummary,
   AdminV2SummaryNone,
   AdminV2SummaryResponse,
 } from "@gogocash/contracts";
@@ -263,13 +260,6 @@ function membershipReply(
     left_this_month: empty ? 0 : 3,
     paid_this_month: unrecorded ? null : empty ? 0 : 41,
   };
-  return { summary: block(counts, NONE, NONE) };
-}
-
-function subscriptionsReply(
-  empty: boolean,
-): AdminV2SummaryResponse<AdminV2SubscriptionsSummary> {
-  const counts: AdminV2SubscriptionsCounts = { free_trial: empty ? 0 : 12 };
   return { summary: block(counts, NONE, NONE) };
 }
 
@@ -942,14 +932,16 @@ const ROUTE_KEYS = new Map<string, string>([
   ["admin/list-mycashback-users/summary", "mycashback-users-summary"],
   ["admin/credit-scores/summary", "credit-scores-summary"],
   ["admin/membership/users/summary", "membership-summary"],
-  ["admin/subscription/subscriptions/summary", "subscriptions-summary"],
   ["admin/product-access/summary", "product-access-summary"],
   ["offer/admin/category/list/summary", "categories-summary"],
   ["admin/withdraw-fee-coupons/summary", "fee-coupons-summary"],
   ["admin/market-availability/summary", "markets-summary"],
   ["admin/rewards/summary", "rewards-summary"],
-  /** #4178: Given rewards list + Given by dropdown (empty fixtures). */
-  ["admin/rewards", "rewards-history"],
+  /**
+   * #4178: the Given by dropdown (empty fixture). The Given rewards list
+   * itself (`admin/rewards`, key rewards-history) moved to
+   * mockAdminV2Rewards.ts with BE-12 (#4378).
+   */
   ["admin/rewards/givers", "rewards-givers"],
   ["admin/activity", "activity"],
   ["admin/feature-status", "feature-status"],
@@ -976,15 +968,12 @@ export function tryMockAdminV2SharedRequest(
   const key = routeKey(input.path);
   if (!key) return null;
 
-  // The API's role floors: membership and subscriptions are superadmin. The
+  // The API's role floors: the membership summary is superadmin. The
   // member lookup is support and up, plus the built-in Accountant (rewards and
   // points). The route has no `@RequirePermission`, so a custom role is refused
   // whatever it holds.
   const role = input.role ?? "viewer";
-  if (
-    (key === "membership-summary" || key === "subscriptions-summary") &&
-    !meetsApiRoleFloor(role, "superadmin")
-  ) {
+  if (key === "membership-summary" && !meetsApiRoleFloor(role, "superadmin")) {
     return fail(403, refusedBody(FORBIDDEN_MESSAGE));
   }
   if (
@@ -1010,8 +999,6 @@ export function tryMockAdminV2SharedRequest(
       return respond(key, (empty) =>
         ok(membershipReply(empty, stateFor(key) === "unrecorded")),
       );
-    case "subscriptions-summary":
-      return respond(key, (empty) => ok(subscriptionsReply(empty)));
     case "product-access-summary":
       return respond(key, (empty) => ok(productAccessReply(empty)));
     case "categories-summary":
@@ -1022,13 +1009,6 @@ export function tryMockAdminV2SharedRequest(
       return respond(key, (empty) => ok(marketsReply(empty)));
     case "rewards-summary":
       return respond(key, (empty) => ok(rewardsReply(empty)));
-    case "rewards-history":
-      return respond(key, () =>
-        ok({
-          data: [],
-          meta: { total: 0, page: 1, limit: 20, totalPages: 0 },
-        }),
-      );
     case "rewards-givers":
       return respond(key, () => ok({ data: [] }));
     case "activity":

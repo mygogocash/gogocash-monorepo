@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { BANGKOK_UTC_OFFSET_MS, bangkokDayKey } from "@gogocash/contracts";
 
 import type { CsvColumn } from "@/lib/csvExport";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
@@ -29,8 +30,15 @@ export const CURRENCY = "THB";
 /** GET and PATCH, Super Admin only (point.controller.ts). */
 export const PROGRAMME_PATH = "/point/admin-referral-programme";
 
-/** The admin read as the API sends it (ReferralProgrammeForAdmin); the page uses `reward`. */
-export type ProgrammeResponse = { reward?: Record<string, unknown> | null };
+/**
+ * The admin read as the API sends it (ReferralProgrammeForAdmin). The page
+ * uses `reward`, and `errors` only to know whether any stored card sentence
+ * fails today's wording rules.
+ */
+export type ProgrammeResponse = {
+  reward?: Record<string, unknown> | null;
+  errors?: unknown;
+};
 
 /** A special bonus period as stored: both dates or none. */
 export type BonusPeriod = {
@@ -51,6 +59,13 @@ export type Programme = {
   /** When the programme first paid; null before it ever has; undefined when the server did not say. */
   startedAt: string | null | undefined;
   period: BonusPeriod;
+  /**
+   * True when stored card wording fails today's wording rules. The server
+   * judges every rules save on the stored wording, so such a save is refused
+   * until the wording is fixed on Referral offer; a pause or resume saved
+   * alone still goes through (#5241 review M1).
+   */
+  wordingRefused: boolean;
 };
 
 function finite(value: unknown): number | null {
@@ -75,6 +90,7 @@ export function toProgramme(
     response?.reward && typeof response.reward === "object"
       ? response.reward
       : {};
+  const errors = response?.errors;
   return {
     percent: finite(reward.inviter_reward_percent),
     maxCap: finite(reward.inviter_max_cap),
@@ -92,6 +108,7 @@ export function toProgramme(
       maxConversions: finite(reward.bonus_period_max_conversions),
       maxCap: finite(reward.bonus_period_max_cap),
     },
+    wordingRefused: Array.isArray(errors) && errors.length > 0,
   };
 }
 
@@ -296,6 +313,23 @@ export function periodStatus(
   return "Running";
 }
 
+/**
+ * A period boundary as `dd/mm/yyyy · hh:mm` in Bangkok time (#5239). A
+ * period covers whole Bangkok days, so this line is pinned to Bangkok rather
+ * than the viewer's clock: a start of 1 Nov, stored as 17:00 on 31 Oct UTC,
+ * reads 01/11/2026 · 00:00 on every machine.
+ */
+export function periodBoundaryLine(value: string | null): string {
+  if (value === null) return EMPTY_VALUE;
+  const ms = Date.parse(value);
+  const day = bangkokDayKey(ms, { format: "DD/MM/YYYY" });
+  if (day === null) return EMPTY_VALUE;
+  const wallClock = new Date(ms + BANGKOK_UTC_OFFSET_MS);
+  const hh = String(wallClock.getUTCHours()).padStart(2, "0");
+  const mm = String(wallClock.getUTCMinutes()).padStart(2, "0");
+  return `${day} · ${hh}:${mm}`;
+}
+
 /** A planned period's lines. The server has no rate of its own for a period: the usual rate applies. */
 export function periodLines(
   period: BonusPeriod,
@@ -310,7 +344,7 @@ export function periodLines(
   return [
     {
       label: "When",
-      value: `${formatDateTimeLine(period.startsAt)} to ${formatDateTimeLine(period.endsAt)}`,
+      value: `${periodBoundaryLine(period.startsAt)} to ${periodBoundaryLine(period.endsAt)}`,
     },
     { label: "Conversions that count", value: conversions },
     {

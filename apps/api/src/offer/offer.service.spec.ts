@@ -61,6 +61,7 @@ function makeQuery(result: unknown) {
     'select',
     'session',
     'read',
+    'maxTimeMS',
   ]) {
     q[m] = jest.fn().mockReturnValue(q);
   }
@@ -2571,6 +2572,172 @@ describe('OfferService', () => {
           },
         }),
       );
+    });
+
+    // #4968 (founder decision, 1 Nov 2026): a brand with no terms pick follows
+    // its own category. The app reads category terms only when
+    // `policy_category_id` is set, so the detail names that category.
+    describe('terms category (#4968)', () => {
+      const TRAVEL_ID = '6946b2abe1e210338c1d2b36';
+      const PICKED_ID = '6946b2abe1e210338c1d2b99';
+
+      function liveOffer(overrides: Record<string, unknown>) {
+        return {
+          _id: new Types.ObjectId().toHexString(),
+          offer_id: 77,
+          merchant_id: 88,
+          offer_name: 'Agoda',
+          categories: 'Marketplace',
+          ...overrides,
+        };
+      }
+
+      it('findOne > given no pick and a brand-category label > then policy_category_id names the active category of that label', async () => {
+        offerModel.findOne.mockReturnValue(
+          makeQuery(
+            liveOffer({
+              policy_category_id: '',
+              custom_terms: '',
+              offer_display_tags: {
+                brand_category_enabled: false,
+                brand_category_label: ' travel ',
+              },
+            }),
+          ),
+        );
+        const categoryQuery = makeQuery([
+          { _id: TRAVEL_ID, name: 'Travel', sort_order: 1 },
+        ]);
+        categoryModel.find.mockReturnValueOnce(categoryQuery);
+
+        const result = await service.findOne(String(new Types.ObjectId()));
+
+        expect(result).toEqual(
+          expect.objectContaining({ policy_category_id: TRAVEL_ID }),
+        );
+        expect(categoryModel.find).toHaveBeenCalledTimes(1);
+        expect(categoryModel.find.mock.calls[0][0]).toEqual({
+          $or: [
+            { lifecycle_status: 'active' },
+            { lifecycle_status: { $exists: false } },
+          ],
+          name: { $regex: '^\\s*travel\\s*$', $options: 'i' },
+        });
+        // #4968 F8: a slow read names no category instead of slowing the page.
+        expect(categoryQuery.maxTimeMS).toHaveBeenCalledWith(2_000);
+      });
+
+      it('findOne > given no pick and a blank label > then the partner feed category decides, first in display order', async () => {
+        offerModel.findOne.mockReturnValue(
+          makeQuery(
+            liveOffer({
+              categories: 'Travel',
+              offer_display_tags: { brand_category_label: '  ' },
+            }),
+          ),
+        );
+        categoryModel.find.mockReturnValueOnce(
+          makeQuery([
+            { _id: 'later', name: 'travel', sort_order: 9 },
+            { _id: TRAVEL_ID, name: 'Travel', sort_order: 2 },
+          ]),
+        );
+
+        const result = await service.findOne(String(new Types.ObjectId()));
+
+        expect(result).toEqual(
+          expect.objectContaining({ policy_category_id: TRAVEL_ID }),
+        );
+        expect(categoryModel.find.mock.calls[0][0]).toEqual(
+          expect.objectContaining({
+            name: { $regex: '^\\s*Travel\\s*$', $options: 'i' },
+          }),
+        );
+      });
+
+      it.each([
+        ['a picked category', PICKED_ID],
+        // #4968 F7: older rows store the pick as an ObjectId.
+        [
+          'a picked category stored as an ObjectId',
+          new Types.ObjectId(PICKED_ID),
+        ],
+        ['custom terms', 'custom'],
+      ])(
+        'findOne > given %s > then the stored pick is returned and no category is looked up',
+        async (_label, stored) => {
+          offerModel.findOne.mockReturnValue(
+            makeQuery(
+              liveOffer({
+                policy_category_id: stored,
+                offer_display_tags: { brand_category_label: 'Travel' },
+              }),
+            ),
+          );
+
+          const result = await service.findOne(String(new Types.ObjectId()));
+
+          expect(result).toEqual(
+            expect.objectContaining({ policy_category_id: stored }),
+          );
+          expect(categoryModel.find).not.toHaveBeenCalled();
+        },
+      );
+
+      it('findOne > given no pick and no active category of that name > then policy_category_id stays unset', async () => {
+        offerModel.findOne.mockReturnValue(
+          makeQuery(liveOffer({ categories: 'Unknown' })),
+        );
+        categoryModel.find.mockReturnValueOnce(makeQuery([]));
+
+        const result = await service.findOne(String(new Types.ObjectId()));
+
+        expect(result).not.toBeNull();
+        expect(result?.policy_category_id).toBeUndefined();
+      });
+
+      it('findOne > given no pick and stored text of its own > then no category is named or looked up (F8)', async () => {
+        offerModel.findOne.mockReturnValue(
+          makeQuery(
+            liveOffer({ categories: 'Travel', custom_terms: 'Own terms' }),
+          ),
+        );
+
+        const result = await service.findOne(String(new Types.ObjectId()));
+
+        expect(result).toEqual(
+          expect.objectContaining({ custom_terms: 'Own terms' }),
+        );
+        expect(result?.policy_category_id).toBeUndefined();
+        expect(categoryModel.find).not.toHaveBeenCalled();
+      });
+
+      it('findOne > given no pick and no category at all > then no category is looked up', async () => {
+        offerModel.findOne.mockReturnValue(
+          makeQuery(liveOffer({ categories: '' })),
+        );
+
+        const result = await service.findOne(String(new Types.ObjectId()));
+
+        expect(result?.policy_category_id).toBeUndefined();
+        expect(categoryModel.find).not.toHaveBeenCalled();
+      });
+
+      it('findOne > given the category read fails > then the shop detail still loads, with no terms category', async () => {
+        offerModel.findOne.mockReturnValue(
+          makeQuery(liveOffer({ categories: 'Travel' })),
+        );
+        const failing = makeQuery([]);
+        failing.lean = jest.fn().mockRejectedValue(new Error('timeout'));
+        categoryModel.find.mockReturnValueOnce(failing);
+
+        const result = await service.findOne(String(new Types.ObjectId()));
+
+        expect(result).toEqual(
+          expect.objectContaining({ offer_name: 'Agoda' }),
+        );
+        expect(result?.policy_category_id).toBeUndefined();
+      });
     });
   });
 

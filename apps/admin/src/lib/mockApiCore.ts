@@ -103,15 +103,18 @@ import {
 import { tryMockTrackingTestOrdersRequest } from "@/lib/mockTrackingTestOrders";
 import { tryMockAdminV2ConversionsPartnersRequest } from "@/lib/mockAdminV2ConversionsPartners";
 import { tryMockAdminV2MoneyHomeRequest } from "@/lib/mockAdminV2MoneyHome";
+import { tryMockAdminV2RewardsRequest } from "@/lib/mockAdminV2Rewards";
 import { tryMockAdminV2SettingsInboxStoreRequest } from "@/lib/mockAdminV2SettingsInboxStore";
 import { tryMockAdminV2BrandsMarketingRequest } from "@/lib/mockAdminV2BrandsMarketing";
 import { tryMockProgrammeRulesRequest } from "@/lib/mockProgrammeRules";
 import { tryMockShopLinksRequest } from "@/lib/mockShopLinks";
+import { tryMockBulkAttachTrackingRequest } from "@/lib/mockBulkAttachTracking";
 import { tryMockHeldConversionsRequest } from "@/lib/mockHeldConversions";
 import { tryMockLinkedRecordsRequest } from "@/lib/mockLinkedRecords";
 import { tryMockInviteClaimsRequest } from "@/lib/mockInviteClaims";
 import { tryMockReferralProgramRequest } from "@/lib/mockReferralProgram";
 import { tryMockInviteFunnelRequest } from "@/lib/mockInviteFunnel";
+import { tryMockCampaignsRequest } from "@/lib/mockCampaigns";
 import { deriveQuestStatus } from "@/lib/questStatus";
 import {
   APP_OPEN_POPUP_DURATIONS,
@@ -136,6 +139,7 @@ import {
   type AuthProviderId,
   type CountryRecord,
   type HomeLayoutModule,
+  BANGKOK_UTC_OFFSET_MS,
   isSettledWithdrawStatus,
   sumMoneyLines,
 } from "@gogocash/contracts";
@@ -6270,7 +6274,11 @@ async function handleMockPATCH(
       if (field.startsWith("bonus_period_")) {
         if (value === null) delete mockReferralCampaign[field];
         else if (typeof value === "string") {
-          mockReferralCampaign[field] = new Date(value).toISOString();
+          // #5239: a day is the whole Bangkok day, answered in Bangkok time.
+          mockReferralCampaign[field] = mockBonusPeriodInstant(
+            field === "bonus_period_starts_at" ? "start" : "end",
+            value,
+          );
         } else mockReferralCampaign[field] = value as number;
         continue;
       }
@@ -6458,8 +6466,16 @@ function mockBonusPeriodRuleRefusal(
   const dateAfter = (
     field: "bonus_period_starts_at" | "bonus_period_ends_at",
   ) => {
-    const value = field in body ? body[field] : mockReferralCampaign[field];
-    return typeof value === "string" ? new Date(value).getTime() : null;
+    const value =
+      body[field] !== undefined ? body[field] : mockReferralCampaign[field];
+    return typeof value === "string"
+      ? Date.parse(
+          mockBonusPeriodInstant(
+            field === "bonus_period_starts_at" ? "start" : "end",
+            value,
+          ),
+        )
+      : null;
   };
   const from = dateAfter("bonus_period_starts_at");
   const to = dateAfter("bonus_period_ends_at");
@@ -6470,6 +6486,22 @@ function mockBonusPeriodRuleRefusal(
     return `${MOCK_BONUS_PERIOD_NOT_SAVED} The period cannot end before it starts.`;
   }
   return null;
+}
+
+/**
+ * #5239: a period date as the API stores and answers it. A day alone is the
+ * whole Bangkok day: 00:00 Bangkok time for a start, 23:59:59.999 for an end.
+ * A date-time with its zone is that instant. Written in Bangkok time, as the
+ * API's GET writes it (2026-11-01T00:00:00.000+07:00).
+ */
+function mockBonusPeriodInstant(edge: "start" | "end", value: string): string {
+  const ms = /^\d{4}-\d{2}-\d{2}$/.test(value)
+    ? Date.parse(
+        `${value}T${edge === "start" ? "00:00:00.000" : "23:59:59.999"}+07:00`,
+      )
+    : Date.parse(value);
+  if (Number.isNaN(ms)) return value;
+  return `${new Date(ms + BANGKOK_UTC_OFFSET_MS).toISOString().slice(0, -1)}+07:00`;
 }
 
 /**
@@ -6869,6 +6901,23 @@ function requiredWritePermission(
   // Skipping the fail-closed adminUsers:manage check keeps every other role
   // on that module's envelope.
   if (m === "POST" && joined === "admin/member-merges") return null;
+
+  // #4378 BE-12: mockAdminV2Rewards checks the list give and the cancel of a
+  // later payout with the API's guard (a Super Admin, or the Accountant
+  // through `@MoneyApproval()`). Skipping the fail-closed adminUsers:manage
+  // check keeps the Accountant allowed and every other role on that module's
+  // envelope.
+  if (m === "POST" && joined === "admin/rewards/give") return null;
+  if (
+    m === "POST" &&
+    p0 === "admin" &&
+    p1 === "rewards" &&
+    path[2] === "scheduled" &&
+    path[4] === "cancel" &&
+    path.length === 5
+  ) {
+    return null;
+  }
 
   // #4227: mockShopLinks checks Super Admin with the API's words. Skipping the
   // fail-closed adminUsers:manage check keeps a viewer/editor on that
@@ -7297,8 +7346,17 @@ export async function handleMockApiRequest(
     });
   }
 
-  // Admin redesign v2 Phase 1 contracts (#4375). First, because it owns routes
-  // older modules also answer; it returns null for everything else.
+  // Admin redesign v2 Phase 4 BE-12 (#4378): the list give, the cancel of a
+  // later payout, and the Given rewards list `GET admin/rewards` (with or
+  // without the NEW `status`; without it, `given`, as the API). Before Phase
+  // 1 and mockAdminFeatures, which used to answer that list; it returns null
+  // for everything else, the givers and the summary included.
+  const adminV2RewardsHit = tryMockAdminV2RewardsRequest(input);
+  if (adminV2RewardsHit) return adminV2RewardsHit;
+
+  // Admin redesign v2 Phase 1 contracts (#4375). Before the older modules,
+  // because it owns routes they also answer; it returns null for everything
+  // else.
   const adminV2SharedHit = tryMockAdminV2SharedRequest(input);
   if (adminV2SharedHit) return adminV2SharedHit;
 
@@ -7357,6 +7415,11 @@ export async function handleMockApiRequest(
   const shopLinksHit = tryMockShopLinksRequest(input);
   if (shopLinksHit) return shopLinksHit;
 
+  // #4231: Bulk attach Impact links dry run and apply (Super Admin), with
+  // empty / error / refused via NEXT_PUBLIC_ADMIN_V2_MOCK=bulk-attach:<state>.
+  const bulkAttachHit = tryMockBulkAttachTrackingRequest(input);
+  if (bulkAttachHit) return bulkAttachHit;
+
   // #4202: Held conversions board, empty, error and refused states for the
   // redesign page (NEXT_PUBLIC_ADMIN_V2_MOCK=held-conversions:<state>).
   const heldConversionsHit = tryMockHeldConversionsRequest(input);
@@ -7381,6 +7444,13 @@ export async function handleMockApiRequest(
   // for the classic page, and before the core's own programme handlers.
   const referralProgramHit = tryMockReferralProgramRequest(input);
   if (referralProgramHit) return referralProgramHit;
+
+  // #4239: Campaigns and email, the drawn states for the redesign page
+  // (NEXT_PUBLIC_ADMIN_V2_MOCK=campaigns:<state>): the campaign list with its
+  // switches, Approve, and the boards' writes. Before the core's own campaign
+  // handler, which answers the classic page.
+  const campaignsPageHit = tryMockCampaignsRequest(input);
+  if (campaignsPageHit) return campaignsPageHit;
 
   const adminFeatureHit = tryMockAdminFeaturesRequest(input);
   if (adminFeatureHit) return adminFeatureHit;

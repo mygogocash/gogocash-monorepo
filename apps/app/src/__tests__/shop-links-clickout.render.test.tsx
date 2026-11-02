@@ -343,7 +343,7 @@ describe("#2835 > shop links on the brand page (D15)", () => {
     );
   });
 
-  it("a failed shop mint > Try again mints the same shop page again, never the home page", async () => {
+  it("a failed shop mint > the automatic retry mints the same shop page again, never the home page", async () => {
     harness.mint.mockReset();
     harness.mint.mockImplementationOnce(
       async ({ onFallback }: { onFallback?: (reason: string) => void }) => {
@@ -359,10 +359,6 @@ describe("#2835 > shop links on the brand page (D15)", () => {
     });
     await act(async () => {});
     fireEvent.click(tile);
-
-    const retry = await screen.findByRole("button", { name: "Try again" });
-    await act(async () => {});
-    fireEvent.click(retry);
 
     await waitFor(() => expect(harness.mint).toHaveBeenCalledTimes(2));
     expect(

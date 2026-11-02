@@ -42,6 +42,9 @@ export const ANALYTICS_EVENTS = {
   affiliateDeeplinkGenerated: "affiliate_deeplink_generated",
   affiliateLinkOpened: "affiliate_link_opened",
   affiliateLinkFailed: "affiliate_link_failed",
+  mintRetryAttempted: "mint_retry_attempted",
+  mintRetrySucceeded: "mint_retry_succeeded",
+  mintRetryFailed: "mint_retry_failed",
   // iOS Live Activity click-out card. Presentation telemetry, deliberately
   // outside the affiliate_* funnel so it cannot dilute money-path metrics.
   liveActivityStarted: "live_activity_started",
