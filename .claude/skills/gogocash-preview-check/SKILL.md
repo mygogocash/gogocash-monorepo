@@ -10,11 +10,13 @@ description: >
 
 # Preview check for merged admin redesign pages
 
-One script signs in to `https://admin-preview.gogocash.co` as the dedicated
-Viewer test admin. It opens each page (and each named state), waits for the
-network to settle, and masks personal data. It then takes full-page
-screenshots at 1280x800 (and 390 wide with `--mobile`) and attaches them to
-the card.
+The script works in two steps:
+- **capture:** sign in to `https://admin-preview.gogocash.co` as the
+  dedicated Viewer test admin, open each page and named state, wait for the
+  network to settle, mask personal data, and save full-page screenshots
+  (1280x800, and 390 wide with `--mobile`) to a run folder. A capture never
+  posts.
+- **post:** after you have checked that folder, post it as it is to the card.
 
 Scripts: `.claude/skills/gogocash-preview-check/scripts/`
 - `preview-check.mjs` is the CLI;
@@ -23,7 +25,7 @@ Scripts: `.claude/skills/gogocash-preview-check/scripts/`
 
 It uses Playwright from the repo's `node_modules` with system Google Chrome,
 so there is no new dependency. Founder decision: 2 Nov 2026 (#5307). The
-security review of round 1 (#5315) is applied.
+security reviews of rounds 1 and 2 (#5315) are applied.
 
 ## What the check relies on
 
@@ -37,6 +39,22 @@ security review of round 1 (#5315) is applied.
 | The API's origin gate covers only `/admin/session/refresh` and `/admin/session/logout`. The NextAuth sign-in never calls them, so the gate does not affect this check | `knowledge/delivery/admin-session-origin.md` |
 | The API's role checks are **opt-in per route**. A route without `@Roles` takes any signed-in admin, so a Viewer can still POST some routes (`change-password`, `notifications/read`, `notifications/read-all`, `bff/logout`). The read-only guarantee therefore comes from the script's network allowlist, not from the role | `apps/api/src/admin/roles.guard.ts` |
 | Sign-in is rate limited: 5 a minute for each client and email, with a backoff lockout. Never retry in a loop | `apps/api/src/admin/admin.controller.ts` (`login`) |
+
+## Known limit: where the password goes
+
+The manifest check proves the API host that the browser bundle calls
+(`NEXT_PUBLIC_API_URL`, baked in at build time). It cannot prove the runtime
+`API_URL` the admin server uses for sign-in
+(`apps/admin/src/lib/backendProxy.ts`, `apps/admin/src/lib/api.ts`). The admin
+has no unauthenticated route that names its upstream. Only forgot-password,
+reset-password and accept-invite pass the BFF without a session, and they are
+writes.
+
+If preview's runtime `API_URL` were ever pointed at production, the password
+would go to production's `/admin/login`. It would fail there, because the
+account must never exist on production, and production would record a failed
+login. Before a run, nobody but the founder can confirm the runtime variable on
+the `gogocash-admin-preview` Railway service.
 
 ## When to use it
 
@@ -54,7 +72,8 @@ Do these on the Mac that runs the agents. Nothing here goes in the repo.
    - Use an address you control that is used for nothing else, for example a
      `+preview-check` alias of a team mailbox.
    - Set the role to **Viewer** and the scope to **HQ** (all countries). The
-     script refuses to run as any other role: it signs out and stops.
+     script refuses any session that is not exactly Viewer, in both the admin
+     role and the API role: it signs out and stops.
    - Open the invite email (the link lasts 7 days) and set a long random
      password from your password manager.
    - Create this account on preview only. It must never exist on production.
@@ -69,13 +88,19 @@ Do these on the Mac that runs the agents. Nothing here goes in the repo.
 
    ```bash
    export PREVIEW_ADMIN_EMAIL='<the test admin email>'
-   security add-generic-password -U -s gogocash-preview-admin -a "$PREVIEW_ADMIN_EMAIL" -l "GoGoCash preview test admin" -w
+   security add-generic-password -U -s gogocash-preview-admin -a "$PREVIEW_ADMIN_EMAIL" -l "GoGoCash preview test admin" -T "" -w
    ```
 
-   `-w` is the last option, so `security` asks for the password twice and
-   hides it as you type. It is never on the command line or in shell history.
-   Add the `export PREVIEW_ADMIN_EMAIL=...` line to `~/.zshrc`. The email is
-   not a secret.
+   - `-w` is the last option, so `security` asks for the password twice and
+     hides it as you type. It never appears on the command line or in shell
+     history.
+   - `-T ""` matters. By default, the program that creates a keychain item is
+     trusted to read it without a prompt. Here that program is
+     `/usr/bin/security`, which means any process running as you could read
+     the item silently with `security find-generic-password -w`. `-T ""`
+     removes that default, so every read asks you first.
+   - Add the `export PREVIEW_ADMIN_EMAIL=...` line to `~/.zshrc`. The email is
+     not a secret.
 3. **Give the check its own Cloudflare Access service token.**
    - In Cloudflare Zero Trust, create a service token named
      `gogocash-preview-check` with a **duration of one year** (`8760h`). You
@@ -87,35 +112,48 @@ Do these on the Mac that runs the agents. Nothing here goes in the repo.
    - Store both halves. Each command asks for the value at a hidden prompt:
 
    ```bash
-   security add-generic-password -U -s gogocash-preview-cf-access -a client-id -l "GoGoCash preview Access client id" -w
-   security add-generic-password -U -s gogocash-preview-cf-access -a client-secret -l "GoGoCash preview Access client secret" -w
+   security add-generic-password -U -s gogocash-preview-cf-access -a client-id -l "GoGoCash preview Access client id" -T "" -w
+   security add-generic-password -U -s gogocash-preview-cf-access -a client-secret -l "GoGoCash preview Access client secret" -T "" -w
    ```
-
-   The token never enters the browser. The script sends it only from Node:
-   - to the admin host;
-   - with redirects off;
-   - and, for page loads, by fetching each admin-host request itself.
-
-   If the Access application uses strict service-token authentication, Access
-   sets no `CF_Authorization` cookie. A page that redirects within the admin
-   then lands on the Access login, and the run flags it. Open the final route
-   directly.
 4. **Check it**, without printing a value:
 
    ```bash
    security find-generic-password -s gogocash-preview-admin -a "$PREVIEW_ADMIN_EMAIL" >/dev/null && echo "password stored"
    security find-generic-password -s gogocash-preview-cf-access -a client-secret >/dev/null && echo "access token stored"
-   node .claude/skills/gogocash-preview-check/scripts/preview-check.mjs --page /dashboard --dry-run
+   node .claude/skills/gogocash-preview-check/scripts/preview-check.mjs --page /dashboard
    ```
 
-   The first read shows a macOS keychain prompt for `/usr/bin/security`.
-   - **Allow** asks again on every run.
-   - **Always Allow** lets any process running as your macOS user read these
-     three items through `/usr/bin/security` without asking.
+   With `-T ""`, each run shows a macOS prompt for `/usr/bin/security` on each
+   of the three items. The script waits up to 60 seconds for each.
+   - **Allow** lets this one read through and asks again next time. This is
+     the safe choice.
+   - **Always Allow** adds `/usr/bin/security` to the item's trusted list.
+     From then on, any process running as you reads it without a prompt, which
+     is the same as leaving out `-T ""`. That is acceptable only because the
+     account is a Viewer on preview and the token opens only the preview
+     Access application.
 
-   Always Allow is acceptable here only because the account is a Viewer on
-   preview and the token opens only the preview Access application. Choose
-   Allow if agents run on this Mac with anything you do not trust.
+## Where the credentials live
+
+- **Every credential stays in Node:** the password, the Access token, the
+  NextAuth session and any Access cookie.
+- **Chrome holds none of them.**
+  - It gets no stored cookies, and `Set-Cookie` is removed from everything it
+    receives.
+  - Every request to the admin host is served from Node, with redirects off. A
+    redirect between pages comes back to Chrome as a fresh navigation, which
+    is guarded again.
+- **Chrome resolves only two names:** `media-staging.gogocash.co` (preview's
+  catalog media) and `placehold.co`. It runs with `MAP * ~NOTFOUND` plus
+  those two `EXCLUDE` entries, and `--no-proxy-server`.
+  - The admin host and every production host are unresolvable inside Chrome,
+    trailing-dot spellings included.
+  - So a request that escapes the route guard, such as a pagehide beacon, a
+    keepalive fetch, a shared worker, a WebSocket or a redirect hop, never
+    leaves the browser.
+  - An image from any other host shows as broken. The run folder lists it
+    under "not loaded (host not on the allowlist)"; that is the allowlist, not
+    a defect.
 
 ## Run the check (agents)
 
@@ -129,12 +167,12 @@ Do these on the Mac that runs the agents. Nothing here goes in the repo.
      not an ancestor, the piece is not on preview yet: stop and report
      "waiting on promote". Do not promote it yourself unless the card says
      to.
-2. **Capture as a dry run first:**
+2. **Capture.** It never posts:
 
    ```bash
    node .claude/skills/gogocash-preview-check/scripts/preview-check.mjs \
      --card 4205 --page /conversion \
-     --states "approved=query:status=approved;panel=row:1" --mobile --dry-run
+     --states "approved=query:status=approved;panel=row:1" --mobile
    ```
 
    - `--page` takes one or more routes, repeated or comma-separated.
@@ -146,15 +184,27 @@ Do these on the Mac that runs the agents. Nothing here goes in the repo.
        button;
      - `row:<n>` presses the **View or Open** button of data row n, to open
        its side panel. A row without one is reported, and nothing is pressed.
-   - Screenshots, `comment.md` and `report.json` go to
+   - Screenshots, `report.json` and `comment.md` go to
      `.verify-evidence/preview-check/<stamp>-card<n>/` (gitignored), or to
-     `--out <dir>`.
-3. **Judge every screenshot.** Open each PNG.
-   - **Personal data first.** Emails, phone and account numbers, member
-     names and member ids are masked in magenta by default. Check every
-     shot for anything left unmasked: a name in free text, an address, or a
-     bank detail in a new layout. If you find any, do not post that shot;
-     report what leaked and where.
+     `--out <dir>`. The run prints the exact `--post` command for that folder.
+3. **Judge every screenshot in that folder.** Open each PNG.
+   - **Personal data first.** The mask draws magenta boxes over:
+     - emails, and phone, account, member and id numbers;
+     - person columns, in English or Thai headers, row headers included;
+     - the value next to a person label (Name, Account name, Holder, Created
+       by, Owner, Member, Email, Phone and others), as in the Withdraw "Pay
+       to" list;
+     - selects and inputs holding personal data, avatars, and labelled text
+       such as `LINE: @id`.
+
+     On preview, every open side panel or dialog is masked whole, titles
+     included, because a panel title often holds a member's name.
+
+     Free text that names a person outside those places is **not** detected.
+     Check every shot for anything left unmasked. If you find any, do not post
+     the folder; report what leaked and where.
+   - If the mask cannot be applied to a page, no screenshot is written. The
+     run fails, and the folder cannot be posted.
    - Then compare the page with its board.
    - The table in `comment.md` flags these:
      - landed on `/signin`, `/403` or the Access login;
@@ -163,21 +213,24 @@ Do these on the Mac that runs the agents. Nothing here goes in the repo.
        the build lacks `all`);
      - uncaught page errors;
      - failed calls;
-     - a state that could not be reached.
-4. **Attach.** Run the same command without `--dry-run`, adding the verdict:
+     - a state that could not be reached;
+     - a failed mask.
+4. **Post the folder you checked.** Never capture again to post:
 
    ```bash
-   ... --verdict pass --note "Matches boards 1A to 1C at both widths."
-   ... --verdict defect --note "Panel overlaps the pager at 390 (board 1B)."
+   node .claude/skills/gogocash-preview-check/scripts/preview-check.mjs \
+     --post .verify-evidence/preview-check/<stamp>-card4205 --card 4205 \
+     --verdict pass --note "Matches boards 1A to 1C at both widths."
    ```
 
-   The script posts with `gh issue comment <card> --body-file comment.md
-   --attach ./<file>.png` (gh 2.103 or later; it also works on a PR number).
-   gh uploads each image and rewrites the `./<file>.png` links.
-   - The repo is fixed to `mygogocash/gogocash-monorepo`, and the script
-     checks that it is private before posting.
-   - To post a dry run without signing in again, edit the verdict line in
-     its `comment.md`, then run the `gh` command the dry run printed.
+   `--post` opens no browser and does not sign in. It works like this:
+   - It re-checks the folder's `report.json`: no blocked request, every mask
+     applied, and every screenshot a plain file in that folder.
+   - It writes the verdict into `comment.md`.
+   - It confirms that `mygogocash/gogocash-monorepo` is private. The repo is
+     fixed and there is no flag to change it.
+   - It posts with `gh issue comment <card> --body-file comment.md --attach
+     ./<file>.png` (gh 2.103 or later; this also works on a PR number).
 
 ## How to report
 
@@ -188,22 +241,26 @@ Do these on the Mac that runs the agents. Nothing here goes in the repo.
   is wrong and which board it breaks, and the screenshot that shows it. File
   or append a follow-up in the house style (`gogocash-issue-style`). Do not
   fix it inside the check.
-- **Fail (blocked request):** if the browser tried a write or a production
-  host, the run prints `FAIL`, writes `Preview check: FAIL` into
-  `comment.md`, posts nothing and exits 1. A pass is refused. Report the
-  blocked lines.
-  - If a blocked POST is really a read the page needs, confirm in
-    `apps/api` that its handler only reads. Then add it to
-    `READ_POST_PATHS` in `preview-check-lib.mjs` in a reviewed PR.
-- **Blocked:** if the piece is not on preview, the manifest is refused,
-  Access refuses, or sign-in fails, post nothing on the card. Report the
-  blocker and the exit code. A page whose data answers `403` to the Viewer is
-  blocked by role, not a defect.
+- **Fail:** the run prints `FAIL`, writes `Preview check: FAIL` into
+  `comment.md` and exits 1, and `--post` refuses the folder. This happens when:
+  - the browser tried a write or a production host;
+  - a request escaped to the admin host;
+  - a mask failed.
+
+  Report the blocked lines. If a blocked POST is really a read the page needs,
+  confirm in `apps/api` that its handler only reads, then add it to
+  `READ_POST_PATHS` in `preview-check-lib.mjs` in a reviewed PR.
+- **Blocked:** post nothing on the card if the piece is not on preview, the
+  manifest is refused, Access refuses, or sign-in fails. Report the blocker
+  and the exit code. A page whose data answers `403` to the Viewer is blocked
+  by role, not a defect.
 
 Exit codes:
 - `0` done;
-- `1` the run failed, or a write or production request was blocked;
-- `2` refused (production, wrong role, a bad manifest), or a usage error;
+- `1` the run failed, a write or production request was blocked, or a mask
+  failed;
+- `2` refused (production, wrong role, a bad manifest, a bad run folder, a
+  repo not confirmed private), or a usage error;
 - `3` setup is missing (keychain, Access, browser).
 
 ## Safety
@@ -212,17 +269,18 @@ Each rule is enforced in code and pinned by `preview-check.test.mjs` and
 `preview-check-browser.test.mjs`.
 
 - **Preview only.**
-  - The script refuses any production base (`admin.gogocash.co`,
-    `admin-beta`, the production API and customer app hosts, the
-    `*-production.up.railway.app` domains) before it reads the keychain. It
-    accepts only the preview admin (https) or `localhost`.
-  - Chrome runs with `--host-resolver-rules` that make every production host
-    unresolvable, so redirect hops, WebSockets and workers cannot reach
-    production either. A route guard aborts and counts direct requests.
+  - The script refuses any production base before it reads the keychain. That
+    covers `admin.gogocash.co`, `admin-beta`, the production API and customer
+    app hosts, and the `*-production.up.railway.app` domains. It accepts only
+    the preview admin (https) or `localhost`.
+  - Chrome resolves nothing but the two allowed hosts. A route guard also
+    aborts and counts direct requests to production.
   - On preview, the manifest must name the preview API before the password is
-    even read.
-- **Viewer only.** A session with any other role is signed out and the run
-  stops (exit 2).
+    even read. See the known limit above.
+  - A local base must name a `-localtest` keychain item, and never reads the
+    real preview password.
+- **Viewer only.** The admin role and the API role must both be exactly
+  `viewer`. Any other session is signed out and the run stops (exit 2).
 - **Read-only.** Only browsing; never press Save, Apply or Confirm.
   - The browser may send only GET, HEAD and OPTIONS, plus five read-only POSTs
     on the admin host (`READ_POST_PATHS`). Every other request is aborted,
@@ -230,23 +288,26 @@ Each rule is enforced in code and pinned by `preview-check.test.mjs` and
     aborted too.
   - `click:` presses only tabs and links; `row:` presses only View or Open.
   - Every `confirm()` is cancelled.
-  - The run signs in once and, at the end, signs out the way the admin does:
-    it revokes the API session, then clears the NextAuth cookie.
+  - The run signs out the way the admin does: it revokes the API session,
+    then clears the NextAuth cookie. That happens at the end, after a refusal,
+    and after a crash.
 - **No secret in output.**
-  - Every debug and logging variable (`DEBUG`, `DEBUG_FILE`, `NODE_DEBUG`,
-    `PWDEBUG`, `PW_*`) is deleted before Playwright loads.
+  - Every debug, logging and remote-browser variable is deleted before
+    Playwright loads: `DEBUG`, `DEBUG_FILE`, `NODE_DEBUG`, `PWDEBUG`, `PW_*`,
+    and `SELENIUM_*`, which would send the browser to another machine.
   - The password comes only from `/usr/bin/security find-generic-password -s
     gogocash-preview-admin -a "$PREVIEW_ADMIN_EMAIL" -w`, through
     `child_process` with no shell. It stays in memory: never argv, logs,
     URLs, the page or a screenshot.
-  - The Access token stays in Node.
   - Sign-in errors print a known code, never server text.
-  - Every printed line is redacted first and cut after.
-  - Uncaught errors are redacted too.
+  - Every printed line is redacted first and cut after. Uncaught errors are
+    redacted too.
   - No trace, HAR or video is recorded.
   - Never paste a value into chat, a card or a commit.
-- **Personal data.** Screenshots are masked by default and go only to the
-  private repo. The agent still checks each one before posting.
+- **Personal data.**
+  - Screenshots are masked by default.
+  - A failed mask writes no screenshot.
+  - Only the folder the agent checked is posted, and only to the private repo.
 - **Do not loop sign-in.** A refused sign-in means the account or keychain is
   wrong. Retrying runs into the lockout.
 
@@ -259,17 +320,18 @@ output, a transcript, a comment or a commit, treat both as compromised:
    and **revoke the old one**.
 3. Store the new values with the hidden-prompt commands in setup steps 2 and
    3.
-4. Delete the exposed copy (edit or delete the comment, and purge the
-   transcript where you can). Deleting the text alone is not remediation.
+4. Delete the exposed copy: edit or delete the comment, and purge the
+   transcript where you can. Deleting the text alone is not remediation.
 5. Check Access logs and the admin's Platform activity for use of the test
    account.
 
 ## Rotate or disable the account
 
-- **Rotate the password:** sign in to the preview admin as the test admin,
-  open Account settings and change the password (or a Super Admin uses Reset
-  password on Admin users). Then store the new one:
-  `security add-generic-password -U -s gogocash-preview-admin -a "$PREVIEW_ADMIN_EMAIL" -w`.
+- **Rotate the password:**
+  1. Sign in to the preview admin as the test admin, open Account settings and
+     change the password. Or a Super Admin uses Reset password on Admin users.
+  2. Store the new password:
+     `security add-generic-password -U -s gogocash-preview-admin -a "$PREVIEW_ADMIN_EMAIL" -T "" -w`.
 - **Rotate the Access token** before its one-year expiry, or at once after a
   leak:
   1. Create a new token in Zero Trust and swap it into the Service Auth
@@ -290,16 +352,25 @@ output, a transcript, a comment or a commit, treat both as compromised:
 
 ## Change the tool
 
-Prove changes against a LOCAL mock admin, never preview. The mock signs
-`viewer@...` in as a Viewer. A local base may use a keychain service whose
-name ends in `-localtest`:
+Prove changes against a LOCAL mock admin, never preview.
+- The mock signs `viewer@...` in as a Viewer.
+- A local base must use a keychain service whose name ends in `-localtest`.
+- On a local base, side panels are not masked whole, because mock data is
+  fake. The other masking rules still apply.
+- Use a **production build**, as preview does. Under `next dev` the page stays
+  on "Loading…". The dev client's HMR WebSocket cannot connect, because Chrome
+  can neither resolve the admin host nor, from a page served by Node, open a
+  local socket.
+- `ALLOW_MOCK_ADMIN_PASSWORD=true` lets the mock password work outside dev.
+  The `NEXTAUTH_SECRET` below is a throwaway placeholder.
 
 ```bash
-cd apps/admin && env -u NEXT_PUBLIC_API_URL NEXTAUTH_URL=http://localhost:3157 \
-  NEXT_PUBLIC_ADMIN_DESIGN_MIX=all npx next dev -p 3157
+cd apps/admin && env -u NEXT_PUBLIC_API_URL NEXT_PUBLIC_ADMIN_DESIGN_MIX=all npx next build
+env -u NEXT_PUBLIC_API_URL ALLOW_MOCK_ADMIN_PASSWORD=true NEXTAUTH_SECRET=local-placeholder \
+  NEXTAUTH_URL=http://localhost:3157 npx next start -p 3157
 security add-generic-password -U -s gogocash-preview-check-localtest -a viewer@gogocash.co -w 1234   # mock password, not a secret
 PREVIEW_ADMIN_EMAIL=viewer@gogocash.co node .claude/skills/gogocash-preview-check/scripts/preview-check.mjs \
-  --base http://localhost:3157 --keychain-service gogocash-preview-check-localtest --page /conversion --dry-run
+  --base http://localhost:3157 --keychain-service gogocash-preview-check-localtest --page /conversion
 node --test .claude/skills/gogocash-preview-check/scripts/
 security delete-generic-password -s gogocash-preview-check-localtest -a viewer@gogocash.co
 ```

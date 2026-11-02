@@ -3,18 +3,24 @@
  * Playwright objects it uses, so this module loads no browser by itself and
  * the guards can be driven from tests against local servers.
  *
- * Where the secrets go:
- * - The Cloudflare Access service token never enters Chrome. The Node-side
- *   request context sends it with maxRedirects 0, and base-host browser
- *   requests are fetched from Node the same way (route.fetch + route.fulfill),
- *   so a redirect never carries it to another host.
+ * Where the credentials live: only in Node.
+ * - The Node request context (`api`) holds the Cloudflare Access token, the
+ *   NextAuth session cookie and any Access cookie. It sends them only to the
+ *   admin host, with redirects off.
+ * - Chrome holds none of them. It gets no storage state; every admin-host
+ *   request is routed and served from `api`, and Set-Cookie is dropped from
+ *   what Chrome sees.
+ * - Chrome cannot resolve the admin host or any production host (`MAP *
+ *   ~NOTFOUND`), so a request that escapes the route guard (a pagehide beacon,
+ *   a keepalive fetch, a shared worker, a WebSocket) never leaves the browser,
+ *   and would carry no credential if it did.
  * - The password goes only into the sign-in form body, from Node.
  */
 import {
   ROW_OPENER_NAME,
+  chromeArgs,
   decideRequest,
   describeSignInError,
-  hostResolverRules,
   isProductionHost,
   normalizeHost,
   safeLine,
@@ -27,17 +33,13 @@ export const MASK_ATTRIBUTE = "data-preview-check-mask";
 /** Data rows of a native or kit table; header rows (th / columnheader) are left out. */
 const DATA_ROWS = "table tbody tr, [role='row']:not(:has(th, [role='columnheader']))";
 
+const READ_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
+
 export class SetupError extends Error {}
 
-/**
- * Chrome with every production host unresolvable. The rule sits in Chrome's
- * resolver, so redirect hops, WebSockets and workers are covered too. extraArgs
- * is for tests only (rules appended after ours never override them: the first
- * matching rule wins).
- */
-export async function launchBrowser(chromium, { extraProductionHosts = [], extraResolverRules = [] } = {}) {
-  const rules = [hostResolverRules(extraProductionHosts), ...extraResolverRules].join(", ");
-  const args = [`--host-resolver-rules=${rules}`];
+/** Chrome that resolves nothing but the allowed third parties, with no proxy. */
+export async function launchBrowser(chromium, { allowHosts = [], adminHost = null } = {}) {
+  const args = chromeArgs({ allowHosts, adminHost });
   try {
     return await chromium.launch({ channel: "chrome", headless: true, args });
   } catch {
@@ -163,17 +165,125 @@ export async function signOut(api, base) {
   return result;
 }
 
+/** Request headers Node never forwards: cookies come from its own jar, and caching would answer 304. */
+const DROP_REQUEST_HEADERS = new Set([
+  "cookie",
+  "host",
+  "content-length",
+  "connection",
+  "accept-encoding",
+  "if-none-match",
+  "if-modified-since",
+  "if-match",
+  "if-unmodified-since",
+  "if-range",
+]);
+/** Response headers Chrome never sees: no cookie reaches it, and Node already decoded the body. */
+const DROP_RESPONSE_HEADERS = new Set([
+  "set-cookie",
+  "set-cookie2",
+  "content-encoding",
+  "content-length",
+  "transfer-encoding",
+  "connection",
+  "keep-alive",
+]);
+
+function forwardHeaders(request) {
+  const out = {};
+  for (const [name, value] of Object.entries(request.headers())) {
+    const key = name.toLowerCase();
+    if (!DROP_REQUEST_HEADERS.has(key) && !key.startsWith("cf-access")) out[name] = value;
+  }
+  out["accept-encoding"] = "gzip, deflate, br";
+  return out;
+}
+
+function chromeHeaders(response) {
+  return Object.fromEntries(
+    Object.entries(response.headers()).filter(([name]) => {
+      const key = name.toLowerCase();
+      return !DROP_RESPONSE_HEADERS.has(key) && !key.startsWith("cf-access");
+    }),
+  );
+}
+
+const textResponse = (status, text) => ({
+  status,
+  headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" },
+  body: text,
+});
+
+/**
+ * A page that sends Chrome on to `target` itself. A redirect hop that Chrome
+ * followed natively would skip the route guard; this one is a new navigation,
+ * so it is routed and guarded again.
+ */
+export function clientRedirect(target) {
+  const href = target.toString();
+  const attr = href.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const js = JSON.stringify(href).replace(/</g, "\\u003c").replace(/[\u2028\u2029]/g, (c) => `\\u${c.charCodeAt(0).toString(16)}`);
+  return {
+    status: 200,
+    headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" },
+    body: `<!doctype html><meta http-equiv="refresh" content="0;url=${attr}"><script>location.replace(${js})</script>`,
+  };
+}
+
+/**
+ * Fetches one admin-host request from Node, where the credentials are, with
+ * redirects off. A navigation redirect goes back to Chrome as a client-side
+ * redirect; a sub-resource redirect on the admin host is followed here through
+ * the same guard; a sub-resource redirect elsewhere goes to Chrome, which holds
+ * no credential and resolves only allowed hosts.
+ */
+async function serveFromNode({ api, request, base, stats, extraProductionHosts }) {
+  let url = request.url();
+  let method = request.method().toUpperCase();
+  let data = request.postDataBuffer() ?? undefined;
+  const headers = forwardHeaders(request);
+  for (let hop = 0; hop <= 5; hop += 1) {
+    const res = await api.fetch(url, { method, headers, data, maxRedirects: 0, timeout: 45_000, failOnStatusCode: false });
+    const status = res.status();
+    const location = res.headers().location;
+    if (status < 300 || status >= 400 || !location) {
+      return { status, headers: chromeHeaders(res), body: await res.body() };
+    }
+    let target;
+    try {
+      target = new URL(location, url);
+    } catch {
+      return textResponse(502, "preview-check: unreadable redirect");
+    }
+    if (target.protocol !== "http:" && target.protocol !== "https:") {
+      return textResponse(502, "preview-check: redirect to a non-web address refused");
+    }
+    if (request.isNavigationRequest()) return clientRedirect(target);
+    if (target.host !== base.host) return { status, headers: chromeHeaders(res), body: await res.body() };
+    const nextMethod = status === 307 || status === 308 ? method : method === "HEAD" ? "HEAD" : "GET";
+    const decision = decideRequest({ method: nextMethod, url: target.toString(), baseHost: base.host, extraProductionHosts });
+    if (decision.action === "abort") {
+      (decision.kind === "production" ? stats.blockedProduction : stats.blockedWrites).push(`${decision.label} (redirect)`);
+      return textResponse(403, "preview-check: redirect blocked");
+    }
+    if (decision.kind === "read-post") stats.allowedPosts.push(decision.label);
+    url = target.toString();
+    if (nextMethod !== method || nextMethod === "GET" || nextMethod === "HEAD") data = undefined;
+    method = nextMethod;
+  }
+  return textResponse(508, "preview-check: too many redirects");
+}
+
 /**
  * The network rules for every page in a context:
  * - decideRequest() aborts production hosts and every write that is not a
  *   known read-only POST;
- * - with an Access token, base-host requests are fetched from Node with
- *   maxRedirects 0 and fulfilled, so the token never reaches Chrome or a
- *   redirect target;
- * - a production host reached through a redirect fails in Chrome's resolver,
- *   and is counted here.
+ * - admin-host requests are served from Node (`api`), so Chrome never holds a
+ *   credential;
+ * - any request Chrome's resolver refuses is counted: production, an escape
+ *   to the admin host, or a host not on the allowlist.
  */
-export async function guardContext(context, { base, accessHeaders = null, stats, extraProductionHosts = [] }) {
+export async function guardContext(context, { base, api, stats, extraProductionHosts = [] }) {
   await context.route("**/*", async (route) => {
     const request = route.request();
     const decision = decideRequest({
@@ -193,25 +303,26 @@ export async function guardContext(context, { base, accessHeaders = null, stats,
     } catch {
       host = null;
     }
-    if (accessHeaders && host === base.host) {
-      try {
-        const response = await route.fetch({
-          headers: { ...request.headers(), ...accessHeaders },
-          maxRedirects: 0,
-        });
-        return await route.fulfill({ response });
-      } catch {
-        return route.abort("failed").catch(() => {});
-      }
+    if (host !== base.host) return route.continue().catch(() => {});
+    try {
+      const served = await serveFromNode({ api, request, base, stats, extraProductionHosts });
+      return await route.fulfill(served);
+    } catch {
+      return route.abort("failed").catch(() => {});
     }
-    return route.continue().catch(() => {});
   });
   context.on("requestfailed", (request) => {
     try {
+      if (!(request.failure()?.errorText ?? "").includes("ERR_NAME_NOT_RESOLVED")) return;
       const url = new URL(request.url());
-      const text = request.failure()?.errorText ?? "";
-      if (text.includes("ERR_NAME_NOT_RESOLVED") && isProductionHost(url.hostname, extraProductionHosts)) {
-        stats.blockedProduction.push(`${request.method().toUpperCase()} ${normalizeHost(url.hostname)}${url.pathname} (resolver)`);
+      const verb = request.method().toUpperCase();
+      const label = `${verb} ${normalizeHost(url.hostname)}${url.pathname}`;
+      if (isProductionHost(url.hostname, extraProductionHosts)) {
+        stats.blockedProduction.push(`${label} (resolver)`);
+      } else if (normalizeHost(url.hostname) === normalizeHost(new URL(base.origin).hostname)) {
+        (READ_METHODS.has(verb) ? stats.blockedOther : stats.blockedWrites).push(`${label} (escaped the route guard)`);
+      } else {
+        stats.blockedOther.push(`${label} (resolver)`);
       }
     } catch {
       // ignore unparsable URLs
@@ -228,66 +339,110 @@ export function guardPage(page) {
 
 /**
  * Runs in the page. Marks elements that show personal data so the screenshot
- * masks them: emails, phone-like or long digit runs (phones, member and
- * account ids), table columns headed by a person field, dt/dd values with a
- * person label, and the kit's "Copy user ID" member cells.
+ * masks them. Throws if it cannot run, and capture() then takes no screenshot.
+ * - text with an email, or a run of 9 to 19 digits (phones, member, account
+ *   and id numbers), and "Label: value" text with a person label;
+ * - inputs and selects whose value looks personal;
+ * - avatars and photos;
+ * - table columns headed by a person label (English or Thai), row headers
+ *   included;
+ * - the value next to a person label: dt/dd, and label/value element pairs
+ *   such as the Withdraw panel's "Pay to" rows;
+ * - the kit's "Copy user ID" member cells;
+ * - with maskPanels, every open side panel or dialog, titles included.
  */
-export function tagPersonalData(attribute) {
-  const PERSON =
-    /\b(member|members|name|user|username|user id|email|e-mail|phone|mobile|tel|bank|account|wallet|address|line|referrer|referee|inviter|invitee|customer|recipient|payee|promptpay|national|passport|tax id|owner|holder)\b/i;
+export function tagPersonalData({ attribute, maskPanels }) {
+  const STRONG =
+    /\b(account name|account holder|holder|owner|created by|updated by|approved by|requested by|reviewed by|submitted by|assigned to|member|members|e-?mail|phone|mobile|tel|telephone|bank account|account no|account number|promptpay|line id|line|national id|id card|passport|tax id|address|recipient|payee|beneficiary|referrer|referee|inviter|invitee|customer|user|users|username|user id|member id|full name|first name|last name|surname|nickname|contact|date of birth|birthday)\b/i;
+  const STRONG_TH = /(ชื่อ|นามสกุล|สมาชิก|ผู้ใช้|อีเมล|โทรศัพท์|เบอร์|ที่อยู่|บัญชี|ผู้ถือ|เจ้าของ|สร้างโดย|ผู้รับ|พร้อมเพย์|บัตรประชาชน|ไลน์)/;
+  const WEAK = /\bname\b/i;
   const NOT_PERSON =
-    /\b(shop|brand|offer|merchant|partner|campaign|quest|category|product|file|programme|program|banner|coupon|rule|role|country|market|page|sponsor|tier)\b/i;
+    /\b(shop|brand|offer|merchant|partner|campaign|quest|category|product|file|programme|program|banner|coupon|rule|role|country|market|page|sponsor|tier|bank)\b/i;
   const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/;
+  const AVATAR = /\b(photo|avatar|profile|picture|portrait)\b/i;
+  const clean = (text) => String(text ?? "").replace(/\s+/g, " ").trim();
+  const isPersonLabel = (text) => {
+    const t = clean(text).replace(/[:：]$/, "");
+    if (!t || t.length > 60) return false;
+    if (STRONG.test(t) || STRONG_TH.test(t)) return true;
+    return WEAK.test(t) && !NOT_PERSON.test(t);
+  };
   const looksPersonal = (text) => {
-    if (!text) return false;
-    if (EMAIL.test(text)) return true;
-    const runs = text.match(/\+?\d[\d\s-]{7,}\d/g) ?? [];
+    const t = String(text ?? "");
+    if (!t) return false;
+    if (EMAIL.test(t)) return true;
+    const runs = t.match(/\+?\d[\d\s-]{7,}\d/g) ?? [];
     return runs.some((run) => {
       const digits = run.replace(/\D/g, "").length;
       return digits >= 9 && digits <= 19;
     });
   };
-  const isPersonLabel = (text) => PERSON.test(text ?? "") && !NOT_PERSON.test(text ?? "");
-  const mark = (el) => {
-    if (el && el.nodeType === 1) el.setAttribute(attribute, "1");
+  const labelledText = (text) => {
+    const m = clean(text).match(/^(.{1,40}?)\s*[:：]\s*\S/);
+    return Boolean(m && isPersonLabel(m[1]));
   };
   let marked = 0;
-  const markCounted = (el) => {
-    if (el && !el.hasAttribute(attribute)) marked += 1;
-    mark(el);
+  const mark = (el) => {
+    if (!el || el.nodeType !== 1) return;
+    if (!el.hasAttribute(attribute)) marked += 1;
+    el.setAttribute(attribute, "1");
   };
 
   const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
   while (walker.nextNode()) {
     const node = walker.currentNode;
-    if (looksPersonal(node.nodeValue)) markCounted(node.parentElement);
+    const parent = node.parentElement;
+    if (!parent || parent.closest("script, style, noscript")) continue;
+    if (looksPersonal(node.nodeValue) || labelledText(node.nodeValue)) {
+      mark(parent.tagName === "OPTION" ? parent.closest("select") ?? parent : parent);
+    }
   }
   for (const input of document.querySelectorAll("input, textarea")) {
-    if (looksPersonal(input.value)) markCounted(input);
+    if (looksPersonal(input.value)) mark(input);
+  }
+  for (const select of document.querySelectorAll("select")) {
+    const shown = [...select.selectedOptions].map((o) => o.textContent).join(" ");
+    if (looksPersonal(shown) || looksPersonal(select.value)) mark(select);
+  }
+  for (const img of document.querySelectorAll("img, [role='img']")) {
+    const alt = img.getAttribute("alt") ?? img.getAttribute("aria-label") ?? "";
+    if (AVATAR.test(alt) || looksPersonal(alt)) mark(img);
   }
   for (const table of document.querySelectorAll("table, [role='table'], [role='grid']")) {
-    const headers = [...table.querySelectorAll("th, [role='columnheader']")];
-    const columns = headers
-      .map((th, index) => (isPersonLabel(th.textContent) ? index : -1))
-      .filter((index) => index >= 0);
+    const headerRow = table.querySelector("thead tr, [role='row']:has([role='columnheader'])");
+    if (!headerRow) continue;
+    const headers = [...headerRow.querySelectorAll(":scope > th, :scope > [role='columnheader']")];
+    const columns = headers.map((th, index) => (isPersonLabel(th.textContent) ? index : -1)).filter((index) => index >= 0);
     if (columns.length === 0) continue;
     for (const row of table.querySelectorAll("tbody tr, [role='row']")) {
-      const cells = [...row.querySelectorAll(":scope > td, :scope > [role='cell'], :scope > [role='gridcell']")];
-      for (const index of columns) markCounted(cells[index]);
+      if (row === headerRow) continue;
+      const cells = [...row.querySelectorAll(":scope > td, :scope > th, :scope > [role='cell'], :scope > [role='gridcell'], :scope > [role='rowheader']")];
+      for (const index of columns) mark(cells[index]);
     }
   }
   for (const dt of document.querySelectorAll("dt")) {
     if (!isPersonLabel(dt.textContent)) continue;
     let next = dt.nextElementSibling;
     while (next && next.tagName === "DD") {
-      markCounted(next);
+      mark(next);
       next = next.nextElementSibling;
     }
   }
+  // Label/value pairs: a leaf whose whole text is a person label, first in a
+  // parent of two to four elements, masks the element after it.
+  for (const label of document.querySelectorAll("body *")) {
+    if (label.childElementCount > 0 || /^(TH|TD|DT|DD|OPTION|SCRIPT|STYLE)$/.test(label.tagName)) continue;
+    const parent = label.parentElement;
+    if (!parent || parent.firstElementChild !== label || parent.childElementCount < 2 || parent.childElementCount > 4) continue;
+    if (isPersonLabel(label.textContent)) mark(label.nextElementSibling);
+  }
   for (const control of document.querySelectorAll("[aria-label]")) {
     if (/copy (user|member) id/i.test(control.getAttribute("aria-label") ?? "")) {
-      markCounted(control.closest("td, [role='cell'], dd") ?? control.parentElement?.parentElement ?? control.parentElement);
+      mark(control.closest("td, [role='cell'], dd") ?? control.parentElement?.parentElement ?? control.parentElement);
     }
+  }
+  if (maskPanels) {
+    for (const panel of document.querySelectorAll("[role='dialog'], [role='alertdialog'], [aria-modal='true']")) mark(panel);
   }
   return marked;
 }
@@ -330,13 +485,17 @@ export async function settle(page) {
   await page.waitForTimeout(500);
 }
 
-/** Opens one page and state, masks personal data, and takes a full-page screenshot. */
-export async function capture({ context, base, url, routeLabel, state, viewport, path, secrets }) {
+/**
+ * Opens one page and state, masks personal data, and takes a full-page
+ * screenshot. If the mask cannot be applied, no screenshot is written.
+ */
+export async function capture({ context, base, url, routeLabel, state, viewport, path, secrets, maskPanels }) {
   const page = await context.newPage();
   guardPage(page);
   const consoleErrors = [];
   let pageErrors = 0;
   const failedCalls = [];
+  let status = null;
   page.on("console", (message) => {
     if (message.type() === "error") consoleErrors.push(safeLine(message.text(), secrets, 300));
   });
@@ -346,6 +505,9 @@ export async function capture({ context, base, url, routeLabel, state, viewport,
   page.on("response", (response) => {
     try {
       const target = new URL(response.url());
+      if (response.request().isNavigationRequest() && response.frame() === page.mainFrame()) {
+        status = response.status();
+      }
       if (target.host === base.host && response.status() >= 400) {
         failedCalls.push(`${response.status()} ${target.pathname}`);
       }
@@ -354,11 +516,9 @@ export async function capture({ context, base, url, routeLabel, state, viewport,
     }
   });
 
-  let status = null;
   let note = null;
   try {
-    const response = await page.goto(url, { waitUntil: "networkidle", timeout: 45_000 });
-    status = response?.status() ?? null;
+    await page.goto(url, { waitUntil: "networkidle", timeout: 45_000 });
   } catch {
     note = "network did not settle before the timeout";
   }
@@ -377,14 +537,22 @@ export async function capture({ context, base, url, routeLabel, state, viewport,
   // drawn where the page is scrolled to, so go back to the top first.
   await page.evaluate(() => window.scrollTo(0, 0)).catch(() => {});
   await page.waitForTimeout(300);
-  const masked = await page.evaluate(tagPersonalData, MASK_ATTRIBUTE).catch(() => -1);
-  await page.screenshot({
-    path,
-    fullPage: true,
-    animations: "disabled",
-    mask: [page.locator(`[${MASK_ATTRIBUTE}]`)],
-    maskColor: "#C026D3",
-  });
+  const tag = () => page.evaluate(tagPersonalData, { attribute: MASK_ATTRIBUTE, maskPanels: Boolean(maskPanels) }).catch(() => -1);
+  let masked = await tag();
+  if (masked < 0) {
+    await settle(page);
+    masked = await tag();
+  }
+  const maskFailed = !(masked >= 0);
+  if (!maskFailed) {
+    await page.screenshot({
+      path,
+      fullPage: true,
+      animations: "disabled",
+      mask: [page.locator(`[${MASK_ATTRIBUTE}]`)],
+      maskColor: "#C026D3",
+    });
+  }
   await page.close();
   return {
     route: routeLabel,
@@ -395,6 +563,8 @@ export async function capture({ context, base, url, routeLabel, state, viewport,
     landedHostIsAccess: normalizeHost(landed.hostname).endsWith(".cloudflareaccess.com"),
     redesignKit,
     masked,
+    maskFailed,
+    written: !maskFailed,
     consoleErrors,
     pageErrors,
     failedCalls,

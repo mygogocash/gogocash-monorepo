@@ -3,10 +3,11 @@
  * against local HTTP servers only. Skipped when Chrome cannot be launched.
  *   node --test .claude/skills/gogocash-preview-check/scripts/
  *
- * "prod-canary.test" stands in for a production host. Our resolver rule maps
- * it to nothing; the test appends a later rule that would map it to 127.0.0.1,
- * so if our rule were missing the request would reach the local "production"
- * server and the test would see it. The first matching rule wins in Chrome.
+ * Stand-ins: "prod.localhost" plays a production host and "other.localhost"
+ * an unlisted third party. Chrome resolves every *.localhost name to loopback
+ * on its own, so if our resolver flag were missing these requests would reach
+ * the local servers and the tests would see them. "thirdparty.localhost" plays
+ * an allowed third party (an EXCLUDE entry, like media-staging.gogocash.co).
  */
 import { spawn } from "node:child_process";
 import fs from "node:fs";
@@ -21,6 +22,7 @@ import { fileURLToPath } from "node:url";
 import {
   MASK_ATTRIBUTE,
   applyState,
+  capture,
   guardContext,
   guardPage,
   launchBrowser,
@@ -31,12 +33,14 @@ const require = createRequire(import.meta.url);
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SCRIPT = path.join(HERE, "preview-check.mjs");
 const CANARY = "S3cr3tCanaryAccessPw";
-const PROD = "prod-canary.test";
+const PROD = "prod.localhost";
+const ALLOWED = "thirdparty.localhost";
 
 let chromium = null;
+let request = null;
 let skip = "Chrome is not available";
 try {
-  ({ chromium } = require("@playwright/test"));
+  ({ chromium, request } = require("@playwright/test"));
   const probe = await chromium.launch({ channel: "chrome", headless: true });
   await probe.close();
   skip = false;
@@ -44,9 +48,10 @@ try {
   skip = "Chrome is not available";
 }
 
-/** A local server that records every request and answers with handler(req, body). */
+/** A local server that records every request (and WebSocket upgrade) and answers with handler(req, res, body). */
 async function startServer(handler) {
   const seen = [];
+  const upgrades = [];
   const server = http.createServer((req, res) => {
     let body = "";
     req.on("data", (d) => (body += d));
@@ -55,90 +60,162 @@ async function startServer(handler) {
       handler(req, res, body);
     });
   });
+  server.on("upgrade", (req, socket) => {
+    upgrades.push(req.url);
+    socket.destroy();
+  });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   const port = server.address().port;
-  return { port, seen, close: () => server.close() };
+  return {
+    port,
+    seen,
+    upgrades,
+    close: () => {
+      server.closeAllConnections?.();
+      server.close();
+    },
+  };
 }
 
-function html(res, markup) {
-  res.writeHead(200, { "content-type": "text/html" });
+function html(res, markup, headers = {}) {
+  res.writeHead(200, { "content-type": "text/html", ...headers });
   res.end(`<!doctype html><html><head><title>t</title></head><body>${markup}</body></html>`);
 }
 
-const newStats = () => ({ blockedWrites: [], blockedProduction: [], allowedPosts: [] });
+const newStats = () => ({ blockedWrites: [], blockedProduction: [], blockedOther: [], allowedPosts: [] });
+const localBase = (port) => ({ origin: `http://127.0.0.1:${port}`, host: `127.0.0.1:${port}`, kind: "local" });
+
+/** The Node-side context that holds every credential: the session cookie and the Access token. */
+async function nodeContext(base, { session = "S1", token = CANARY } = {}) {
+  return request.newContext({
+    baseURL: base.origin,
+    extraHTTPHeaders: token ? { "CF-Access-Client-Id": "id-canary-123", "CF-Access-Client-Secret": token } : undefined,
+    storageState: session
+      ? { cookies: [{ name: "next-auth.session-token", value: session, domain: "127.0.0.1", path: "/", expires: -1, httpOnly: true, secure: false, sameSite: "Lax" }], origins: [] }
+      : undefined,
+  });
+}
 
 describe("browser guards", { skip }, () => {
   let browser;
   before(async () => {
-    browser = await launchBrowser(chromium, {
-      extraProductionHosts: [PROD],
-      extraResolverRules: [`MAP ${PROD} 127.0.0.1`],
-    });
+    browser = await launchBrowser(chromium, { allowHosts: [ALLOWED] });
   });
   after(async () => {
     await browser?.close();
   });
 
-  it("sends the Access token only to the admin host, never through a redirect", async () => {
+  it("keeps every credential in Node: the page renders signed in, Chrome holds no cookie, and escapes never reach the admin (M1)", async () => {
     const other = await startServer((req, res) => html(res, "other"));
     const admin = await startServer((req, res) => {
-      if (req.url === "/go") {
-        res.writeHead(302, { location: `http://localhost:${other.port}/landing` });
+      const authed = /next-auth\.session-token=S1/.test(req.headers.cookie ?? "");
+      if (req.url === "/") {
+        return html(
+          res,
+          `<p id="who">${authed ? "SIGNED-IN" : "ANON"}</p><script>
+            addEventListener("pagehide", () => {
+              navigator.sendBeacon("/api/backend/admin/write-beacon", "x");
+              fetch("/api/backend/admin/write-keepalive", { method: "POST", body: "{}", keepalive: true });
+            });
+            try { new SharedWorker("/shared.js"); } catch (e) {}
+            try { new WebSocket("ws://" + location.host + "/ws"); } catch (e) {}
+            setTimeout(() => (document.title = "ready"), 800);
+          </script>`,
+          { "set-cookie": "CF_Authorization=jwt-canary; Path=/; HttpOnly" },
+        );
+      }
+      if (req.url === "/shared.js") {
+        res.writeHead(200, { "content-type": "text/javascript" });
+        return res.end('fetch("/api/backend/admin/write-shared",{method:"POST",body:"{}"}).catch(()=>{})');
+      }
+      if (req.url === "/same") {
+        res.writeHead(302, { location: "/landing" });
         return res.end();
       }
-      return html(res, `<img src="http://localhost:${other.port}/img.png"><script>fetch("http://localhost:${other.port}/xhr").catch(() => {})</script>`);
+      if (req.url === "/landing") return html(res, `<p id="who">${authed ? "LANDED-SIGNED-IN" : "LANDED-ANON"}</p>`);
+      if (req.url === "/cross") {
+        res.writeHead(302, { location: `http://${ALLOWED}:${other.port}/x` });
+        return res.end();
+      }
+      res.writeHead(200, { "content-type": "application/json" });
+      return res.end("{}");
     });
-    const base = { origin: `http://127.0.0.1:${admin.port}`, host: `127.0.0.1:${admin.port}`, kind: "local" };
-    const context = await browser.newContext();
-    await guardContext(context, {
-      base,
-      accessHeaders: { "CF-Access-Client-Id": "id-canary-123", "CF-Access-Client-Secret": CANARY },
-      stats: newStats(),
-      extraProductionHosts: [PROD],
-    });
+    const base = localBase(admin.port);
+    const api = await nodeContext(base);
+    const stats = newStats();
+    const context = await browser.newContext({ serviceWorkers: "block" });
+    await guardContext(context, { base, api, stats });
+
     const page = await context.newPage();
-    await page.goto(`${base.origin}/`, { waitUntil: "networkidle" });
-    await page.goto(`${base.origin}/go`, { waitUntil: "networkidle" });
+    await page.goto(`${base.origin}/`);
+    await page.waitForFunction(() => document.title === "ready", null, { timeout: 5000 }).catch(() => {});
+    const who = await page.textContent("#who");
+    await page.close({ runBeforeUnload: false });
+    await new Promise((r) => setTimeout(r, 800));
+
+    const hop = await context.newPage();
+    await hop.goto(`${base.origin}/same`).catch(() => {});
+    await hop.waitForURL(/\/landing$/, { timeout: 5000 }).catch(() => {});
+    const landed = await hop.textContent("#who").catch(() => null);
+    await hop.goto(`${base.origin}/cross`).catch(() => {});
+    await hop.waitForURL(new RegExp(`${ALLOWED}`), { timeout: 5000 }).catch(() => {});
+    const cookiesInChrome = await context.cookies();
     await context.close();
+    await api.dispose();
     admin.close();
     other.close();
 
-    assert.ok(admin.seen.some((r) => r.headers["cf-access-client-secret"] === CANARY), "the admin host got no token");
-    // The redirect hop is the leak the review found (route.continue headers
-    // follow redirects). The <img> and fetch() to the other host are blocked
-    // by Chrome's local-network rules for a fulfilled page unless the token
-    // logic is wrong and fetches them from Node, which this also catches.
-    assert.ok(other.seen.some((r) => r.url === "/landing"), `the redirect hop never arrived: ${other.seen.map((r) => r.url)}`);
+    assert.equal(who, "SIGNED-IN");
+    assert.equal(landed, "LANDED-SIGNED-IN", "a same-host redirect hop skipped Node");
+    assert.deepEqual(cookiesInChrome.map((c) => c.name), [], "Chrome holds a cookie");
+    const writes = admin.seen.filter((r) => /write-/.test(r.url)).map((r) => `${r.method} ${r.url}`);
+    assert.deepEqual(writes, [], "an escaped write reached the admin");
+    assert.deepEqual(admin.upgrades, [], "a WebSocket reached the admin");
+    for (const r of admin.seen) assert.match(r.headers.cookie ?? "", /next-auth\.session-token=S1/, `${r.url} came from Chrome, not Node`);
+    assert.ok(other.seen.some((r) => r.url === "/x"), "the cross-host redirect never arrived");
     for (const r of other.seen) {
-      assert.equal(r.headers["cf-access-client-secret"], undefined, `${r.url} got the secret`);
-      assert.equal(r.headers["cf-access-client-id"], undefined, `${r.url} got the id`);
+      assert.equal(r.headers["cf-access-client-secret"], undefined, `${r.url} got the token`);
+      assert.equal(r.headers.cookie, undefined, `${r.url} got a cookie`);
     }
   });
 
-  it("blocks production directly and on a redirect hop", async () => {
+  it("blocks production and unlisted hosts in Chrome's resolver, trailing dots and redirect hops included (L1)", async () => {
     const prod = await startServer((req, res) => html(res, "production"));
-    const admin = await startServer((req, res) => {
-      if (req.url === "/go-prod") {
+    const other = await startServer((req, res) => html(res, "unlisted"));
+    const allowed = await startServer((req, res) => {
+      if (req.url === "/bounce") {
         res.writeHead(302, { location: `http://${PROD}:${prod.port}/hop` });
         return res.end();
       }
-      return html(res, `<img src="http://${PROD}:${prod.port}/direct.png">`);
+      if (req.url === "/bounce-dot") {
+        res.writeHead(302, { location: `http://${PROD}.:${prod.port}/hop-dot` });
+        return res.end();
+      }
+      return html(res, "allowed");
     });
-    const base = { origin: `http://127.0.0.1:${admin.port}`, host: `127.0.0.1:${admin.port}`, kind: "local" };
+    const admin = await startServer((req, res) => html(res, `<img src="http://${PROD}:${prod.port}/direct.png">`));
+    const base = localBase(admin.port);
+    const api = await nodeContext(base);
     const stats = newStats();
     const context = await browser.newContext();
-    await guardContext(context, { base, stats, extraProductionHosts: [PROD] });
+    await guardContext(context, { base, api, stats, extraProductionHosts: [PROD] });
     const page = await context.newPage();
     await page.goto(`${base.origin}/`, { waitUntil: "networkidle" });
-    await page.goto(`${base.origin}/go-prod`).catch(() => {});
+    await page.goto(`http://${ALLOWED}:${allowed.port}/bounce`).catch(() => {});
+    await page.goto(`http://${ALLOWED}:${allowed.port}/bounce-dot`).catch(() => {});
+    await page.goto(`http://other.localhost:${other.port}/o`).catch(() => {});
     await page.waitForTimeout(300);
     await context.close();
-    admin.close();
-    prod.close();
+    await api.dispose();
+    for (const s of [prod, other, allowed, admin]) s.close();
 
     assert.deepEqual(prod.seen.map((r) => r.url), [], "a production request got through");
+    assert.deepEqual(other.seen.map((r) => r.url), [], "an unlisted host got through");
+    assert.ok(allowed.seen.some((r) => r.url === "/bounce"), "the allowed host was not reached");
     assert.ok(stats.blockedProduction.includes(`GET ${PROD}/direct.png`), stats.blockedProduction.join());
     assert.ok(stats.blockedProduction.includes(`GET ${PROD}/hop (resolver)`), stats.blockedProduction.join());
+    assert.ok(stats.blockedProduction.includes(`GET ${PROD}/hop-dot (resolver)`), stats.blockedProduction.join());
+    assert.ok(stats.blockedOther.some((l) => l.startsWith("GET other.localhost/o")), stats.blockedOther.join());
   });
 
   it("lets out only GET, HEAD, OPTIONS and the listed read-only POSTs", async () => {
@@ -162,14 +239,16 @@ describe("browser guards", { skip }, () => {
       res.writeHead(200, { "content-type": "application/json" });
       return res.end("{}");
     });
-    const base = { origin: `http://127.0.0.1:${admin.port}`, host: `127.0.0.1:${admin.port}`, kind: "local" };
+    const base = localBase(admin.port);
+    const api = await nodeContext(base);
     const stats = newStats();
     const context = await browser.newContext();
-    await guardContext(context, { base, stats, extraProductionHosts: [PROD] });
+    await guardContext(context, { base, api, stats });
     const page = await context.newPage();
     await page.goto(`${base.origin}/`);
     await page.waitForFunction(() => document.title === "done");
     await context.close();
+    await api.dispose();
     admin.close();
 
     const reached = admin.seen.map((r) => `${r.method} ${r.url}`).filter((r) => !r.endsWith("/favicon.ico"));
@@ -186,43 +265,105 @@ describe("browser guards", { skip }, () => {
       }
       res.end("{}");
     });
-    const base = { origin: `http://127.0.0.1:${admin.port}`, host: `127.0.0.1:${admin.port}`, kind: "local" };
+    const base = localBase(admin.port);
+    const api = await nodeContext(base);
     const context = await browser.newContext();
-    await guardContext(context, { base, stats: newStats() });
+    await guardContext(context, { base, api, stats: newStats() });
     const page = await context.newPage();
     guardPage(page);
     await page.goto(`${base.origin}/`);
     await page.waitForResponse((r) => r.url().endsWith("/cancelled") || r.url().endsWith("/confirmed"));
     await context.close();
+    await api.dispose();
     admin.close();
     const urls = admin.seen.map((r) => r.url);
     assert.ok(urls.includes("/cancelled"), urls.join());
     assert.ok(!urls.includes("/confirmed"), urls.join());
   });
 
-  it("marks personal data for masking and leaves the rest", async () => {
+  const MASK_FIXTURE = `
+    <table role="table">
+      <thead role="rowgroup"><tr role="row"><th role="columnheader">When</th><th role="columnheader">Shop</th><th role="columnheader">Member</th><th role="columnheader">Order</th></tr></thead>
+      <tbody role="rowgroup"><tr role="row">
+        <td role="cell" id="when">26/10/2026 22:08</td><td role="cell" id="shop">Banana IT TH</td>
+        <td role="cell" id="member"><span>alice_smith_1</span><span>u1</span></td><td role="cell" id="order">1,250.00 THB</td>
+      </tr></tbody>
+    </table>
+    <dl><dt>Name</dt><dd id="name">Alice Smith</dd><dt>Ordered</dt><dd id="ordered">26/10/2026</dd><dt>Shop name</dt><dd id="shopname">Banana</dd></dl>
+    <section><h3>Pay to</h3><div>
+      <div class="grid"><span>Bank name</span><span id="bankname">Kasikorn Bank</span></div>
+      <div class="grid"><span>Account number</span><span id="acct">123-4-56789-0</span><button>copy</button></div>
+      <div class="grid"><span>Account name (TH)</span><span id="th">สมชาย ใจดี</span><button>copy</button></div>
+      <div class="grid"><span>Account name (EN)</span><span id="en">Somchai Jaidee</span><button>copy</button></div>
+    </div></section>
+    <table><thead><tr><th>Shop</th><th>สมาชิก</th><th>Created by</th><th>Shop owner</th><th>Status</th></tr></thead>
+      <tbody><tr><td id="shop2">Banana</td><td id="thcol">สมหญิง รักดี</td><td id="createdby">Napat Wong</td><td id="owner">Anan Sukjai</td><td id="status">Approved</td></tr></tbody></table>
+    <table><thead><tr><th>Name</th><th>Email</th></tr></thead>
+      <tbody><tr><th scope="row" id="rowheader">Kanya Dee</th><td id="rhemail">kanya@example.com</td></tr></tbody></table>
+    <select id="sel"><option selected>member.person@example.com</option></select>
+    <img id="avatar" alt="photo of Somchai Jaidee" width="20" height="20">
+    <p id="line">LINE: @somchai.j</p>
+    <p id="email">Contact alice@example.com</p>
+    <p id="phone">Call +66 81 234 5678</p>
+    <p id="account">Account 1234567890123</p>
+    <p id="money">Total 83,120 conversions</p>
+    <span><span id="copywrap"><button aria-label="Copy user ID of bob">copy</button></span></span>
+    <div role="dialog" id="panel"><h2 id="paneltitle">Withdrawal of Somchai Jaidee</h2><p id="panelnote">Requested 26/10/2026</p></div>
+    <nav><a href="#"><svg width="1" height="1"></svg><span id="navusers">MyCashback users</span></a></nav>
+  `;
+  const markedIds = (page) =>
+    page.evaluate((attr) => {
+      const ids = [...document.querySelectorAll("[id]")].map((el) => el.id);
+      return ids.filter((id) => {
+        const el = document.getElementById(id);
+        return Boolean(el.closest(`[${attr}]`) || el.querySelector(`[${attr}]`));
+      });
+    }, MASK_ATTRIBUTE);
+
+  it("masks personal data in tables, pairs, Thai headers, selects, avatars and labelled text, and leaves the rest (M2)", async () => {
     const page = await browser.newPage();
-    await page.setContent(`
-      <table role="table">
-        <thead role="rowgroup"><tr role="row"><th role="columnheader">When</th><th role="columnheader">Shop</th><th role="columnheader">Member</th><th role="columnheader">Order</th></tr></thead>
-        <tbody role="rowgroup"><tr role="row">
-          <td role="cell" id="when">26/10/2026 22:08</td><td role="cell" id="shop">Banana IT TH</td>
-          <td role="cell" id="member"><span>alice_smith_1</span><span>u1</span></td><td role="cell" id="order">1,250.00 THB</td>
-        </tr></tbody>
-      </table>
-      <dl><dt>Name</dt><dd id="name">Alice Smith</dd><dt>Ordered</dt><dd id="ordered">26/10/2026</dd><dt>Shop name</dt><dd id="shopname">Banana</dd></dl>
-      <p id="email">Contact alice@example.com</p>
-      <p id="phone">Call +66 81 234 5678</p>
-      <p id="account">Account 1234567890123</p>
-      <p id="money">Total 83,120 conversions</p>
-      <span><span id="copywrap"><button aria-label="Copy user ID of bob">copy</button></span></span>
-    `);
-    const count = await page.evaluate(tagPersonalData, MASK_ATTRIBUTE);
-    const marked = await page.evaluate((attr) => [...document.querySelectorAll(`[${attr}]`)].map((el) => el.id || el.tagName), MASK_ATTRIBUTE);
+    await page.setContent(MASK_FIXTURE);
+    const count = await page.evaluate(tagPersonalData, { attribute: MASK_ATTRIBUTE, maskPanels: false });
+    const marked = await markedIds(page);
     await page.close();
-    for (const id of ["member", "name", "email", "phone", "account"]) assert.ok(marked.includes(id), `${id} not masked: ${marked}`);
-    for (const id of ["when", "shop", "order", "ordered", "shopname", "money"]) assert.ok(!marked.includes(id), `${id} masked: ${marked}`);
-    assert.ok(count >= 6, `count ${count}`);
+    for (const id of ["member", "name", "acct", "th", "en", "thcol", "createdby", "owner", "rowheader", "rhemail", "sel", "avatar", "line", "email", "phone", "account", "copywrap"]) {
+      assert.ok(marked.includes(id), `${id} not masked: ${marked}`);
+    }
+    for (const id of ["when", "shop", "order", "ordered", "shopname", "shop2", "status", "money", "paneltitle", "navusers"]) {
+      assert.ok(!marked.includes(id), `${id} masked: ${marked}`);
+    }
+    assert.ok(count >= 15, `count ${count}`);
+  });
+
+  it("masks every open side panel when asked (preview)", async () => {
+    const page = await browser.newPage();
+    await page.setContent(MASK_FIXTURE);
+    await page.evaluate(tagPersonalData, { attribute: MASK_ATTRIBUTE, maskPanels: true });
+    const marked = await markedIds(page);
+    await page.close();
+    for (const id of ["panel", "paneltitle", "panelnote"]) assert.ok(marked.includes(id), `${id} not masked: ${marked}`);
+  });
+
+  it("takes no screenshot when the mask cannot be applied (M2 fail closed)", async () => {
+    const admin = await startServer((req, res) =>
+      html(res, `<main class="ggc-x"><p>alice.member@example.com +66 81 234 5678</p></main>
+        <script>Document.prototype.createTreeWalker = function () { throw new Error("x"); };</script>`),
+    );
+    const base = localBase(admin.port);
+    const api = await nodeContext(base);
+    const context = await browser.newContext();
+    await guardContext(context, { base, api, stats: newStats() });
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pc-mask-"));
+    const shot = path.join(tmp, "shot.png");
+    const result = await capture({ context, base, url: `${base.origin}/`, routeLabel: "/", state: null, viewport: { width: 1280, height: 800 }, path: shot, secrets: [], maskPanels: true });
+    await context.close();
+    await api.dispose();
+    admin.close();
+    const written = fs.existsSync(shot);
+    fs.rmSync(tmp, { recursive: true, force: true });
+    assert.equal(written, false, "an unmasked screenshot was written");
+    assert.equal(result.maskFailed, true);
+    assert.ok(result.masked < 0);
   });
 
   it("presses only tabs and links for click:, only View or Open for row:", async () => {
@@ -250,12 +391,18 @@ describe("CLI end to end with Chrome", { skip }, () => {
   let admin;
   let tmp;
   let fakeSecurity;
-  let chromiumBrowser;
+  let ghLog;
+  let ghBin;
+  let viewer;
   before(async () => {
-    chromiumBrowser = await chromium.launch({ channel: "chrome", headless: true });
+    viewer = await chromium.launch({ channel: "chrome", headless: true });
     tmp = fs.mkdtempSync(path.join(os.tmpdir(), "preview-check-e2e-"));
     fakeSecurity = path.join(tmp, "security");
     fs.writeFileSync(fakeSecurity, `#!/bin/sh\nprintf '%s\\n' '${CANARY}'\n`, { mode: 0o755 });
+    ghLog = path.join(tmp, "gh.log");
+    ghBin = path.join(tmp, "ghbin");
+    fs.mkdirSync(ghBin);
+    fs.writeFileSync(path.join(ghBin, "gh"), `#!/bin/sh\necho "$*" >> "${ghLog}"\nexit 1\n`, { mode: 0o755 });
     admin = await startServer((req, res, body) => {
       const json = (value, headers = {}) => {
         res.writeHead(200, { "content-type": "application/json", ...headers });
@@ -279,30 +426,41 @@ describe("CLI end to end with Chrome", { skip }, () => {
           res,
           `<main class="ggc-page"><h1>Conversion lists</h1>
            <table role="table"><thead role="rowgroup"><tr role="row"><th role="columnheader">Shop</th><th role="columnheader">Member</th></tr></thead>
-           <tbody role="rowgroup"><tr role="row"><td role="cell">Banana</td><td role="cell">alice@example.com</td></tr></tbody></table></main>
-           <script>addEventListener("load", () => { if (confirm("Really?")) fetch("/confirmed"); });</script>`,
+           <tbody role="rowgroup"><tr role="row"><td role="cell">Banana</td><td role="cell" style="padding:20px">alice@example.com</td></tr></tbody></table></main>
+           <script>
+             addEventListener("load", () => { if (confirm("Really?")) fetch("/confirmed"); });
+             fetch("/report-cookie?c=" + encodeURIComponent(document.cookie));
+           </script>`,
         );
       }
       if (req.url.startsWith("/writes")) {
         return html(res, `<main class="ggc-page">w</main><script>fetch("/api/backend/admin/update-offer/1", { method: "PUT", body: "{}" });</script>`);
       }
+      if (req.url.startsWith("/hang")) return undefined;
       res.statusCode = 404;
       res.end("nf");
     });
   });
   after(async () => {
-    await chromiumBrowser?.close();
+    await viewer?.close();
     admin?.close();
     fs.rmSync(tmp, { recursive: true, force: true });
   });
 
-  const run = (page, out) =>
+  const run = (page, out, nodeArgs = []) =>
     new Promise((resolve) => {
       const child = spawn(
         process.execPath,
-        [SCRIPT, "--base", `http://127.0.0.1:${admin.port}`, "--page", page, "--dry-run", "--keychain-service", "gogocash-preview-check-localtest", "--out", out],
+        [...nodeArgs, SCRIPT, "--base", `http://127.0.0.1:${admin.port}`, "--page", page, "--card", "4205", "--keychain-service", "gogocash-preview-check-localtest", "--out", out],
         {
-          env: { ...process.env, PREVIEW_CHECK_SECURITY_BIN: fakeSecurity, PREVIEW_ADMIN_EMAIL: "viewer@example.com", DEBUG: "*", DEBUG_FILE: path.join(tmp, "debug.log") },
+          env: {
+            ...process.env,
+            PATH: `${ghBin}:${process.env.PATH}`,
+            PREVIEW_CHECK_SECURITY_BIN: fakeSecurity,
+            PREVIEW_ADMIN_EMAIL: "viewer@example.com",
+            DEBUG: "*",
+            DEBUG_FILE: path.join(tmp, "debug.log"),
+          },
           stdio: ["ignore", "pipe", "pipe"],
         },
       );
@@ -312,19 +470,22 @@ describe("CLI end to end with Chrome", { skip }, () => {
       child.on("close", (code) => resolve({ code, all }));
     });
 
-  it("captures a masked screenshot, cancels dialogs, signs out, and prints no secret", async () => {
+  it("captures a masked screenshot, cancels dialogs, signs out, posts nothing, and prints no secret", async () => {
     const out = path.join(tmp, "ok");
     const r = await run("/conversion", out);
     assert.equal(r.code, 0, r.all);
     for (const leak of [CANARY, "csrf-e2e-token", "e2e-session-cookie"]) assert.ok(!r.all.includes(leak), `leaked ${leak}`);
     assert.equal(fs.existsSync(path.join(tmp, "debug.log")), false, "DEBUG_FILE was written");
+    assert.equal(fs.existsSync(ghLog), false, "a capture run called gh");
+    assert.match(r.all, /--post /);
     assert.ok(fs.existsSync(path.join(out, "01-conversion-1280.png")));
     const report = JSON.parse(fs.readFileSync(path.join(out, "report.json"), "utf8"));
+    assert.equal(report.tool, "gogocash-preview-check");
     assert.ok(report.results[0].masked >= 1, `masked ${report.results[0].masked}`);
     // The mask is really painted: the PNG holds a block of the mask colour.
-    const viewer = await chromiumBrowser.newPage();
+    const page = await viewer.newPage();
     const png = fs.readFileSync(path.join(out, "01-conversion-1280.png")).toString("base64");
-    const maskPixels = await viewer.evaluate(async (src) => {
+    const maskPixels = await page.evaluate(async (src) => {
       const img = new Image();
       img.src = src;
       await img.decode();
@@ -340,20 +501,36 @@ describe("CLI end to end with Chrome", { skip }, () => {
       }
       return n;
     }, `data:image/png;base64,${png}`);
-    await viewer.close();
+    await page.close();
     assert.ok(maskPixels > 200, `mask pixels ${maskPixels}`);
     const urls = admin.seen.map((s) => `${s.method} ${s.url}`);
     assert.ok(!urls.includes("GET /confirmed"), "a dialog was accepted");
+    // The session lives in Node only: the page's own cookie jar is empty.
+    const cookieReport = admin.seen.find((s) => s.url.startsWith("/report-cookie"));
+    assert.ok(cookieReport, "the page never reported its cookies");
+    assert.equal(new URL(cookieReport.url, "http://x").searchParams.get("c"), "", `Chrome holds cookies: ${cookieReport.url}`);
     assert.ok(urls.includes("POST /api/backend/admin/session/bff/logout"), urls.join());
     assert.ok(urls.includes("POST /api/auth/signout"), urls.join());
   });
 
-  it("fails and posts nothing when the page tries to write", async () => {
+  it("fails when the page tries to write, and marks the folder FAIL", async () => {
     const out = path.join(tmp, "writes");
     const r = await run("/writes", out);
     assert.equal(r.code, 1, r.all);
-    assert.match(r.all, /FAIL: 1 write request\(s\) were blocked\. Nothing posted\./);
+    assert.match(r.all, /FAIL: 1 write request\(s\) were blocked/);
     assert.match(fs.readFileSync(path.join(out, "comment.md"), "utf8"), /Preview check: FAIL/);
     assert.ok(!admin.seen.some((s) => s.method === "PUT"), "the PUT reached the server");
+  });
+
+  it("signs out and redacts when it crashes after sign-in (I6)", async () => {
+    admin.seen.length = 0;
+    const out = path.join(tmp, "crash");
+    const token = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJjcmFzaCJ9.Y3Jhc2gtc2lnbmF0dXJl";
+    const r = await run("/hang", out, ["--import", `data:text/javascript,setTimeout(()=>{throw new Error("crash Bearer ${token}")},4000)`]);
+    assert.equal(r.code, 1, r.all);
+    assert.ok(!r.all.includes(token) && !r.all.includes("Y3Jhc2gtc2lnbmF0dXJl"), r.all);
+    const urls = admin.seen.map((s) => `${s.method} ${s.url}`);
+    assert.ok(urls.includes("POST /api/auth/callback/credentials"), urls.join());
+    assert.ok(urls.includes("POST /api/backend/admin/session/bff/logout"), `no sign-out after the crash: ${urls.join()}`);
   });
 });

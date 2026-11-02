@@ -3,10 +3,11 @@
  *   node --test .claude/skills/gogocash-preview-check/scripts/
  *
  * The CLI tests swap the keychain binary for a fake through
- * PREVIEW_CHECK_SECURITY_BIN (honoured for a local base only) and point the
- * script at in-process HTTP servers, so nothing leaves this machine and no real
- * keychain item is read. They need the repo's Playwright package but no
- * browser; the browser guards are in preview-check-browser.test.mjs.
+ * PREVIEW_CHECK_SECURITY_BIN (honoured for a local base only), put a fake `gh`
+ * first on PATH, and point the script at in-process HTTP servers, so nothing
+ * leaves this machine, no real keychain item is read and nothing is posted.
+ * They need the repo's Playwright package but no browser; the browser guards
+ * are in preview-check-browser.test.mjs.
  */
 import { spawn } from "node:child_process";
 import fs from "node:fs";
@@ -24,16 +25,17 @@ import {
   assertAllowedBase,
   buildComment,
   captureProblems,
+  chromeArgs,
   decideRequest,
   describeSignInError,
   ghCommentArgs,
-  hostResolverRules,
   isProductionHost,
   parseCli,
   parseRoute,
   parseStates,
   postDecision,
   redact,
+  resolverRules,
   safeLine,
   sanitizeManifest,
   scrubDebugEnv,
@@ -46,6 +48,7 @@ import {
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SCRIPT = path.join(HERE, "preview-check.mjs");
 const CANARY = "S3cr3t canary&Pw=\"x\"!";
+const LOCALTEST = "gogocash-preview-check-localtest";
 
 describe("assertAllowedBase", () => {
   for (const raw of [
@@ -100,13 +103,27 @@ describe("production hosts", () => {
     assert.equal(isProductionHost("preview.gogocash.co"), false);
     assert.equal(isProductionHost("prod-canary.test", ["prod-canary.test"]), true);
   });
+});
 
-  it("maps every production host to nothing in Chrome's resolver", () => {
-    const rules = hostResolverRules(["prod-canary.test"]);
-    for (const host of ["admin.gogocash.co", "api.gogocash.co", "app.gogocash.co", "gogocash.co", "*-production.up.railway.app", "prod-canary.test"]) {
-      assert.ok(rules.includes(`MAP ${host} ~NOTFOUND`), `${host} missing from ${rules}`);
-    }
-    assert.ok(!/api-preview|admin-preview/.test(rules));
+describe("Chrome resolver allowlist (L1)", () => {
+  it("resolves nothing but the listed third parties", () => {
+    const rules = resolverRules();
+    assert.ok(rules.startsWith("MAP * ~NOTFOUND"), rules);
+    assert.ok(rules.includes("EXCLUDE media-staging.gogocash.co"), rules);
+    assert.ok(rules.includes("EXCLUDE placehold.co"), rules);
+    assert.ok(!/EXCLUDE [^,]*(admin|api|app)[^,]*gogocash/.test(rules), rules);
+  });
+
+  it("never excludes a production host or the admin host", () => {
+    assert.throws(() => resolverRules({ allowHosts: ["api.gogocash.co"] }), RefusalError);
+    assert.throws(() => resolverRules({ allowHosts: ["admin-preview.gogocash.co"], adminHost: "admin-preview.gogocash.co" }), RefusalError);
+    assert.ok(resolverRules({ allowHosts: ["thirdparty.localhost"] }).includes("EXCLUDE thirdparty.localhost"));
+  });
+
+  it("launches Chrome with the rules and with no proxy", () => {
+    const args = chromeArgs();
+    assert.ok(args.includes("--no-proxy-server"), args.join(" "));
+    assert.ok(args.includes(`--host-resolver-rules=${resolverRules()}`), args.join(" "));
   });
 });
 
@@ -120,7 +137,7 @@ describe("securityBinary", () => {
 });
 
 describe("scrubDebugEnv", () => {
-  it("removes every debug and Playwright logging variable and keeps the rest", () => {
+  it("removes every debug, Playwright logging and remote-browser variable and keeps the rest", () => {
     const env = {
       DEBUG: "*",
       DEBUG_FILE: "/tmp/x",
@@ -131,13 +148,15 @@ describe("scrubDebugEnv", () => {
       PW_INSTRUMENT_MODULES: "1",
       PWTEST_PRINT_WS_ENDPOINT: "1",
       LOG_STREAM: "1",
+      SELENIUM_REMOTE_URL: "http://grid.example:4444",
+      SELENIUM_REMOTE_CAPABILITIES: "{}",
       PATH: "/usr/bin",
       PLAYWRIGHT_BROWSERS_PATH: "/x",
       PREVIEW_ADMIN_EMAIL: "a@b.co",
     };
     const removed = scrubDebugEnv(env);
     assert.deepEqual(Object.keys(env).sort(), ["PATH", "PLAYWRIGHT_BROWSERS_PATH", "PREVIEW_ADMIN_EMAIL"]);
-    assert.equal(removed.length, 9);
+    assert.equal(removed.length, 11);
   });
 });
 
@@ -257,44 +276,46 @@ describe("parseStates", () => {
 });
 
 describe("parseCli", () => {
-  it("defaults to the preview admin at 1280x800", () => {
+  it("captures on the preview admin at 1280x800 by default, and never posts", () => {
     const opts = parseCli(["--page", "/conversion", "--card", "4205"]);
+    assert.equal(opts.mode, "capture");
     assert.equal(opts.base.origin, "https://admin-preview.gogocash.co");
     assert.deepEqual(opts.viewports, [{ width: 1280, height: 800 }]);
     assert.equal(opts.card, 4205);
     assert.equal(opts.keychainService, "gogocash-preview-admin");
   });
 
-  it("needs a card unless --dry-run, and a note for a defect", () => {
-    assert.throws(() => parseCli(["--page", "/conversion"]), UsageError);
-    assert.equal(parseCli(["--page", "/conversion", "--dry-run"]).card, null);
-    assert.throws(() => parseCli(["--page", "/x", "--dry-run", "--verdict", "defect"]), UsageError);
+  it("has a separate post mode for a checked folder", () => {
+    const opts = parseCli(["--post", "/tmp/run", "--card", "4205", "--verdict", "pass"]);
+    assert.deepEqual([opts.mode, opts.runDir, opts.card, opts.verdict], ["post", "/tmp/run", 4205, "pass"]);
+    assert.throws(() => parseCli(["--post", "/tmp/run"]), UsageError);
+    assert.throws(() => parseCli(["--post", "/tmp/run", "--card", "1", "--page", "/x"]), UsageError);
+    assert.throws(() => parseCli(["--post", "/tmp/run", "--card", "1", "--verdict", "defect"]), UsageError);
+  });
+
+  it("refuses --dry-run, --repo and --password", () => {
+    assert.throws(() => parseCli(["--page", "/a", "--dry-run"]), (e) => e instanceof UsageError && /--post/.test(e.message));
+    assert.throws(() => parseCli(["--page", "/a", "--repo", "someone/public"]), UsageError);
+    assert.throws(() => parseCli(["--page", "/a", "--password", "x"]), UsageError);
   });
 
   it("splits pages, adds 390 with --mobile, and caps the shot count", () => {
-    const opts = parseCli(["--page", "/a,/b", "--page", "/c", "--mobile", "--dry-run"]);
+    const opts = parseCli(["--page", "/a,/b", "--page", "/c", "--mobile"]);
     assert.deepEqual(opts.pages, ["/a", "/b", "/c"]);
     assert.deepEqual(opts.viewports.map((v) => v.width), [1280, 390]);
     const many = Array.from({ length: 26 }, (_, i) => `/p${i}`).join(",");
-    assert.throws(() => parseCli(["--page", many, "--mobile", "--dry-run"]), UsageError);
+    assert.throws(() => parseCli(["--page", many, "--mobile"]), UsageError);
   });
 
   it("refuses production before anything else", () => {
-    assert.throws(() => parseCli(["--base", "https://admin.gogocash.co", "--dry-run"]), RefusalError);
+    assert.throws(() => parseCli(["--base", "https://admin.gogocash.co", "--page", "/a"]), RefusalError);
   });
 
-  it("has no --repo and no --password", () => {
-    assert.throws(() => parseCli(["--page", "/a", "--dry-run", "--repo", "someone/public"]), UsageError);
-    assert.throws(() => parseCli(["--page", "/a", "--dry-run", "--password", "x"]), UsageError);
-  });
-
-  it("allows --keychain-service only on a local base and only ending in -localtest", () => {
-    assert.throws(() => parseCli(["--page", "/a", "--dry-run", "--keychain-service", "other-localtest"]), RefusalError);
-    assert.throws(() => parseCli(["--base", "http://localhost:3157", "--page", "/a", "--dry-run", "--keychain-service", "login-item"]), RefusalError);
-    assert.equal(
-      parseCli(["--base", "http://localhost:3157", "--page", "/a", "--dry-run", "--keychain-service", "gogocash-preview-check-localtest"]).keychainService,
-      "gogocash-preview-check-localtest",
-    );
+  it("needs a -localtest keychain service on a local base, and allows one nowhere else (L2)", () => {
+    assert.throws(() => parseCli(["--base", "http://localhost:3157", "--page", "/a"]), (e) => e instanceof RefusalError && /-localtest/.test(e.message));
+    assert.throws(() => parseCli(["--base", "http://localhost:3157", "--page", "/a", "--keychain-service", "gogocash-preview-admin"]), RefusalError);
+    assert.throws(() => parseCli(["--page", "/a", "--keychain-service", "other-localtest"]), RefusalError);
+    assert.equal(parseCli(["--base", "http://localhost:3157", "--page", "/a", "--keychain-service", LOCALTEST]).keychainService, LOCALTEST);
   });
 });
 
@@ -347,12 +368,14 @@ describe("comment and files", () => {
     landedPath: "/conversion",
     landedHostIsAccess: false,
     redesignKit: true,
+    masked: 3,
+    maskFailed: false,
     consoleErrors: [],
     pageErrors: 0,
     failedCalls: [],
     stateError: null,
   };
-  const empty = { blockedWrites: [], blockedProduction: [], allowedPosts: [] };
+  const empty = { blockedWrites: [], blockedProduction: [], blockedOther: [], allowedPosts: [] };
 
   it("names files by order, route, state and width", () => {
     assert.equal(shotFileName(1, "/quest/rank-prizes", null, 1280), "01-quest-rank-prizes-1280.png");
@@ -366,19 +389,23 @@ describe("comment and files", () => {
     );
   });
 
-  it("flags sign-out, 403, Access, missing kit and failed calls", () => {
+  it("flags sign-out, 403, Access, missing kit, failed calls and a failed mask", () => {
     assert.deepEqual(captureProblems(result), []);
     assert.match(captureProblems({ ...result, landedPath: "/signin" }).join(), /session lost/);
     assert.match(captureProblems({ ...result, landedPath: "/403" }).join(), /role/);
     assert.match(captureProblems({ ...result, landedHostIsAccess: true }).join(), /Access/);
     assert.match(captureProblems({ ...result, redesignKit: false }).join(), /piece off/);
     assert.match(captureProblems({ ...result, failedCalls: ["500 /api/backend/x"] }).join(), /failed call/);
+    assert.match(captureProblems({ ...result, maskFailed: true, masked: -1, file: null }).join(), /mask failed/);
   });
 
-  it("refuses to post, and turns a pass into FAIL, when anything was blocked", () => {
-    assert.equal(postDecision(empty).ok, true);
-    assert.equal(postDecision({ ...empty, blockedProduction: ["GET api.gogocash.co/"] }).ok, false);
-    assert.equal(postDecision({ ...empty, blockedWrites: ["PUT x/y"] }).ok, false);
+  it("refuses to post, and turns a pass into FAIL, when anything was blocked or a mask failed (M2)", () => {
+    assert.equal(postDecision({ ...empty, results: [result] }).ok, true);
+    assert.equal(postDecision({ ...empty, results: [result], blockedProduction: ["GET api.gogocash.co/"] }).ok, false);
+    assert.equal(postDecision({ ...empty, results: [result], blockedWrites: ["PUT x/y"] }).ok, false);
+    assert.equal(postDecision({ ...empty, results: [{ ...result, masked: -1, maskFailed: true, file: null }] }).ok, false);
+    assert.equal(postDecision({ ...empty, results: [{ ...result, masked: -1 }] }).ok, false);
+    assert.equal(postDecision({ ...empty, results: [result], blockedOther: ["GET cdn.example/x.png (not on the host allowlist)"] }).ok, true);
     const md = buildComment({ base: { origin: "https://admin-preview.gogocash.co", kind: "preview" }, manifest: null, role: "viewer", startedAt: "t", results: [result], verdict: "pass", note: null, ...empty, blockedWrites: ["PUT x/y"] });
     assert.match(md, /Preview check: FAIL/);
     assert.ok(!/Preview check: Pass/.test(md));
@@ -426,9 +453,20 @@ function fakeSecurity(securityLog) {
   return file;
 }
 
-function runCli(args, { securityLog, env = {} }) {
+/** A fake gh first on PATH: logs its arguments and answers repo view with FAKE_GH_VISIBILITY. */
+function fakeGhDir(ghLog) {
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), "preview-check-gh-"));
+  fs.writeFileSync(
+    path.join(bin, "gh"),
+    `#!/bin/sh\necho "$*" >> "${ghLog}"\nif [ "$1" = "repo" ]; then echo "$FAKE_GH_VISIBILITY"; exit 0; fi\nif [ "$1" = "issue" ]; then echo "https://github.com/${REPO}/issues/1#issuecomment-1"; exit 0; fi\nexit 1\n`,
+    { mode: 0o755 },
+  );
+  return bin;
+}
+
+function runCli(args, { securityLog = path.join(os.tmpdir(), "unused-security.log"), env = {}, nodeArgs = [] } = {}) {
   return new Promise((resolve) => {
-    const child = spawn(process.execPath, [SCRIPT, ...args], {
+    const child = spawn(process.execPath, [...nodeArgs, SCRIPT, ...args], {
       env: {
         ...process.env,
         PREVIEW_CHECK_SECURITY_BIN: fakeSecurity(securityLog),
@@ -459,21 +497,21 @@ function assertNoLeak(all) {
   for (const form of forms) assert.ok(!all.includes(form), `leaked ${form}: ${all.slice(0, 3000)}`);
 }
 
-describe("CLI", () => {
+describe("CLI capture", () => {
   let server;
   let port;
   let mode = "echo";
   const seen = [];
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "preview-check-test-"));
   const localArgs = (extra = []) => [
-    "--base", `http://127.0.0.1:${port}`, "--page", "/conversion", "--dry-run",
-    "--keychain-service", "gogocash-preview-check-localtest", "--out", path.join(tmp, `out-${seen.length}`), ...extra,
+    "--base", `http://127.0.0.1:${port}`, "--page", "/conversion",
+    "--keychain-service", LOCALTEST, "--out", path.join(tmp, `out-${seen.length}`), ...extra,
   ];
 
   before(async () => {
     // A fake admin that is hostile on purpose: it echoes the posted password
     // back as the NextAuth error code, drops the connection, serves a
-    // production manifest, or signs in a non-Viewer.
+    // production manifest, signs in a non-Viewer, or never answers.
     server = http.createServer((req, res) => {
       let body = "";
       req.on("data", (d) => (body += d));
@@ -491,17 +529,19 @@ describe("CLI", () => {
           return res.end();
         }
         if (req.url === "/api/auth/csrf") {
+          if (mode === "hang") return undefined;
           return json(200, { csrfToken: "csrf-token-value-123" }, { "set-cookie": "next-auth.csrf-token=csrfcookievalue; Path=/" });
         }
         if (req.url === "/api/auth/callback/credentials") {
           if (mode === "drop") return req.socket.destroy();
-          if (mode === "admin-role") {
+          if (mode === "admin-role" || mode === "no-api-role") {
             return json(200, { url: `http://127.0.0.1:${port}/` }, { "set-cookie": "next-auth.session-token=session-cookie-value; Path=/" });
           }
           const password = new URLSearchParams(body).get("password") ?? "";
           return json(401, { url: `http://127.0.0.1:${port}/api/auth/error?error=${encodeURIComponent(password)}&pw=${encodeURIComponent(password)}` });
         }
         if (req.url === "/api/auth/session") {
+          if (mode === "no-api-role") return json(200, { user: { email: "check@example.com", role: "viewer" } });
           return json(200, { user: { email: "check@example.com", role: "super_admin", apiRole: "superadmin" } });
         }
         if (req.url === "/api/backend/admin/session/bff/logout" || req.url === "/api/auth/signout") {
@@ -516,16 +556,25 @@ describe("CLI", () => {
   });
 
   after(() => {
+    server.closeAllConnections?.();
     server.close();
     fs.rmSync(tmp, { recursive: true, force: true });
   });
 
   it("refuses a production base with exit 2 and never reads the keychain", async () => {
     const securityLog = path.join(tmp, "refuse.log");
-    const r = await runCli(["--base", "https://admin.gogocash.co", "--page", "/conversion", "--dry-run"], { securityLog });
+    const r = await runCli(["--base", "https://admin.gogocash.co", "--page", "/conversion"], { securityLog });
     assert.equal(r.code, 2);
     assert.match(r.stderr, /REFUSED: admin\.gogocash\.co is a production host/);
     assert.equal(fs.existsSync(securityLog), false, "security was called");
+  });
+
+  it("refuses a local base without a -localtest service, before the keychain (L2)", async () => {
+    const securityLog = path.join(tmp, "l2.log");
+    const r = await runCli(["--base", `http://127.0.0.1:${port}`, "--page", "/conversion"], { securityLog });
+    assert.equal(r.code, 2, r.all);
+    assert.match(r.stderr, /-localtest/);
+    assert.equal(fs.existsSync(securityLog), false, "the keychain was read");
   });
 
   it("refuses a state that is not query, click or row, before the keychain", async () => {
@@ -546,16 +595,33 @@ describe("CLI", () => {
     assert.ok(!seen.includes("POST /api/auth/callback/credentials"));
   });
 
-  it("refuses a session that is not the Viewer role, and signs it out", async () => {
-    mode = "admin-role";
-    const securityLog = path.join(tmp, "role.log");
-    seen.length = 0;
-    const r = await runCli(localArgs(), { securityLog });
-    assert.equal(r.code, 2, r.all);
-    assert.match(r.stderr, /role is super_admin/);
-    assert.ok(seen.includes("POST /api/backend/admin/session/bff/logout"), seen.join());
-    assert.ok(seen.includes("POST /api/auth/signout"), seen.join());
-    assertNoLeak(r.all);
+  for (const scenario of [
+    { mode: "admin-role", expect: /role is super_admin/ },
+    { mode: "no-api-role", expect: /API role none/ },
+  ]) {
+    it(`refuses a session that is not exactly Viewer (${scenario.mode}), and signs it out (L3)`, async () => {
+      mode = scenario.mode;
+      const securityLog = path.join(tmp, `role-${scenario.mode}.log`);
+      seen.length = 0;
+      const r = await runCli(localArgs(), { securityLog });
+      assert.equal(r.code, 2, r.all);
+      assert.match(r.stderr, scenario.expect);
+      assert.ok(seen.includes("POST /api/backend/admin/session/bff/logout"), seen.join());
+      assert.ok(seen.includes("POST /api/auth/signout"), seen.join());
+      assertNoLeak(r.all);
+    });
+  }
+
+  it("redacts an uncaught error and exits 1 (L2 handlers)", async () => {
+    mode = "hang";
+    const token = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ1bmNhdWdodCJ9.dW5jYXVnaHQtc2ln";
+    const r = await runCli(localArgs(), {
+      securityLog: path.join(tmp, "uncaught.log"),
+      nodeArgs: ["--import", `data:text/javascript,setTimeout(()=>{throw new Error("boom Bearer ${token}")},1500)`],
+    });
+    assert.equal(r.code, 1, r.all);
+    assert.match(r.stderr, /preview-check failed: .*boom/);
+    assert.ok(!r.all.includes(token) && !r.all.includes("dW5jYXVnaHQtc2ln"), r.all);
   });
 
   for (const scenario of [
@@ -579,7 +645,103 @@ describe("CLI", () => {
       assert.equal(fs.existsSync(debugFile), false, "DEBUG_FILE was written");
       // Only the password was read, through the named local-test service.
       const calls = fs.readFileSync(securityLog, "utf8").trim().split("\n");
-      assert.deepEqual(calls, ["find-generic-password -s gogocash-preview-check-localtest -a check@example.com -w"]);
+      assert.deepEqual(calls, [`find-generic-password -s ${LOCALTEST} -a check@example.com -w`]);
     });
   }
+});
+
+describe("CLI post (L6, M2)", () => {
+  const PNG = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+    "base64",
+  );
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "preview-check-post-"));
+  const ghLog = path.join(tmp, "gh.log");
+  const ghBin = fakeGhDir(ghLog);
+  const okResult = (i, file) => ({
+    route: "/conversion", state: "default", width: 1280, file, status: 200, landedPath: "/conversion",
+    landedHostIsAccess: false, redesignKit: true, masked: 2, maskFailed: false, consoleErrors: [], pageErrors: 0, failedCalls: [], stateError: null,
+  });
+  function runFolder(name, overrides = {}) {
+    const dir = path.join(tmp, name);
+    fs.mkdirSync(dir, { recursive: true });
+    const files = ["01-conversion-1280.png", "02-conversion-390.png"];
+    for (const f of files) fs.writeFileSync(path.join(dir, f), PNG);
+    const report = {
+      tool: "gogocash-preview-check",
+      schema: 2,
+      base: { origin: "https://admin-preview.gogocash.co", host: "admin-preview.gogocash.co", kind: "preview" },
+      manifest: { schema: "gogocash.env-manifest/1", app: "admin", apiHost: "api-preview.gogocash.co", commit: "abc1234def56", builtAt: null },
+      role: "viewer",
+      startedAt: "2026-11-02T00:00:00.000Z",
+      results: files.map((f, i) => okResult(i, f)),
+      blockedWrites: [],
+      blockedProduction: [],
+      blockedOther: [],
+      allowedPosts: [],
+      ...overrides,
+    };
+    fs.writeFileSync(path.join(dir, "report.json"), JSON.stringify(report));
+    return dir;
+  }
+  const post = (dir, visibility, extra = []) => {
+    fs.rmSync(ghLog, { force: true });
+    return runCli(["--post", dir, "--card", "4205", ...extra], {
+      env: { PATH: `${ghBin}:${process.env.PATH}`, FAKE_GH_VISIBILITY: visibility },
+    });
+  };
+  const ghCalls = () => (fs.existsSync(ghLog) ? fs.readFileSync(ghLog, "utf8").trim().split("\n") : []);
+
+  after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+
+  it("refuses to post to a repo that is not private", async () => {
+    for (const visibility of ["PUBLIC", "INTERNAL", ""]) {
+      const r = await post(runFolder(`vis-${visibility || "none"}`), visibility);
+      assert.equal(r.code, 2, r.all);
+      assert.match(r.stderr, /not confirmed private/);
+      assert.ok(!ghCalls().some((c) => c.startsWith("issue")), ghCalls().join("\n"));
+    }
+  });
+
+  it("posts the checked folder itself to the pinned private repo, with the verdict", async () => {
+    const dir = runFolder("ok");
+    const r = await post(dir, "PRIVATE", ["--verdict", "pass", "--note", "Matches boards 1A to 1C."]);
+    assert.equal(r.code, 0, r.all);
+    assert.deepEqual(ghCalls(), [
+      `repo view ${REPO} --json visibility --jq .visibility`,
+      `issue comment 4205 --repo ${REPO} --body-file comment.md --attach ./01-conversion-1280.png --attach ./02-conversion-390.png`,
+    ]);
+    const md = fs.readFileSync(path.join(dir, "comment.md"), "utf8");
+    assert.match(md, /Preview check: Pass/);
+    assert.match(md, /Matches boards 1A to 1C\./);
+  });
+
+  for (const [name, overrides, expect] of [
+    ["blocked-write", { blockedWrites: ["PUT admin-preview.gogocash.co/api/backend/x"] }, /write request/],
+    ["blocked-production", { blockedProduction: ["GET api.gogocash.co/ (resolver)"] }, /production/],
+    ["mask-failed", { results: [{ ...okResult(0, null), masked: -1, maskFailed: true }] }, /could not be masked/],
+  ]) {
+    it(`posts nothing for a folder with ${name}`, async () => {
+      const r = await post(runFolder(name, overrides), "PRIVATE", ["--verdict", "pass"]);
+      assert.equal(r.code, 1, r.all);
+      assert.match(r.stderr, expect);
+      assert.deepEqual(ghCalls(), []);
+    });
+  }
+
+  it("refuses a report that names a file outside the folder", async () => {
+    const dir = runFolder("escape", { results: [okResult(0, "../../../etc/passwd")] });
+    const r = await post(dir, "PRIVATE");
+    assert.equal(r.code, 2, r.all);
+    assert.deepEqual(ghCalls(), []);
+  });
+
+  it("refuses a folder that is not a preview-check run", async () => {
+    const dir = path.join(tmp, "not-a-run");
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, "report.json"), JSON.stringify({ hello: "world" }));
+    const r = await post(dir, "PRIVATE");
+    assert.equal(r.code, 2, r.all);
+    assert.deepEqual(ghCalls(), []);
+  });
 });

@@ -27,9 +27,9 @@ export const MANIFEST_SCHEMA = "gogocash.env-manifest/1";
 const PREVIEW_API_HOSTS = new Set(["api-preview.gogocash.co", "api-staging.gogocash.co"]);
 
 /**
- * Production hosts. A run refuses them as its base; the browser aborts any
- * request to them (route guard) and cannot even resolve them (Chrome's host
- * resolver rules), which also covers redirect hops and WebSockets.
+ * Production hosts. A run refuses them as its base, and the route guard aborts
+ * and counts any request to them. Chrome cannot resolve them either: its
+ * resolver resolves nothing but ALLOWED_THIRD_PARTY_HOSTS.
  */
 const PRODUCTION_HOSTS = [
   "admin.gogocash.co",
@@ -43,7 +43,17 @@ const PRODUCTION_HOSTS = [
   "gogocash-admin-production.up.railway.app",
   "gogocash-api-production.up.railway.app",
 ];
-const PRODUCTION_HOST_PATTERN = "*-production.up.railway.app";
+
+/**
+ * The only names Chrome may resolve. Everything else, the admin host and every
+ * production host included, fails in Chrome's resolver, so a request that
+ * escapes the route guard (a pagehide beacon, a keepalive fetch, a shared
+ * worker, a WebSocket, a redirect hop) never leaves the browser. Admin-host
+ * requests are routed and served from Node, so the admin still renders.
+ * Preview's catalog media and the admin's placeholder image host only; an
+ * image from any other host shows as broken (listed in the run report).
+ */
+const ALLOWED_THIRD_PARTY_HOSTS = ["media-staging.gogocash.co", "placehold.co"];
 
 /** The only remote hosts a run may use as its base: the preview admin and its staging alias. */
 const PREVIEW_HOSTS = new Set(["admin-preview.gogocash.co", "admin-staging.gogocash.co"]);
@@ -54,8 +64,10 @@ const READ_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 /**
  * POST routes that only read, called by admin pages as they load. Matched on
  * the admin host after the BFF (/api/backend) or mock (/api/mock) prefix.
- * Each one was checked in apps/api: it reads and records an admin read.
- * Every other POST, PUT, PATCH or DELETE is aborted.
+ * Each one was traced in apps/api: none writes business data. The withdraw
+ * routes and list-mycashback-users also write an admin-read activity row (ids
+ * and counts); getConversionInWithdraw writes nothing. Every other POST, PUT,
+ * PATCH or DELETE is aborted.
  */
 const READ_POST_PATHS = [
   /^\/admin\/getConversionInWithdraw$/,
@@ -84,7 +96,9 @@ const DEBUG_ENV_NAMES = new Set([
   "LOG_STREAM",
   "LOG_TOKENS",
 ]);
-const DEBUG_ENV_PREFIXES = ["PW_", "PWTEST_", "PWDEBUG"];
+// SELENIUM_REMOTE_URL makes chromium.launch() drive a remote grid, which would
+// send the page, its cookies and the screenshots off this Mac.
+const DEBUG_ENV_PREFIXES = ["PW_", "PWTEST_", "PWDEBUG", "SELENIUM_"];
 
 export class UsageError extends Error {}
 export class RefusalError extends Error {}
@@ -98,7 +112,7 @@ export function securityBinary(base, env = process.env) {
   return override && base?.kind === "local" ? override : SECURITY_BIN;
 }
 
-/** Deletes every debug or logging variable from env. Returns the names removed. */
+/** Deletes every debug, logging or remote-browser variable from env. Returns the names removed. */
 export function scrubDebugEnv(env = process.env) {
   const removed = [];
   for (const name of Object.keys(env)) {
@@ -126,11 +140,25 @@ export function isProductionHost(hostname, extra = []) {
   );
 }
 
-/** Chrome --host-resolver-rules value: every production host resolves to nothing. */
-export function hostResolverRules(extra = []) {
-  return [...PRODUCTION_HOSTS, PRODUCTION_HOST_PATTERN, ...extra.map(normalizeHost)]
-    .map((host) => `MAP ${host} ~NOTFOUND`)
-    .join(", ");
+/**
+ * Chrome --host-resolver-rules: resolve nothing (`MAP * ~NOTFOUND`) except the
+ * allowed third parties. allowHosts is for tests; a production host or the
+ * admin host can never be excluded.
+ */
+export function resolverRules({ allowHosts = [], adminHost = null } = {}) {
+  const admin = adminHost ? normalizeHost(String(adminHost).split(":")[0]) : null;
+  const hosts = [...ALLOWED_THIRD_PARTY_HOSTS, ...allowHosts.map(normalizeHost)];
+  for (const host of hosts) {
+    if (!host || host.includes("*") || isProductionHost(host) || host === admin) {
+      throw new RefusalError(`REFUSED: ${host || "an empty host"} cannot be resolvable in Chrome.`);
+    }
+  }
+  return ["MAP * ~NOTFOUND", ...hosts.map((host) => `EXCLUDE ${host}`)].join(", ");
+}
+
+/** Chrome launch arguments: the resolver allowlist, and no proxy (a proxy would resolve names itself). */
+export function chromeArgs(options = {}) {
+  return [`--host-resolver-rules=${resolverRules(options)}`, "--no-proxy-server"];
 }
 
 /**
@@ -367,21 +395,22 @@ export function parseStates(specs) {
 /** The accessible name a row: state may press: View or Open, optionally followed by more words. */
 export const ROW_OPENER_NAME = /^(?:view|open)(?:\s|$)/i;
 
-const USAGE = `Usage: node .claude/skills/gogocash-preview-check/scripts/preview-check.mjs \\
-  --page <route> [--page <route> ...] [--states "<name>=<kind>:<arg>;..."] \\
-  [--card <n>] [--base <url>] [--mobile] [--verdict pass|defect] [--note <text>] \\
-  [--out <dir>] [--dry-run]
+const USAGE = `Usage: node .claude/skills/gogocash-preview-check/scripts/preview-check.mjs <capture | post>
+
+Capture (signs in, takes masked screenshots, writes a run folder, never posts):
+  --page <route> [--page <route> ...] [--states "<name>=<kind>:<arg>;..."]
+  [--card <n>] [--base <url>] [--mobile] [--out <dir>] [--keychain-service <name>]
 
   --page        admin route, repeatable or comma-separated (/conversion,/quest/rank-prizes)
   --states      named views, ";" between them: query:<k=v>, click:<tab or link>, row:<n>
-  --card        issue or PR number in ${REPO} to comment on (required unless --dry-run)
+  --card        the card number, used in the folder name and the printed post command
   --base        admin origin (default ${DEFAULT_BASE}); production is refused
   --mobile      also capture at 390 wide
-  --verdict     pass or defect, written into the comment
-  --note        one line for the comment (what passed, or the defect)
-  --out         screenshot folder (default .verify-evidence/preview-check/<stamp>)
-  --keychain-service  local runs only: a service whose name ends in ${LOCALTEST_SUFFIX}
-  --dry-run     capture and write comment.md, but post nothing
+  --out         run folder (default .verify-evidence/preview-check/<stamp>)
+  --keychain-service  required for a local base, and only there: a service ending in ${LOCALTEST_SUFFIX}
+
+Post (no browser, no sign-in: posts the folder you checked, exactly as captured):
+  --post <run folder> --card <n> [--verdict pass|defect] [--note <text>]
 
 Env: PREVIEW_ADMIN_EMAIL (the test admin's email). The password is read only from
 the macOS keychain: ${SECURITY_BIN} find-generic-password -s ${KEYCHAIN_SERVICE} -a "$PREVIEW_ADMIN_EMAIL" -w`;
@@ -390,7 +419,28 @@ export function usage() {
   return USAGE;
 }
 
-/** Parses argv into validated options. Throws UsageError or RefusalError. */
+function parseCard(raw) {
+  if (raw === undefined) return null;
+  if (!/^[1-9][0-9]{0,6}$/.test(raw)) throw new UsageError("--card is an issue or PR number.");
+  return Number(raw);
+}
+
+function parseVerdict(v) {
+  let verdict = null;
+  if (v.verdict !== undefined) {
+    if (v.verdict !== "pass" && v.verdict !== "defect") throw new UsageError("--verdict is pass or defect.");
+    verdict = v.verdict;
+  }
+  if (verdict === "defect" && !v.note) throw new UsageError("--verdict defect needs --note naming the defect.");
+  const note = v.note ? String(v.note).replace(/[\r\n]+/g, " ").slice(0, 500) : null;
+  return { verdict, note };
+}
+
+/**
+ * Parses argv into validated options. Throws UsageError or RefusalError.
+ * mode "capture" signs in and writes a run folder; it never posts.
+ * mode "post" posts a checked run folder; it never opens a browser or signs in.
+ */
 export function parseCli(argv) {
   let parsed;
   try {
@@ -407,6 +457,7 @@ export function parseCli(argv) {
         verdict: { type: "string" },
         note: { type: "string" },
         out: { type: "string" },
+        post: { type: "string" },
         "keychain-service": { type: "string" },
         "dry-run": { type: "boolean" },
         help: { type: "boolean", short: "h" },
@@ -417,6 +468,24 @@ export function parseCli(argv) {
   }
   const v = parsed.values;
   if (v.help) return { help: true };
+  if (v["dry-run"]) {
+    throw new UsageError(
+      "--dry-run is gone: a capture run never posts. Check its screenshots, then post that folder with --post <run folder> --card <n>.",
+    );
+  }
+
+  if (v.post !== undefined) {
+    for (const flag of ["page", "states", "base", "mobile", "out", "keychain-service"]) {
+      if (v[flag] !== undefined) throw new UsageError(`--post takes only --card, --verdict and --note, not --${flag}.`);
+    }
+    const card = parseCard(v.card);
+    if (card === null) throw new UsageError("--post needs --card <n>.");
+    if (!v.post.trim()) throw new UsageError("--post needs the run folder.");
+    return { help: false, mode: "post", runDir: v.post, card, ...parseVerdict(v) };
+  }
+  if (v.verdict !== undefined || v.note !== undefined) {
+    throw new UsageError("--verdict and --note belong to --post: judge the screenshots first.");
+  }
 
   // The base is checked first: a production URL is refused before anything
   // else is read, including the keychain.
@@ -430,40 +499,23 @@ export function parseCli(argv) {
   if (pages.length === 0) throw new UsageError("Give at least one --page.");
 
   const states = parseStates(v.states ?? []);
-  const dryRun = Boolean(v["dry-run"]);
+  const card = parseCard(v.card);
 
-  let card = null;
-  if (v.card !== undefined) {
-    if (!/^[1-9][0-9]{0,6}$/.test(v.card)) {
-      throw new UsageError("--card is an issue or PR number.");
-    }
-    card = Number(v.card);
-  }
-  if (!dryRun && card === null) {
-    throw new UsageError("--card is required unless --dry-run.");
-  }
-
-  let verdict = null;
-  if (v.verdict !== undefined) {
-    if (v.verdict !== "pass" && v.verdict !== "defect") {
-      throw new UsageError("--verdict is pass or defect.");
-    }
-    verdict = v.verdict;
-  }
-  if (verdict === "defect" && !v.note) {
-    throw new UsageError("--verdict defect needs --note naming the defect.");
-  }
-  const note = v.note ? String(v.note).replace(/[\r\n]+/g, " ").slice(0, 500) : null;
-
+  // A local base never reads the real preview item: it must name a -localtest
+  // service. A named service is allowed nowhere else.
   let keychainService = KEYCHAIN_SERVICE;
-  if (v["keychain-service"] !== undefined) {
-    const service = v["keychain-service"];
-    if (base.kind !== "local" || !service.endsWith(LOCALTEST_SUFFIX) || !/^[A-Za-z0-9._-]{1,80}$/.test(service)) {
+  const named = v["keychain-service"];
+  const namedOk =
+    typeof named === "string" && named.endsWith(LOCALTEST_SUFFIX) && /^[A-Za-z0-9._-]{1,80}$/.test(named);
+  if (base.kind === "local") {
+    if (!namedOk) {
       throw new RefusalError(
-        `REFUSED: --keychain-service is for a local admin only, and its name must end in ${LOCALTEST_SUFFIX}.`,
+        `REFUSED: a local base needs --keychain-service <name>${LOCALTEST_SUFFIX}; it never reads the real ${KEYCHAIN_SERVICE} item.`,
       );
     }
-    keychainService = service;
+    keychainService = named;
+  } else if (named !== undefined) {
+    throw new RefusalError(`REFUSED: --keychain-service is for a local admin only.`);
   }
 
   const viewports = [{ width: 1280, height: 800 }];
@@ -477,13 +529,11 @@ export function parseCli(argv) {
 
   return {
     help: false,
+    mode: "capture",
     base,
     pages,
     states,
     card,
-    dryRun,
-    verdict,
-    note,
     out: v.out ?? null,
     keychainService,
     viewports,
@@ -581,21 +631,69 @@ export function captureProblems(result) {
     problems.push(`${result.failedCalls.length} failed call(s)`);
   }
   if (result.stateError) problems.push(`state not reached: ${result.stateError}`);
+  if (result.maskFailed || !(Number(result.masked) >= 0) || !result.file) {
+    problems.push("personal-data mask failed: no screenshot taken");
+  }
   return problems;
 }
 
 /**
- * Whether a run may be posted. Any blocked production request or blocked write
- * fails the run: nothing is posted, and a pass is refused.
+ * Whether a run may be posted. Any blocked production request, any blocked
+ * write, or any capture whose personal-data mask failed fails the run: nothing
+ * is posted, and a pass is refused. Hosts left off the resolver allowlist
+ * (blockedOther) are listed but do not fail the run.
  */
-export function postDecision({ blockedProduction, blockedWrites }) {
+export function postDecision({ blockedProduction = [], blockedWrites = [], results = [] }) {
   if (blockedProduction.length > 0) {
     return { ok: false, reason: `${blockedProduction.length} request(s) to a production host were blocked` };
   }
   if (blockedWrites.length > 0) {
     return { ok: false, reason: `${blockedWrites.length} write request(s) were blocked` };
   }
+  const unmasked = results.filter((r) => r.maskFailed || !(Number(r.masked) >= 0) || !r.file).length;
+  if (unmasked > 0) {
+    return { ok: false, reason: `${unmasked} capture(s) could not be masked for personal data` };
+  }
   return { ok: true, reason: null };
+}
+
+export const REPORT_TOOL = "gogocash-preview-check";
+export const REPORT_SCHEMA = 2;
+const SHOT_FILE = /^\d{2}-[a-z0-9-]{1,80}-\d{3,4}\.png$/;
+
+/**
+ * Checks a run folder's report.json before --post uses it: it must be a
+ * report this script wrote, and every screenshot must be a plain file name in
+ * the folder. Returns the report. Throws RefusalError.
+ */
+export function validateRunReport(report, fileExists) {
+  if (!report || report.tool !== REPORT_TOOL || report.schema !== REPORT_SCHEMA) {
+    throw new RefusalError("REFUSED: this folder has no preview-check report.json from this version of the script.");
+  }
+  if (!report.base || typeof report.base.origin !== "string" || !["preview", "local"].includes(report.base.kind)) {
+    throw new RefusalError("REFUSED: report.json has no valid base.");
+  }
+  if (!Array.isArray(report.results) || report.results.length === 0) {
+    throw new RefusalError("REFUSED: report.json lists no screenshots.");
+  }
+  for (const key of ["blockedProduction", "blockedWrites", "blockedOther", "allowedPosts"]) {
+    if (!Array.isArray(report[key])) throw new RefusalError(`REFUSED: report.json has no ${key} list.`);
+  }
+  for (const r of report.results) {
+    if (r.file === null || r.file === undefined) continue; // a failed mask; postDecision refuses it
+    if (typeof r.file !== "string" || !SHOT_FILE.test(r.file) || !fileExists(r.file)) {
+      throw new RefusalError(
+        `REFUSED: report.json names a screenshot that is not a file in the folder (${String(r.file).slice(0, 60)}).`,
+      );
+    }
+  }
+  return report;
+}
+
+/** The command that posts a checked run folder. */
+export function postCommand({ runDir, card }) {
+  const quote = (s) => (/^[A-Za-z0-9_./:#=@-]+$/.test(s) ? s : `'${s.replace(/'/g, "'\\''")}'`);
+  return `node .claude/skills/gogocash-preview-check/scripts/preview-check.mjs --post ${quote(runDir)} --card ${card ?? "<card>"} --verdict pass|defect --note "<one line>"`;
 }
 
 function cell(text) {
@@ -616,10 +714,11 @@ export function buildComment({
   note,
   blockedWrites,
   blockedProduction,
+  blockedOther = [],
   allowedPosts,
 }) {
   const lines = [];
-  const decision = postDecision({ blockedProduction, blockedWrites });
+  const decision = postDecision({ blockedProduction, blockedWrites, results });
   const verdictLine = !decision.ok
     ? `FAIL (${decision.reason})`
     : verdict === "pass"
@@ -662,6 +761,7 @@ export function buildComment({
     ...blockedProduction.map((l) => `blocked (production): ${l}`),
     ...blockedWrites.map((l) => `blocked (write): ${l}`),
     ...[...new Set(allowedPosts)].map((l) => `allowed read POST: ${l}`),
+    ...[...new Set(blockedOther)].map((l) => `not loaded (host not on the allowlist): ${l}`),
   ].slice(0, 30);
   if (listed.length) {
     lines.push("");
@@ -671,7 +771,11 @@ export function buildComment({
   results.forEach((r, i) => {
     lines.push(`#### ${i + 1}. ${cell(r.route)} · ${cell(r.state)} · ${r.width}px`);
     lines.push("");
-    lines.push(`![${cell(r.route)} ${cell(r.state)} ${r.width}px](./${r.file})`);
+    lines.push(
+      r.file
+        ? `![${cell(r.route)} ${cell(r.state)} ${r.width}px](./${r.file})`
+        : "No screenshot: the personal-data mask failed.",
+    );
     lines.push("");
   });
   return lines.join("\n");
