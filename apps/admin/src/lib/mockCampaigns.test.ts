@@ -258,4 +258,29 @@ describe("mockCampaigns (#4239)", () => {
     expect((answer.body as ListBody).sending_enabled).toBe(true);
     expect((answer.body as ListBody).campaigns).toHaveLength(7);
   });
+
+  it("member emails: none in empty, a 500 in error, and the core's eight in board", async () => {
+    const members = ["admin", "emails", "members"];
+    const params = { page: "1", limit: "50" };
+    mockState("empty");
+    expect(
+      (
+        tryMockCampaignsRequest(
+          request("GET", members, "super_admin", undefined, params),
+        )?.body as { members: unknown[] } | undefined
+      )?.members,
+    ).toEqual([]);
+    mockState("error");
+    expect(
+      tryMockCampaignsRequest(request("GET", members, "super_admin"))?.status,
+    ).toBe(500);
+    mockState("board");
+    expect(
+      tryMockCampaignsRequest(request("GET", members, "super_admin")),
+    ).toBeNull();
+    const core = await handleMockApiRequest(
+      request("GET", members, "super_admin", undefined, params),
+    );
+    expect((core.body as { members: unknown[] }).members).toHaveLength(8);
+  });
 });

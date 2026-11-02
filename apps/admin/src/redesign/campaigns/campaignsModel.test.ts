@@ -13,6 +13,7 @@ import {
   campaignInput,
   campaignPill,
   canWriteCampaigns,
+  canSeeMemberEmails,
   cancelDialog,
   channelWords,
   draftOf,
@@ -20,6 +21,7 @@ import {
   filterCampaigns,
   isWaitingForSecondAdmin,
   mayApprove,
+  maskEmail,
   maySend,
   readableCopies,
   savedLine,
@@ -433,5 +435,25 @@ describe("campaignsModel (#4239)", () => {
     ).toBe(
       "It will go to 1,420 members at 20/11/2026 · 10:00, Bangkok time. If the server does not ask a second admin to approve it, it sends then, without one. The message after saving says which. You can cancel it before it sends.",
     );
+  });
+
+  it("masks a member's address to its first letter and its domain, and shows Member emails to a Super Admin only", () => {
+    expect(maskEmail("alice1@example.test")).toBe("a***@example.test");
+    expect(maskEmail("x@example.test")).toBe("x***@example.test");
+    expect(maskEmail("not-an-address")).toBe("Hidden address");
+    expect(maskEmail("@example.test")).toBe("Hidden address");
+    expect(maskEmail("alice1@")).toBe("Hidden address");
+    expect(canSeeMemberEmails("superadmin")).toBe(true);
+    expect(canSeeMemberEmails("super_admin")).toBe(true);
+    for (const role of [
+      "approver",
+      "admin",
+      "support",
+      "editor",
+      "viewer",
+      undefined,
+    ]) {
+      expect(canSeeMemberEmails(role)).toBe(false);
+    }
   });
 });

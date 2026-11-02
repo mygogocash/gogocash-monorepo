@@ -14,10 +14,11 @@
  *          last editor in the service's words (every mock sign-in is admin
  *          a1); Send checks the switch, the approval and the confirmed count.
  *   off    board, with sending switched off on the environment (board 1D).
- *   empty  no campaigns, sending on.
- *   error  500 on the campaign list.
+ *   empty  no campaigns and no member emails, sending on.
+ *   error  500 on the campaign list and on Member emails.
  * "*" applies empty and error; an exact key wins over "*". Example:
  *   NEXT_PUBLIC_ADMIN_V2_MOCK="campaigns:board" npm run dev
+ * Member emails (slice 2): board and off fall through to the core's eight members.
  *
  * Only Thailand has campaigns. Writes are kept in this process (restart the
  * dev server to start again). Retract is on no board: the core answers 404.
@@ -563,11 +564,35 @@ function approve(
   return { status: 200, body: { campaign } };
 }
 
+/** GET /admin/emails/members in the drawn states: empty and error answer here; board and off fall through to the core. */
+function memberEmails(input: MockApiInput): MockApiResult | null {
+  if (input.method.toUpperCase() !== "GET") return null;
+  const state = stateFor();
+  if (state === "error") {
+    return envelope(500, "Internal server error", "admin/emails/members");
+  }
+  if (state !== "empty") return null;
+  const page = Number(input.searchParams.get("page") ?? 1) || 1;
+  const limit = Number(input.searchParams.get("limit") ?? 50) || 50;
+  return {
+    status: 200,
+    body: { members: [], pagination: { page, limit, total: 0 } },
+  };
+}
+
 /** Answers the campaign routes in the drawn states; null for every other request. */
 export function tryMockCampaignsRequest(
   input: MockApiInput,
 ): MockApiResult | null {
   const [p0, p1, id = "", action] = input.path;
+  if (
+    p0 === "admin" &&
+    p1 === "emails" &&
+    id === "members" &&
+    input.path.length === 3
+  ) {
+    return memberEmails(input);
+  }
   if (p0 !== "admin" || p1 !== "notification-campaigns") return null;
   const state = stateFor();
   if (state === null) return null;
