@@ -769,4 +769,14 @@ describe('GET /admin/referral-unpaid HTTP boundary (#4195 BE-30)', () => {
     expect(res.body.message).toEqual(['property reason should not exist']);
     expect(service.listPayouts).not.toHaveBeenCalled();
   });
+
+  // #4195 BE-30b: `state` belongs to the payout ledger and its summary only.
+  it("refuses the payout ledger's state", async () => {
+    const res = await request(app.getHttpServer())
+      .get(UNPAID)
+      .query({ state: 'paid' })
+      .expect(400);
+    expect(res.body.message).toEqual(['property state should not exist']);
+    expect(service.listUnpaid).not.toHaveBeenCalled();
+  });
 });

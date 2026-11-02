@@ -2,6 +2,10 @@
  * Mock REST handlers for new admin feature modules (credit score, membership, etc.).
  * Routed from `handleMockApiRequest` when path starts with `admin/<feature>/...`.
  */
+import {
+  ADMIN_V2_REFERRAL_PAYOUT_STATE_MESSAGE,
+  ADMIN_V2_REFERRAL_PAYOUT_STATES,
+} from "@gogocash/contracts";
 import { mockUsers, setManualCashbackStatus } from "@/app/api/mock/data";
 import { MOCK_TRACKING_LINKS } from "@/data/mockDeeplinks";
 import { tierFromScore } from "@/lib/creditTier";
@@ -1810,7 +1814,22 @@ export function tryMockAdminFeaturesRequest(
 
   /* ---------- Referral payout ledger ---------- */
   if (path[1] === "referral-payouts" && m === "GET") {
+    // #4195 BE-30b: the split the Paid and "Waiting or voided" frames count.
+    // Any other value is 400 in the pipe's words, as the API refuses it.
+    const state = searchParams.get("state");
+    if (
+      state !== null &&
+      !ADMIN_V2_REFERRAL_PAYOUT_STATES.some((known) => known === state)
+    ) {
+      return jsonErr(400, {
+        statusCode: 400,
+        message: ADMIN_V2_REFERRAL_PAYOUT_STATE_MESSAGE,
+      });
+    }
+
     let rows = payoutLedger();
+    if (state === "paid") rows = rows.filter((r) => r.state === "paid");
+    if (state === "not_paid") rows = rows.filter((r) => r.state !== "paid");
 
     const term = search.trim();
     if (term) {

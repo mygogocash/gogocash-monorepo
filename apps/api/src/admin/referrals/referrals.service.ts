@@ -8,7 +8,9 @@ import {
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import {
+  ADMIN_V2_REFERRAL_PAYOUT_STATES,
   ADMIN_V2_REFERRAL_UNPAID_REASONS,
+  type AdminV2ReferralPayoutState,
   type AdminV2ReferralPayoutsCounts,
   type AdminV2ReferralPayoutsSummary,
   type AdminV2ReferralUnpaidMeta,
@@ -281,6 +283,47 @@ function unpaidReasonOf(
     ADMIN_V2_REFERRAL_UNPAID_REASONS,
     'reason filter',
   );
+}
+
+/**
+ * #4195 BE-30b: the payout ledger's state filter as asked, or null for every
+ * row. The pipe already refuses any other value
+ * (`ReferralPayoutListQueryDto`); this stops an internal caller's misspelt
+ * state, or a row state such as `pending`, from reading as every row.
+ */
+function payoutFrameOf(
+  state: string | undefined,
+): AdminV2ReferralPayoutState | null {
+  if (state === undefined) return null;
+  return requireOneOf(state, ADMIN_V2_REFERRAL_PAYOUT_STATES, 'state filter');
+}
+
+/**
+ * #4195 BE-30b: whether a payout in this state belongs to the asked frame,
+ * by the split the summary counts: `paid`, or `not_paid` (waiting for the
+ * partner, or voided).
+ */
+function inPayoutFrame(
+  state: ReferralBonusState,
+  frame: AdminV2ReferralPayoutState,
+): boolean {
+  return frame === 'paid' ? state === 'paid' : state !== 'paid';
+}
+
+/** The payout fields the ledger reads for its rows and their states. */
+const PAYOUT_LEDGER_FIELDS =
+  'referrer_id referee_id source_conversion_id bonus_amount idempotency_key voided_at createdAt';
+
+/** A payout row as the ledger reads it, lean. */
+type LedgerPayoutRow = Record<string, unknown> & {
+  _id?: { toString(): string };
+  voided_at?: unknown;
+  createdAt?: unknown;
+};
+
+/** The key a payout shares with its bonus row; '' when it has none. */
+function payoutKeyOf(row: Record<string, unknown>): string {
+  return String(row.idempotency_key ?? '');
 }
 
 /**
@@ -1711,6 +1754,11 @@ export class ReferralsService {
    * refuses anyone who cannot see Thailand. When a second market starts paying,
    * the row needs a country stamped on it at write time — far cheaper now,
    * while the collection is still empty.
+   *
+   * #4195 BE-30b: `state` keeps one frame's rows, `paid` or `not_paid`
+   * (waiting for the partner, or voided), by the split the summary counts,
+   * narrowed before the page is cut. It only narrows: a kept row is the row
+   * the unfiltered ledger shows.
    */
   async listPayouts(
     query: {
@@ -1719,10 +1767,12 @@ export class ReferralsService {
       search?: string;
       from?: string;
       to?: string;
+      state?: string;
     },
     access: AdminGeoAccess = HQ_ACCESS,
   ) {
     assertInScope([REFERRAL_LIST_MARKET], access.countrySet);
+    const frame = payoutFrameOf(query.state);
 
     const page = Math.max(1, Number(query.page) || 1);
     // A thousand, not the list's hundred: the CSV export asks for everything
@@ -1734,26 +1784,11 @@ export class ReferralsService {
     const filter = this.payoutLedgerFilter(query);
     if (!filter) return this.emptyPayoutPage(page, limit);
 
-    const [rows, total] = await Promise.all([
-      this.referralPayoutModel
-        .find(filter)
-        .select(
-          'referrer_id referee_id source_conversion_id bonus_amount idempotency_key voided_at createdAt',
-        )
-        .sort({ createdAt: -1 })
-        .skip(skip)
-        .limit(limit)
-        .lean()
-        .exec(),
-      this.referralPayoutModel.countDocuments(filter).exec(),
-    ]);
-
-    // #3484 S2b: each payout shows the state of its bonus row.
-    const bonusByKey = await this.bonusRowsByPayoutKey(
-      rows.map((r) =>
-        String((r as { idempotency_key?: unknown }).idempotency_key ?? ''),
-      ),
-    );
+    // #3484 S2b: each payout shows the state of its bonus row, read with it.
+    const { rows, total, bonusByKey } =
+      frame === null
+        ? await this.payoutLedgerPage(filter, skip, limit)
+        : await this.payoutLedgerFramePage(filter, frame, skip, limit);
 
     const partyIds = [
       ...new Set(
@@ -1783,9 +1818,7 @@ export class ReferralsService {
     return {
       data: rows.map((r) => {
         const input = {
-          bonus: bonusByKey.get(
-            String((r as { idempotency_key?: unknown }).idempotency_key ?? ''),
-          ),
+          bonus: bonusByKey.get(payoutKeyOf(r)),
           payout: r as { voided_at?: unknown; createdAt?: unknown },
         };
         return {
@@ -1813,6 +1846,81 @@ export class ReferralsService {
         limit,
         totalPages: Math.max(1, Math.ceil(total / limit)),
       },
+    };
+  }
+
+  /**
+   * The ledger's page with no state filter, read as before: one page of
+   * payouts, newest first, counted in Mongo, and the bonus rows of that page.
+   */
+  private async payoutLedgerPage(
+    filter: Record<string, any>,
+    skip: number,
+    limit: number,
+  ): Promise<{
+    rows: LedgerPayoutRow[];
+    total: number;
+    bonusByKey: Map<string, Record<string, unknown>>;
+  }> {
+    const [page, total] = await Promise.all([
+      this.referralPayoutModel
+        .find(filter)
+        .select(PAYOUT_LEDGER_FIELDS)
+        .sort({ createdAt: -1 })
+        .skip(skip)
+        .limit(limit)
+        .lean()
+        .exec(),
+      this.referralPayoutModel.countDocuments(filter).exec(),
+    ]);
+    const rows = page as unknown as LedgerPayoutRow[];
+    const bonusByKey = await this.bonusRowsByPayoutKey(rows.map(payoutKeyOf));
+    return { rows, total, bonusByKey };
+  }
+
+  /**
+   * #4195 BE-30b: one frame's page. A row's state is read from its bonus row,
+   * in another collection, so Mongo cannot count a frame: this reads every
+   * payout the search and period match, newest first, and their bonus rows,
+   * both bounded at the summary's time limit (a read that runs out fails the
+   * list, never an empty page). It keeps the rows whose state is in the
+   * frame, by the rule the summary counts with, then cuts the page, so
+   * `total` is the frame's count.
+   */
+  private async payoutLedgerFramePage(
+    filter: Record<string, any>,
+    frame: AdminV2ReferralPayoutState,
+    skip: number,
+    limit: number,
+  ): Promise<{
+    rows: LedgerPayoutRow[];
+    total: number;
+    bonusByKey: Map<string, Record<string, unknown>>;
+  }> {
+    const payouts = (await this.referralPayoutModel
+      .find(filter)
+      .select(PAYOUT_LEDGER_FIELDS)
+      .sort({ createdAt: -1 })
+      .lean()
+      .maxTimeMS(ADMIN_V2_SUMMARY_MAX_TIME_MS)
+      .exec()) as unknown as LedgerPayoutRow[];
+    const bonusByKey = await this.bonusRowsByPayoutKey(
+      payouts.map(payoutKeyOf),
+      ADMIN_V2_SUMMARY_MAX_TIME_MS,
+    );
+    const kept = payouts.filter((row) =>
+      inPayoutFrame(
+        referralBonusStateOf({
+          bonus: bonusByKey.get(payoutKeyOf(row)),
+          payout: row,
+        }),
+        frame,
+      ),
+    );
+    return {
+      rows: kept.slice(skip, skip + limit),
+      total: kept.length,
+      bonusByKey,
     };
   }
 
