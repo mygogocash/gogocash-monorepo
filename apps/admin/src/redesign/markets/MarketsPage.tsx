@@ -1,6 +1,5 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 
 import { countryCodeToFlagEmoji } from "@/data/feeCountrySelectOptions";
@@ -27,7 +26,6 @@ import {
   useMarketSwitchFlow,
   type SwitchAsk,
 } from "./MarketSwitches";
-import { MARKETS_OVERVIEW_KEY, loadMarketsOverview } from "./marketsApi";
 import {
   buildMarketRows,
   canSwitchMarket,
@@ -37,6 +35,7 @@ import {
   legalWords,
   type MarketRow,
 } from "./marketsModel";
+import { useMarketsOverview } from "./useMarketsOverview";
 
 /**
  * Markets (redesign tab 71, #4263). Behind NEXT_PUBLIC_ADMIN_DESIGN_MIX=markets.
@@ -177,10 +176,8 @@ export default function MarketsPage() {
   const [adding, setAdding] = useState(false);
   const [toast, setToast] = useState<ToastMessage | null>(null);
 
-  const overview = useQuery({
-    queryKey: MARKETS_OVERVIEW_KEY,
-    queryFn: loadMarketsOverview,
-  });
+  // Read again on every visit; nothing is drawn from the cache until it answers.
+  const { overview, current } = useMarketsOverview();
   const flow = useMarketSwitchFlow(canEditRow, !overview.isError);
 
   const ranked = useMemo(
@@ -204,7 +201,7 @@ export default function MarketsPage() {
   const tableColumns = columns(canEditRow, flow.ask);
 
   let body;
-  if (!ready || overview.isPending) {
+  if (!ready || overview.isPending || !current) {
     body = (
       <StateBlock
         variant="loading"
@@ -308,7 +305,7 @@ export default function MarketsPage() {
         subtitle={SUBTITLE}
         sample={!isAdminApiConfigured(process.env.NEXT_PUBLIC_API_URL)}
         actions={
-          canAdd && overview.isSuccess ? (
+          canAdd && overview.isSuccess && current ? (
             <Button size="header" icon="plus" onClick={() => setAdding(true)}>
               Add a country
             </Button>

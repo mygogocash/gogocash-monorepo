@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 
 import type { MarketAvailabilityView } from "@/lib/api";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
@@ -90,6 +90,7 @@ export function SignupsControl({ row, canEdit, onAsk }: Props) {
 
 /** Withdrawals: resuming needs a fee rule; a closed country pays nothing out. */
 export function WithdrawalsControl({ row, canEdit, onAsk }: Props) {
+  const noteId = useId();
   if (!row.state) return NOT_KNOWN;
   const running = row.state.withdrawalsEnabled;
   const cannotResume = !running && row.feeRule === "missing";
@@ -105,10 +106,13 @@ export function WithdrawalsControl({ row, canEdit, onAsk }: Props) {
   return (
     <span className="flex flex-col gap-0.5">
       <span className="flex items-center gap-2">
+        {/* Off but focusable, so the note reaches keyboard and screen-reader users. */}
         <ProviderSwitch
           label={`Withdrawals in ${row.name}`}
           checked={running}
           disabled={cannotResume}
+          focusableWhenDisabled
+          describedBy={note ? noteId : undefined}
           onChange={(next) => onAsk({ row, kind: "withdrawals", next })}
         />
         <span className="text-ggc-body text-ggc-ink">
@@ -116,7 +120,9 @@ export function WithdrawalsControl({ row, canEdit, onAsk }: Props) {
         </span>
       </span>
       {note ? (
-        <span className="text-ggc-caption text-ggc-ink-faint">{note}</span>
+        <span id={noteId} className="text-ggc-caption text-ggc-ink-faint">
+          {note}
+        </span>
       ) : null}
     </span>
   );
@@ -243,11 +249,14 @@ export function useMarketSwitchFlow(
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<ToastMessage | null>(null);
 
-  // The counts only matter to close and pause, so they are read when one asks.
+  // The counts only matter to close and pause, so they are read when one asks:
+  // every such question reads them afresh (`staleTime: 0` over the app's 2
+  // minute cache), and a failure is said at once rather than retried.
   const summary = useQuery({
     queryKey: MARKETS_SUMMARY_KEY,
     queryFn: loadMarketsSummary,
     enabled: pending !== null && !pending.next,
+    staleTime: 0,
     retry: false,
   });
 
@@ -264,6 +273,13 @@ export function useMarketSwitchFlow(
       queryClient.setQueryData<MarketsOverview>(MARKETS_OVERVIEW_KEY, (old) =>
         old ? { ...old, view } : old,
       );
+      // A re-read still out (one a refusal or Add a country started) may have
+      // read before this write, and would draw the old state over it. Read
+      // again: the new read cancels that one, so the newest read wins, and
+      // what else it carries (a country just added) is not lost.
+      if (queryClient.isFetching({ queryKey: MARKETS_OVERVIEW_KEY }) > 0) {
+        void queryClient.invalidateQueries({ queryKey: MARKETS_OVERVIEW_KEY });
+      }
       setPending(null);
       setError(null);
       setToast(doneToast(ask, view));
@@ -316,12 +332,15 @@ export function useMarketSwitchFlow(
     setPending(next);
   }
 
+  // While this question's read is out, the last question's numbers are not shown.
   const counts = countsForCountry(
-    summary.isError
-      ? { status: "error", error: summary.error }
-      : summary.data
-        ? { status: "success", data: summary.data }
-        : { status: "pending" },
+    summary.isFetching
+      ? { status: "pending" }
+      : summary.isError
+        ? { status: "error", error: summary.error }
+        : summary.data
+          ? { status: "success", data: summary.data }
+          : { status: "pending" },
     pending?.row.code ?? "",
   );
   const words = pending ? dialogWords(pending, counts) : null;

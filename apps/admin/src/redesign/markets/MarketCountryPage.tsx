@@ -1,6 +1,5 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
 import { useSearchParams } from "next/navigation";
 import { Suspense, type ReactNode } from "react";
 
@@ -14,6 +13,7 @@ import { usePermissions } from "@/hooks/usePermissions";
 import { isAdminApiConfigured } from "@/lib/adminApiMode";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import { marketDisplayName } from "@/lib/marketFilter";
+import { isHqCountrySet } from "@/lib/rbac/geoScope";
 import { isSuperadminApiRole } from "@/lib/rbac/roles";
 
 import PageHeader from "../PageHeader";
@@ -28,7 +28,6 @@ import {
   WithdrawalsControl,
   useMarketSwitchFlow,
 } from "./MarketSwitches";
-import { MARKETS_OVERVIEW_KEY, loadMarketsOverview } from "./marketsApi";
 import {
   COUNTRY_TABS,
   buildMarketRows,
@@ -39,6 +38,7 @@ import {
   type CountryTab,
   type MarketRow,
 } from "./marketsModel";
+import { useMarketsOverview } from "./useMarketsOverview";
 
 /**
  * 1B, a country opened (`/markets/<code>`), behind
@@ -46,6 +46,8 @@ import {
  * kit with the same switches and questions as the list. App menu, Home
  * layout, Sign-in options and Brands and shops keep the editors the classic
  * country page has today, unchanged, so turning the piece on loses no tool.
+ * Those four are head office settings (founder decision, 2 Nov): an admin
+ * limited to some countries sees them read only, in every country.
  */
 export default function MarketCountryPage({ market }: { market: string }) {
   // `useSearchParams` needs the boundary on a route with generateStaticParams.
@@ -64,18 +66,40 @@ export default function MarketCountryPage({ market }: { market: string }) {
   );
 }
 
-/** The classic editor under the tab, with one line saying what it changes. */
+const HEAD_OFFICE_ONLY = "Read only. Only head office changes these settings.";
+
+/**
+ * The classic editor under the tab, with one line saying what it changes.
+ * Read only, the editor sits in a disabled fieldset: every button, field and
+ * switch in it is off without changing the classic editor itself, and its
+ * links still go to the pages they name.
+ */
 function ClassicTab({
   intro,
+  readOnly,
   children,
 }: {
   intro: string;
+  /** Why this admin cannot change these settings; null when they can. */
+  readOnly: string | null;
   children: ReactNode;
 }) {
   return (
     <section className="flex min-w-0 flex-col gap-4">
       <p className="text-ggc-body text-ggc-ink-muted m-0">{intro}</p>
-      {children}
+      {readOnly ? (
+        <>
+          <Notice tone="rule">{readOnly}</Notice>
+          <fieldset
+            disabled
+            className="m-0 flex min-w-0 flex-col gap-4 border-0 p-0"
+          >
+            {children}
+          </fieldset>
+        </>
+      ) : (
+        children
+      )}
     </section>
   );
 }
@@ -182,10 +206,8 @@ function CountryView({ market }: { market: string }) {
   const canEditCode = (code: string) =>
     canSwitchMarket({ apiRole, countrySet }, code);
 
-  const overview = useQuery({
-    queryKey: MARKETS_OVERVIEW_KEY,
-    queryFn: loadMarketsOverview,
-  });
+  // Read again on every visit; nothing is drawn from the cache until it answers.
+  const { overview, current } = useMarketsOverview();
   const flow = useMarketSwitchFlow(canEditCode, !overview.isError);
 
   const row = overview.data
@@ -201,25 +223,45 @@ function CountryView({ market }: { market: string }) {
     : isSuperadminApiRole(apiRole)
       ? `Read only. Your access does not cover ${name}.`
       : "Read only. Changing markets needs a Super Admin.";
+  // The other four tabs are head office settings, whatever the role.
+  const classicReadOnly = isHqCountrySet(countrySet) ? null : HEAD_OFFICE_ONLY;
+  const loading = (
+    <StateBlock
+      variant="loading"
+      shape="lines"
+      count={6}
+      label="Loading the country"
+    />
+  );
 
   let body: ReactNode;
-  if (tab === "app-menu") {
+  if (!ready) {
+    // Until the admin's access is known, no editor or switch is drawn.
+    body = loading;
+  } else if (tab === "app-menu") {
     body = (
       <ClassicTab
         intro={`The bottom bar and the features members in ${name} see.`}
+        readOnly={classicReadOnly}
       >
         <AppMenuPanel lockedMarket={market} />
       </ClassicTab>
     );
   } else if (tab === "home-layout") {
     body = (
-      <ClassicTab intro={`The order of the home page sections in ${name}.`}>
+      <ClassicTab
+        intro={`The order of the home page sections in ${name}.`}
+        readOnly={classicReadOnly}
+      >
         <HomeLayoutPanel market={market} />
       </ClassicTab>
     );
   } else if (tab === "sign-in") {
     body = (
-      <ClassicTab intro={`The social sign-ins members in ${name} see.`}>
+      <ClassicTab
+        intro={`The social sign-ins members in ${name} see.`}
+        readOnly={classicReadOnly}
+      >
         <AuthProviderAvailabilityMatrix market={market} />
       </ClassicTab>
     );
@@ -227,20 +269,14 @@ function CountryView({ market }: { market: string }) {
     body = (
       <ClassicTab
         intro={`The brands, shops and home artwork set up for ${name}.`}
+        readOnly={classicReadOnly}
       >
         <MarketCmsOccupancy market={market} />
         <MarketSupplyPanel market={market} />
       </ClassicTab>
     );
-  } else if (!ready || overview.isPending) {
-    body = (
-      <StateBlock
-        variant="loading"
-        shape="lines"
-        count={6}
-        label="Loading the country"
-      />
-    );
+  } else if (overview.isPending || !current) {
+    body = loading;
   } else if (overview.isError) {
     // 1F on the country page: no switch is drawn, nothing reads as closed.
     body = (

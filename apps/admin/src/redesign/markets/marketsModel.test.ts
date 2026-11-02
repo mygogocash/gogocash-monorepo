@@ -213,6 +213,14 @@ describe("filterMarketRows", () => {
     ]);
     expect(filterMarketRows(rows, "kh").map((row) => row.code)).toEqual(["KH"]);
   });
+
+  it("matches a code only whole: one letter of a code matches nothing", () => {
+    // No name here has a k in it; KH's code does.
+    expect(filterMarketRows(rows, "k")).toEqual([]);
+    expect(filterMarketRows(rows, " KH ").map((row) => row.code)).toEqual([
+      "KH",
+    ]);
+  });
 });
 
 describe("countsForCountry", () => {

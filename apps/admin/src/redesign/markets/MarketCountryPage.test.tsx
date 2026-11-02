@@ -6,6 +6,7 @@
  */
 import React from "react";
 import {
+  act,
   cleanup,
   render,
   screen,
@@ -15,6 +16,8 @@ import {
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { makeQueryClient } from "@/lib/query/queryClient";
 
 import type { MarketsOverview } from "./marketsApi";
 
@@ -27,6 +30,7 @@ const api = vi.hoisted(() => ({
 
 const perms = vi.hoisted(() => ({
   apiRole: "superadmin" as string,
+  ready: true,
   /** undefined is every country (HQ); a list limits the admin. */
   countrySet: undefined as string[] | undefined,
 }));
@@ -42,7 +46,7 @@ vi.mock("@/hooks/usePermissions", () => ({
   usePermissions: () => ({
     apiRole: perms.apiRole,
     countrySet: perms.countrySet,
-    ready: true,
+    ready: perms.ready,
   }),
 }));
 
@@ -59,22 +63,32 @@ vi.mock("next/link", () => ({
 }));
 
 // The classic editors under the other tabs load their own data; here they
-// only need to show that the tab hands them the country.
+// only need to show that the tab hands them the country, and a control each,
+// so a test can see whether the tab lets this admin change anything.
 vi.mock("@/components/market/AppMenuPanel", () => ({
   default: ({ lockedMarket }: { lockedMarket: string }) => (
-    <p>{`App menu editor for ${lockedMarket}`}</p>
+    <div>
+      <p>{`App menu editor for ${lockedMarket}`}</p>
+      <button type="button">Save app menu</button>
+    </div>
   ),
 }));
 vi.mock("@/components/market/HomeLayoutPanel", () => ({
   default: ({ market }: { market: string }) => (
-    <p>{`Home layout editor for ${market}`}</p>
+    <div>
+      <p>{`Home layout editor for ${market}`}</p>
+      <button type="button">Save home layout</button>
+    </div>
   ),
 }));
 vi.mock(
   "@/components/auth-provider-config/AuthProviderAvailabilityMatrix",
   () => ({
     default: ({ market }: { market: string }) => (
-      <p>{`Sign-in editor for ${market}`}</p>
+      <div>
+        <p>{`Sign-in editor for ${market}`}</p>
+        <button type="button">Save sign-in options</button>
+      </div>
     ),
   }),
 );
@@ -83,7 +97,10 @@ vi.mock("@/components/market/MarketCmsOccupancy", () => ({
 }));
 vi.mock("@/components/market/MarketSupplyPanel", () => ({
   default: ({ market }: { market: string }) => (
-    <p>{`Brands editor for ${market}`}</p>
+    <div>
+      <p>{`Brands editor for ${market}`}</p>
+      <button type="button">Add a brand</button>
+    </div>
   ),
 }));
 
@@ -137,10 +154,12 @@ function overview(): MarketsOverview {
   };
 }
 
-function renderPage(market = "VN") {
-  const client = new QueryClient({
+function renderPage(
+  market = "VN",
+  client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
-  });
+  }),
+) {
   return render(
     <QueryClientProvider client={client}>
       <MarketCountryPage market={market} />
@@ -150,6 +169,7 @@ function renderPage(market = "VN") {
 
 beforeEach(() => {
   perms.apiRole = "superadmin";
+  perms.ready = true;
   perms.countrySet = undefined;
   nav.search = "";
   api.loadMarketsOverview.mockReset().mockResolvedValue(overview());
@@ -356,4 +376,123 @@ describe("MarketCountryPage (1B)", () => {
       screen.queryByText("Read only. Changing markets needs a Super Admin."),
     ).toBeNull();
   });
+});
+
+/** A promise the test settles by hand, to hold a read in flight. */
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((res) => {
+    resolve = res;
+  });
+  return { promise, resolve };
+}
+
+const CLASSIC_TABS = [
+  ["app-menu", "Save app menu"],
+  ["home-layout", "Save home layout"],
+  ["sign-in", "Save sign-in options"],
+  ["brands", "Add a brand"],
+] as const;
+
+describe("MarketCountryPage review round 3 cases", () => {
+  it("a return visit reads the switches again over the app's 2 minute cache, and draws none from the cache meanwhile", async () => {
+    const shared = makeQueryClient();
+    const first = renderPage("VN", shared);
+    expect(
+      (
+        await screen.findByRole("switch", { name: "Withdrawals in Vietnam" })
+      ).getAttribute("aria-checked"),
+    ).toBe("false");
+    first.unmount();
+
+    // Another Super Admin resumes Vietnam's withdrawals while this one is away.
+    const reread = deferred<MarketsOverview>();
+    api.loadMarketsOverview.mockReturnValue(reread.promise);
+    renderPage("VN", shared);
+    await waitFor(() =>
+      expect(api.loadMarketsOverview).toHaveBeenCalledTimes(2),
+    );
+    expect(screen.queryByRole("switch")).toBeNull();
+
+    const resumed = overview();
+    resumed.view.availability.VN = { launched: true, withdrawalsEnabled: true };
+    await act(async () => {
+      reread.resolve(resumed);
+    });
+    expect(
+      (
+        await screen.findByRole("switch", { name: "Withdrawals in Vietnam" })
+      ).getAttribute("aria-checked"),
+    ).toBe("true");
+  });
+
+  it("draws no switch until the admin's permissions are known", async () => {
+    perms.ready = false;
+    renderPage();
+    await waitFor(() =>
+      expect(api.loadMarketsOverview).toHaveBeenCalledTimes(1),
+    );
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(screen.queryByRole("switch")).toBeNull();
+    expect(screen.getAllByText("Loading the country").length).toBeGreaterThan(
+      0,
+    );
+  });
+
+  it.each(CLASSIC_TABS)(
+    "?tab=%s > a Super Admin limited to Vietnam cannot change Thailand's settings, and is told why",
+    async (tab, control) => {
+      perms.countrySet = ["VN"];
+      nav.search = `tab=${tab}`;
+      renderPage("TH");
+      expect(
+        await screen.findByText(
+          "Read only. Only head office changes these settings.",
+        ),
+      ).toBeTruthy();
+      expect(screen.getByRole("button", { name: control })).toBeDisabled();
+    },
+  );
+
+  it.each(CLASSIC_TABS)(
+    "?tab=%s > these settings are head office only, so a Super Admin limited to Vietnam cannot change Vietnam's either",
+    async (tab, control) => {
+      perms.countrySet = ["VN"];
+      nav.search = `tab=${tab}`;
+      renderPage("VN");
+      expect(
+        await screen.findByText(
+          "Read only. Only head office changes these settings.",
+        ),
+      ).toBeTruthy();
+      expect(screen.getByRole("button", { name: control })).toBeDisabled();
+    },
+  );
+
+  it.each(CLASSIC_TABS)(
+    "?tab=%s > a head office admin keeps the editor as it is today",
+    async (tab, control) => {
+      nav.search = `tab=${tab}`;
+      renderPage("TH");
+      expect(
+        await screen.findByRole("button", { name: control }),
+      ).not.toBeDisabled();
+      expect(screen.queryByText(/^Read only\./)).toBeNull();
+    },
+  );
+
+  it.each(CLASSIC_TABS)(
+    "?tab=%s > no editor is drawn until the admin's permissions are known",
+    async (tab, control) => {
+      perms.ready = false;
+      nav.search = `tab=${tab}`;
+      renderPage("TH");
+      expect(
+        (await screen.findAllByText("Loading the country")).length,
+      ).toBeGreaterThan(0);
+      expect(screen.queryByRole("button", { name: control })).toBeNull();
+    },
+  );
 });
