@@ -183,6 +183,15 @@ describe("heldModel decision rules (#4202 slice 2)", () => {
     expect(decisionRefusalWords(undefined)).toBe("The server gave no reason");
   });
 
+  it("a refusal the server saves in Platform activity never says Nothing was written (#5218)", () => {
+    expect(decisionRefusalWords("lifecycle_unavailable")).toBe(
+      "The server could not run the release. The conversion did not change, and the refusal is saved in Platform activity",
+    );
+    expect(decisionRefusalWords("reviewer_required")).toBe(
+      "Your admin account has no name for Platform activity. The conversion did not change, and the refusal is saved in Platform activity",
+    );
+  });
+
   it("says what went through, and who did it", () => {
     expect(
       decisionDoneWords("90401", "release", { restored_status: "approved" }),
@@ -197,19 +206,64 @@ describe("heldModel decision rules (#4202 slice 2)", () => {
     ).toBe("You kept conversion 90452 on hold. Saved in Platform activity.");
   });
 
-  it("decides 'the server answered' from the status the admin client rejects with, never from a missing response key", () => {
-    expect(hasServerAnswer({ status: 409, data: { message: "x" } })).toBe(true);
-    expect(hasServerAnswer({ status: 500 })).toBe(true);
-    expect(hasServerAnswer({ response: { status: 503 } })).toBe(true);
-    expect(
-      hasServerAnswer(
-        new Error(
-          "Couldn't reach the server. Check your connection and try again.",
-        ),
+  it.each([
+    [
+      "a 409 in the API's shape",
+      true,
+      { status: 409, data: { statusCode: 409, message: "x" } },
+    ],
+    [
+      "a 409 with a bare message",
+      true,
+      { status: 409, data: { message: "x" } },
+    ],
+    ["a 403 with no body", true, { status: 403, data: "" }],
+    ["a raw AxiosError 400", true, { response: { status: 400, data: {} } }],
+    [
+      "a 500 in the API's shape",
+      false,
+      {
+        status: 500,
+        data: { statusCode: 500, message: "Internal server error" },
+      },
+    ],
+    ["an empty 500 from /api/backend", false, { status: 500, data: "" }],
+    [
+      "a 502 page from the edge",
+      false,
+      { status: 502, data: "<html>502 Bad Gateway</html>" },
+    ],
+    [
+      "a 504 page from the edge",
+      false,
+      { status: 504, data: "<html>504 Gateway Time-out</html>" },
+    ],
+    ["a raw AxiosError 503 with no body", false, { response: { status: 503 } }],
+    [
+      "the proxy's own 503",
+      false,
+      {
+        status: 503,
+        data: {
+          message: "This service is temporarily unavailable.",
+          code: "x",
+        },
+      },
+    ],
+    [
+      "a network failure",
+      false,
+      new Error(
+        "Couldn't reach the server. Check your connection and try again.",
       ),
-    ).toBe(false);
-    expect(hasServerAnswer({ status: "409" })).toBe(false);
-    expect(hasServerAnswer(null)).toBe(false);
-    expect(hasServerAnswer("409")).toBe(false);
-  });
+    ],
+    ["a status sent as text", false, { status: "409" }],
+    ["nothing", false, null],
+    ["a bare string", false, "409"],
+  ] as const)(
+    "hasServerAnswer: given %s > then answered is %s (#5218)",
+    (_label, answered, error) => {
+      expect(hasServerAnswer(error)).toBe(answered);
+    },
+  );
 });

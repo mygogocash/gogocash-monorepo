@@ -1,9 +1,12 @@
 import {
   ADMIN_V2_STRANDED_LIST_LIMIT,
+  ADMIN_V2_STRANDED_SEARCH_MAX_LENGTH,
+  ADMIN_V2_STRANDED_SEARCH_TOO_LONG_MESSAGE,
   type AdminV2StrandedAccount,
   type AdminV2StrandedAccountsResponse,
 } from "@gogocash/contracts";
 
+import { STRANDED_SEARCH_NOT_APPLIED_MESSAGE } from "@/lib/api/adminV2MoneyHomeApi";
 import type {
   ApplyResult,
   ConfirmFields,
@@ -424,4 +427,33 @@ export function linkDoneWords(
 /** A 200 refusal from Link: the server's sentence when it sent one, else its code in words. */
 export function linkRefusedWords(result: ApplyResult): string {
   return `Not linked: ${textOf(result.message) || refusalWords(result.refusal)}`;
+}
+
+/* ---------- Board 1A: the server search (#4195 BE-29) ---------- */
+
+/**
+ * A search the page will not send: longer than the API takes, counted before
+ * trimming as the API counts it. The words are the API's own. A blank search
+ * is no search, not a problem.
+ */
+export function searchProblem(raw: string): string | null {
+  return [...raw].length > ADMIN_V2_STRANDED_SEARCH_MAX_LENGTH
+    ? ADMIN_V2_STRANDED_SEARCH_TOO_LONG_MESSAGE
+    : null;
+}
+
+/** True when the API answered a search without applying it: the typed client throws these words. */
+export function isSearchNotApplied(error: unknown): boolean {
+  return (
+    error instanceof Error &&
+    error.message === STRANDED_SEARCH_NOT_APPLIED_MESSAGE
+  );
+}
+
+/** The line under the search results: their order, and the 200-row cut in words when more matched. */
+export function searchLine(
+  list: Pick<AdminV2StrandedAccountsResponse, "total" | "truncated">,
+): string {
+  if (!list.truncated) return "Largest balance first.";
+  return `Largest balance first. More than ${ADMIN_V2_STRANDED_LIST_LIMIT} accounts match this search, so only the first ${ADMIN_V2_STRANDED_LIST_LIMIT} by account ID are listed.`;
 }

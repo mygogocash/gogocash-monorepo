@@ -9,6 +9,8 @@ import request from 'supertest';
 
 import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
 import { RolesGuard } from 'src/admin/roles.guard';
+import { HQ_ACCESS } from 'src/admin/scope/admin-geo-scope';
+import { AdminScopeService } from 'src/admin/scope/admin-scope.service';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
 import { SanitisedExceptionFilter } from 'src/common/sanitised-exception.filter';
@@ -194,6 +196,13 @@ describe('PATCH /point/admin-referral-programme through the real pipe (#5239)', 
               current.service.save(dto, actor),
             getForAdmin: () => current.service.getForAdmin(),
           },
+        },
+        // #5301: the save needs the admin's scope and refuses without one.
+        // This admin is head office; the country refusal is pinned in
+        // referral-programme.global-write.http.spec.ts.
+        {
+          provide: AdminScopeService,
+          useValue: { resolveFromRequest: async () => HQ_ACCESS },
         },
       ],
     })

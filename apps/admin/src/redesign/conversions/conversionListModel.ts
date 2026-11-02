@@ -17,6 +17,7 @@ import { isAdminApiConfigured } from "@/lib/adminApiMode";
 import {
   canonicalConversionStatus,
   conversionStatusOverride,
+  isReleasableQuarantineReason,
   type ConversionStatusOverride,
 } from "@/lib/conversionStatus";
 import { marketDisplayName, parseMarketFilter } from "@/lib/marketFilter";
@@ -298,7 +299,15 @@ export function conversionStatusPill(row: ConversionRow): ConversionStatusPill {
       tone: OVERRIDE_TONE[override.tone],
     };
   }
-  const status = canonicalConversionStatus(row.conversion_status);
+  return storedStatusPill(row.conversion_status);
+}
+
+/**
+ * A stored status in this page's words, with no API mark read. Find linked
+ * records words its partner records with it too (#5214).
+ */
+export function storedStatusPill(stored: unknown): ConversionStatusPill {
+  const status = canonicalConversionStatus(stored);
   switch (status) {
     case "approved":
       return { kind: "named", status: "Approved" };
@@ -388,6 +397,72 @@ export function conversionMoney(amount: unknown, currency: string): string {
   }
   if (!Number.isFinite(value)) return EMPTY_VALUE;
   return formatMoney(cutMoney2(value), currency);
+}
+
+/**
+ * The amount in the currency the partner reported, for a second line under
+ * the list's amount (founder, 2 Nov 2026: Vietnam and Philippines rows). Only
+ * a row ingest converted to USD carries it: #1953's FX receipt
+ * (`original_currency`, `original_sale_amount`, `original_payout`), which the
+ * list route projects and the classic list's View shows. THB and USD rows take
+ * the ledger path and have none, so they get no line. Cut to 2 decimals, never
+ * rounded. Null when the row has no receipt for this amount, or when the
+ * receipt's currency is the row's own (the line would repeat the one above).
+ */
+export function conversionOriginalMoney(
+  row: ConversionRow,
+  amount: "sale" | "commission",
+): string | null {
+  const currency = text(row.original_currency).toUpperCase();
+  if (!currency || currency === conversionCurrency(row)) return null;
+  const money = conversionMoney(
+    amount === "sale" ? row.original_sale_amount : row.original_payout,
+    currency,
+  );
+  return money === EMPTY_VALUE ? null : `Original: ${money}`;
+}
+
+/** Where a held conversion is released (redesign page 17, #4202). */
+export const HELD_CONVERSIONS_HREF = "/conversion/held";
+
+/** Where a held untagged Involve order gets a member (Unclaimed, #3108). */
+export const UNCLAIMED_CONVERSIONS_HREF = "/conversion/unclaimed";
+
+/** The hold Unclaimed lists: the API's `UNATTRIBUTED_LINK_REASON`. */
+const UNATTRIBUTED_LINK_REASON = "unattributed_manual_link";
+
+/** A Held row's way to the page where its hold is worked. */
+export type ConversionHoldLink = { href: string; label: string };
+
+/**
+ * Where a Held row is worked, or null when no page lists it. The list never
+ * releases or attaches anything itself (founder, 2 Nov 2026: a Held row links
+ * to Held conversions).
+ *
+ * The link goes only to a page that lists the row (review round 1, M1), so it
+ * matches each page's own query exactly, as the classic Release button does:
+ * - Held conversions lists `quarantined` rows held for a releasable reason
+ *   (`listHeldConversions`, `RELEASABLE_QUARANTINE_REASONS`).
+ * - Unclaimed lists `quarantined` rows held as `unattributed_manual_link`
+ *   (`listUnclaimedConversions`), where Attach member gives one a member.
+ *
+ * Every other hold (a forged reward name, an amount out of range, a
+ * compensated order and the rest) guards a different threat and is on
+ * neither page, so it gets the Held pill alone. A row the API marks shows its
+ * mark, not Held, and gets no link either.
+ */
+export function conversionHoldLink(
+  row: ConversionRow,
+): ConversionHoldLink | null {
+  if (conversionStatusOverride(row) !== null) return null;
+  if (row.conversion_status !== "quarantined") return null;
+  if (isReleasableQuarantineReason(row.flag_reason)) {
+    return { href: HELD_CONVERSIONS_HREF, label: "Open Held conversions" };
+  }
+  if (row.flag_reason === UNATTRIBUTED_LINK_REASON) {
+    return { href: UNCLAIMED_CONVERSIONS_HREF, label: "Open Unclaimed" };
+  }
+  return null;
 }
 
 const PARTNER_LABELS: Record<string, string> = {

@@ -6,7 +6,7 @@ import type { HeldConversionRow } from "@/lib/api/moneyOperationsApi";
 
 import { formatDateTimeLine } from "../format";
 import HeldPanel from "./HeldPanel";
-import { BOARD_ROWS } from "./heldFixtures";
+import { BOARD_ROWS, heldRow } from "./heldFixtures";
 
 const CHECK = "Check the order with the partner before releasing.";
 
@@ -107,6 +107,24 @@ describe("Held conversions side panel, board 1B facts (#4202)", () => {
     cleanup();
     render(<HeldPanel row={board("90411")} onClose={vi.fn()} />);
     expect(screen.queryByText(CHECK)).toBeNull();
+  });
+
+  it("a kept row with no name or reason on file says Not recorded for each (#5218)", () => {
+    render(
+      <HeldPanel
+        row={heldRow({
+          ...board("90455"),
+          kept: { at: "2026-10-30T04:10:00.000Z", by: null, note: "  " },
+        })}
+        onClose={vi.fn()}
+      />,
+    );
+    const panel = screen.getByRole("dialog");
+    expect(factLine(panel, "Kept by")).toContain("Not recorded");
+    expect(factLine(panel, "Their reason")).toContain("Not recorded");
+    expect(factLine(panel, "Kept on")).toContain(
+      formatDateTimeLine("2026-10-30T04:10:00.000Z"),
+    );
   });
 
   it("draws nothing while closed", () => {

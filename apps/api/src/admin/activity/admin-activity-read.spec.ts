@@ -1,6 +1,9 @@
 import { Types } from 'mongoose';
 
-import { ADMIN_V2_MEMBER_MERGE_PREVIEW_ACTION } from '@gogocash/contracts';
+import {
+  ADMIN_V2_MEMBER_MERGE_PREVIEW_ACTION,
+  ADMIN_V2_SIGN_INS_READ_ACTION,
+} from '@gogocash/contracts';
 
 import {
   ADMIN_READ_EVENT_RETENTION_DAYS,
@@ -282,6 +285,11 @@ describe('admin-activity-read', () => {
     expect(isAdminReadAction(ADMIN_V2_MEMBER_MERGE_PREVIEW_ACTION)).toBe(true);
     // The merge itself is a write: one Platform activity entry, not a read row.
     expect(isAdminReadAction('member.accounts_merged')).toBe(false);
+  });
+
+  it('isAdminReadAction > registers the member sign-ins read under the contract name (#3478)', () => {
+    expect(ADMIN_V2_SIGN_INS_READ_ACTION).toBe('member.sign_ins_viewed');
+    expect(isAdminReadAction(ADMIN_V2_SIGN_INS_READ_ACTION)).toBe(true);
   });
 
   it('readExpireAt > stamps a deadline ADMIN_READ_EVENT_RETENTION_DAYS from now', () => {

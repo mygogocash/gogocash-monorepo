@@ -977,6 +977,11 @@ describe('API route inventory', () => {
       //   charged this month (null while the GoGoPass billing record is not
       //   recording), in the list's query and country scope. Read only, no
       //   read row, not MCP-readable.
+      // +1 path / +1 total / +1 role_gated 2026-11-01 (#4537): PUT
+      //   /admin/brand-pages/{brandId}/{country}/order on
+      //   BrandPagesController. `superadmin` like PUT .../main-link and
+      //   market-scoped; moves one program to a place in a country's order
+      //   (Primary, 2nd, 3rd …). Not MCP-allowlisted.
       // +1 path / +1 total / +1 role_gated 2026-11-02 (#4361 slice 3): GET
       //   /admin/conversion-all/summary on AdminController, `viewer` and
       //   MCP-readable like GET /admin/conversion-all, with the list's own
@@ -990,12 +995,18 @@ describe('API route inventory', () => {
       //   outside the admin's markets), each answering 200. The v2 inbox's
       //   team flags and the in-app block with a reason; activity events keep
       //   ids and the reason's length only. Not MCP-allowlisted.
-      total: 699,
+      // +1 path / +1 total / +1 role_gated 2026-11-02 (#3478, BE-25): GET
+      //   /admin/members/{userId}/sign-ins on MemberActivityController.
+      //   `viewer` like the billing read beside it, the same member lookup
+      //   and country scope, access-logged as member.sign_ins_viewed (page
+      //   numbers only, never the IP searched), not MCP-allowlisted. Read
+      //   only: the member's sign-in log rows (MEMBER_SIGN_IN_LOG_ENABLED).
+      total: 701,
       controllers: 117,
-      paths: 606,
+      paths: 608,
       public: 97,
       authenticated: 149,
-      role_gated: 440,
+      role_gated: 442,
       partner_scoped: 1,
       internal: 12,
     });
@@ -1902,6 +1913,25 @@ describe('API route inventory', () => {
     expect(findRoute(inventory, 'GET', '/admin/brand-pages').roles).toEqual([
       'viewer',
     ]);
+    // #4537: the program order save has the main-link save's roles.
+    expect(
+      findRoute(
+        inventory,
+        'PUT',
+        '/admin/brand-pages/{brandId}/{country}/order',
+      ),
+    ).toMatchObject({
+      classification: 'role-gated',
+      guards: ['AuthAdminGuard', 'RolesGuard'],
+      roles: ['superadmin'],
+    });
+    expect(
+      findRoute(
+        inventory,
+        'PUT',
+        '/admin/brand-pages/{brandId}/{country}/main-link',
+      ).roles,
+    ).toEqual(['superadmin']);
     expect(
       findRoute(
         inventory,
@@ -2801,6 +2831,32 @@ describe('API route inventory', () => {
     });
   });
 
+  // #3478 (BE-25): the sign-ins read carries the billing read's guards and
+  // role; the service applies the same member lookup and country scope.
+  it('classifies the member sign-ins read exactly like the billing read (#3478)', () => {
+    const billing = findRoute(
+      inventory,
+      'GET',
+      '/admin/members/{userId}/billing',
+    );
+    const signIns = findRoute(
+      inventory,
+      'GET',
+      '/admin/members/{userId}/sign-ins',
+    );
+    expect(signIns).toEqual({
+      ...billing,
+      path: '/admin/members/{userId}/sign-ins',
+      handler: 'signIns',
+    });
+    expect(signIns).toMatchObject({
+      classification: 'role-gated',
+      controller: 'MemberActivityController',
+      guards: ['AuthAdminGuard', 'RolesGuard'],
+      roles: ['viewer'],
+    });
+  });
+
   // #4361 (BE-02 slice 4): the referral payout frames carry the ledger's
   // guards; the service keeps them Thailand-only, like the ledger.
   it('classifies the referral payouts summary exactly like its ledger (#4361)', () => {
@@ -2841,6 +2897,41 @@ describe('API route inventory', () => {
       guards: ['AuthAdminGuard', 'RolesGuard'],
       roles: ['viewer'],
     });
+  });
+
+  // #5301: the three settings that apply to every country stay Super Admin
+  // writes behind the admin guards. The country-team refusal is inside each
+  // handler (`requireGlobalSettingWrite`), not a guard, so no route, guard
+  // or count moves. The reads keep their roles.
+  it('classifies the global-setting writes as Super Admin, with their reads unchanged (#5301)', () => {
+    const superAdminWrite = {
+      classification: 'role-gated',
+      guards: ['AuthAdminGuard', 'RolesGuard'],
+      roles: ['superadmin'],
+    };
+    expect(
+      findRoute(inventory, 'PUT', '/admin/credit-scores/config'),
+    ).toMatchObject({ ...superAdminWrite, handler: 'updateConfig' });
+    expect(
+      findRoute(inventory, 'PATCH', '/admin/product-access/{product}'),
+    ).toMatchObject({ ...superAdminWrite, handler: 'setMode' });
+    expect(
+      findRoute(inventory, 'PATCH', '/point/admin-referral-programme'),
+    ).toMatchObject({ ...superAdminWrite, handler: 'saveReferralProgramme' });
+
+    expect(
+      findRoute(inventory, 'GET', '/admin/credit-scores/config'),
+    ).toMatchObject({
+      classification: 'role-gated',
+      guards: ['AuthAdminGuard', 'RolesGuard'],
+      roles: ['viewer'],
+    });
+    expect(
+      findRoute(inventory, 'GET', '/point/admin-referral-programme'),
+    ).toMatchObject(superAdminWrite);
+    expect(
+      findRoute(inventory, 'GET', '/point/referral-programme'),
+    ).toMatchObject({ classification: 'public', roles: [] });
   });
 
   // #4703: the viewer member lists carry GET /user's guards, its rate limit

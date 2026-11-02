@@ -36,6 +36,7 @@ import { DailyCheckinMemberDataService } from 'src/daily-checkin/daily-checkin-m
 import { CampaignInboxMemberDataService } from 'src/notification-campaign/campaign-inbox-member-data.service';
 import { TrackingTapMemberDataService } from 'src/tracking-tap/tracking-tap-member-data.service';
 import { GoGoPassBillingMemberDataService } from 'src/customer-billing/gogopass-billing-member-data.service';
+import { MemberSignInService } from 'src/member-sign-in/member-sign-in.service';
 import { normalizeUserLocale } from '@gogocash/contracts';
 
 /** Explicit allowlist — never dump the full User document (lock seq, etc.). */
@@ -149,6 +150,8 @@ export type PdpaDataBundle = {
   trackingTaps: Record<string, unknown>[];
   /** GoGoPass billing events (#4069): what was charged or refunded, when. */
   goGoPassBilling: Record<string, unknown>[];
+  /** Sign-ins (#3478): when, how, the IP, the User-Agent, any app build. */
+  signIns: Record<string, unknown>[];
 };
 
 @Injectable()
@@ -203,6 +206,8 @@ export class PdpaGatherService {
     private readonly trackingTapData?: TrackingTapMemberDataService,
     @Optional()
     private readonly goGoPassBillingData?: GoGoPassBillingMemberDataService,
+    @Optional()
+    private readonly memberSignIns?: MemberSignInService,
   ) {}
 
   async gatherForUser(userId: string): Promise<PdpaDataBundle> {
@@ -252,6 +257,7 @@ export class PdpaGatherService {
       dailyCheckinBundle,
       trackingTapBundle,
       goGoPassBillingBundle,
+      signInsBundle,
     ] = await Promise.all([
       this.findMyCashbacks(user as unknown as MyCashbackLinkableUser),
       this.withdrawMethodModel.find({ user_id: oid }).lean(),
@@ -308,6 +314,8 @@ export class PdpaGatherService {
         Promise.resolve({ trackingTaps: [] }),
       this.goGoPassBillingData?.gatherForUser(userId) ??
         Promise.resolve({ goGoPassBilling: [] }),
+      this.memberSignIns?.gatherForUser(userId) ??
+        Promise.resolve({ signIns: [] }),
     ]);
 
     return {
@@ -378,6 +386,8 @@ export class PdpaGatherService {
       // Allowlisted by the owning module, which also applies the member read
       // rules: nothing for an erased account, no row linked to another member.
       goGoPassBilling: goGoPassBillingBundle.goGoPassBilling,
+      // Allowlisted by the owning module: no row id, member id or expiry.
+      signIns: signInsBundle.signIns,
     };
   }
 

@@ -21,15 +21,18 @@ import StateBlock from "../ui/StateBlock";
 import StatusPill from "../ui/StatusPill";
 import {
   KINDS_LINE,
-  ORDER_RULE,
   RESULTS_LIMIT,
   SEARCH_FAILED,
+  SEARCH_MAX_LENGTH,
+  SEARCH_TOO_LONG,
   SHORTCUT_LINE,
   chainEntries,
   chainTitle,
+  emptyChainText,
   foundLine,
   memberFacts,
   nothingFoundText,
+  orderNumberLine,
   partialFailure,
   resultNotes,
   type ChainEntry,
@@ -68,17 +71,20 @@ function LinkedRecordsPage() {
   const searchParams = useSearchParams();
   const router = useRouter();
   const q = (searchParams?.get("q") ?? "").trim();
+  // The server answers a longer search with a 400 and still counts it against
+  // the admin's 60 searches a minute, so one is never sent (#5214).
+  const tooLong = q.length > SEARCH_MAX_LENGTH;
 
   const searchQ = useQuery({
     queryKey: ["admin", "linked-records", q],
     queryFn: () => universalSearch(q, { limit: RESULTS_LIMIT }),
-    enabled: q !== "",
+    enabled: q !== "" && !tooLong,
     retry: false,
   });
 
   const find = (text: string) => {
     const next = text.trim();
-    if (!next) return;
+    if (!next || next.length > SEARCH_MAX_LENGTH) return;
     // The same search again: the address does not change, so ask again.
     if (next === q) {
       void searchQ.refetch();
@@ -97,6 +103,12 @@ function LinkedRecordsPage() {
       <SearchForm q={q} onFind={find} />
       {q === "" ? (
         <p className="text-ggc-body text-ggc-ink-muted m-0">{SHORTCUT_LINE}</p>
+      ) : tooLong ? (
+        <StateBlock
+          variant="empty"
+          title="This search is too long"
+          text={SEARCH_TOO_LONG}
+        />
       ) : (
         <div
           aria-busy={searchQ.isFetching}
@@ -151,6 +163,7 @@ function SearchForm({
           value={draft}
           onChange={(event) => setDraft(event.target.value)}
           autoComplete="off"
+          maxLength={SEARCH_MAX_LENGTH}
           enterKeyHint="search"
           spellCheck={false}
           aria-describedby={kindsId}
@@ -200,6 +213,8 @@ function SearchResults({
   }
   if (!data) return null;
   const partial = partialFailure(data);
+  const orderLine = orderNumberLine(data);
+  const emptyText = emptyChainText(data);
   if (data.chains.length === 0 && !partial) {
     return (
       <StateBlock
@@ -222,8 +237,8 @@ function SearchResults({
       {data.chains.length > 0 ? (
         <p className="text-ggc-body text-ggc-ink m-0">
           <span className="font-bold">{foundLine(data.chains)}</span>
-          {data.searched_as.includes("order_number") ? (
-            <span className="text-ggc-ink-muted">{` · ${ORDER_RULE}`}</span>
+          {orderLine ? (
+            <span className="text-ggc-ink-muted">{` · ${orderLine}`}</span>
           ) : null}
         </p>
       ) : null}
@@ -233,13 +248,23 @@ function SearchResults({
         </p>
       ))}
       {data.chains.map((chain, index) => (
-        <ChainCard key={chain.member?._id ?? `chain-${index}`} chain={chain} />
+        <ChainCard
+          key={chain.member?._id ?? `chain-${index}`}
+          chain={chain}
+          emptyText={emptyText}
+        />
       ))}
     </>
   );
 }
 
-function ChainCard({ chain }: { chain: UniversalSearchChain }) {
+function ChainCard({
+  chain,
+  emptyText,
+}: {
+  chain: UniversalSearchChain;
+  emptyText: string;
+}) {
   const headingId = useId();
   const title = chainTitle(chain);
   const entries = chainEntries(chain);
@@ -282,9 +307,7 @@ function ChainCard({ chain }: { chain: UniversalSearchChain }) {
           ))}
         </ol>
       ) : (
-        <p className="text-ggc-body text-ggc-ink-muted m-0">
-          No clicks, partner records, claims or payouts are linked yet.
-        </p>
+        <p className="text-ggc-body text-ggc-ink-muted m-0">{emptyText}</p>
       )}
     </section>
   );
