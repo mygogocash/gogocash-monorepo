@@ -18,8 +18,10 @@ import { DASHBOARD_ANSWER_INCOMPLETE } from "../dashboard/dashboardAnswer";
 import { formatDateTimeLine, formatDateTimeParts } from "../format";
 import {
   THB_NOW,
+  USD_BEFORE,
   USD_NOW,
   executiveAnswer,
+  monthsAnswer,
   noSalesAnswer,
 } from "./executiveSample";
 
@@ -90,12 +92,36 @@ function cardText(label: string): string {
   return cardFor(label).textContent ?? "";
 }
 
+/**
+ * The month chart's own read spans six calendar months; This month and
+ * Last month each span one.
+ */
+function isMonthsRead(range: string | undefined): boolean {
+  const match = /^custom:(\d{4}-\d{2})-\d{2}:(\d{4}-\d{2})-\d{2}$/.exec(
+    range ?? "",
+  );
+  return Boolean(match && match[1] !== match[2]);
+}
+
+/** The ranges the page asked for, in order. */
+function rangesAsked(): string[] {
+  return api.getDashboardInsights.mock.calls.map(
+    ([query]) => (query as { range: string }).range,
+  );
+}
+
+function chartRegion(name: string): HTMLElement {
+  return screen.getByRole("region", { name });
+}
+
 beforeEach(() => {
   permissions.countrySet = "all";
   permissions.can = (permission) => permission.endsWith(":view");
   api.getDashboardInsights.mockImplementation(
-    async (query: { range?: string }) =>
-      query.range === "7d" ? noSalesAnswer() : executiveAnswer(),
+    async (query: { range?: string }) => {
+      if (isMonthsRead(query.range)) return monthsAnswer();
+      return query.range === "7d" ? noSalesAnswer() : executiveAnswer();
+    },
   );
 });
 
@@ -130,10 +156,28 @@ describe("ExecutiveOverview", () => {
     expect(cardText("Live brands")).toContain("204of 633Right now");
     expect(cardText("Withdrawal fees kept")).toContain("6,240.00THBAll time");
 
+    // Board 1A: the last six months from the chart's own read, whatever the
+    // window, the last month so far, each bar with its figure.
     expect(
-      screen.getByRole("heading", { name: "Sales through GoGoCash by month" }),
+      await screen.findByRole("img", {
+        name: "Sales through GoGoCash by month: May 1,620,400, Jun 1,845,200, Jul 2,010,800, Aug 2,154,300, Sep 2,388,900, Oct so far 1,240,160.",
+      }),
     ).toBeTruthy();
-    expect(screen.getByRole("img", { name: /Sep 1,240,160/ })).toBeTruthy();
+    const chart = chartRegion("Sales through GoGoCash by month");
+    expect(
+      within(chart).getByText(
+        "Last 6 months. October runs to 15/10/2026. Amounts in THB.",
+      ),
+    ).toBeTruthy();
+    expect(within(chart).getByText("1,620,400")).toBeTruthy();
+    expect(within(chart).getByText("Oct so far")).toBeTruthy();
+    const months = rangesAsked().filter(isMonthsRead);
+    expect(months).toHaveLength(1);
+    const [, from, to] = months[0].split(":");
+    const index = (iso: string) =>
+      Number(iso.slice(0, 4)) * 12 + Number(iso.slice(5, 7));
+    expect(from.slice(8)).toBe("01");
+    expect(index(to) - index(from)).toBe(5);
 
     const partners = screen.getByRole("region", { name: "By partner" });
     expect(within(partners).getByText("Involve Asia")).toBeTruthy();
@@ -212,11 +256,68 @@ describe("ExecutiveOverview", () => {
     expect(
       screen.getByRole("button", { name: "Export numbers (CSV)" }),
     ).toBeDisabled();
+    // Every section is in place with grey blocks, under the title it will have.
+    for (const name of ["Sales through GoGoCash by month", "By partner"]) {
+      expect(screen.getByRole("region", { name })).toBeTruthy();
+    }
+    for (const name of ["Top brands by sales", "Risks to look at"]) {
+      expect(screen.getByRole("heading", { name })).toBeTruthy();
+    }
+  });
+
+  it("the month chart waits for its own read, and says so when that read fails, while the rest of the page stands", async () => {
+    let failMonths = true;
+    api.getDashboardInsights.mockImplementation(
+      async (query: { range?: string }) => {
+        if (!isMonthsRead(query.range)) return executiveAnswer();
+        if (failMonths) throw new Error("The server did not answer.");
+        return monthsAnswer();
+      },
+    );
+    renderPage();
+    await screen.findByRole("button", { name: /^Sales through GoGoCash/ });
+    const chart = chartRegion("Sales through GoGoCash by month");
+    const alert = await within(chart).findByRole("alert");
+    expect(alert).toHaveTextContent("Could not load the month chart");
+    expect(alert).toHaveTextContent("The server did not answer.");
+    expect(within(chart).queryByRole("img")).toBeNull();
+    // The rest of the page loaded and can be exported.
+    expect(screen.getByRole("region", { name: "By partner" })).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Export numbers (CSV)" }),
+    ).toBeEnabled();
+
+    failMonths = false;
+    fireEvent.click(within(alert).getByRole("button", { name: "Try again" }));
+    expect(
+      await screen.findByRole("img", { name: /May 1,620,400/ }),
+    ).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("a short window charts by day from the page's own read, with no month read", async () => {
+    renderPage();
+    await screen.findByRole("img", { name: /May 1,620,400/ });
+    fireEvent.click(screen.getByRole("radio", { name: "7D" }));
+    expect(
+      await screen.findByRole("heading", {
+        name: "Sales through GoGoCash by day",
+      }),
+    ).toBeTruthy();
+    expect(rangesAsked().filter(isMonthsRead)).toHaveLength(1);
   });
 
   it("1D: could not load shows the reason and Try again; the cards say Not loaded and export is off", async () => {
-    api.getDashboardInsights.mockRejectedValueOnce(
-      new Error("The server did not answer. Try again in a moment."),
+    let failed = false;
+    api.getDashboardInsights.mockImplementation(
+      async (query: { range?: string }) => {
+        if (isMonthsRead(query.range)) return monthsAnswer();
+        if (!failed) {
+          failed = true;
+          throw new Error("The server did not answer. Try again in a moment.");
+        }
+        return executiveAnswer();
+      },
     );
     renderPage();
     const alert = await screen.findByRole("alert");
@@ -224,6 +325,9 @@ describe("ExecutiveOverview", () => {
     expect(alert).toHaveTextContent(
       "The server did not answer. Try again in a moment.",
     );
+    // The period, never "Loading", over numbers that did not load.
+    expect(screen.getByText("The last 30 days.")).toBeTruthy();
+    expect(screen.queryByText(/^Loading the numbers/)).toBeNull();
     expect(screen.getAllByText("Not loaded")).toHaveLength(8);
     expect(
       screen.getByRole("button", { name: "Export numbers (CSV)" }),
@@ -234,7 +338,7 @@ describe("ExecutiveOverview", () => {
     expect(
       await screen.findByRole("button", { name: /^Sales through GoGoCash/ }),
     ).toBeTruthy();
-    expect(api.getDashboardInsights).toHaveBeenCalledTimes(2);
+    expect(rangesAsked().filter((range) => range === "30d")).toHaveLength(2);
   });
 
   it("1D: a failed read over numbers already loaded shows none of them, and export is off", async () => {
@@ -314,13 +418,170 @@ describe("ExecutiveOverview", () => {
     expect(cardText("Approved by partners")).toBe(
       "Approved by partnersNot available yet",
     );
-    // Member cashback and GoGoCash's share wait on the server (#4366).
+    // Member cashback and GoGoCash's share wait on the server (#4366):
+    // drawn greyed with the kit's words, never hidden or faked.
     expect(cardText("Commission from partners")).toContain(
-      "Cashback to membersNot available yet",
+      "Cashback to membersWaiting on the server",
     );
     expect(cardText("Commission from partners")).toContain(
-      "GoGoCash's shareNot available yet",
+      "GoGoCash's shareWaiting on the server",
     );
+  });
+
+  it("an answer whose growth block came back broken shows Could not load, never a broken page", async () => {
+    api.getDashboardInsights.mockResolvedValue({
+      ...executiveAnswer(),
+      growth: {},
+    });
+    renderPage();
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      DASHBOARD_ANSWER_INCOMPLETE,
+    );
+    expect(screen.getAllByText("Not loaded")).toHaveLength(8);
+  });
+
+  it("a month chart answer with a broken month bundle says the chart could not load", async () => {
+    api.getDashboardInsights.mockImplementation(
+      async (query: { range?: string }) => {
+        if (!isMonthsRead(query.range)) return executiveAnswer();
+        const answer = monthsAnswer();
+        return {
+          ...answer,
+          statistics: { ...answer.statistics, month: { categories: [] } },
+        };
+      },
+    );
+    renderPage();
+    await screen.findByRole("button", { name: /^Sales through GoGoCash/ });
+    const chart = chartRegion("Sales through GoGoCash by month");
+    expect(await within(chart).findByRole("alert")).toHaveTextContent(
+      DASHBOARD_ANSWER_INCOMPLETE,
+    );
+  });
+
+  it("a chart whose series the server does not send says Not available yet in place of bars", async () => {
+    api.getDashboardInsights.mockImplementation(
+      async (query: { range?: string }) =>
+        isMonthsRead(query.range)
+          ? monthsAnswer({ growth: undefined })
+          : executiveAnswer(),
+    );
+    renderPage();
+    fireEvent.click(
+      await screen.findByRole("button", { name: /^New members/ }),
+    );
+    const chart = screen.getByRole("region", {
+      name: "New members by month",
+    });
+    expect(await within(chart).findByText("Not available yet")).toBeTruthy();
+    expect(within(chart).queryByRole("img")).toBeNull();
+  });
+
+  it("D22 on the page: two currencies each keep their code and change, in the cards, the partner total and the brand rows", async () => {
+    api.getDashboardInsights.mockImplementation(
+      async (query: { range?: string }) =>
+        isMonthsRead(query.range)
+          ? monthsAnswer()
+          : executiveAnswer({
+              currencyBreakdown: [THB_NOW, USD_NOW],
+              priorCurrencyBreakdown: [
+                USD_BEFORE,
+                { ...THB_NOW, gmv: 2292348 },
+              ],
+            }),
+    );
+    renderPage();
+    await screen.findByRole("button", { name: /^Sales through GoGoCash/ });
+    expect(cardText("Sales through GoGoCash")).toContain(
+      "2,480,320.00THBUp 8.2%",
+    );
+    expect(cardText("Sales through GoGoCash")).toContain("1,520.40USDUp 8.6%");
+    expect(cardText("Commission from partners")).toContain(
+      "61.25USDDown 12.5%",
+    );
+
+    const partners = screen.getByRole("region", { name: "By partner" });
+    const total = within(partners).getByText("Total").parentElement;
+    expect(total?.textContent).toBe("Total2,480,320.00 THB1,520.40 USD");
+
+    const brands = screen.getByRole("region", { name: "Top brands by sales" });
+    const shopee = within(brands)
+      .getAllByRole("row")
+      .find((row) => row.textContent?.includes("Shopee TH"));
+    if (!shopee) throw new Error("no Shopee TH row");
+    expect(
+      within(shopee)
+        .getAllByRole("cell")
+        .slice(1)
+        .map((cell) => cell.textContent),
+    ).toEqual([
+      "806,104.00 THB",
+      "Waiting on the server",
+      "32.5% of THB sales",
+      "30,580.00 THB",
+      "412",
+    ]);
+  });
+
+  it("the trend line under a card is hidden from screen readers: the figure is the number", async () => {
+    renderPage();
+    const sales = await screen.findByRole("button", {
+      name: /^Sales through GoGoCash/,
+    });
+    const line = sales.querySelector("polyline")?.closest("svg");
+    expect(line).toBeTruthy();
+    expect(line).toHaveAttribute("aria-hidden", "true");
+  });
+
+  it("Last month: the member count is right now with no change, the chart is by day with no figures over 31 bars, and the report agrees", async () => {
+    renderPage();
+    await screen.findByRole("button", { name: /^Sales through GoGoCash/ });
+    fireEvent.click(screen.getByRole("radio", { name: "Last month" }));
+    const bars = await screen.findByRole("img", {
+      name: /^Sales through GoGoCash by day: /,
+    });
+    const chart = chartRegion("Sales through GoGoCash by day");
+    expect(bars.getAttribute("aria-label")).toContain("15/10 76,000");
+    expect(within(chart).queryByText("76,000")).toBeNull();
+    expect(within(chart).getByText("15/10")).toBeTruthy();
+    expect(cardText("Members")).toContain("18,240Right now");
+    expect(cardText("Members")).not.toMatch(/Up|Down/);
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Export numbers (CSV)" }),
+    );
+    const [, csv] = api.downloadCsv.mock.calls[0] as [string, string];
+    expect(csv.split("\r\n")).toContain("Scorecard,Members,18240,,Right now");
+  });
+
+  it("reads again for a new set of countries", async () => {
+    permissions.countrySet = ["TH"];
+    const client = newClient();
+    const view = renderPage(client);
+    await screen.findByRole("button", { name: /^Sales through GoGoCash/ });
+    permissions.countrySet = ["VN"];
+    view.rerender(
+      <QueryClientProvider client={client}>
+        <ExecutiveOverview />
+      </QueryClientProvider>,
+    );
+    await waitFor(() =>
+      expect(rangesAsked().filter((range) => range === "30d")).toHaveLength(2),
+    );
+    await waitFor(() =>
+      expect(rangesAsked().filter(isMonthsRead)).toHaveLength(2),
+    );
+  });
+
+  it("says Sample data while the page reads the mock, and not on a real API", async () => {
+    vi.stubEnv("NEXT_PUBLIC_API_URL", "");
+    renderPage();
+    expect(await screen.findByText("Sample data")).toBeTruthy();
+    cleanup();
+    vi.stubEnv("NEXT_PUBLIC_API_URL", "https://api.example.com");
+    renderPage();
+    await screen.findByRole("button", { name: /^Sales through GoGoCash/ });
+    expect(screen.queryByText("Sample data")).toBeNull();
   });
 
   it("1F: a period with no sales says so everywhere, and has no risks", async () => {

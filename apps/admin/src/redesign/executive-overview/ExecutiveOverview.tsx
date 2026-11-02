@@ -12,7 +12,6 @@ import { assertDashboardApiConfiguration } from "@/lib/query/dashboardQueries";
 import { canFetchForCountrySet, permissionForRoute } from "@/lib/rbac";
 
 import PageHeader from "../PageHeader";
-import { readDashboardAnswer } from "../dashboard/dashboardAnswer";
 import { formatDateTimeLine } from "../format";
 import Button from "../ui/Button";
 import RangeToggle from "../ui/RangeToggle";
@@ -21,6 +20,7 @@ import Toast, { type ToastMessage } from "../ui/Toast";
 import {
   PartnerSales,
   PeriodChart,
+  PeriodChartState,
   Risks,
   Scorecards,
   ScorecardsLoading,
@@ -28,6 +28,7 @@ import {
   SectionsLoading,
   TopBrands,
 } from "./ExecutiveSections";
+import { readExecutiveAnswer } from "./executiveAnswer";
 import {
   EXEC_PERIODS,
   buildBrands,
@@ -38,8 +39,10 @@ import {
   brandsSentence,
   buildRisks,
   chartTitle,
+  chartsByMonth,
   exportFileName,
   loadingSentence,
+  monthsRange,
   periodRange,
   periodSentence,
   scorecardSentence,
@@ -62,8 +65,10 @@ const CUSTOM_RANGE_NOTE = "Custom range comes with the new period picker.";
  * period before, sees where sales came from and what to look at, and exports
  * the numbers for a report.
  *
- * One read, `GET /admin/dashboard/insights`, through the Phase 4 typed client
- * (#4378), whose money blocks give each currency its own line (#4416). Mock
+ * It reads `GET /admin/dashboard/insights` through the Phase 4 typed client
+ * (#4378), whose money blocks give each currency its own line (#4416): once
+ * for the period, and once more for the month chart's last six months
+ * (`monthsRange`) while the chart is by month (30D, 90D, All). Mock
  * mode answers from the Phase 4 mock (key `dashboard-insights`); a
  * production build with no API refuses rather than show sample numbers, and
  * an answer missing what the page reads is an error. No country picker is
@@ -80,14 +85,30 @@ export default function ExecutiveOverview() {
   const { countrySet = "all", can } = usePermissions();
   const canFetch = canFetchForCountrySet(countrySet);
   const range = periodRange(period, openedAt);
+  const byMonth = chartsByMonth(period);
+  const monthsWindow = monthsRange(openedAt);
 
   const query = useQuery({
     queryKey: [...QUERY_KEY, range, countrySet] as const,
     queryFn: async () => {
       assertDashboardApiConfiguration();
-      return readDashboardAnswer(await getDashboardInsights({ range }));
+      return readExecutiveAnswer(await getDashboardInsights({ range }));
     },
     enabled: canFetch,
+    staleTime: STALE_MS,
+    refetchOnMount: "always" as const,
+  });
+
+  // The month chart's own read: the same six months for 30D, 90D and All.
+  const months = useQuery({
+    queryKey: [...QUERY_KEY, "months", monthsWindow, countrySet] as const,
+    queryFn: async () => {
+      assertDashboardApiConfiguration();
+      return readExecutiveAnswer(
+        await getDashboardInsights({ range: monthsWindow }),
+      );
+    },
+    enabled: canFetch && byMonth,
     staleTime: STALE_MS,
     refetchOnMount: "always" as const,
   });
@@ -101,10 +122,12 @@ export default function ExecutiveOverview() {
   // `data`), but those are not this read's numbers: none are drawn or
   // exported under "Could not load" (board 1D).
   const data = query.isError ? undefined : query.data;
+  const monthsData = months.isError ? undefined : months.data;
+  const chartAnswer = byMonth ? monthsData : data;
   const loaded = data
     ? {
         cards: buildCards(data, period),
-        chart: buildChart(data, period, picked),
+        chart: chartAnswer ? buildChart(chartAnswer, period, picked) : null,
         partners: buildPartners(data),
         brands: buildBrands(data),
         brandsSentence: brandsSentence(data.topOffers.length),
@@ -239,7 +262,21 @@ export default function ExecutiveOverview() {
       {data && loaded ? (
         <>
           <div className="grid grid-cols-[repeat(auto-fit,minmax(380px,1fr))] items-stretch gap-4">
-            <PeriodChart chart={loaded.chart} />
+            {loaded.chart ? (
+              <PeriodChart chart={loaded.chart} />
+            ) : (
+              <PeriodChartState
+                title={chartTitle(period, picked)}
+                error={
+                  months.isError
+                    ? {
+                        reason: getApiErrorMessage(months.error, NO_ANSWER),
+                        onRetry: () => void months.refetch(),
+                      }
+                    : undefined
+                }
+              />
+            )}
             <PartnerSales partners={loaded.partners} />
           </div>
           <TopBrands

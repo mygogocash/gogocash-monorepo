@@ -11,7 +11,7 @@ import StateBlock from "../ui/StateBlock";
 import StatusPill from "../ui/StatusPill";
 import {
   CARD_LABELS,
-  NOT_YET,
+  WAITING,
   type BrandRow,
   type CardKey,
   type ChartKey,
@@ -143,8 +143,13 @@ function Figure({ card }: { card: ScoreCard }) {
   );
 }
 
-/** Member cashback and GoGoCash's share: parts of the commission not sent yet. */
-function NotYetParts({ parts }: { parts: readonly string[] }) {
+/**
+ * Member cashback and GoGoCash's share: parts of the commission whose server
+ * is not live yet (#4366), drawn greyed with the kit's "Waiting on the
+ * server". The kit's `StateBlock variant="waiting"` is a block, and a block
+ * cannot sit inside the card's button, so its words and grey are used here.
+ */
+function WaitingParts({ parts }: { parts: readonly string[] }) {
   if (parts.length === 0) return null;
   return (
     <span className="border-ggc-line mt-1 flex flex-col gap-0.5 border-t pt-2">
@@ -154,7 +159,7 @@ function NotYetParts({ parts }: { parts: readonly string[] }) {
           className="text-ggc-caption flex flex-wrap justify-between gap-x-2"
         >
           <span className="text-ggc-ink-muted">{part}</span>
-          <span className="text-ggc-ink-faint">{NOT_YET}</span>
+          <span className="text-ggc-ink-faint">{WAITING}</span>
         </span>
       ))}
     </span>
@@ -182,7 +187,7 @@ function Card({
     <>
       <span className="text-ggc-body text-ggc-ink-muted">{card.label}</span>
       <Figure card={card} />
-      <NotYetParts parts={card.notYetParts} />
+      <WaitingParts parts={card.notYetParts} />
       {card.trend ? <TrendLine values={card.trend} /> : null}
     </>
   );
@@ -366,6 +371,40 @@ export function PeriodChart({ chart }: { chart: ChartView }) {
   );
 }
 
+/**
+ * The month chart while its own read loads (grey blocks, board 1C), or after
+ * that read failed (its reason and Try again, board 1D). The rest of the page
+ * stands: it comes from the page's own read.
+ */
+export function PeriodChartState({
+  title,
+  error,
+}: {
+  title: string;
+  error?: { reason: string; onRetry: () => void };
+}) {
+  return (
+    <section aria-labelledby="exec-chart-title" className={PANEL}>
+      <SectionHead id="exec-chart-title" title={title} />
+      {error ? (
+        <StateBlock
+          variant="error"
+          what="the month chart"
+          reason={error.reason}
+          onRetry={error.onRetry}
+        />
+      ) : (
+        <StateBlock
+          variant="loading"
+          shape="lines"
+          count={6}
+          label={`Loading ${title}`}
+        />
+      )}
+    </section>
+  );
+}
+
 function Tile({ children }: { children: string }) {
   return (
     <span
@@ -496,9 +535,9 @@ const BRAND_COLUMNS: DataTableColumn<BrandRow>[] = [
     key: "change",
     header: "Change",
     width: "minmax(0, 0.8fr)",
-    // The server sends no brand's period before yet.
+    // The server sends no brand's period before yet: greyed, never a 0.
     cell: () => (
-      <span className="text-ggc-caption text-ggc-ink-faint">{NOT_YET}</span>
+      <span className="text-ggc-caption text-ggc-ink-faint">{WAITING}</span>
     ),
   },
   {

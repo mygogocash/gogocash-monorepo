@@ -240,11 +240,49 @@ export function executiveAnswer(overrides: Partial<Answer> = {}): Answer {
   } as Answer;
 }
 
+/**
+ * The month chart's own read, `custom:2026-05-01:2026-10-15`: the last six
+ * calendar months to 15/10/2026, October so far (board 1A's bars).
+ */
+export function monthsAnswer(overrides: Partial<Answer> = {}): Answer {
+  const base = executiveAnswer();
+  return executiveAnswer({
+    range: "custom:2026-05-01:2026-10-15",
+    period: {
+      from: "2026-04-30T17:00:00.000Z",
+      to: "2026-10-15T16:59:59.999Z",
+    },
+    growth: {
+      ...(base.growth as NonNullable<Answer["growth"]>),
+      registrations: [
+        { date: "2026-05-04", users: 280 },
+        { date: "2026-06-11", users: 301 },
+        { date: "2026-07-20", users: 296 },
+        { date: "2026-08-02", users: 330 },
+        { date: "2026-09-20", users: 341 },
+        { date: "2026-10-02", users: 150 },
+      ],
+    },
+    statistics: {
+      day: bundle([], [], [], []),
+      month: bundle(
+        ["2026-05", "2026-06", "2026-07", "2026-08", "2026-09", "2026-10"],
+        [812, 934, 1021, 1096, 1190, 642],
+        [1620400, 1845200, 2010800, 2154300, 2388900, 1240160],
+        [63200, 71900, 78400, 84000, 93100, 48206.25],
+      ),
+    } as Answer["statistics"],
+    ...overrides,
+  });
+}
+
 /** A 7-day window with no sale at all (board 1F). */
 export function noSalesAnswer(): Answer {
   const base = executiveAnswer();
   return executiveAnswer({
     range: "7d",
+    // A rolling window ends when the numbers are made, as the API's does.
+    lastUpdated: "2026-10-08T05:00:00.000Z",
     period: {
       from: "2026-10-01T05:00:00.000Z",
       to: "2026-10-08T05:00:00.000Z",

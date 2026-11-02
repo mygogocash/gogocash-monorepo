@@ -76,6 +76,25 @@ export function periodRange(
   return PRESET_RANGE[period];
 }
 
+/** The month chart draws six months, the last one this month so far. */
+const MONTHS_SHOWN = 6;
+
+/**
+ * The month chart's own read: five whole calendar months and this one so far
+ * (board 1A's "Last 6 months", whatever the period). The API's month bundle
+ * holds only the months inside the window it was asked for, so the page's
+ * own 30D read would give two bars, the first a part month.
+ */
+export function monthsRange(now: Date): AdminV2DashboardRange {
+  const first = new Date(
+    now.getFullYear(),
+    now.getMonth() - (MONTHS_SHOWN - 1),
+    1,
+    12,
+  );
+  return `custom:${thisMonthRange(first).from}:${thisMonthRange(now).to}`;
+}
+
 const PERIOD_WORDS: Record<ExecPeriod, string> = {
   "7D": "the last 7 days",
   "30D": "the last 30 days",
@@ -141,7 +160,13 @@ export function scorecardSentence(
 /* ------------------------------------------------------------------ */
 
 export const NOT_YET = "Not available yet";
+/**
+ * A drawn part whose server is not live yet (the kit's words, guideline
+ * section 6), as against a figure the server left out of an answer (1E).
+ */
+export const WAITING = "Waiting on the server";
 const NO_SALES = "No sales";
+const RIGHT_NOW = "Right now";
 
 export type CardKey =
   | "sales"
@@ -273,6 +298,39 @@ function approvedCard(answer: Answer): ScoreCard {
   return oneLine("approved", `${PCT.format(rate)}%`, "", null, null);
 }
 
+/**
+ * The window closed on a day before the numbers were made (Last month). The
+ * API counts members as they are now, and the period before up to its end,
+ * so neither the count nor its change is the window's own. Days, not
+ * instants: a rolling window ends when its numbers are made, and a clock a
+ * few milliseconds on must not turn it into a closed one.
+ */
+function closedBefore(answer: Answer, period: ExecPeriod): boolean {
+  if (period === "Last month") return true;
+  const to = Date.parse(answer.period.to);
+  const made = Date.parse(answer.lastUpdated ?? "");
+  if (!Number.isFinite(to) || !Number.isFinite(made)) return false;
+  return bangkokDay(new Date(to)) < bangkokDay(new Date(made));
+}
+
+function membersCard(answer: Answer, period: ExecPeriod): ScoreCard {
+  const members = answer.kpis.current.gogocashUsers;
+  if (!isNumber(members)) return notYetCard("members");
+  // Said as Right now, like Live brands, with no change: a count today
+  // under "01/10 to 31/10" would read as October's.
+  if (closedBefore(answer, period)) {
+    return oneLine("members", formatCount(members), "", null, RIGHT_NOW);
+  }
+  const prior = period === "All" ? null : answer.kpis.prior;
+  return oneLine(
+    "members",
+    formatCount(members),
+    "",
+    deltaLabel(members, prior?.gogocashUsers),
+    null,
+  );
+}
+
 export function buildCards(answer: Answer, period: ExecPeriod): ScoreCard[] {
   const range = FRAME_RANGE[period];
   const money = dashboardMoney({
@@ -285,7 +343,6 @@ export function buildCards(answer: Answer, period: ExecPeriod): ScoreCard[] {
   const frames = new Map(
     buildKpiFrames(answer.kpis, range, money).map((f) => [f.key, f.lines]),
   );
-  const prior = period === "All" ? null : answer.kpis.prior;
   const noSales = answer.kpis.current.conversionCount === 0;
   // With no sale there is nothing to compare: the card says "No sales".
   const sold = (lines: KpiLine[] = []) =>
@@ -295,7 +352,6 @@ export function buildCards(answer: Answer, period: ExecPeriod): ScoreCard[] {
   const salesNote = noSales ? NO_SALES : null;
   const daily = answer.statistics?.day;
 
-  const members = answer.kpis.current.gogocashUsers;
   const catalog = answer.catalogHealth;
   const fees = answer.withdrawQueue?.feesCollected;
 
@@ -323,15 +379,7 @@ export function buildCards(answer: Answer, period: ExecPeriod): ScoreCard[] {
       trend: trend(seriesOf(daily, "Conversions")?.data),
     },
     approvedCard(answer),
-    isNumber(members)
-      ? oneLine(
-          "members",
-          formatCount(members),
-          "",
-          deltaLabel(members, prior?.gogocashUsers),
-          null,
-        )
-      : notYetCard("members"),
+    membersCard(answer, period),
     {
       ...notYetCard("newMembers"),
       lines: counted(frames.get("members")),
@@ -345,7 +393,7 @@ export function buildCards(answer: Answer, period: ExecPeriod): ScoreCard[] {
           formatCount(catalog.liveOffers),
           `of ${formatCount(catalog.totalOffers)}`,
           null,
-          "Right now",
+          RIGHT_NOW,
         )
       : notYetCard("liveBrands"),
     // Fees on every approved THB withdrawal: the API does not narrow them
@@ -390,7 +438,6 @@ const BY_DAY: ReadonlySet<ExecPeriod> = new Set([
   "This month",
   "Last month",
 ]);
-const MONTHS_SHOWN = 6;
 const MAX_DAYS = 62;
 const MAX_VALUES_SHOWN = 12;
 
@@ -444,6 +491,44 @@ function fillDays(
   return days;
 }
 
+/** "2026-10" as a count of months, to step through months. */
+function monthIndex(key: string): number {
+  return Number(key.slice(0, 4)) * 12 + Number(key.slice(5, 7)) - 1;
+}
+
+function monthKey(index: number): string {
+  const year = Math.floor(index / 12);
+  return `${year}-${String((index % 12) + 1).padStart(2, "0")}`;
+}
+
+/**
+ * The window's last six months, a month the server skipped as 0, so the
+ * bars run on with no month missing (as `fillDays` does for days).
+ */
+function fillMonths(
+  period: { from: string; to: string },
+  points: Map<string, number>,
+): [string, number][] {
+  const from = Date.parse(period.from);
+  const to = Date.parse(period.to);
+  if (!Number.isFinite(from) || !Number.isFinite(to) || to < from) {
+    return [...points.entries()]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .slice(-MONTHS_SHOWN);
+  }
+  const last = monthIndex(bangkokDay(new Date(to)));
+  const first = Math.max(
+    monthIndex(bangkokDay(new Date(from))),
+    last - (MONTHS_SHOWN - 1),
+  );
+  const months: [string, number][] = [];
+  for (let index = first; index <= last; index += 1) {
+    const key = monthKey(index);
+    months.push([key, points.get(key) ?? 0]);
+  }
+  return months;
+}
+
 const MONTH_SHORT = new Intl.DateTimeFormat("en-US", {
   month: "short",
   timeZone: "UTC",
@@ -482,17 +567,27 @@ function hasOtherMoney(answer: Answer): boolean {
   );
 }
 
-/** "Conversions by month": the chart's title, also drawn while it loads. */
-export function chartTitle(period: ExecPeriod, key: ChartKey): string {
-  return `${CARD_LABELS[key]} by ${BY_DAY.has(period) ? "day" : "month"}`;
+/** 30D, 90D and All chart the last six months from their own read. */
+export function chartsByMonth(period: ExecPeriod): boolean {
+  return !BY_DAY.has(period);
 }
 
+/** "Conversions by month": the chart's title, also drawn while it loads. */
+export function chartTitle(period: ExecPeriod, key: ChartKey): string {
+  return `${CARD_LABELS[key]} by ${chartsByMonth(period) ? "month" : "day"}`;
+}
+
+/**
+ * The picked number's chart. By day, `answer` is the page's own read; by
+ * month, it is the month chart's read (`monthsRange`), so every period draws
+ * the same six months (board 1A).
+ */
 export function buildChart(
   answer: Answer,
   period: ExecPeriod,
   key: ChartKey,
 ): ChartView {
-  const byDay = BY_DAY.has(period);
+  const byDay = !chartsByMonth(period);
   const title = chartTitle(period, key);
   const isMoney = key === "sales" || key === "commission";
 
@@ -516,13 +611,9 @@ export function buildChart(
     });
   }
 
-  let entries: [string, number][];
-  if (byDay) {
-    entries = fillDays(answer.period, points);
-  } else {
-    entries = [...points.entries()].sort(([a], [b]) => a.localeCompare(b));
-    if (period === "All") entries = entries.slice(-MONTHS_SHOWN);
-  }
+  const entries = byDay
+    ? fillDays(answer.period, points)
+    : fillMonths(answer.period, points);
 
   const partial = byDay ? null : partialMonth(answer.period.to);
   const max = Math.max(0, ...entries.map(([, value]) => value));
@@ -540,10 +631,10 @@ export function buildChart(
   });
 
   const to = day(answer.period.to);
-  let sentence: string;
-  if (byDay) sentence = `${day(answer.period.from)} to ${to}.`;
-  else if (period === "All") sentence = `The last ${bars.length} months.`;
-  else sentence = `${day(answer.period.from)} to ${to}.`;
+  // Board 1A: "Last 6 months. October runs to 15/10/2026."
+  let sentence = byDay
+    ? `${day(answer.period.from)} to ${to}.`
+    : `Last ${bars.length} months.`;
   const lastBar = bars[bars.length - 1];
   if (partial && lastBar?.key === partial) {
     sentence += ` ${MONTH_LONG.format(monthDate(partial))} runs to ${to}.`;
@@ -845,9 +936,11 @@ export function buildRisks(
       key: alert.id,
       severity: severity.label,
       tone: severity.tone,
+      // A category this page does not know is Other, never an empty tag.
       area:
         page?.area ??
-        (alert.category ? CATEGORY_AREA[alert.category] : "Other"),
+        (alert.category ? CATEGORY_AREA[alert.category] : undefined) ??
+        "Other",
       title: alert.title,
       body: alert.body,
       link:
@@ -903,7 +996,8 @@ function plain(value: string): string {
 
 /**
  * Every number the page shows, as shown: one line per currency, a figure
- * the server does not send as "Not available yet", never 0.
+ * the server does not send as "Not available yet", never 0, and a part the
+ * server has no figure for yet as "Waiting on the server".
  */
 export function buildExportCsv(input: {
   range: ExecPeriod;
@@ -942,7 +1036,7 @@ export function buildExportCsv(input: {
         line.delta?.text ?? card.note ?? "",
       );
     }
-    for (const part of card.notYetParts) add("Scorecard", part, NOT_YET);
+    for (const part of card.notYetParts) add("Scorecard", part, WAITING);
   }
   for (const row of input.partners.rows) {
     for (const line of row.lines) {

@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
 
+import { DASHBOARD_ANSWER_INCOMPLETE } from "../dashboard/dashboardAnswer";
 import { formatDateTimeParts } from "../format";
+import { readExecutiveAnswer } from "./executiveAnswer";
 import {
   CARD_LABELS,
   NOT_YET,
+  WAITING,
   buildBrands,
   buildCards,
   buildChart,
@@ -12,8 +15,10 @@ import {
   buildRisks,
   brandsSentence,
   chartTitle,
+  chartsByMonth,
   exportFileName,
   loadingSentence,
+  monthsRange,
   periodRange,
   scorecardSentence,
   type ScoreCard,
@@ -23,6 +28,7 @@ import {
   USD_BEFORE,
   USD_NOW,
   executiveAnswer,
+  monthsAnswer,
   noSalesAnswer,
 } from "./executiveSample";
 
@@ -56,6 +62,21 @@ describe("periodRange", () => {
     expect(periodRange("This month", now)).toBe("custom:2026-10-01:2026-10-15");
     expect(periodRange("Last month", now)).toBe("custom:2026-09-01:2026-09-30");
   });
+
+  it("asks for the month chart's last six months on their own: five whole months and this one so far", () => {
+    expect(monthsRange(now)).toBe("custom:2026-05-01:2026-10-15");
+    expect(monthsRange(new Date(2026, 1, 10, 12, 0, 0))).toBe(
+      "custom:2025-09-01:2026-02-10",
+    );
+  });
+
+  it("charts 30D, 90D and All by month, and the windows of a month or less by day", () => {
+    expect(
+      (["7D", "30D", "90D", "All", "This month", "Last month"] as const).map(
+        (period) => chartsByMonth(period),
+      ),
+    ).toEqual([false, true, true, true, false, false]);
+  });
 });
 
 describe("the scorecard sentence", () => {
@@ -75,6 +96,27 @@ describe("the scorecard sentence", () => {
     });
     expect(scorecardSentence("This month", answer)).toBe(
       "01/11 to 01/11/2026, against the day before. Pick a number to chart it.",
+    );
+  });
+
+  it("says a calendar month is against as many days before as it has", () => {
+    const october = executiveAnswer({
+      period: {
+        from: "2026-09-30T17:00:00.000Z",
+        to: "2026-10-31T16:59:59.999Z",
+      },
+    });
+    expect(scorecardSentence("Last month", october)).toBe(
+      "01/10 to 31/10/2026, against the 31 days before. Pick a number to chart it.",
+    );
+    const february = executiveAnswer({
+      period: {
+        from: "2026-01-31T17:00:00.000Z",
+        to: "2026-02-28T16:59:59.999Z",
+      },
+    });
+    expect(scorecardSentence("Last month", february)).toBe(
+      "01/02 to 28/02/2026, against the 28 days before. Pick a number to chart it.",
     );
   });
 
@@ -192,8 +234,43 @@ describe("buildCards (board 1A)", () => {
       expect(read(card(cards, "sales"))).toEqual(["2,480,320.00 THB Up 8.2%"]);
       expect(read(card(cards, "conversions"))).toEqual(["1,284 Up 16.5%"]);
       expect(read(card(cards, "newMembers"))).toEqual(["312 Down 8.5%"]);
-      expect(read(card(cards, "members"))).toEqual(["18,240 Up 1.7%"]);
     }
+    expect(
+      read(card(buildCards(executiveAnswer(), "This month"), "members")),
+    ).toEqual(["18,240 Up 1.7%"]);
+  });
+
+  it("Last month: the member count is today's, so it says Right now and claims no change for the month", () => {
+    // The API counts members as they are now, and the period before up to
+    // its end: on 28/11 a change from 30/09 to 28/11 is not October's.
+    const october = executiveAnswer({
+      lastUpdated: "2026-11-28T03:00:00.000Z",
+      period: {
+        from: "2026-09-30T17:00:00.000Z",
+        to: "2026-10-31T16:59:59.999Z",
+      },
+    });
+    const members = card(buildCards(october, "Last month"), "members");
+    expect(read(members)).toEqual(["18,240 Right now"]);
+    expect(members?.lines[0].delta).toBeNull();
+    // Whatever time the server stamps on it, Last month is over.
+    expect(
+      read(card(buildCards(executiveAnswer(), "Last month"), "members")),
+    ).toEqual(["18,240 Right now"]);
+  });
+
+  it("any window that ended before the numbers were made shows members right now", () => {
+    const ended = executiveAnswer({ lastUpdated: "2026-10-20T03:00:00.000Z" });
+    expect(read(card(buildCards(ended, "30D"), "members"))).toEqual([
+      "18,240 Right now",
+    ]);
+    // A rolling window stamped a few milliseconds after it ends is still open.
+    const rolling = executiveAnswer({
+      lastUpdated: "2026-10-15T05:00:00.005Z",
+    });
+    expect(read(card(buildCards(rolling, "30D"), "members"))).toEqual([
+      "18,240 Up 1.7%",
+    ]);
   });
 
   it("a currency only the period before had shows 0.00 in it, against what it had", () => {
@@ -244,30 +321,119 @@ describe("buildCards (board 1A)", () => {
       "newMembers",
     ]);
     expect(card(cards, "sales")?.trend).toEqual([80000, 76000]);
+    expect(card(cards, "commission")?.trend).toEqual([3100, 2950]);
+    expect(card(cards, "conversions")?.trend).toEqual([42, 39]);
+    expect(card(cards, "newMembers")?.trend).toEqual([100, 150, 62]);
     expect(card(cards, "members")?.trend).toBeNull();
   });
 });
 
 describe("buildChart", () => {
-  it("1A: sales by month for 30D, in THB, the last month so far", () => {
-    const answer = executiveAnswer();
-    const chart = buildChart(answer, "30D", "sales");
+  it("1A: sales by month: the last six months in THB, the last one so far", () => {
+    const chart = buildChart(monthsAnswer(), "30D", "sales");
     expect(chart.title).toBe("Sales through GoGoCash by month");
     expect(chart.bars.map((b) => [b.label, b.text])).toEqual([
-      ["Sep", "1,240,160"],
-      ["Oct so far", "1,240,159"],
+      ["May", "1,620,400"],
+      ["Jun", "1,845,200"],
+      ["Jul", "2,010,800"],
+      ["Aug", "2,154,300"],
+      ["Sep", "2,388,900"],
+      ["Oct so far", "1,240,160"],
     ]);
     expect(chart.sentence).toBe(
-      `${day(answer.period.from)} to ${day(answer.period.to)}. October runs to ${day(answer.period.to)}. Amounts in THB.`,
+      "Last 6 months. October runs to 15/10/2026. Amounts in THB.",
     );
+    expect(chart.showValues).toBe(true);
     expect(chart.empty).toBeNull();
     expect(chart.notYet).toBe(false);
   });
 
+  it("30D, 90D and All draw the same six months: no part month under a whole month's name", () => {
+    for (const period of ["30D", "90D", "All"] as const) {
+      const chart = buildChart(monthsAnswer(), period, "sales");
+      expect(chart.bars.map((b) => b.label)).toEqual([
+        "May",
+        "Jun",
+        "Jul",
+        "Aug",
+        "Sep",
+        "Oct so far",
+      ]);
+      expect(chart.sentence).toMatch(/^Last 6 months\. October runs to /);
+    }
+  });
+
   it("1B: the chart follows the picked card", () => {
-    const chart = buildChart(executiveAnswer(), "30D", "conversions");
+    const chart = buildChart(monthsAnswer(), "30D", "conversions");
     expect(chart.title).toBe("Conversions by month");
-    expect(chart.bars.map((b) => b.text)).toEqual(["650", "634"]);
+    expect(chart.bars.map((b) => b.text)).toEqual([
+      "812",
+      "934",
+      "1,021",
+      "1,096",
+      "1,190",
+      "642",
+    ]);
+  });
+
+  it("draws a month with no activity as 0, so the six months run on", () => {
+    const chart = buildChart(
+      monthsAnswer({
+        statistics: {
+          ...monthsAnswer().statistics,
+          month: {
+            description: "",
+            categories: ["2026-07", "2026-09"],
+            series: [{ name: "Sale Amount", data: [5000, 7000] }],
+          },
+        } as ReturnType<typeof monthsAnswer>["statistics"],
+      }),
+      "All",
+      "sales",
+    );
+    expect(chart.bars.map((b) => [b.label, b.value])).toEqual([
+      ["May", 0],
+      ["Jun", 0],
+      ["Jul", 5000],
+      ["Aug", 0],
+      ["Sep", 7000],
+      ["Oct so far", 0],
+    ]);
+    expect(chart.sentence).toMatch(/^Last 6 months\./);
+  });
+
+  it("keeps the last six months of a longer answer", () => {
+    const answer = monthsAnswer({
+      period: {
+        from: "2025-12-31T17:00:00.000Z",
+        to: "2026-08-31T16:59:59.999Z",
+      },
+    });
+    const chart = buildChart(answer, "All", "sales");
+    expect(chart.bars.map((b) => b.label)).toEqual([
+      "Mar",
+      "Apr",
+      "May",
+      "Jun",
+      "Jul",
+      "Aug",
+    ]);
+  });
+
+  it("This month is drawn by day, a bar for every day so far", () => {
+    const answer = executiveAnswer({
+      period: {
+        from: "2026-09-30T17:00:00.000Z",
+        to: "2026-10-15T16:59:59.999Z",
+      },
+    });
+    const chart = buildChart(answer, "This month", "sales");
+    expect(chart.title).toBe("Sales through GoGoCash by day");
+    expect(chart.bars).toHaveLength(15);
+    expect(chart.bars.slice(-2).map((b) => [b.label, b.text])).toEqual([
+      ["14/10", "80,000"],
+      ["15/10", "76,000"],
+    ]);
   });
 
   it("1C: the loading chart keeps the title it will have, by day or by month", () => {
@@ -278,7 +444,7 @@ describe("buildChart", () => {
 
   it("says when other currencies are not in a THB chart", () => {
     const chart = buildChart(
-      executiveAnswer({ currencyBreakdown: [THB_NOW, USD_NOW] }),
+      monthsAnswer({ currencyBreakdown: [THB_NOW, USD_NOW] }),
       "30D",
       "commission",
     );
@@ -337,15 +503,22 @@ describe("buildChart", () => {
   });
 
   it("says so far only of a month the window stops inside", () => {
-    const answer = executiveAnswer({
+    const answer = monthsAnswer({
       period: {
-        from: "2026-08-02T17:00:00.000Z",
+        from: "2026-04-30T17:00:00.000Z",
         to: "2026-10-31T16:59:59.999Z",
       },
     });
     const chart = buildChart(answer, "90D", "sales");
-    expect(chart.bars.map((b) => b.label)).toEqual(["Sep", "Oct"]);
-    expect(chart.sentence).not.toMatch(/runs to/);
+    expect(chart.bars.map((b) => b.label)).toEqual([
+      "May",
+      "Jun",
+      "Jul",
+      "Aug",
+      "Sep",
+      "Oct",
+    ]);
+    expect(chart.sentence).toBe("Last 6 months. Amounts in THB.");
   });
 
   it("1F: sales in another currency only: the THB chart says no THB sales, never that no partner sent a sale", () => {
@@ -381,37 +554,31 @@ describe("buildChart", () => {
   });
 
   it("counts new members from the registrations, by month", () => {
-    const chart = buildChart(executiveAnswer(), "90D", "newMembers");
+    const chart = buildChart(monthsAnswer(), "90D", "newMembers");
     expect(chart.title).toBe("New members by month");
-    expect(chart.bars.map((b) => b.value)).toEqual([100, 212]);
+    expect(chart.bars.map((b) => b.value)).toEqual([
+      280, 301, 296, 330, 341, 150,
+    ]);
   });
 
-  it("All shows the last six months", () => {
-    const months = ["01", "02", "03", "04", "05", "06", "07", "08"].map(
-      (m) => `2026-${m}`,
-    );
-    const ones = months.map(() => 1);
-    const answer = executiveAnswer({
-      range: "all",
-      statistics: {
-        ...executiveAnswer().statistics,
-        month: {
-          description: "",
-          categories: months,
-          series: [{ name: "Sale Amount", data: ones }],
-        },
-      },
+  it("1F: each empty chart names what is missing", () => {
+    const answer = noSalesAnswer();
+    const between = `${day(answer.period.from).slice(0, 5)} and ${day(answer.period.to)}`;
+    expect(buildChart(answer, "7D", "conversions").empty).toEqual({
+      title: "No conversions in this period",
+      text: `No partner sent a sale between ${between}.`,
     });
-    const chart = buildChart(answer, "All", "sales");
-    expect(chart.bars.map((b) => b.label)).toEqual([
-      "Mar",
-      "Apr",
-      "May",
-      "Jun",
-      "Jul",
-      "Aug",
-    ]);
-    expect(chart.sentence).toMatch(/^The last 6 months\./);
+    const noOne = {
+      ...answer,
+      growth: {
+        ...(answer.growth as NonNullable<typeof answer.growth>),
+        registrations: [],
+      },
+    };
+    expect(buildChart(noOne, "7D", "newMembers").empty).toEqual({
+      title: "No new members in this period",
+      text: `No one joined between ${between}.`,
+    });
   });
 
   it("1F: a period with no sales draws no bars and says why", () => {
@@ -612,6 +779,32 @@ describe("buildRisks", () => {
     expect(risks[0].link?.href).toBe("/withdraw?status=pending");
   });
 
+  it("tags a risk on no listed page by its category, else Other", () => {
+    const risk = (id: string, category?: string) => ({
+      id,
+      severity: "medium" as const,
+      category: category as "catalog" | undefined,
+      title: id,
+      body: "",
+      href: "/settings",
+    });
+    const risks = buildRisks(
+      [
+        risk("data", "data-quality"),
+        risk("money", "withdrawals"),
+        risk("none"),
+        risk("odd", "weather"),
+      ],
+      () => true,
+    );
+    expect(risks.map((r) => [r.area, r.link])).toEqual([
+      ["Data", null],
+      ["Money", null],
+      ["Other", null],
+      ["Other", null],
+    ]);
+  });
+
   it("reads a severity it does not know as Low, never High", () => {
     const [risk] = buildRisks(
       [
@@ -708,9 +901,12 @@ describe("export", () => {
     );
     expect(lines).toContain("Scorecard,Sales through GoGoCash,1520.40,USD,");
     expect(lines).toContain(
-      "Scorecard,Cashback to members,Not available yet,,",
+      "Scorecard,Cashback to members,Waiting on the server,,",
     );
-    expect(lines).toContain("Scorecard,GoGoCash's share,Not available yet,,");
+    expect(lines).toContain(
+      "Scorecard,GoGoCash's share,Waiting on the server,,",
+    );
+    expect(WAITING).toBe("Waiting on the server");
     expect(lines).toContain(
       "By partner,Involve Asia,1364176.00,THB,55% of THB sales",
     );
@@ -722,5 +918,90 @@ describe("export", () => {
       "Top brands by sales,Shopee TH: commission,30580.00,THB,",
     );
     expect(lines).toContain("Top brands by sales,Shopee TH: conversions,412,,");
+  });
+
+  it("1E: a card the server does not send is in the report as Not available yet, never left out", () => {
+    const answer = executiveAnswer({
+      conversionHealth: undefined,
+      withdrawQueue: undefined,
+    });
+    const lines = buildExportCsv({
+      range: "30D",
+      period: answer.period,
+      cards: buildCards(answer, "30D"),
+      partners: buildPartners(answer),
+      brands: buildBrands(answer),
+      brandsSentence: brandsSentence(answer.topOffers.length),
+    }).split("\r\n");
+    expect(lines).toContain(
+      "Scorecard,Approved by partners,Not available yet,,",
+    );
+    expect(lines).toContain(
+      "Scorecard,Withdrawal fees kept,Not available yet,,",
+    );
+  });
+
+  it("Last month: the report gives the member count as right now, with no change for the month", () => {
+    const answer = executiveAnswer({
+      lastUpdated: "2026-11-28T03:00:00.000Z",
+      period: {
+        from: "2026-09-30T17:00:00.000Z",
+        to: "2026-10-31T16:59:59.999Z",
+      },
+    });
+    const lines = buildExportCsv({
+      range: "Last month",
+      period: answer.period,
+      cards: buildCards(answer, "Last month"),
+      partners: buildPartners(answer),
+      brands: buildBrands(answer),
+      brandsSentence: brandsSentence(answer.topOffers.length),
+    }).split("\r\n");
+    expect(lines[1]).toBe("Period,01/10/2026 to 31/10/2026,,,");
+    expect(lines).toContain("Scorecard,Members,18240,,Right now");
+  });
+});
+
+describe("readExecutiveAnswer (the page's own shape check)", () => {
+  it("takes a whole answer, and one without the blocks it may leave out", () => {
+    expect(readExecutiveAnswer(executiveAnswer())).toBeTruthy();
+    expect(readExecutiveAnswer(monthsAnswer())).toBeTruthy();
+    expect(
+      readExecutiveAnswer({
+        ...executiveAnswer(),
+        growth: undefined,
+        alerts: undefined,
+        statistics: undefined,
+      }),
+    ).toBeTruthy();
+  });
+
+  it("refuses a block the page reads that came back broken, so the page shows Could not load, never a crash", () => {
+    const answer = executiveAnswer();
+    const stats = answer.statistics as NonNullable<typeof answer.statistics>;
+    const broken: unknown[] = [
+      { ...answer, growth: {} },
+      { ...answer, growth: { registrations: [null] } },
+      {
+        ...answer,
+        statistics: { ...stats, month: { categories: ["2026-10"] } },
+      },
+      {
+        ...answer,
+        statistics: {
+          ...stats,
+          month: { categories: [], series: [{ name: "Sale Amount" }] },
+        },
+      },
+      { ...answer, alerts: {} },
+      { ...answer, alerts: [null] },
+      { ...answer, alerts: [{ ...answer.alerts[0], title: { text: "x" } }] },
+      {},
+    ];
+    for (const value of broken) {
+      expect(() => readExecutiveAnswer(value)).toThrow(
+        DASHBOARD_ANSWER_INCOMPLETE,
+      );
+    }
   });
 });
