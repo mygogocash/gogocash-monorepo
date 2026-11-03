@@ -9,9 +9,9 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import {
   ADMIN_V2_INVITE_CODE_BAD_MESSAGE,
+  ADMIN_V2_INVITE_CODE_JOURNEYS_READ_MAX,
   ADMIN_V2_REFERRAL_PAYOUT_STATES,
   ADMIN_V2_REFERRAL_UNPAID_REASONS,
-  type AdminV2InviteCodeJourneysResponse,
   type AdminV2ReferralPayoutState,
   type AdminV2ReferralPayoutsCounts,
   type AdminV2ReferralPayoutsSummary,
@@ -80,6 +80,7 @@ import {
   inviteCodeJourneysSince,
   memberIdOf,
   shapeInviteCodeJourneys,
+  type InviteCodeJourneysSearch,
   type InviteCodeJourneyVisit,
 } from './referral-invite-code-journeys';
 import {
@@ -1405,48 +1406,69 @@ export class ReferralsService {
   /**
    * One invite code's journeys, for page 46's side panel (#4971, BE-19).
    *
-   * Joined friends only (founder decision, 1 Nov 2026): the friends who
-   * became members through this code inside the record window, each with the
-   * steps already kept and, only for those who accepted cookies, their times.
-   * A visitor who never joined is counted on the funnel above it, never
-   * listed. Thailand only, like that funnel: an admin whose markets leave
-   * out Thailand is refused, an empty assignment reads nothing, and a friend
-   * whose market is not Thailand is left out even for head office.
+   * Joined friends only (founder decision, 1 Nov 2026): the members who
+   * opened this invite before their account was made, inside the record
+   * window, each with the steps already kept and, only for those who
+   * accepted cookies, their times. Opened is not credited: sign-up stamps
+   * every invite the phone opened, so a friend credited to another inviter
+   * can be listed here too. A visitor who never joined is counted on the
+   * funnel above it, never listed. Thailand only, like that funnel: an admin
+   * whose markets leave out Thailand is refused, an empty assignment reads
+   * nothing, and a friend whose market is not Thailand is left out even for
+   * head office.
    *
    * The code is read exactly as sign-up reads it, so the panel finds what the
    * funnel recorded. A friend who arrived on the inviter's `referral_id` link
    * is recorded under the inviter's member id, so the search asks for both.
    * A code nobody joined through answers no journeys; the answer never says
-   * whether the code exists.
+   * whether the code exists. The inviter, when a member holds the code, goes
+   * back beside the answer for the access log, never inside it.
    */
   async getInviteCodeJourneys(
     query: { code?: string },
     access: AdminGeoAccess = HQ_ACCESS,
     now: Date = new Date(),
-  ): Promise<AdminV2InviteCodeJourneysResponse> {
+  ): Promise<InviteCodeJourneysSearch> {
     const code = normalizeReferralLinkValue(query?.code);
     if (!code) throw new BadRequestException(ADMIN_V2_INVITE_CODE_BAD_MESSAGE);
     const since = inviteCodeJourneysSince(now);
-    const nobody = () =>
-      shapeInviteCodeJourneys({ code, since, visits: [], inScope: new Set() });
+    const nobody = (inviterId: string | null) => ({
+      answer: shapeInviteCodeJourneys({
+        code,
+        since,
+        visits: [],
+        friends: new Map(),
+      }),
+      inviterId,
+    });
 
-    if (isEmptyCountryAssignment(access.countrySet)) return nobody();
+    if (isEmptyCountryAssignment(access.countrySet)) return nobody(null);
     assertInScope([REFERRAL_LIST_MARKET], access.countrySet);
-    if (!this.referralVisitModel) return nobody();
+    if (!this.referralVisitModel) return nobody(null);
 
-    const visits = (await this.referralVisitModel
+    const invite = await this.inviteCodeLinkValues(code);
+    // A sign-in converts a row only once the account exists, so a row whose
+    // account was made inside the window converted inside it too: the
+    // `converted_at` bound never drops a friend the window keeps. The read
+    // is bounded; one row past the bound only proves a longer history.
+    const read = (await this.referralVisitModel
       .find({
-        referral_code: { $in: await this.inviteCodeLinkValues(code) },
+        referral_code: { $in: invite.values },
         converted_user_id: { $ne: null },
         converted_at: { $gte: since },
       })
       .select(INVITE_CODE_JOURNEY_FIELDS)
       .sort({ converted_at: -1, _id: -1 })
+      .limit(ADMIN_V2_INVITE_CODE_JOURNEYS_READ_MAX + 1)
       .lean()
       .exec()) as unknown as InviteCodeJourneyVisit[];
-    if (visits.length === 0) return nobody();
+    const capped = read.length > ADMIN_V2_INVITE_CODE_JOURNEYS_READ_MAX;
+    const visits = capped
+      ? read.slice(0, ADMIN_V2_INVITE_CODE_JOURNEYS_READ_MAX)
+      : read;
+    if (visits.length === 0) return nobody(invite.inviterId);
 
-    // Each friend once, as stored, in the order of their latest join.
+    // Each friend once, as stored, in the order of their latest conversion.
     const friendIds = new Map<string, unknown>();
     for (const visit of visits) {
       const id = memberIdOf(visit.converted_user_id);
@@ -1454,33 +1476,41 @@ export class ReferralsService {
     }
     // Thailand, with an unset market read as Thailand: the market fold every
     // country-scoped member list uses. The admin's own markets were checked
-    // above and include Thailand, so they cannot narrow this further.
+    // above and include Thailand, so they cannot narrow this further. The
+    // creation time is what each row is judged and dated against.
     const friends = await this.userModel
       .find({
         _id: { $in: [...friendIds.values()] },
         ...marketScopeFilter([REFERRAL_LIST_MARKET]),
       })
-      .select('_id')
+      .select('_id createdAt')
       .lean()
       .exec();
 
-    return shapeInviteCodeJourneys({
-      code,
-      since,
-      visits,
-      inScope: new Set(
-        (friends as { _id?: unknown }[]).map((friend) =>
-          memberIdOf(friend._id),
+    return {
+      answer: shapeInviteCodeJourneys({
+        code,
+        since,
+        visits,
+        friends: new Map(
+          (friends as { _id?: unknown; createdAt?: unknown }[]).map(
+            (friend) => [memberIdOf(friend._id), friend.createdAt],
+          ),
         ),
-      ),
-    });
+        capped,
+      }),
+      inviterId: invite.inviterId,
+    };
   }
 
   /**
    * Every value one invite is recorded under: the code, and its inviter's
-   * member id (a `referral_id` link), whichever of the two was typed.
+   * member id (a `referral_id` link), whichever of the two was typed. Also
+   * the inviter, when a member holds it: the access log names them.
    */
-  private async inviteCodeLinkValues(code: string): Promise<string[]> {
+  private async inviteCodeLinkValues(
+    code: string,
+  ): Promise<{ values: string[]; inviterId: string | null }> {
     if (memberIdOf(code)) {
       const inviter = await this.userModel
         .findById(code)
@@ -1490,7 +1520,10 @@ export class ReferralsService {
       const own = normalizeReferralLinkValue(
         (inviter as { referral_code?: string } | null)?.referral_code,
       );
-      return own ? [code, own] : [code];
+      return {
+        values: own ? [code, own] : [code],
+        inviterId: inviter ? code : null,
+      };
     }
     const inviter = await this.userModel
       .findOne({ referral_code: code })
@@ -1498,7 +1531,7 @@ export class ReferralsService {
       .lean()
       .exec();
     const id = memberIdOf((inviter as { _id?: unknown } | null)?._id);
-    return id ? [code, id] : [code];
+    return { values: id ? [code, id] : [code], inviterId: id || null };
   }
 
   /**

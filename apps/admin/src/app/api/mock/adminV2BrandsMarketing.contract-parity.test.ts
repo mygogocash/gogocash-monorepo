@@ -516,6 +516,7 @@ describe("Invite code journeys mock matches the contract (#4971)", () => {
     window_days: number;
     since: string;
     total: number;
+    total_capped: boolean;
     journeys: Journey[];
   };
 
@@ -558,6 +559,8 @@ describe("Invite code journeys mock matches the contract (#4971)", () => {
       ADMIN_V2_INVITE_CODE_JOURNEYS_MAX,
     );
     expect(answer.total).toBe(answer.journeys.length);
+    // The fixture is far below the read cap, so the count is exact.
+    expect(answer.total_capped).toBe(false);
     for (const journey of answer.journeys) {
       expectShape(journey, fields("AdminV2InviteCodeJourney"), "journey");
       expect(journey.friend_id).toMatch(/^[0-9a-f]{24}$/);
@@ -637,7 +640,12 @@ describe("Invite code journeys mock matches the contract (#4971)", () => {
   it("a code nobody joined through answers no journeys, and does not say whether it exists", async () => {
     const { status, body } = await search("ZZZZZZ");
     expect(status).toBe(200);
-    expect(body).toMatchObject({ code: "ZZZZZZ", total: 0, journeys: [] });
+    expect(body).toMatchObject({
+      code: "ZZZZZZ",
+      total: 0,
+      total_capped: false,
+      journeys: [],
+    });
   });
 
   it.each([

@@ -5,6 +5,7 @@ import {
   type AdminV2InviteCodeJourneysResponse,
 } from '@gogocash/contracts';
 
+import { openedBeforeJoining, storedDate } from 'src/user/referral-attribution';
 import { isReferralLinkShape } from 'src/user/referral-link-open';
 
 import {
@@ -17,8 +18,10 @@ import {
  *
  * Joined friends only (founder decision, 1 Nov 2026): every row read here
  * already carries the member it turned into, so a visitor who never joined
- * cannot reach this shape. Pure shaping, no database and no clock, like the
- * one-friend journey beside it, whose step rules it reuses.
+ * cannot reach this shape. A row counts only when that member opened it
+ * before their account was made, the rule every reader of converted rows
+ * shares (`openedBeforeJoining`). Pure shaping, no database and no clock,
+ * like the one-friend journey beside it, whose step rules it reuses.
  */
 
 const MS_DAY = 86_400_000;
@@ -48,6 +51,7 @@ export function memberIdOf(value: unknown): string {
 function journeyOf(
   visit: InviteCodeJourneyVisit,
   friendId: string,
+  joinedAt: Date,
 ): AdminV2InviteCodeJourney | null {
   const [journey] = buildReferralJourney([visit]);
   if (!journey?.convertedAt) return null;
@@ -61,7 +65,9 @@ function journeyOf(
     timed ? (value?.toISOString() ?? null) : null;
   return {
     friend_id: friendId,
-    joined_at: journey.convertedAt.toISOString(),
+    // When the account was made, not the later sign-in that converted this
+    // row (which can come days after, from another phone).
+    joined_at: joinedAt.toISOString(),
     device: journey.device,
     link_shape: isReferralLinkShape(journey.linkShape)
       ? journey.linkShape
@@ -79,27 +85,52 @@ function journeyOf(
 }
 
 /**
- * The answer: the visits in the order given (most recent join first), less
- * any friend outside `inScope`, counted in full and listed up to the cap.
+ * The answer: one journey per row a friend in `friends` opened before their
+ * account was made, whose account was made inside the window; the most
+ * recent account first, counted in full and listed up to the cap.
+ *
+ * `friends` holds only the friends in scope, each with `User.createdAt` as
+ * stored. A friend with no readable creation time is left out: nothing can
+ * be judged against it.
  */
 export function shapeInviteCodeJourneys(input: {
   code: string;
   since: Date;
   visits: readonly InviteCodeJourneyVisit[];
-  inScope: ReadonlySet<string>;
+  friends: ReadonlyMap<string, unknown>;
+  capped?: boolean;
 }): AdminV2InviteCodeJourneysResponse {
-  const journeys: AdminV2InviteCodeJourney[] = [];
+  const listed: { journey: AdminV2InviteCodeJourney; joinedAt: number }[] = [];
   for (const visit of input.visits) {
     const friendId = memberIdOf(visit?.converted_user_id);
-    if (!friendId || !input.inScope.has(friendId)) continue;
-    const journey = journeyOf(visit, friendId);
-    if (journey) journeys.push(journey);
+    if (!friendId || !input.friends.has(friendId)) continue;
+    const joinedAt = storedDate(input.friends.get(friendId));
+    if (!joinedAt || joinedAt.getTime() < input.since.getTime()) continue;
+    // A link opened after the account was made is an existing member tapping
+    // a share; sign-ins before #2826 converted rows like that (#2819).
+    if (!openedBeforeJoining(visit, joinedAt)) continue;
+    const journey = journeyOf(visit, friendId, joinedAt);
+    if (journey) listed.push({ journey, joinedAt: joinedAt.getTime() });
   }
+  // The sort is stable: one friend's rows keep the read's order, the latest
+  // conversion first.
+  listed.sort((a, b) => b.joinedAt - a.joinedAt);
+  const journeys = listed.map((row) => row.journey);
   return {
     code: input.code,
     window_days: ADMIN_V2_INVITE_CODE_JOURNEYS_WINDOW_DAYS,
     since: input.since.toISOString(),
     total: journeys.length,
+    total_capped: input.capped === true,
     journeys: journeys.slice(0, ADMIN_V2_INVITE_CODE_JOURNEYS_MAX),
   };
+}
+
+/**
+ * What the service hands the controller: the answer, and the member whose
+ * invite was searched, for the access log only (never in the answer).
+ */
+export interface InviteCodeJourneysSearch {
+  answer: AdminV2InviteCodeJourneysResponse;
+  inviterId: string | null;
 }

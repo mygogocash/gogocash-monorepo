@@ -1742,6 +1742,8 @@ function inviteCodeJourneys(
       now - ADMIN_V2_INVITE_CODE_JOURNEYS_WINDOW_DAYS * MS_DAY,
     ).toISOString(),
     total: journeys.length,
+    // The fixture is far below ADMIN_V2_INVITE_CODE_JOURNEYS_READ_MAX.
+    total_capped: false,
     journeys: journeys.slice(0, ADMIN_V2_INVITE_CODE_JOURNEYS_MAX),
   };
   return ok(answer);

@@ -2252,11 +2252,15 @@ describe('BE-19 invite code search carries the referral list guards (#4971)', ()
     withScope = true,
   ) {
     const getInviteCodeJourneys = jest.fn().mockResolvedValue({
-      code: 'GG7N2K',
-      window_days: 90,
-      since: '2026-08-05T05:00:00.000Z',
-      total: 0,
-      journeys: [],
+      answer: {
+        code: 'GG7N2K',
+        window_days: 90,
+        since: '2026-08-05T05:00:00.000Z',
+        total: 0,
+        total_capped: false,
+        journeys: [],
+      },
+      inviterId: null,
     });
     const appendRead = jest.fn().mockResolvedValue(undefined);
     const resolveFromRequest = jest.fn().mockResolvedValue(HQ_ACCESS);

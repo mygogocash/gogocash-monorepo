@@ -69,8 +69,9 @@ export const ADMIN_READ_ACTIONS = [
   // searched.
   'member.sign_ins_viewed',
   // #4971 BE-19: an invite code search on the Invite funnel (page 46), the
-  // friends who joined through it with their steps. The entry names the
-  // friends shown and the kind and length typed, never the code.
+  // friends who opened it before joining, with their steps. The entry names
+  // the friends shown, the inviter whose invite was searched and the kind
+  // and length typed, never the code.
   'referral.invite_code_searched',
 ] as const;
 

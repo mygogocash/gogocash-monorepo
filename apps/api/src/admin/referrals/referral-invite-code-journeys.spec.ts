@@ -3,6 +3,7 @@ import { Types } from 'mongoose';
 import {
   ADMIN_V2_INVITE_CODE_BAD_MESSAGE,
   ADMIN_V2_INVITE_CODE_JOURNEYS_MAX,
+  ADMIN_V2_INVITE_CODE_JOURNEYS_READ_MAX,
   ADMIN_V2_INVITE_CODE_JOURNEYS_WINDOW_DAYS,
   ADMIN_V2_REFERRAL_JOURNEY_STEPS,
   type AdminV2ReferralLinkShape,
@@ -17,9 +18,10 @@ import { ReferralsService } from './referrals.service';
 
 /*
  * #4971 (BE-19, page 46 board 1B): one invite code's journeys, joined
- * friends only (founder decision, 1 Nov 2026). These pin the read itself:
- * which rows it asks for, who it leaves out, and that a friend who did not
- * accept cookies shows no time. Who may call it, the access-log entry and
+ * friends only (founder decision, 1 Nov 2026): members who opened the invite
+ * before their account was made. These pin the read itself: which rows it
+ * asks for, who it leaves out, and that a friend who did not accept cookies
+ * shows no time. Who may call it, the access-log entry and
  * the 400 words are pinned in referral-invite-code-journeys.http.spec.ts and
  * admin-rbac-guards.spec.ts.
  */
@@ -48,6 +50,10 @@ const EMPTY_ACCESS: AdminGeoAccess = {
 };
 
 const at = (iso: string) => new Date(iso);
+
+/** When each friend's account was made (`User.createdAt`). */
+const A_JOINED = at('2026-11-01T03:00:00.000Z');
+const B_JOINED = at('2026-10-20T08:00:00.000Z');
 
 /** Friend A agreed to cookies: the trail has times. */
 const VISIT_A = {
@@ -132,13 +138,17 @@ function setup(
   options: {
     inviter?: unknown;
     visits?: unknown[];
-    inScope?: Types.ObjectId[];
+    /** The friends the market filter keeps, as the member lookup answers. */
+    members?: { _id: Types.ObjectId; createdAt?: unknown }[];
     withVisits?: boolean;
   } = {},
 ) {
   const visitQuery = chain(options.visits ?? [VISIT_A, VISIT_VN, VISIT_B]);
   const friendQuery = chain(
-    (options.inScope ?? [FRIEND_A, FRIEND_B]).map((_id) => ({ _id })),
+    options.members ?? [
+      { _id: FRIEND_A, createdAt: A_JOINED },
+      { _id: FRIEND_B, createdAt: B_JOINED },
+    ],
   );
   const inviterQuery = chain(
     options.inviter === undefined
@@ -215,11 +225,15 @@ describe('ReferralsService.getInviteCodeJourneys (#4971)', () => {
     await expect(
       service.getInviteCodeJourneys({ code: CODE }, EMPTY_ACCESS, NOW),
     ).resolves.toEqual({
-      code: CODE,
-      window_days: 90,
-      since: SINCE.toISOString(),
-      total: 0,
-      journeys: [],
+      answer: {
+        code: CODE,
+        window_days: 90,
+        since: SINCE.toISOString(),
+        total: 0,
+        total_capped: false,
+        journeys: [],
+      },
+      inviterId: null,
     });
     expect(visitModel.find).not.toHaveBeenCalled();
     expect(userModel.findOne).not.toHaveBeenCalled();
@@ -229,10 +243,13 @@ describe('ReferralsService.getInviteCodeJourneys (#4971)', () => {
     const { service } = setup({ withVisits: false });
     await expect(
       service.getInviteCodeJourneys({ code: CODE }, HQ_ACCESS, NOW),
-    ).resolves.toMatchObject({ total: 0, journeys: [] });
+    ).resolves.toEqual({
+      answer: expect.objectContaining({ total: 0, journeys: [] }),
+      inviterId: null,
+    });
   });
 
-  it("asks only for friends who JOINED through the code or its inviter's referral_id link, inside the window, most recent join first", async () => {
+  it("asks only for rows that turned into a member, on the code or its inviter's referral_id link, inside the window, most recent first, and reads a bounded number", async () => {
     const { service, userModel, visitModel, visitQuery } = setup();
     await service.getInviteCodeJourneys({ code: ' gg7-n2k ' }, TH_ACCESS, NOW);
 
@@ -247,6 +264,10 @@ describe('ReferralsService.getInviteCodeJourneys (#4971)', () => {
       converted_at: -1,
       _id: -1,
     });
+    // One more than the read keeps, so a longer history is known to exist.
+    expect(visitQuery.limit).toHaveBeenCalledWith(
+      ADMIN_V2_INVITE_CODE_JOURNEYS_READ_MAX + 1,
+    );
     // Never the view id: the pseudonymous thread stays in the collection.
     const fields = String(visitQuery.select.mock.calls[0]?.[0]);
     expect(fields).not.toContain('view_id');
@@ -255,7 +276,7 @@ describe('ReferralsService.getInviteCodeJourneys (#4971)', () => {
 
   it("reads a member id (a referral_id link) as that member's invite, code included", async () => {
     const { service, userModel, visitModel } = setup();
-    const answer = await service.getInviteCodeJourneys(
+    const { answer } = await service.getInviteCodeJourneys(
       { code: INVITER.toHexString().toUpperCase() },
       HQ_ACCESS,
       NOW,
@@ -278,8 +299,8 @@ describe('ReferralsService.getInviteCodeJourneys (#4971)', () => {
   });
 
   it('lists Thailand friends only (unset reads as Thailand), even for head office', async () => {
-    const { service, userModel } = setup();
-    const answer = await service.getInviteCodeJourneys(
+    const { service, userModel, friendQuery } = setup();
+    const { answer } = await service.getInviteCodeJourneys(
       { code: CODE },
       HQ_ACCESS,
       NOW,
@@ -288,6 +309,8 @@ describe('ReferralsService.getInviteCodeJourneys (#4971)', () => {
       _id: { $in: [FRIEND_A, FRIEND_VN, FRIEND_B] },
       market: { $in: ['TH', null] },
     });
+    // The creation time is read to judge each row against (#2819).
+    expect(friendQuery.select).toHaveBeenCalledWith('_id createdAt');
     expect(answer.journeys.map((journey) => journey.friend_id)).toEqual([
       FRIEND_A.toHexString(),
       FRIEND_B.toHexString(),
@@ -297,7 +320,7 @@ describe('ReferralsService.getInviteCodeJourneys (#4971)', () => {
 
   it("answers the contract: each friend's id, join time, device, link and every step in order", async () => {
     const { service } = setup();
-    const answer = await service.getInviteCodeJourneys(
+    const { answer } = await service.getInviteCodeJourneys(
       { code: CODE },
       TH_ACCESS,
       NOW,
@@ -307,6 +330,7 @@ describe('ReferralsService.getInviteCodeJourneys (#4971)', () => {
       window_days: 90,
       since: SINCE.toISOString(),
       total: 2,
+      total_capped: false,
     });
     const [a, b] = answer.journeys;
     expect(Object.keys(a).sort()).toEqual(
@@ -355,7 +379,7 @@ describe('ReferralsService.getInviteCodeJourneys (#4971)', () => {
 
   it('shows no time before the join for a friend who did not accept cookies, even when one was kept', async () => {
     const { service } = setup();
-    const answer = await service.getInviteCodeJourneys(
+    const { answer } = await service.getInviteCodeJourneys(
       { code: CODE },
       TH_ACCESS,
       NOW,
@@ -385,8 +409,14 @@ describe('ReferralsService.getInviteCodeJourneys (#4971)', () => {
       converted_user_id: friend,
       converted_at: new Date(NOW.getTime() - (index + 1) * 60_000),
     }));
-    const { service } = setup({ visits, inScope: friends });
-    const answer = await service.getInviteCodeJourneys(
+    const { service } = setup({
+      visits,
+      members: visits.map((visit) => ({
+        _id: visit.converted_user_id,
+        createdAt: visit.converted_at,
+      })),
+    });
+    const { answer } = await service.getInviteCodeJourneys(
       { code: CODE },
       TH_ACCESS,
       NOW,
@@ -402,12 +432,221 @@ describe('ReferralsService.getInviteCodeJourneys (#4971)', () => {
 
   it('a code nobody joined through answers no journeys and asks for no member', async () => {
     const { service, userModel } = setup({ visits: [] });
-    const answer = await service.getInviteCodeJourneys(
+    const { answer } = await service.getInviteCodeJourneys(
       { code: CODE },
       TH_ACCESS,
       NOW,
     );
     expect(answer).toMatchObject({ code: CODE, total: 0, journeys: [] });
     expect(userModel.find).not.toHaveBeenCalled();
+  });
+
+  /*
+   * Review round 1, M1. Before #2826 (26 Sep 2026) a sign-in converted every
+   * row on the install, including a link an existing member opened after
+   * their account was made. Those rows are still in the collection; the
+   * reconciler and the report form's route check refuse them, and so must
+   * this search.
+   */
+  it('leaves out a link opened after the account was made, and a row with no first-seen time', async () => {
+    const MEMBER = new Types.ObjectId('665f0c0ffee00000000c0201');
+    const NO_FIRST_SEEN = new Types.ObjectId('665f0c0ffee00000000c0202');
+    const tappedLater = {
+      ...VISIT_A,
+      _id: new Types.ObjectId(),
+      converted_user_id: MEMBER,
+      converted_at: at('2026-09-20T10:05:00.000Z'),
+      first_seen_at: at('2026-09-20T10:00:00.000Z'),
+    };
+    const noFirstSeen = {
+      ...VISIT_A,
+      _id: new Types.ObjectId(),
+      converted_user_id: NO_FIRST_SEEN,
+      converted_at: at('2026-10-02T00:00:00.000Z'),
+      first_seen_at: undefined,
+    };
+    const { service } = setup({
+      visits: [VISIT_A, noFirstSeen, tappedLater],
+      members: [
+        { _id: FRIEND_A, createdAt: A_JOINED },
+        // Both accounts were made inside the window.
+        { _id: MEMBER, createdAt: at('2026-09-01T00:00:00.000Z') },
+        { _id: NO_FIRST_SEEN, createdAt: at('2026-10-01T00:00:00.000Z') },
+      ],
+    });
+    const { answer } = await service.getInviteCodeJourneys(
+      { code: CODE },
+      TH_ACCESS,
+      NOW,
+    );
+    expect(answer.journeys.map((journey) => journey.friend_id)).toEqual([
+      FRIEND_A.toHexString(),
+    ]);
+    expect(answer.total).toBe(1);
+  });
+
+  it('leaves out a friend whose account has no readable creation time: nothing can be judged against it', async () => {
+    const { service } = setup({
+      members: [
+        { _id: FRIEND_A, createdAt: A_JOINED },
+        { _id: FRIEND_B, createdAt: undefined },
+      ],
+    });
+    const { answer } = await service.getInviteCodeJourneys(
+      { code: CODE },
+      TH_ACCESS,
+      NOW,
+    );
+    expect(answer.journeys.map((journey) => journey.friend_id)).toEqual([
+      FRIEND_A.toHexString(),
+    ]);
+  });
+
+  /*
+   * Review round 1, L1. `converted_at` is the sign-in that proved the install
+   * belongs to the member, which can come days after the account was made
+   * (for example when the account was made on another phone).
+   */
+  it('dates each join by when the account was made, keeps the window on it, and lists the most recent account first', async () => {
+    const LATE_SIGN_IN = new Types.ObjectId('665f0c0ffee00000000c0301');
+    const OLD_ACCOUNT = new Types.ObjectId('665f0c0ffee00000000c0302');
+    const RECENT = new Types.ObjectId('665f0c0ffee00000000c0303');
+    const row = (
+      friend: Types.ObjectId,
+      firstSeen: string,
+      converted: string,
+    ) => ({
+      ...VISIT_A,
+      _id: new Types.ObjectId(),
+      converted_user_id: friend,
+      first_seen_at: at(firstSeen),
+      converted_at: at(converted),
+    });
+    const { service } = setup({
+      // As the read sorts them: latest conversion first.
+      visits: [
+        row(
+          LATE_SIGN_IN,
+          '2026-10-09T23:50:00.000Z',
+          '2026-10-28T00:00:00.000Z',
+        ),
+        row(RECENT, '2026-10-19T23:50:00.000Z', '2026-10-20T00:10:00.000Z'),
+        row(
+          OLD_ACCOUNT,
+          '2026-06-30T23:50:00.000Z',
+          '2026-09-10T00:00:00.000Z',
+        ),
+      ],
+      members: [
+        { _id: LATE_SIGN_IN, createdAt: at('2026-10-10T00:00:00.000Z') },
+        { _id: RECENT, createdAt: at('2026-10-20T00:00:00.000Z') },
+        // Made before the window opened, converted inside it.
+        { _id: OLD_ACCOUNT, createdAt: at('2026-07-01T00:00:00.000Z') },
+      ],
+    });
+    const { answer } = await service.getInviteCodeJourneys(
+      { code: CODE },
+      TH_ACCESS,
+      NOW,
+    );
+    expect(
+      answer.journeys.map((journey) => [journey.friend_id, journey.joined_at]),
+    ).toEqual([
+      [RECENT.toHexString(), '2026-10-20T00:00:00.000Z'],
+      [LATE_SIGN_IN.toHexString(), '2026-10-10T00:00:00.000Z'],
+    ]);
+    expect(answer.total).toBe(2);
+  });
+
+  /*
+   * Review round 1, L3. The search reveals who one member invited, so the
+   * access log names that member too. The inviter goes to the controller
+   * beside the answer, never inside it.
+   */
+  describe('names the inviter whose invite was searched, beside the answer', () => {
+    it('a code: the member who holds it', async () => {
+      const { service } = setup();
+      const search = await service.getInviteCodeJourneys(
+        { code: CODE },
+        TH_ACCESS,
+        NOW,
+      );
+      expect(search.inviterId).toBe(INVITER.toHexString());
+      expect(JSON.stringify(search.answer)).not.toContain(
+        INVITER.toHexString(),
+      );
+    });
+
+    it('a member id: that member, when one exists', async () => {
+      const { service } = setup();
+      const search = await service.getInviteCodeJourneys(
+        { code: INVITER.toHexString() },
+        TH_ACCESS,
+        NOW,
+      );
+      expect(search.inviterId).toBe(INVITER.toHexString());
+    });
+
+    it('a code nobody joined through still names its inviter', async () => {
+      const { service } = setup({ visits: [] });
+      const search = await service.getInviteCodeJourneys(
+        { code: CODE },
+        TH_ACCESS,
+        NOW,
+      );
+      expect(search.answer.journeys).toEqual([]);
+      expect(search.inviterId).toBe(INVITER.toHexString());
+    });
+
+    it.each([
+      ['a code no member holds', CODE],
+      ['a member id no member has', '665f0c0ffee00000000c0999'],
+    ])('%s: nobody', async (_label, code) => {
+      const { service } = setup({ inviter: null });
+      const search = await service.getInviteCodeJourneys(
+        { code },
+        TH_ACCESS,
+        NOW,
+      );
+      expect(search.inviterId).toBeNull();
+    });
+  });
+
+  /*
+   * Review round 1, L4. A popular code must not load its whole history: the
+   * read stops at ADMIN_V2_INVITE_CODE_JOURNEYS_READ_MAX rows, and the answer
+   * says when it did, so the count reads "N or more".
+   */
+  it(`reads at most ${ADMIN_V2_INVITE_CODE_JOURNEYS_READ_MAX} rows and says the total is a floor when more are on record`, async () => {
+    const visits = Array.from(
+      { length: ADMIN_V2_INVITE_CODE_JOURNEYS_READ_MAX + 1 },
+      (_, index) => ({
+        ...VISIT_A,
+        _id: new Types.ObjectId(),
+        converted_user_id: new Types.ObjectId(),
+        converted_at: new Date(NOW.getTime() - (index + 1) * 60_000),
+      }),
+    );
+    const { service, userModel } = setup({
+      visits,
+      members: visits.map((visit) => ({
+        _id: visit.converted_user_id,
+        createdAt: visit.converted_at,
+      })),
+    });
+    const { answer } = await service.getInviteCodeJourneys(
+      { code: CODE },
+      TH_ACCESS,
+      NOW,
+    );
+    expect(answer.total_capped).toBe(true);
+    expect(answer.total).toBe(ADMIN_V2_INVITE_CODE_JOURNEYS_READ_MAX);
+    expect(answer.journeys).toHaveLength(ADMIN_V2_INVITE_CODE_JOURNEYS_MAX);
+    // The extra row only proves there is more; nobody is looked up for it.
+    expect(userModel.find).toHaveBeenCalledTimes(1);
+    const [filter] = userModel.find.mock.calls[0] as [
+      { _id: { $in: unknown[] } },
+    ];
+    expect(filter._id.$in).toHaveLength(ADMIN_V2_INVITE_CODE_JOURNEYS_READ_MAX);
   });
 });

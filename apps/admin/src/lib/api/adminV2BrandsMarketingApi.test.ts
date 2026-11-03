@@ -168,6 +168,7 @@ describe("admin v2 Brands and Marketing client (#4377)", () => {
       window_days: 90,
       since: "2026-08-05T00:00:00.000Z",
       total: 0,
+      total_capped: false,
       journeys: [],
     };
     get.mockResolvedValue(reply(response));

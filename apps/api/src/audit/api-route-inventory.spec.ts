@@ -1012,8 +1012,9 @@ describe('API route inventory', () => {
       //   /admin/referral-funnel/journeys on ReferralsController. `viewer`
       //   and Thailand only like GET /admin/referral-funnel, rate limited and
       //   access-logged like GET /admin/referrals (referral.invite_code_searched:
-      //   the count and the friends' ids, never the code), not MCP-allowlisted.
-      //   Read only: the journeys of the friends who joined through one code.
+      //   the count, the friends' ids and the inviter's, never the code), not
+      //   MCP-allowlisted. Read only: the journeys of the friends who opened
+      //   one code before joining.
       total: 703,
       controllers: 117,
       paths: 610,

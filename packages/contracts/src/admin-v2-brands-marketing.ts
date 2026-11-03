@@ -18,9 +18,9 @@
  *   remainder report is covered by `GET /admin/referral-unpaid?reason=rounded_away`
  *   (D7, satang cut already live).
  * - BE-19 (#4971): search one invite code on the Invite funnel (page 46,
- *   board 1B) and read each friend's steps with their times. Founder privacy
- *   call, 1 Nov 2026: joined friends only; a visitor who never joined is
- *   counted on the funnel, never listed.
+ *   board 1B) and read the steps, with their times, of each friend who opened
+ *   it before joining. Founder privacy call, 1 Nov 2026: joined friends only;
+ *   a visitor who never joined is counted on the funnel, never listed.
  *
  * Field case follows the API module a route lives in: the brand pages answer
  * in snake_case; the summary keeps `asOf`, as every BE-02 summary does.
@@ -758,11 +758,22 @@ export interface AdminV2BrandProgramOrderRequest {
 
 /**
  * NEW route, `GET`, `viewer`, Thailand only, as `GET /admin/referral-funnel`
- * beside it: search one invite code and read, for each friend who JOINED
- * through it in the last `ADMIN_V2_INVITE_CODE_JOURNEYS_WINDOW_DAYS` days,
- * that friend's steps with their times. Founder privacy call (1 Nov 2026, on
- * #4971): joined friends only. A visitor who opened the link and never
- * joined has no member record and is counted on the funnel, never listed.
+ * beside it: search one invite code and read, for each friend who OPENED IT
+ * BEFORE JOINING and whose account was made in the last
+ * `ADMIN_V2_INVITE_CODE_JOURNEYS_WINDOW_DAYS` days, that friend's steps with
+ * their times. Founder privacy call (1 Nov 2026, on #4971): joined friends
+ * only. A visitor who opened the link and never joined has no member record
+ * and is counted on the funnel, never listed.
+ *
+ * - Opened before joining is not the same as credited to this code. Signing
+ *   up stamps every invite the phone opened before the account existed, so a
+ *   friend who opened two members' invites is listed under both codes; only
+ *   one of them (`User.referred_by`) holds the credit. The answer does not
+ *   say which.
+ * - A link opened after the account was made is an existing member tapping a
+ *   friend's share, never a join, and is not listed (the reconciler's rule,
+ *   #2819). Nor is a row with no first-opened time, or a friend whose account
+ *   has no creation time: nothing proves either one.
  *
  * - The code is read as sign-up reads it: upper case, spaces and dashes
  *   dropped, O read as 0, I and L read as 1; it must then be 6 characters.
@@ -781,8 +792,13 @@ export interface AdminV2BrandProgramOrderRequest {
  *   (when the account was made) always shows.
  * - Each search writes one admin access-log entry,
  *   `ADMIN_V2_INVITE_CODE_JOURNEYS_READ_ACTION`: the journey count, the
- *   friends' member ids and the kind and length of what was typed, never the
- *   code. If that entry cannot be written, the search fails.
+ *   friends' member ids, the member id of the inviter whose invite was
+ *   searched (when a member holds it, even when nobody is listed) and the
+ *   kind and length of what was typed, never the code. The inviter is never
+ *   in the answer. If that entry cannot be written, the search fails.
+ * - One search reads at most `ADMIN_V2_INVITE_CODE_JOURNEYS_READ_MAX` of the
+ *   code's joined rows, the latest first. When more are on record,
+ *   `total_capped` is true and `total` is a floor: show it as "N or more".
  * - Rate limited like `GET /admin/referrals` (60 a minute). Not readable
  *   through the admin MCP. No export.
  *
@@ -797,6 +813,8 @@ export const ADMIN_V2_INVITE_CODE_JOURNEYS_READ_ACTION =
 export const ADMIN_V2_INVITE_CODE_JOURNEYS_WINDOW_DAYS = 90;
 /** The most journeys one answer lists, most recent join first. */
 export const ADMIN_V2_INVITE_CODE_JOURNEYS_MAX = 50;
+/** The most joined rows one search reads; past it `total_capped` is true. */
+export const ADMIN_V2_INVITE_CODE_JOURNEYS_READ_MAX = 500;
 /** The longest `code` the DTO accepts (`@MaxLength`), before it is read. */
 export const ADMIN_V2_INVITE_CODE_MAX_LENGTH = 64;
 /** The 400 for a `code` that does not read as an invite code. */
@@ -843,11 +861,17 @@ export interface AdminV2InviteCodeJourneyStep {
   reached_at: string | null;
 }
 
-/** One friend's journey through the code. A friend who opened it on two devices has two. */
+/**
+ * One friend's journey on the code: an invite they opened before joining. A
+ * friend who opened it on two devices has two.
+ */
 export interface AdminV2InviteCodeJourney {
   /** The friend's member id (24 hex). No name, email or phone. */
   friend_id: string;
-  /** When they joined (ISO 8601): inside the window. */
+  /**
+   * When their account was made (ISO 8601, `User.createdAt`): inside the
+   * window. Not the later sign-in that tied this phone's visit to them.
+   */
   joined_at: string;
   /** One word from the API's device list (`iphone`, `android`, ..., `unknown`). */
   device: string;
@@ -871,8 +895,17 @@ export interface AdminV2InviteCodeJourneysResponse {
   window_days: number;
   /** The start of the window (ISO 8601): `window_days` before the request. */
   since: string;
-  /** Journeys in the window, before the cap of `ADMIN_V2_INVITE_CODE_JOURNEYS_MAX`. */
+  /**
+   * Journeys in the window, before the cap of
+   * `ADMIN_V2_INVITE_CODE_JOURNEYS_MAX`. A floor when `total_capped`.
+   */
   total: number;
+  /**
+   * True when the code has more joined rows on record than one search reads
+   * (`ADMIN_V2_INVITE_CODE_JOURNEYS_READ_MAX`): `total` then reads "N or
+   * more", and the journeys come from the latest rows.
+   */
+  total_capped: boolean;
   /** Most recent join first; at most `ADMIN_V2_INVITE_CODE_JOURNEYS_MAX`. */
   journeys: AdminV2InviteCodeJourney[];
 }

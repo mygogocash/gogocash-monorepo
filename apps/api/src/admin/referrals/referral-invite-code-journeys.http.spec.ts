@@ -35,8 +35,8 @@ import { ReferralsService } from './referrals.service';
  * search. The real route table, the real global ValidationPipe and the real
  * SanitisedExceptionFilter, behind stand-in guards (who may reach the route
  * and its rate limit are pinned in admin-rbac-guards.spec.ts). Each search is
- * a member read: one access-log entry naming the friends shown, never the
- * code typed.
+ * a member read: one access-log entry naming the friends shown and the
+ * inviter whose invite was searched, never the code typed.
  */
 
 const PATH = ADMIN_V2_INVITE_CODE_JOURNEYS_PATH;
@@ -47,11 +47,13 @@ const TH_ONLY: AdminGeoAccess = {
 const ADMIN = { sub: 'th-admin', email: 'th.ops@gogocash.co', role: 'viewer' };
 const FRIEND_A = '665f0c0ffee00000000c0101';
 const FRIEND_B = '665f0c0ffee00000000c0102';
+const INVITER = '665f0c0ffee00000000c0001';
 const ANSWER: AdminV2InviteCodeJourneysResponse = {
   code: 'GG7N2K',
   window_days: 90,
   since: '2026-08-05T05:00:00.000Z',
   total: 2,
+  total_capped: false,
   journeys: [FRIEND_A, FRIEND_B].map((friend_id) => ({
     friend_id,
     joined_at: '2026-11-01T03:00:00.000Z',
@@ -64,6 +66,8 @@ const ANSWER: AdminV2InviteCodeJourneysResponse = {
     stopped_at: 'signup_completed',
   })),
 };
+/** What the service hands the controller: the answer, and who was searched. */
+const SEARCH = { answer: ANSWER, inviterId: INVITER as string | null };
 
 const asAdmin = (user: Record<string, unknown> | null) => ({
   canActivate: (context: {
@@ -80,7 +84,7 @@ describe('GET /admin/referral-funnel/journeys over HTTP (#4971)', () => {
   const service = {
     getFunnel: jest.fn(async () => ({ range: '30d' })),
     getInviteCodeJourneys: jest.fn(
-      async (_query: unknown, _access: unknown) => ANSWER,
+      async (_query: unknown, _access: unknown) => SEARCH,
     ),
   };
   const appendRead = jest.fn(async (_entry: unknown) => undefined);
@@ -123,7 +127,7 @@ describe('GET /admin/referral-funnel/journeys over HTTP (#4971)', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     appendRead.mockImplementation(async () => undefined);
-    service.getInviteCodeJourneys.mockImplementation(async () => ANSWER);
+    service.getInviteCodeJourneys.mockImplementation(async () => SEARCH);
   });
 
   it("answers the service's journeys for the code, in the scope this request resolves to", async () => {
@@ -151,7 +155,7 @@ describe('GET /admin/referral-funnel/journeys over HTTP (#4971)', () => {
     expect(service.getInviteCodeJourneys).not.toHaveBeenCalled();
   });
 
-  it('writes one access-log entry per search: the count and the friends shown, never the code', async () => {
+  it('writes one access-log entry per search: the count, the friends shown and the inviter searched, never the code', async () => {
     await request(app.getHttpServer())
       .get(PATH)
       .query({ code: 'GG7N2K' })
@@ -167,17 +171,38 @@ describe('GET /admin/referral-funnel/journeys over HTTP (#4971)', () => {
         result_count: 2,
         query_kind: 'text',
         query_len: 6,
-        subject_ids: [FRIEND_A, FRIEND_B],
+        subject_ids: [FRIEND_A, FRIEND_B, INVITER],
       },
     });
     expect(JSON.stringify(appendRead.mock.calls)).not.toMatch(/GG7N2K/i);
   });
 
-  it('logs a search that found nobody too', async () => {
+  it('never puts the inviter in the answer', async () => {
+    const res = await request(app.getHttpServer())
+      .get(PATH)
+      .query({ code: 'GG7N2K' })
+      .expect(200);
+    expect(JSON.stringify(res.body)).not.toContain(INVITER);
+  });
+
+  it('a code no member holds logs the friends shown only', async () => {
     service.getInviteCodeJourneys.mockImplementation(async () => ({
-      ...ANSWER,
-      total: 0,
-      journeys: [],
+      answer: ANSWER,
+      inviterId: null,
+    }));
+    await request(app.getHttpServer())
+      .get(PATH)
+      .query({ code: 'GG7N2K' })
+      .expect(200);
+    expect(appendRead.mock.calls[0]?.[0]).toMatchObject({
+      metadata: { result_count: 2, subject_ids: [FRIEND_A, FRIEND_B] },
+    });
+  });
+
+  it('logs a search that found nobody too, naming the inviter searched', async () => {
+    service.getInviteCodeJourneys.mockImplementation(async () => ({
+      answer: { ...ANSWER, total: 0, journeys: [] },
+      inviterId: INVITER,
     }));
     await request(app.getHttpServer())
       .get(PATH)
@@ -186,7 +211,7 @@ describe('GET /admin/referral-funnel/journeys over HTTP (#4971)', () => {
     expect(appendRead).toHaveBeenCalledTimes(1);
     expect(appendRead.mock.calls[0]?.[0]).toMatchObject({
       action: ADMIN_V2_INVITE_CODE_JOURNEYS_READ_ACTION,
-      metadata: { result_count: 0, subject_ids: [] },
+      metadata: { result_count: 0, subject_ids: [INVITER] },
     });
   });
 

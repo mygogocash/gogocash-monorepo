@@ -206,16 +206,17 @@ export class ReferralsController {
 
   /*
    * #4971 (BE-19, page 46 board 1B): search one invite code and read the
-   * journeys of the friends who JOINED through it (founder decision, 1 Nov
-   * 2026: joined friends only). Thailand only, enforced in the service, like
+   * journeys of the friends who opened it before joining (founder decision,
+   * 1 Nov 2026: joined friends only). Opened is not credited: the friend's
+   * inviter may be someone else. Thailand only, enforced in the service, like
    * the funnel above.
    *
    * It names members, so it takes GET /admin/referrals' protections: its rate
-   * limit, and one admin access-log entry per search holding the count and
-   * the friends shown, never the code typed. If that write fails, the search
-   * fails. Stricter than the funnel in two ways: a session with no admin
-   * identity is refused first, and without the scope service nothing is read
-   * as head office.
+   * limit, and one admin access-log entry per search holding the count, the
+   * friends shown and the inviter searched, never the code typed. If that
+   * write fails, the search fails. Stricter than the funnel in two ways: a
+   * session with no admin identity is refused first, and without the scope
+   * service nothing is read as head office.
    */
   @Roles('viewer')
   @UseGuards(RateLimitGuard)
@@ -231,21 +232,28 @@ export class ReferralsController {
         'The invite code search is unavailable right now.',
       );
     }
-    const result = await this.referralsService.getInviteCodeJourneys(
-      query,
-      await this.adminScope.resolveFromRequest(req),
-    );
+    const { answer, inviterId } =
+      await this.referralsService.getInviteCodeJourneys(
+        query,
+        await this.adminScope.resolveFromRequest(req),
+      );
+    // The friends shown, then the inviter whose invite was searched (as GET
+    // /admin/referrals names its inviters), so a request from either can be
+    // answered from this log. The inviter is named even when nobody is listed.
+    const friends = answer.journeys.map((journey) => ({
+      _id: journey.friend_id,
+    }));
     await recordAdminRead(this.adminActivity, req, {
       action: ADMIN_V2_INVITE_CODE_JOURNEYS_READ_ACTION,
       entity_type: 'referral',
       summary: 'Searched an invite code',
       search: query.code,
       result: {
-        data: result.journeys.map((journey) => ({ _id: journey.friend_id })),
-        pagination: { total: result.total },
+        data: inviterId ? [...friends, { _id: inviterId }] : friends,
+        pagination: { total: answer.total },
       },
     });
-    return result;
+    return answer;
   }
 
   /*
