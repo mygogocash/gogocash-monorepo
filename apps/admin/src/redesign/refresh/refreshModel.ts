@@ -148,7 +148,10 @@ export function statusWords(status: string): {
 export type ChangeRow = {
   key: string;
   from: string;
-  /** Null for rows not stored yet: the preview does not say their status. */
+  /**
+   * Null for rows not stored yet when the server does not say their status:
+   * a server before #5211 PR 3.
+   */
   to: string | null;
   count: number;
   /** Null when the server does not send it: drawn "Waiting on the server". */
@@ -157,9 +160,10 @@ export type ChangeRow = {
 
 /**
  * The changes table: one row per "from→to" the server counted, then the rows
- * GoGoCash has never stored. The preview gives no status or commission for
- * those, so their commission is drawn greyed, "Waiting on the server", never
- * 0 or a guess, until the summary sends them by status.
+ * GoGoCash has never stored, one per status Involve gives them, each with its
+ * commission, in the server's order (#5211). A server before #5211 PR 3 sends
+ * neither their status nor their commission: they are then one row, its
+ * commission drawn greyed, "Waiting on the server", never 0 or a guess.
  */
 export function changeRows(summary: PartnerRefreshSummary): ChangeRow[] {
   const rows: ChangeRow[] = Object.entries(summary.transitions).map(
@@ -174,7 +178,18 @@ export function changeRows(summary: PartnerRefreshSummary): ChangeRow[] {
       };
     },
   );
-  if (summary.new_rows > 0) {
+  const byStatus = summary.new_rows_by_status;
+  if (byStatus) {
+    for (const [status, value] of Object.entries(byStatus)) {
+      rows.push({
+        key: `new:${status}`,
+        from: "new",
+        to: status,
+        count: value.count,
+        money: moneyWords(value.payout_by_currency),
+      });
+    }
+  } else if (summary.new_rows > 0) {
     rows.push({
       key: "new",
       from: "new",

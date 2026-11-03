@@ -186,6 +186,15 @@ export type PartnerRefreshSummary = {
   partner_rows: number;
   unchanged: number;
   new_rows: number;
+  /**
+   * #5211: the rows in `new_rows` by the status Involve gives them, each with
+   * its count and commission per currency, the shape of `transitions`. A
+   * server before #5211 PR 3 does not send it.
+   */
+  new_rows_by_status?: Record<
+    string,
+    { count: number; payout_by_currency: MoneyAmounts }
+  >;
   held_rows: number;
   /** Would move a final row back to open; the re-read never passes these on. */
   skipped_backwards: number;

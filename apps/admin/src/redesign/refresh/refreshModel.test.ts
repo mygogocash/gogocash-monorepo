@@ -4,10 +4,12 @@
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { EMPTY_VALUE } from "../format";
 import {
   FIXTURE_APPLY_DONE,
   FIXTURE_PREVIEW_CAPPED,
   FIXTURE_PREVIEW_NOTHING,
+  FIXTURE_PREVIEW_OLDER_SERVER,
   FIXTURE_SUMMARY,
   apiFailure,
   noAnswer,
@@ -163,7 +165,7 @@ describe("refreshModel: the preview (#4207)", () => {
     expect(words).not.toMatch(/withdraw[^.]*at once/);
   });
 
-  it("changeRows > then one row per from > to change, then the new rows", () => {
+  it("changeRows > then one row per from > to change, then one row per status of the rows not stored yet, with its commission (#5211)", () => {
     expect(changeRows(FIXTURE_SUMMARY)).toEqual([
       {
         key: "pending→approved",
@@ -179,10 +181,74 @@ describe("refreshModel: the preview (#4207)", () => {
         count: 41,
         money: "1,920.00 THB",
       },
-      // The preview gives no status or commission for new rows: the page
-      // draws that part "Waiting on the server", never 0 or a guess.
-      { key: "new", from: "new", to: null, count: 12, money: null },
+      // Board 1A: "New > Pending, 12, 588.20 THB". The server sends the
+      // new rows by status with their commission: nothing waits on it.
+      {
+        key: "new:pending",
+        from: "new",
+        to: "pending",
+        count: 12,
+        money: "588.20 THB",
+      },
     ]);
+  });
+
+  it("changeRows > given new rows in more than one status > then one row each, in the server's order, its commission cut and per currency (#5211)", () => {
+    const summary = {
+      ...FIXTURE_SUMMARY,
+      transitions: {},
+      new_rows: 12,
+      new_rows_by_status: {
+        approved: { count: 2, payout_by_currency: { THB: "40" } },
+        pending: {
+          count: 9,
+          payout_by_currency: { THB: "548.205", USD: "7.129" },
+        },
+        rejected: { count: 1, payout_by_currency: {} },
+      },
+    };
+    expect(changeRows(summary)).toEqual([
+      {
+        key: "new:approved",
+        from: "new",
+        to: "approved",
+        count: 2,
+        money: "40.00 THB",
+      },
+      {
+        key: "new:pending",
+        from: "new",
+        to: "pending",
+        count: 9,
+        money: "548.20 THB · 7.12 USD",
+      },
+      // Rows that carry no amount: no money is drawn, never 0.
+      {
+        key: "new:rejected",
+        from: "new",
+        to: "rejected",
+        count: 1,
+        money: EMPTY_VALUE,
+      },
+    ]);
+  });
+
+  it("changeRows > given an older server that sends no new rows by status > then the new rows are one row, its commission waiting on the server (#5211)", () => {
+    const rows = changeRows(FIXTURE_PREVIEW_OLDER_SERVER.summary);
+    expect(rows.map((row) => row.key)).toEqual([
+      "pending→approved",
+      "pending→rejected",
+      "new",
+    ]);
+    // A server before #5211 PR 3 gives no status or commission for new rows:
+    // the page draws that part "Waiting on the server", never 0 or a guess.
+    expect(rows[2]).toEqual({
+      key: "new",
+      from: "new",
+      to: null,
+      count: 12,
+      money: null,
+    });
   });
 
   it("statusWords > then the status pill's words and tone", () => {

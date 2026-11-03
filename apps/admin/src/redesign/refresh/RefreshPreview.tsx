@@ -47,7 +47,8 @@ const COLUMNS: readonly DataTableColumn<ChangeRow>[] = [
     width: "minmax(0, 1fr)",
     cell: (row) =>
       row.money === null ? (
-        // The preview does not send it yet (new rows): greyed, never a guess.
+        // A server before #5211 PR 3 sends no commission for new rows:
+        // greyed, never a guess.
         <StateBlock variant="waiting">
           <TextCell>{EMPTY_VALUE}</TextCell>
         </StateBlock>
@@ -57,7 +58,10 @@ const COLUMNS: readonly DataTableColumn<ChangeRow>[] = [
   },
 ];
 
-/** "Pending > Approved" as two pills; a row not stored yet as "New". */
+/**
+ * "Pending > Approved" as two pills, and a row not stored yet as "New >
+ * Pending" (#5211). An older server sends no status for those: then "New".
+ */
 function ChangeCell({ row }: { row: ChangeRow }) {
   const from = statusWords(row.from);
   if (row.to === null) {

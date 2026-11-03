@@ -2150,6 +2150,210 @@ describe('AdminMoneyOperationsService — Involve refresh from partner', () => {
     });
   });
 
+  // #5211: the rows GoGoCash never stored, by the status Involve gives them,
+  // so page 22 can draw "New > Pending" with its commission.
+  it('previews the rows GoGoCash never stored by partner status, each with its count and exact commission per currency, in the shape of transitions (#5211)', async () => {
+    const ctx = build({
+      partnerPages: [
+        {
+          rows: [
+            // Never stored. Grouped by the status the ingest would store:
+            // trimmed, lower case, paid folded into approved, and a missing
+            // status read as pending.
+            {
+              conversion_id: 41,
+              conversion_status: 'pending',
+              payout: 0.1,
+              currency: 'THB',
+            },
+            {
+              conversion_id: 42,
+              conversion_status: 'paid',
+              payout: 4,
+              currency: 'THB',
+            },
+            {
+              conversion_id: 43,
+              conversion_status: 'Rejected',
+              payout: 9,
+              currency: 'THB',
+            },
+            {
+              conversion_id: 44,
+              conversion_status: ' PENDING ',
+              payout: 0.2,
+              currency: 'THB',
+            },
+            { conversion_id: 45, payout: '2.5', currency: 'USD' },
+            {
+              conversion_id: 46,
+              conversion_status: 'pending',
+              payout: 7,
+              currency: 'usd',
+            },
+            // Counted, with no amount to add.
+            {
+              conversion_id: 47,
+              conversion_status: 'rejected',
+              currency: 'THB',
+            },
+          ],
+          nextPage: true,
+        },
+        {
+          rows: [
+            // Stored rows are never new: a move, a held row, a row with no
+            // change and a move back the re-read skips.
+            {
+              conversion_id: 48,
+              conversion_status: 'approved',
+              payout: 100,
+              currency: 'THB',
+            },
+            {
+              conversion_id: 49,
+              conversion_status: 'approved',
+              payout: 50,
+              currency: 'THB',
+            },
+            {
+              conversion_id: 50,
+              conversion_status: 'approved',
+              payout: 30,
+              currency: 'THB',
+            },
+            {
+              conversion_id: 51,
+              conversion_status: 'pending',
+              payout: 20,
+              currency: 'THB',
+            },
+          ],
+        },
+      ],
+      storedStatuses: {
+        48: 'pending',
+        49: 'quarantined',
+        50: 'approved',
+        51: 'approved',
+      },
+    });
+    const preview = await ctx.service.previewInvolveRefresh(
+      { cohort: '2026-08' },
+      ADMIN,
+      HQ_ACCESS,
+    );
+    const summary = preview.summary as typeof preview.summary & {
+      new_rows_by_status: Record<string, Record<string, unknown>>;
+    };
+
+    // Exact decimals per currency: 0.1 + 0.2 is 0.3, never
+    // 0.30000000000000004, and THB and USD are never added together.
+    expect(summary.new_rows_by_status).toEqual({
+      approved: { count: 1, payout_by_currency: { THB: '4' } },
+      pending: { count: 4, payout_by_currency: { THB: '0.3', USD: '9.5' } },
+      rejected: { count: 2, payout_by_currency: { THB: '9' } },
+    });
+    // In key order, as transitions are, not in the order the rows came.
+    expect(Object.keys(summary.new_rows_by_status)).toEqual([
+      'approved',
+      'pending',
+      'rejected',
+    ]);
+    // Each status carries what each transition carries, and nothing more.
+    for (const entry of [
+      ...Object.values(summary.transitions),
+      ...Object.values(summary.new_rows_by_status),
+    ]) {
+      expect(Object.keys(entry).sort()).toEqual([
+        'count',
+        'payout_by_currency',
+      ]);
+    }
+    expect(summary).toMatchObject({
+      partner_rows: 11,
+      unchanged: 1,
+      new_rows: 7,
+      held_rows: 1,
+      skipped_backwards: 1,
+      newly_approved: { count: 2, payout_by_currency: { THB: '104' } },
+    });
+    expect(Object.values(summary.transitions)).toEqual([
+      { count: 1, payout_by_currency: { THB: '100' } },
+    ]);
+  });
+
+  it('before the floor month, sends new_rows_by_status empty, never absent: a row never stored there is skipped, not new (#5211)', async () => {
+    const ctx = build({
+      partnerPages: [
+        {
+          rows: [
+            {
+              conversion_id: 21,
+              conversion_status: 'approved',
+              payout: 4,
+              currency: 'THB',
+            },
+            {
+              conversion_id: 22,
+              conversion_status: 'approved',
+              payout: 2,
+              currency: 'THB',
+            },
+          ],
+        },
+      ],
+      storedStatuses: { 22: 'pending' },
+    });
+    const preview = await ctx.service.previewInvolveRefresh(
+      { cohort: '2025-10' },
+      ADMIN,
+      HQ_ACCESS,
+    );
+    expect(preview.summary).toMatchObject({
+      new_rows: 0,
+      skipped_never_stored_before_floor: 1,
+    });
+    expect(preview.summary.new_rows_by_status).toEqual({});
+  });
+
+  it('a partner status that names an object property (constructor, __proto__) is a status of its own, and no other object changes (#5211)', async () => {
+    const ctx = build({
+      partnerPages: [
+        {
+          rows: [
+            {
+              conversion_id: 61,
+              conversion_status: 'constructor',
+              payout: 1,
+              currency: 'THB',
+            },
+            {
+              conversion_id: 62,
+              conversion_status: '__proto__',
+              payout: 2,
+              currency: 'THB',
+            },
+          ],
+        },
+      ],
+    });
+    const preview = await ctx.service.previewInvolveRefresh(
+      { cohort: '2026-08' },
+      ADMIN,
+      HQ_ACCESS,
+    );
+    const byStatus = preview.summary.new_rows_by_status as
+      Record<string, unknown> | undefined;
+    expect(Object.entries(byStatus ?? {})).toEqual([
+      ['__proto__', { count: 1, payout_by_currency: { THB: '2' } }],
+      ['constructor', { count: 1, payout_by_currency: { THB: '1' } }],
+    ]);
+    expect(Object.getPrototypeOf(byStatus)).toBe(Object.prototype);
+    expect(({} as Record<string, unknown>).count).toBeUndefined();
+    expect(preview.summary.new_rows).toBe(2);
+  });
+
   it('in an older month, previews only rows still open, like the re-read', async () => {
     const ctx = build({
       partnerPages: [

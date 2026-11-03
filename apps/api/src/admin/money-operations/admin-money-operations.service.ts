@@ -252,6 +252,50 @@ type ClaimFence =
       match: ClaimMatch | null;
     };
 
+/** One partner row's commission as Involve sent it, before it is summed. */
+type PreviewMoney = { amount: unknown; currency: unknown };
+
+/**
+ * #5211: adds one row's commission to its group in the month preview. The
+ * keys are status words, Involve's among them, so the groups live in a Map:
+ * a word such as `constructor` or `__proto__` is a group of its own, never a
+ * property every object already has.
+ */
+function groupMoney(
+  groups: Map<string, PreviewMoney[]>,
+  key: string,
+  money: PreviewMoney,
+): void {
+  const list = groups.get(key) ?? [];
+  list.push(money);
+  groups.set(key, list);
+}
+
+/**
+ * #5211: the month preview's shape per key, shared by `transitions` and
+ * `new_rows_by_status`: each key in order, with its count and its exact
+ * commission per currency (`sumDecimalsByCurrency`, never binary floats). A
+ * row with no amount is counted and adds no money.
+ */
+function countsWithPayout(
+  groups: ReadonlyMap<string, readonly PreviewMoney[]>,
+): Record<
+  string,
+  { count: number; payout_by_currency: Record<string, string> }
+> {
+  return Object.fromEntries(
+    [...groups]
+      .sort(([a], [b]) => (a < b ? -1 : 1))
+      .map(([key, money]) => [
+        key,
+        {
+          count: money.length,
+          payout_by_currency: sumDecimalsByCurrency(money),
+        },
+      ]),
+  );
+}
+
 /** Stable JSON: object keys sorted, so equal inputs hash equally. */
 function canonical(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;
@@ -2683,19 +2727,22 @@ export class AdminMoneyOperationsService {
    * the re-read would pass on. Read-only. Partner spelling goes through the
    * postback normalizer and stored spelling through the read canonicaliser
    * (both fold paid to approved).
+   *
+   * #5211: a row we have never stored is counted in `new_rows`, and in
+   * `new_rows_by_status` under the status Involve gives it, with its
+   * commission: the shape of `transitions`, built by the same
+   * `countsWithPayout`. A row before the floor month is skipped, never new.
    */
   private summarizeCohortPreview(rows: readonly InvolveCohortPreviewRow[]) {
-    const transitions: Record<
-      string,
-      { count: number; rows: Array<{ amount: unknown; currency: unknown }> }
-    > = {};
+    const transitions = new Map<string, PreviewMoney[]>();
+    const newByStatus = new Map<string, PreviewMoney[]>();
     let unchanged = 0;
     let newRows = 0;
     let heldRows = 0;
     let skippedBackwards = 0;
     let skippedFinal = 0;
     let skippedNeverStoredBeforeFloor = 0;
-    const newlyApproved: Array<{ amount: unknown; currency: unknown }> = [];
+    const newlyApproved: PreviewMoney[] = [];
     const samples: Array<Record<string, unknown>> = [];
 
     for (const { row, storedStatus, decision } of rows) {
@@ -2720,6 +2767,7 @@ export class AdminMoneyOperationsService {
       const money = { amount: row.payout, currency: row.currency };
       if (storedStatus === undefined) {
         newRows += 1;
+        groupMoney(newByStatus, next, money);
         if (next === 'approved') newlyApproved.push(money);
         continue;
       }
@@ -2733,9 +2781,7 @@ export class AdminMoneyOperationsService {
         continue;
       }
       const key = `${current}→${next}`;
-      transitions[key] ??= { count: 0, rows: [] };
-      transitions[key].count += 1;
-      transitions[key].rows.push(money);
+      groupMoney(transitions, key, money);
       if (next === 'approved') newlyApproved.push(money);
       if (samples.length < 50) {
         samples.push({
@@ -2752,21 +2798,12 @@ export class AdminMoneyOperationsService {
       partner_rows: rows.length,
       unchanged,
       new_rows: newRows,
+      new_rows_by_status: countsWithPayout(newByStatus),
       held_rows: heldRows,
       skipped_backwards: skippedBackwards,
       skipped_final: skippedFinal,
       skipped_never_stored_before_floor: skippedNeverStoredBeforeFloor,
-      transitions: Object.fromEntries(
-        Object.entries(transitions)
-          .sort(([a], [b]) => (a < b ? -1 : 1))
-          .map(([key, value]) => [
-            key,
-            {
-              count: value.count,
-              payout_by_currency: sumDecimalsByCurrency(value.rows),
-            },
-          ]),
-      ),
+      transitions: countsWithPayout(transitions),
       newly_approved: {
         count: newlyApproved.length,
         payout_by_currency: sumDecimalsByCurrency(newlyApproved),
