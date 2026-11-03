@@ -16,8 +16,8 @@
  * Slice 2:
  * - BE-34 (#4066): delete a member's personal data as the API does it today,
  *   and the member summary's deletion fields (page 3, board 9A).
- * - BE-33 (#4368): credit a quest prize to the wallet as the API does it
- *   today, plus the reason #4368 adds (page 61, board 1C).
+ * - BE-33 (#4368): credit a quest prize to the wallet, with the reason the
+ *   API keeps on the Platform activity event (page 61, board 1C).
  *
  * Slice 3:
  * - BE-10 (#4209): GoGoPass admin reads for page 28 (#4214). Read only.
@@ -415,8 +415,8 @@ export interface AdminV2MemberDeletionState {
 /* ---------- BE-33 (#4368): credit a quest prize (page 61, board 1C) ---------- */
 
 /**
- * Today's route, as it is (`withdraw.controller.ts`,
- * `WithdrawService.distributeQuestRank`), plus the reason #4368 adds.
+ * The route (`withdraw.controller.ts`, `WithdrawService.distributeQuestRank`),
+ * with the reason #4368 added.
  *
  * Who: `superadmin` with `@MoneyApproval()`, as the points grant. A Super
  * Admin or the Accountant may credit; an admin, an editor and a viewer get
@@ -454,8 +454,11 @@ export interface AdminV2MemberDeletionState {
  * the API's filter passes no `QUEST_*` code these refusals carry.
  *
  * A new credit writes one approved quest conversion and its Platform activity
- * event (`conversion.reward_granted`, with the quest and the rank) in one
- * transaction, 201. NEW (#4368): the event also carries `reason`.
+ * event (`conversion.reward_granted`, with the quest, the rank and the
+ * trimmed `reason`) in one transaction, 201. The reason is kept on that event
+ * only, never on the conversion, and is not part of the money effect: a retry
+ * (the same key, or the same rank and member) answers the first credit, 201,
+ * keeps the first reason and writes no second event (#4368).
  */
 export const ADMIN_V2_QUEST_PRIZE_PATH = "/withdraw/distribute-quest-rank";
 export const ADMIN_V2_QUEST_PRIZE_KEY_HEADER = "Idempotency-Key";
@@ -515,7 +518,10 @@ export const ADMIN_V2_QUEST_PRIZE_REASON_MAX_LENGTH = 500;
  *   to the specified constraints";
  * - `expected_currency`: "expected_currency must be one of the following
  *   values: THB, USD", "expected_currency should not be empty",
- *   "expected_currency must be a string".
+ *   "expected_currency must be a string";
+ * - `reason`, trimmed first (so only spaces is empty) and counted in UTF-16
+ *   code units (an emoji is 2): "reason must be shorter than or equal to 500
+ *   characters", "reason should not be empty", "reason must be a string".
  */
 export interface AdminV2QuestPrizeRequest {
   /** The quest's id, 24 hex characters. */
@@ -532,14 +538,16 @@ export interface AdminV2QuestPrizeRequest {
   expected_amount: number;
   expected_currency: AdminV2QuestPrizeCurrency;
   /**
-   * NEW (#4368): why the prize is paid by hand, kept on the Platform activity
-   * event. Required once #4368 ships: 1 to 500 characters after trimming,
-   * else the pipe's "reason must be shorter than or equal to 500
-   * characters", "reason should not be empty", "reason must be a string".
-   * Until then today's API answers 400 "property reason should not exist",
-   * so send it only once #4368 is live.
+   * Why the prize is paid by hand (#4368): 1 to
+   * `ADMIN_V2_QUEST_PRIZE_REASON_MAX_LENGTH` characters after trimming,
+   * counted in UTF-16 code units as JavaScript's `length` and a text box's
+   * `maxLength` count them (an emoji is 2), so a box capped at that number
+   * never holds a reason the API refuses. Kept on the Platform activity event
+   * only. Missing, blank or longer is the pipe's 400 (see above). An API from
+   * before #4368 answers 400 "property reason should not exist", so the API
+   * and the admin ship together.
    */
-  reason?: string;
+  reason: string;
 }
 
 /**

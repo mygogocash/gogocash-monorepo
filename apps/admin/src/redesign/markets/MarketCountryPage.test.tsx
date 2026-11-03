@@ -222,9 +222,11 @@ describe("MarketCountryPage (1B)", () => {
         .getAttribute("aria-checked"),
     ).toBe("false");
     expect(screen.getByText("Own rule")).toBeTruthy();
-    expect(screen.getByText("2 country versions")).toBeTruthy();
+    expect(screen.getByText("2 own documents")).toBeTruthy();
     expect(screen.getByText("5 tabs · Favorites")).toBeTruthy();
     expect(screen.getByText("Asia/Ho_Chi_Minh")).toBeTruthy();
+    // The board's Languages line, from the languages the server keeps.
+    expect(valueOf("Languages").textContent).toBe("Vietnamese, English");
     // When the country was set, from the server's record, not the time now.
     expect(
       screen.getByText(formatDateTimeLine("2026-10-27T03:15:00.000Z")),
@@ -260,7 +262,7 @@ describe("MarketCountryPage (1B)", () => {
     );
     await user.click(
       within(dialog).getByRole("button", {
-        name: "Close new sign-ups in Vietnam",
+        name: "Close sign-ups",
       }),
     );
     await waitFor(() =>
@@ -314,6 +316,12 @@ describe("MarketCountryPage (1B)", () => {
 
     expect(await screen.findByText("Could not load Vietnam")).toBeTruthy();
     expect(screen.getByText("Service unavailable")).toBeTruthy();
+    // The board's note (review round 6, B34).
+    expect(
+      screen.getByText(
+        "The switches stay hidden until Vietnam loads, so it never looks closed by mistake.",
+      ),
+    ).toBeTruthy();
     expect(screen.queryByRole("switch")).toBeNull();
     expect(screen.queryByText("Closed")).toBeNull();
     await user.click(screen.getByRole("button", { name: "Try again" }));
@@ -377,6 +385,13 @@ describe("MarketCountryPage (1B)", () => {
     ).toBeNull();
   });
 });
+
+/** The value beside a label in the country's facts. */
+function valueOf(label: string): HTMLElement {
+  const value = screen.getByText(label, { selector: "dt" }).nextElementSibling;
+  if (!(value instanceof HTMLElement)) throw new Error(`no value for ${label}`);
+  return value;
+}
 
 /** A promise the test settles by hand, to hold a read in flight. */
 function deferred<T>() {
@@ -575,4 +590,69 @@ describe("MarketCountryPage review round 5 cases", () => {
     );
     expect(dialog.contains(document.activeElement)).toBe(true);
   });
+});
+
+describe("MarketCountryPage follow-up cases (option A)", () => {
+  it.each(["Money", "Terms of use"])(
+    "1B > %s has no server yet, so it is greyed and waits on the server, never made up",
+    async (label) => {
+      renderPage("TH");
+      await screen.findByRole("switch", { name: "Withdrawals in Thailand" });
+      const value = valueOf(label);
+      expect(within(value).getByText("Waiting on the server")).toBeTruthy();
+      // The drawn part is greyed and out of reach, as the kit draws it.
+      expect(value.querySelector("[inert]")).not.toBeNull();
+      expect(value.textContent).not.toMatch(/THB|baht|Version/);
+    },
+  );
+
+  it("1B > the board's lines sit with the country's set-up: languages the server keeps, the home country's own first", async () => {
+    renderPage("TH");
+    await screen.findByRole("switch", { name: "Withdrawals in Thailand" });
+    expect(valueOf("Languages").textContent).toBe("Thai, English");
+    expect(valueOf("Time zone").textContent).toBe("Asia/Bangkok");
+    expect(valueOf("Legal documents").textContent).toBe("Shared documents");
+  });
+
+  it("1B > languages the server did not send wait on the server", async () => {
+    const data = overview();
+    const { locale_ids: _dropped, ...vietnam } = data.countries[1];
+    data.countries[1] = vietnam as (typeof data.countries)[number];
+    api.loadMarketsOverview.mockResolvedValue(data);
+    renderPage("VN");
+    await screen.findByRole("switch", { name: "Withdrawals in Vietnam" });
+    expect(
+      within(valueOf("Languages")).getByText("Waiting on the server"),
+    ).toBeTruthy();
+  });
+
+  it.each(CLASSIC_TABS)(
+    "?tab=%s > a viewer at head office reads these settings, read only",
+    async (tab, control) => {
+      perms.apiRole = "viewer";
+      nav.search = `tab=${tab}`;
+      renderPage("VN");
+      expect(
+        await screen.findByText(
+          "Read only. Changing markets needs a Super Admin.",
+        ),
+      ).toBeTruthy();
+      expect(screen.getByRole("button", { name: control })).toBeDisabled();
+    },
+  );
+
+  it.each(CLASSIC_TABS)(
+    "?tab=%s > an admin role below Super Admin reads them read only too, as the server's writes are Super Admin only",
+    async (tab, control) => {
+      perms.apiRole = "admin";
+      nav.search = `tab=${tab}`;
+      renderPage("TH");
+      expect(
+        await screen.findByText(
+          "Read only. Changing markets needs a Super Admin.",
+        ),
+      ).toBeTruthy();
+      expect(screen.getByRole("button", { name: control })).toBeDisabled();
+    },
+  );
 });

@@ -87,12 +87,12 @@
  *   X-Expected-Admin-Id on the quest prize credit (it sees no headers); the
  *   typed client always sends both.
  * - The quest prize credit takes the classic fixture's `q_<name>` quest ids
- *   and `mcb<n>` members, which the API answers 400. It takes a `reason` as
- *   the contract agrees (#4368); today's API answers 400 "property reason
- *   should not exist" until #4368 ships. The board is never another round's,
- *   so the NOT_AUTHORITATIVE refusal never shows; the paid ranks keep no
- *   amount, so a prize changed after its credit is answered again instead of
- *   refused.
+ *   and `mcb<n>` members, which the API answers 400. It requires a
+ *   `reason`, as the API does since #4368, and keeps it nowhere (the API
+ *   keeps it on the activity event, which this mock does not model). The
+ *   board is never another round's, so the NOT_AUTHORITATIVE refusal never
+ *   shows; the paid ranks keep no amount, so a prize changed after its
+ *   credit is answered again instead of refused.
  * - GoGoPass is five fixed memberships (u1, u2, u4, u7, u8). Usernames come
  *   from the mock users. The benefit month matches
  *   `adminV2GoGoPassBenefitWindow`, anchored on the fixture's joined date;
@@ -1100,13 +1100,11 @@ function creditQuestPrize(
     ...idMessages("user", fields.user, MOCK_MCB_ID),
     ...prizeAmountMessages(fields.expected_amount),
     ...currencyMessages(fields.expected_currency),
-    ...(fields.reason === undefined || fields.reason === null
-      ? []
-      : stringMessages(
-          "reason",
-          fields.reason,
-          ADMIN_V2_QUEST_PRIZE_REASON_MAX_LENGTH,
-        )),
+    ...stringMessages(
+      "reason",
+      fields.reason,
+      ADMIN_V2_QUEST_PRIZE_REASON_MAX_LENGTH,
+    ),
   ];
   if (messages.length > 0) return apiError(400, messages, path);
   const questId = String(fields.quest_id);

@@ -3,7 +3,9 @@ import { Types } from 'mongoose';
 import {
   classifyQuarantineEvidence,
   collectionQuarantineEvidenceLookups,
+  countQuarantineClicks,
   maskQuarantineRef,
+  readQuarantineEvidence,
   resolveQuarantineUserId,
   type QuarantineEvidenceCollection,
 } from './quarantine-evidence';
@@ -112,5 +114,76 @@ describe('quarantine evidence (shared by the review script and the admin screen)
         lookups([{ user_id: USER, offer_id: 20 }]),
       ),
     ).resolves.toBe('other_brand_only');
+  });
+
+  it('reads each link with its id and when it was clicked: each click_date entry, else its mint time, never a time that is not a date (#5185)', async () => {
+    const at = (day: number) => new Date(Date.UTC(2026, 9, day));
+    const [a, b, c] = [
+      new Types.ObjectId(),
+      new Types.ObjectId(),
+      new Types.ObjectId(),
+    ];
+    const read = await readQuarantineEvidence(
+      { offer_id: 10, user_id: USER },
+      collectionQuarantineEvidenceLookups(
+        {
+          deeplinks: collection([
+            { _id: a, user_id: USER, offer_id: 10, click_date: [at(1), at(2)] },
+            { _id: b, owner_id: USER, offer_id: 20, createdAt: at(3) },
+            {
+              _id: c,
+              user_id: USER,
+              offer_id: 11,
+              click_date: ['not a date'],
+              createdAt: at(4),
+            },
+          ]),
+          offers,
+        },
+        { clicks: true },
+      ),
+    );
+    expect(read).toEqual({
+      bucket: 'same_offer',
+      links: [
+        { id: String(a), offer_id: 10, clickTimes: [at(1), at(2)] },
+        { id: String(b), offer_id: 20, clickTimes: [at(3)] },
+        { id: String(c), offer_id: 11, clickTimes: [] },
+      ],
+    });
+  });
+
+  it('reads no click times unless the lookups were asked for clicks (#5185)', async () => {
+    const id = new Types.ObjectId();
+    const read = await readQuarantineEvidence(
+      { offer_id: 10, user_id: USER },
+      lookups([
+        { _id: id, user_id: USER, offer_id: 20, click_date: [new Date()] },
+      ]),
+    );
+    expect(read.links).toEqual([
+      { id: String(id), offer_id: 20, clickTimes: [] },
+    ]);
+  });
+
+  it('gives no links when the row names no member, and none when the member has no link (#5185)', async () => {
+    await expect(
+      readQuarantineEvidence({ offer_id: 10 }, lookups([])),
+    ).resolves.toEqual({ bucket: 'no_user', links: null });
+    await expect(
+      readQuarantineEvidence({ offer_id: 10, user_id: USER }, lookups([])),
+    ).resolves.toEqual({ bucket: 'no_deeplink', links: [] });
+  });
+
+  it("counts the clicks from the window's start to its end, both included, split by the caller's shop rule, never by offer id (#5185)", () => {
+    const at = (day: number) => new Date(Date.UTC(2026, 9, day));
+    const links = [
+      { id: 'a', offer_id: 10, clickTimes: [at(1), at(10), at(20), at(21)] },
+      { id: 'b', offer_id: 10, clickTimes: [at(12)] },
+      { id: 'c', offer_id: 20, clickTimes: [at(10), at(15), at(19)] },
+    ];
+    expect(
+      countQuarantineClicks(links, (link) => link.id === 'a', at(10), at(20)),
+    ).toEqual({ this_shop_clicks: 2, other_clicks: 4 });
   });
 });
