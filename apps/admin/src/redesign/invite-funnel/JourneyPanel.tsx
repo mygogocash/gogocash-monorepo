@@ -39,7 +39,9 @@ import { useInviteCodeJourneys } from "./useInviteCodeJourneys";
 const SEARCH_HINT =
   "An invite code such as 4PLZ8N, or the inviter's member ID. Each search is logged as a member read.";
 
-const BEFORE_SEARCH = `Search one invite code to see the friends who joined through it in the last ${ADMIN_V2_INVITE_CODE_JOURNEYS_WINDOW_DAYS} days, and each friend's steps.`;
+// The server lists friends in Thailand only (BE-19), so every sentence on
+// this board names it, as board 1A's "Last 30 days · Thailand" does.
+const BEFORE_SEARCH = `Search one invite code to see the friends in Thailand who joined through it in the last ${ADMIN_V2_INVITE_CODE_JOURNEYS_WINDOW_DAYS} days, and each friend's steps.`;
 
 /**
  * Board 1B, One friend's journey (#5402), in the 440px side panel: search one
@@ -80,6 +82,7 @@ type FriendRow = { index: number; journey: AdminV2InviteCodeJourney };
 
 function JourneySearch() {
   const stepsButtonIds = useId();
+  const boxId = useId();
   const [draft, setDraft] = useState("");
   // The text last searched, as typed; null before the first search.
   const [code, setCode] = useState<string | null>(null);
@@ -89,6 +92,14 @@ function JourneySearch() {
   const [lastShown, setLastShown] = useState<number | null>(null);
   const searchQ = useInviteCodeJourneys(code);
 
+  // Read the searched code again, as the admin asked. A read already on its
+  // way is joined, not dropped for a new one: the dropped request still
+  // reaches the server, so a double-click would log two member reads
+  // (#5416 review).
+  const readAgain = () => {
+    void searchQ.refetch({ cancelRefetch: false });
+  };
+
   const onSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const next = draft.trim();
@@ -97,7 +108,7 @@ function JourneySearch() {
     setLastShown(null);
     // The same code again is a new read the admin asked for.
     if (next === code) {
-      void searchQ.refetch();
+      readAgain();
       return;
     }
     setCode(next);
@@ -145,7 +156,12 @@ function JourneySearch() {
         variant="error"
         what="the friends for this code"
         reason={failure.words}
-        onRetry={() => void searchQ.refetch()}
+        onRetry={() => {
+          // Try again leaves with the error block, so focus goes to the box
+          // rather than falling to the page behind the panel (#5416 review).
+          document.getElementById(boxId)?.focus();
+          readAgain();
+        }}
       />
     );
   } else if (answer && journey) {
@@ -178,6 +194,7 @@ function JourneySearch() {
         className="flex flex-wrap items-start gap-3"
       >
         <FormField
+          id={boxId}
           className="min-w-0 flex-[1_1_240px]"
           label="Invite code"
           type="search"
@@ -197,9 +214,14 @@ function JourneySearch() {
           Search
         </Button>
       </form>
-      {/* Always mounted, so screen readers hear each answer's count; empty,
-          it takes no room. */}
-      <div role="status" className="flex min-w-0 flex-col gap-1 empty:hidden">
+      {/* Always mounted and never display:none, so screen readers hear each
+          answer's count, the first one too: a live region hidden while
+          empty is often not announced when it fills (#5416 review). Empty,
+          it is screen-reader-only, so it takes no room and no gap. */}
+      <div
+        role="status"
+        className={answer ? "flex min-w-0 flex-col gap-1" : "sr-only"}
+      >
         {answer ? <AnswerSummary answer={answer} /> : null}
       </div>
       {body}
@@ -263,7 +285,9 @@ function friendColumns(
           id={`${idPrefix}-steps-${index}`}
           size="sm"
           variant="secondary"
-          aria-label={`View the steps of ${journey.friend_id} on ${deviceLabel(journey.device)}`}
+          // Starts with the words it shows, so "click View steps" reaches it
+          // by voice (WCAG 2.5.3, label in name).
+          aria-label={`View steps of ${journey.friend_id} on ${deviceLabel(journey.device)}`}
           onClick={() => onOpen(index)}
         >
           View steps

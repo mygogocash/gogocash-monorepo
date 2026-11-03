@@ -83,7 +83,7 @@ const VISITOR_STEPS: AdminV2ReferralJourneyStep[] = [
 describe("the count of friends (#5402)", () => {
   it("every friend fits in one answer: the server's total, and no Showing line", () => {
     expect(friendsJoinedWords(answer())).toBe(
-      "3 friends joined through GG7N2K in the last 90 days.",
+      "3 friends in Thailand joined through GG7N2K in the last 90 days.",
     );
     expect(shownWords(answer())).toBeNull();
   });
@@ -91,14 +91,14 @@ describe("the count of friends (#5402)", () => {
   it("one friend reads as one friend", () => {
     const one = answer({ total: 1, journeys: [journey()] });
     expect(friendsJoinedWords(one)).toBe(
-      "1 friend joined through GG7N2K in the last 90 days.",
+      "1 friend in Thailand joined through GG7N2K in the last 90 days.",
     );
   });
 
   it("an exact total past one answer reads 50 of N", () => {
     const busy = answer({ code: "MANY64", total: 64, journeys: many(50) });
     expect(friendsJoinedWords(busy)).toBe(
-      "64 friends joined through MANY64 in the last 90 days.",
+      "64 friends in Thailand joined through MANY64 in the last 90 days.",
     );
     expect(shownWords(busy)).toBe("Showing the latest 50 of 64.");
   });
@@ -111,7 +111,7 @@ describe("the count of friends (#5402)", () => {
       journeys: many(50),
     });
     expect(friendsJoinedWords(capped)).toBe(
-      "500 or more friends joined through CAPPED in the last 90 days.",
+      "500 or more friends in Thailand joined through CAPPED in the last 90 days.",
     );
     expect(shownWords(capped)).toBe("Showing the latest 50 of 500 or more.");
   });
@@ -119,7 +119,7 @@ describe("the count of friends (#5402)", () => {
   it("a capped total reads N or more even when every journey it lists is shown", () => {
     const capped = answer({ total: 2, total_capped: true, journeys: many(2) });
     expect(friendsJoinedWords(capped)).toBe(
-      "2 or more friends joined through GG7N2K in the last 90 days.",
+      "2 or more friends in Thailand joined through GG7N2K in the last 90 days.",
     );
     expect(shownWords(capped)).toBe("Showing the latest 2 of 2 or more.");
   });
@@ -127,19 +127,34 @@ describe("the count of friends (#5402)", () => {
   it("counts take thousands commas", () => {
     const busy = answer({ total: 1284, journeys: many(50) });
     expect(friendsJoinedWords(busy)).toBe(
-      "1,284 friends joined through GG7N2K in the last 90 days.",
+      "1,284 friends in Thailand joined through GG7N2K in the last 90 days.",
     );
     expect(shownWords(busy)).toBe("Showing the latest 50 of 1,284.");
   });
 
-  it("no friend: says nobody joined in the window, never whether the code exists", () => {
+  it("no friend: says nobody in Thailand joined in the window, never whether the code exists", () => {
     const none = emptyWords(answer({ code: "ZZZZZZ", total: 0, journeys: [] }));
     expect(none.title).toBe(
-      "No friend joined through ZZZZZZ in the last 90 days",
+      "No friend in Thailand joined through ZZZZZZ in the last 90 days",
     );
     expect(none.text).toBe(
       "A friend shows here once they create an account after opening this invite. A visitor who never joined is counted on the funnel, never listed.",
     );
+  });
+
+  it("no friend in a capped read: only the latest 500 records were checked, so it never says nobody joined (#5416 review)", () => {
+    // The server stops at 500 joined records, then drops friends outside
+    // Thailand and links opened after joining: a busy code can answer 0.
+    const none = emptyWords(
+      answer({ code: "BUSY01", total: 0, total_capped: true, journeys: [] }),
+    );
+    expect(none.title).toBe(
+      "None of the latest 500 records for BUSY01 is a friend in Thailand who joined in the last 90 days",
+    );
+    expect(none.text).toBe(
+      "This code has more records than one search reads, so the older ones were not checked. A visitor who never joined is counted on the funnel, never listed.",
+    );
+    expect(none.title).not.toMatch(/^No friend/);
   });
 });
 
@@ -285,6 +300,20 @@ describe("one friend's steps and times (#5402)", () => {
     expect(value("Last seen")?.value).toBe("No time");
   });
 
+  it("a friend who never answered the banner reads No answer, never Said no", () => {
+    const items = friendItems(
+      journey({
+        consent_granted: false,
+        reached: ["link_opened", "inviter_shown", "consent_shown"],
+      }),
+    );
+    expect(items.find((item) => item.label === "Cookies")).toEqual({
+      label: "Cookies",
+      value: "No answer",
+      tone: "muted",
+    });
+  });
+
   it("the list line: device and the furthest step reached", () => {
     expect(
       friendLine(journey({ reached: [...VISITOR_STEPS, "phone_verified"] })),
@@ -364,6 +393,22 @@ describe("a search that did not answer (#5402)", () => {
     expect(searchFailure(offline)).toEqual({
       kind: "failed",
       words: "Couldn't reach the server. Check your connection and try again.",
+    });
+  });
+
+  it("a 429 (the rate limit) could not load and can be tried again: never a refusal", () => {
+    expect(searchFailure(reply(429, "Too many requests"))).toEqual({
+      kind: "failed",
+      words: "Too many requests",
+    });
+  });
+
+  it("a 404 (a route that is not there) could not load: never marks the admin's code as not valid", () => {
+    expect(
+      searchFailure(reply(404, "Cannot GET /admin/referral-funnel/journeys")),
+    ).toEqual({
+      kind: "failed",
+      words: "Cannot GET /admin/referral-funnel/journeys",
     });
   });
 

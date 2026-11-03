@@ -1,5 +1,6 @@
 import {
   ADMIN_V2_INVITE_CODE_BAD_MESSAGE,
+  ADMIN_V2_INVITE_CODE_JOURNEYS_READ_MAX,
   type AdminV2InviteCodeJourney,
   type AdminV2InviteCodeJourneysResponse,
 } from "@gogocash/contracts";
@@ -77,7 +78,9 @@ function saidNo(journey: AdminV2InviteCodeJourney): boolean {
  * The count, as the server sends it. `total` is exact unless `total_capped`,
  * when one search stopped at its read limit and `total` is a floor: "N or
  * more". The server counts journeys, so a friend who opened the invite on
- * two phones counts twice (#5354 review, a server follow-up).
+ * two phones counts twice (#5354 review, a server follow-up). It lists
+ * friends in Thailand only, so the words say so (#5416 review): an admin
+ * whose friends joined in another market is never told nobody joined.
  */
 export function friendsJoinedWords(
   answer: AdminV2InviteCodeJourneysResponse,
@@ -85,7 +88,7 @@ export function friendsJoinedWords(
   const count = answer.total_capped
     ? `${formatCount(answer.total)} or more friends`
     : `${formatCount(answer.total)} ${answer.total === 1 ? "friend" : "friends"}`;
-  return `${count} joined through ${answer.code} in the last ${answer.window_days} days.`;
+  return `${count} in Thailand joined through ${answer.code} in the last ${answer.window_days} days.`;
 }
 
 /**
@@ -109,13 +112,24 @@ export function shownWords(
 /**
  * No friend for this code. The server does not say whether the code exists,
  * so neither do these words; they hold for an unknown code too.
+ *
+ * A capped read can list nobody too: the server reads the code's latest
+ * `ADMIN_V2_INVITE_CODE_JOURNEYS_READ_MAX` joined records, then drops friends
+ * outside Thailand and links opened after joining. The older records were
+ * never checked, so the words never say nobody joined (#5416 review).
  */
 export function emptyWords(answer: AdminV2InviteCodeJourneysResponse): {
   title: string;
   text: string;
 } {
+  if (answer.total_capped) {
+    return {
+      title: `None of the latest ${formatCount(ADMIN_V2_INVITE_CODE_JOURNEYS_READ_MAX)} records for ${answer.code} is a friend in Thailand who joined in the last ${answer.window_days} days`,
+      text: "This code has more records than one search reads, so the older ones were not checked. A visitor who never joined is counted on the funnel, never listed.",
+    };
+  }
   return {
-    title: `No friend joined through ${answer.code} in the last ${answer.window_days} days`,
+    title: `No friend in Thailand joined through ${answer.code} in the last ${answer.window_days} days`,
     text: "A friend shows here once they create an account after opening this invite. A visitor who never joined is counted on the funnel, never listed.",
   };
 }

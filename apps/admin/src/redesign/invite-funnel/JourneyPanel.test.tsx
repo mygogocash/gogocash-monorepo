@@ -123,8 +123,55 @@ function facts(title: string): Record<string, string> {
 
 const DATE_TIME = /\d{2}\/\d{2}\/\d{4}/;
 
+const COUNT_GG7N2K =
+  "3 friends in Thailand joined through GG7N2K in the last 90 days.";
+
+/**
+ * The count's live region, always mounted right after the search form, so
+ * screen readers hear each answer's count (#5416 review).
+ */
+function countRegion(): HTMLElement {
+  const region = within(panel()).getByRole("search", {
+    name: "Invite code search",
+  }).nextElementSibling as HTMLElement;
+  expect(region).toHaveAttribute("role", "status");
+  return region;
+}
+
+/**
+ * Tailwind is not loaded in tests, so a hiding class never computes to
+ * display:none here: pin the classes and attributes that would take the
+ * region out of the accessibility tree.
+ */
+function expectInAccessibilityTree(region: HTMLElement) {
+  expect(region).not.toHaveAttribute("hidden");
+  expect(region).not.toHaveAttribute("aria-hidden");
+  for (const name of region.classList) {
+    expect(name).not.toMatch(/(^|:)(hidden|invisible)$/);
+  }
+}
+
+/** WCAG 2.5.3 (label in name): a button's accessible name holds the words it shows. */
+function expectLabelInName(button: HTMLElement) {
+  const shown = (button.textContent ?? "").trim();
+  expect(shown).not.toBe("");
+  expect(button.getAttribute("aria-label") ?? shown).toContain(shown);
+}
+
+/** A request the test answers when it chooses. */
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((settle) => {
+    resolve = settle;
+  });
+  return { promise, resolve };
+}
+
 beforeEach(() => {
   vi.spyOn(Date, "now").mockReturnValue(NOW);
+  // `clearAllMocks` keeps a `mockReturnValueOnce` a failed test never used,
+  // which would answer the next test's search.
+  api.getInviteCodeJourneys.mockReset();
   api.getInviteCodeJourneys.mockImplementation(fromMock);
 });
 
@@ -148,7 +195,7 @@ describe("1B · One friend's journey, from GET /admin/referral-funnel/journeys (
     );
     expect(
       within(panel()).getByText(
-        "Search one invite code to see the friends who joined through it in the last 90 days, and each friend's steps.",
+        "Search one invite code to see the friends in Thailand who joined through it in the last 90 days, and each friend's steps.",
       ),
     ).toBeInTheDocument();
     expect(
@@ -173,11 +220,7 @@ describe("1B · One friend's journey, from GET /admin/referral-funnel/journeys (
   it("GG7N2K: the friends who joined, the latest first, each with the join, device, furthest step and member ID with Copy", async () => {
     const { user } = renderPanel();
     await user.type(box(), "GG7N2K{Enter}");
-    expect(
-      await within(panel()).findByText(
-        "3 friends joined through GG7N2K in the last 90 days.",
-      ),
-    ).toBeInTheDocument();
+    expect(await within(panel()).findByText(COUNT_GG7N2K)).toBeInTheDocument();
     expect(within(panel()).queryByText(/Showing the latest/)).toBeNull();
     const rows = within(friendsTable("GG7N2K")).getAllByRole("row");
     expect(rows).toHaveLength(4);
@@ -211,7 +254,7 @@ describe("1B · One friend's journey, from GET /admin/referral-funnel/journeys (
     await search(user, "GG7N2K");
     await user.click(
       await within(panel()).findByRole("button", {
-        name: `View the steps of ${FRIEND_IPHONE} on iPhone`,
+        name: `View steps of ${FRIEND_IPHONE} on iPhone`,
       }),
     );
     const back = within(panel()).getByRole("button", {
@@ -255,7 +298,7 @@ describe("1B · One friend's journey, from GET /admin/referral-funnel/journeys (
     await search(user, "GG7N2K");
     await user.click(
       await within(panel()).findByRole("button", {
-        name: `View the steps of ${FRIEND_SAID_NO} on Other Android`,
+        name: `View steps of ${FRIEND_SAID_NO} on Other Android`,
       }),
     );
     expect(
@@ -287,7 +330,7 @@ describe("1B · One friend's journey, from GET /admin/referral-funnel/journeys (
     await search(user, "GG7N2K");
     await user.click(
       await within(panel()).findByRole("button", {
-        name: `View the steps of ${FRIEND_MAC} on Mac`,
+        name: `View steps of ${FRIEND_MAC} on Mac`,
       }),
     );
     await user.click(
@@ -296,7 +339,7 @@ describe("1B · One friend's journey, from GET /admin/referral-funnel/journeys (
     expect(within(friendsTable("GG7N2K")).getAllByRole("row")).toHaveLength(4);
     expect(document.activeElement).toBe(
       within(panel()).getByRole("button", {
-        name: `View the steps of ${FRIEND_MAC} on Mac`,
+        name: `View steps of ${FRIEND_MAC} on Mac`,
       }),
     );
     expect(api.getInviteCodeJourneys).toHaveBeenCalledTimes(1);
@@ -307,7 +350,7 @@ describe("1B · One friend's journey, from GET /admin/referral-funnel/journeys (
     await search(user, INVITER);
     expect(
       await within(panel()).findByText(
-        `3 friends joined through ${INVITER} in the last 90 days.`,
+        `3 friends in Thailand joined through ${INVITER} in the last 90 days.`,
       ),
     ).toBeInTheDocument();
     expect(within(friendsTable(INVITER)).getAllByRole("row")).toHaveLength(4);
@@ -318,7 +361,7 @@ describe("1B · One friend's journey, from GET /admin/referral-funnel/journeys (
     await search(user, "MANY64");
     expect(
       await within(panel()).findByText(
-        "64 friends joined through MANY64 in the last 90 days.",
+        "64 friends in Thailand joined through MANY64 in the last 90 days.",
       ),
     ).toBeInTheDocument();
     expect(
@@ -332,7 +375,7 @@ describe("1B · One friend's journey, from GET /admin/referral-funnel/journeys (
     await search(user, "CAPPED");
     expect(
       await within(panel()).findByText(
-        "500 or more friends joined through CAPPED in the last 90 days.",
+        "500 or more friends in Thailand joined through CAPPED in the last 90 days.",
       ),
     ).toBeInTheDocument();
     expect(
@@ -340,6 +383,56 @@ describe("1B · One friend's journey, from GET /admin/referral-funnel/journeys (
     ).toBeInTheDocument();
     expect(within(panel()).queryByText(/^500 friends/)).toBeNull();
     expect(within(friendsTable("CAPPED")).getAllByRole("row")).toHaveLength(51);
+  });
+
+  it("a capped read with no friend in its latest 500 records says only those were checked, never that nobody joined (#5416 review)", async () => {
+    // The server stops at 500 joined records, then drops friends outside
+    // Thailand and links opened after joining: a busy code can answer 0.
+    api.getInviteCodeJourneys.mockResolvedValue({
+      code: "BUSY01",
+      window_days: 90,
+      since: new Date(NOW - 90 * DAY).toISOString(),
+      total: 0,
+      total_capped: true,
+      journeys: [],
+    } satisfies AdminV2InviteCodeJourneysResponse);
+    const { user } = renderPanel();
+    await search(user, "BUSY01");
+    expect(
+      await within(panel()).findByText(
+        "None of the latest 500 records for BUSY01 is a friend in Thailand who joined in the last 90 days",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      within(panel()).getByText(
+        "This code has more records than one search reads, so the older ones were not checked. A visitor who never joined is counted on the funnel, never listed.",
+      ),
+    ).toBeInTheDocument();
+    expect(within(panel()).queryByText(/^No friend/)).toBeNull();
+    expect(within(panel()).queryByRole("table")).toBeNull();
+  });
+
+  it("the count is announced: its live region is in the accessibility tree before the first answer, and that same region holds each count (#5416 review)", async () => {
+    const pending = deferred<AdminV2InviteCodeJourneysResponse>();
+    api.getInviteCodeJourneys.mockReturnValueOnce(pending.promise);
+    const { user } = renderPanel();
+    const region = countRegion();
+    expect(region).toBeEmptyDOMElement();
+    expectInAccessibilityTree(region);
+    await search(user, "GG7N2K");
+    expect(
+      within(panel()).getByText(
+        "Searching for the friends who joined through this code",
+      ),
+    ).toBeInTheDocument();
+    expect(countRegion()).toBe(region);
+    expect(region).toBeEmptyDOMElement();
+    expectInAccessibilityTree(region);
+    const answer = await fromMock({ code: "GG7N2K" });
+    await act(async () => pending.resolve(answer));
+    expect(await within(region).findByText(COUNT_GG7N2K)).toBeInTheDocument();
+    expect(countRegion()).toBe(region);
+    expectInAccessibilityTree(region);
   });
 
   it.each([
@@ -353,7 +446,7 @@ describe("1B · One friend's journey, from GET /admin/referral-funnel/journeys (
       await search(user, typed);
       expect(
         await within(panel()).findByText(
-          `No friend joined through ${read} in the last 90 days`,
+          `No friend in Thailand joined through ${read} in the last 90 days`,
         ),
       ).toBeInTheDocument();
       expect(
@@ -416,12 +509,98 @@ describe("1B · One friend's journey, from GET /admin/referral-funnel/journeys (
     expect(api.getInviteCodeJourneys).toHaveBeenCalledTimes(1);
     vi.stubEnv("NEXT_PUBLIC_ADMIN_V2_MOCK", "");
     await user.click(within(alert).getByRole("button", { name: "Try again" }));
+    expect(await within(panel()).findByText(COUNT_GG7N2K)).toBeInTheDocument();
+    expect(api.getInviteCodeJourneys).toHaveBeenCalledTimes(2);
+  });
+
+  it("Try again shows Searching while it reads, and keeps keyboard focus in the panel, on the box (#5416 review)", async () => {
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_V2_MOCK", "invite-code-journeys:error");
+    const { user } = renderPanel();
+    await search(user, "GG7N2K");
+    const alert = await within(panel()).findByRole("alert");
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_V2_MOCK", "");
+    const again = deferred<AdminV2InviteCodeJourneysResponse>();
+    api.getInviteCodeJourneys.mockReturnValueOnce(again.promise);
+    await user.click(within(alert).getByRole("button", { name: "Try again" }));
     expect(
-      await within(panel()).findByText(
-        "3 friends joined through GG7N2K in the last 90 days.",
+      within(panel()).getByText(
+        "Searching for the friends who joined through this code",
       ),
     ).toBeInTheDocument();
+    expect(within(panel()).queryByRole("alert")).toBeNull();
+    // The Try again button left with the error block; focus must not fall
+    // to the page behind the panel.
+    expect(document.activeElement).toBe(box());
+    const answer = await fromMock({ code: "GG7N2K" });
+    await act(async () => again.resolve(answer));
+    expect(await within(panel()).findByText(COUNT_GG7N2K)).toBeInTheDocument();
+    expect(document.activeElement).toBe(box());
     expect(api.getInviteCodeJourneys).toHaveBeenCalledTimes(2);
+  });
+
+  it("Search again on the same code shows Searching while it reads, never the last answer (#5416 review)", async () => {
+    const { user } = renderPanel();
+    await search(user, "GG7N2K");
+    await within(panel()).findByText(COUNT_GG7N2K);
+    const again = deferred<AdminV2InviteCodeJourneysResponse>();
+    api.getInviteCodeJourneys.mockReturnValueOnce(again.promise);
+    await user.click(within(panel()).getByRole("button", { name: "Search" }));
+    expect(
+      within(panel()).getByText(
+        "Searching for the friends who joined through this code",
+      ),
+    ).toBeInTheDocument();
+    expect(within(panel()).queryByRole("table")).toBeNull();
+    expect(within(panel()).queryByText(COUNT_GG7N2K)).toBeNull();
+    const answer = await fromMock({ code: "GG7N2K" });
+    await act(async () => again.resolve(answer));
+    expect(await within(panel()).findByText(COUNT_GG7N2K)).toBeInTheDocument();
+    expect(api.getInviteCodeJourneys).toHaveBeenCalledTimes(2);
+  });
+
+  it("a new search from one friend's steps shows the new code's friends, with focus kept in the box (#5416 review)", async () => {
+    const { user } = renderPanel();
+    await search(user, "GG7N2K");
+    await user.click(
+      await within(panel()).findByRole("button", {
+        name: `View steps of ${FRIEND_IPHONE} on iPhone`,
+      }),
+    );
+    await user.clear(box());
+    await user.type(box(), "MANY64{Enter}");
+    expect(
+      await within(panel()).findByText(
+        "64 friends in Thailand joined through MANY64 in the last 90 days.",
+      ),
+    ).toBeInTheDocument();
+    // The list, never the new code's friend at the place that was open.
+    expect(within(friendsTable("MANY64")).getAllByRole("row")).toHaveLength(51);
+    expect(
+      within(panel()).queryByRole("button", { name: "Back to the friends" }),
+    ).toBeNull();
+    expect(document.activeElement).toBe(box());
+  });
+
+  it("a new search after Back keeps focus in the box, never on a friend in the new list (#5416 review)", async () => {
+    const { user } = renderPanel();
+    await search(user, "GG7N2K");
+    await user.click(
+      await within(panel()).findByRole("button", {
+        name: `View steps of ${FRIEND_MAC} on Mac`,
+      }),
+    );
+    await user.click(
+      within(panel()).getByRole("button", { name: "Back to the friends" }),
+    );
+    await user.clear(box());
+    await user.type(box(), "MANY64{Enter}");
+    expect(
+      await within(panel()).findByText(
+        "64 friends in Thailand joined through MANY64 in the last 90 days.",
+      ),
+    ).toBeInTheDocument();
+    expect(within(friendsTable("MANY64")).getAllByRole("row")).toHaveLength(51);
+    expect(document.activeElement).toBe(box());
   });
 });
 
@@ -438,7 +617,7 @@ describe("1B · the search stays a member read (#5402)", () => {
     await user.keyboard("{Enter}");
     await user.click(
       await within(panel()).findByRole("button", {
-        name: `View the steps of ${FRIEND_IPHONE} on iPhone`,
+        name: `View steps of ${FRIEND_IPHONE} on iPhone`,
       }),
     );
     await user.click(
@@ -451,14 +630,47 @@ describe("1B · the search stays a member read (#5402)", () => {
   it("Search again on the same code reads again, as the admin asked", async () => {
     const { user } = renderPanel();
     await search(user, "GG7N2K");
-    await within(panel()).findByText(
-      "3 friends joined through GG7N2K in the last 90 days.",
-    );
+    await within(panel()).findByText(COUNT_GG7N2K);
     await user.click(within(panel()).getByRole("button", { name: "Search" }));
-    await within(panel()).findByText(
-      "3 friends joined through GG7N2K in the last 90 days.",
-    );
+    await within(panel()).findByText(COUNT_GG7N2K);
     expect(api.getInviteCodeJourneys).toHaveBeenCalledTimes(2);
+  });
+
+  it("a double-click on Search is one read: on the first search, and on the same code again (#5416 review)", async () => {
+    // Each request is one more access-log entry. The second click lands
+    // while the first read is still on its way, so it joins that read
+    // instead of dropping it for a new one.
+    const answer = await fromMock({ code: "GG7N2K" });
+    const first = deferred<AdminV2InviteCodeJourneysResponse>();
+    api.getInviteCodeJourneys.mockReturnValueOnce(first.promise);
+    const { user } = renderPanel();
+    await user.type(box(), "GG7N2K");
+    await user.dblClick(
+      within(panel()).getByRole("button", { name: "Search" }),
+    );
+    await act(async () => first.resolve(answer));
+    expect(await within(panel()).findByText(COUNT_GG7N2K)).toBeInTheDocument();
+    expect(api.getInviteCodeJourneys).toHaveBeenCalledTimes(1);
+    const again = deferred<AdminV2InviteCodeJourneysResponse>();
+    api.getInviteCodeJourneys.mockReturnValue(again.promise);
+    await user.dblClick(
+      within(panel()).getByRole("button", { name: "Search" }),
+    );
+    await act(async () => again.resolve(answer));
+    expect(await within(panel()).findByText(COUNT_GG7N2K)).toBeInTheDocument();
+    expect(api.getInviteCodeJourneys).toHaveBeenCalledTimes(2);
+  });
+
+  it('a write elsewhere that refreshes every referral read (["admin", "ref"], the inviter repairs) never searches again (#5416 review)', async () => {
+    const { user, client } = renderPanel();
+    await search(user, "GG7N2K");
+    await within(panel()).findByText(COUNT_GG7N2K);
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: ["admin", "ref"] });
+    });
+    expect(within(panel()).getByText(COUNT_GG7N2K)).toBeInTheDocument();
+    expect(within(friendsTable("GG7N2K")).getAllByRole("row")).toHaveLength(4);
+    expect(api.getInviteCodeJourneys).toHaveBeenCalledTimes(1);
   });
 
   it("the code and the friends' ids never reach the address, storage or the console", async () => {
@@ -470,7 +682,7 @@ describe("1B · the search stays a member read (#5402)", () => {
     await search(user, "GG7N2K");
     await user.click(
       await within(panel()).findByRole("button", {
-        name: `View the steps of ${FRIEND_SAID_NO} on Other Android`,
+        name: `View steps of ${FRIEND_SAID_NO} on Other Android`,
       }),
     );
     const secrets = ["GG7N2K", FRIEND_IPHONE, FRIEND_SAID_NO, FRIEND_MAC];
@@ -487,9 +699,7 @@ describe("1B · the search stays a member read (#5402)", () => {
   it("closing the panel keeps nothing: the box is empty on reopen and the answer has left the cache", async () => {
     const { user, client } = renderPanel();
     await search(user, "GG7N2K");
-    await within(panel()).findByText(
-      "3 friends joined through GG7N2K in the last 90 days.",
-    );
+    await within(panel()).findByText(COUNT_GG7N2K);
     await user.click(
       within(panel()).getByRole("button", {
         name: "Close one friend's journey",
@@ -511,7 +721,7 @@ describe("1B · the search stays a member read (#5402)", () => {
     expect(within(panel()).queryByText(/GG7N2K/)).toBeNull();
     expect(
       within(panel()).getByText(
-        "Search one invite code to see the friends who joined through it in the last 90 days, and each friend's steps.",
+        "Search one invite code to see the friends in Thailand who joined through it in the last 90 days, and each friend's steps.",
       ),
     ).toBeInTheDocument();
     expect(api.getInviteCodeJourneys).toHaveBeenCalledTimes(1);
@@ -522,14 +732,12 @@ describe("1B · permission: a viewer (analyst@gogocash.co)", () => {
   it("searches and reads, and sees no write, decision or message control", async () => {
     const { user } = renderPanel();
     await search(user, "GG7N2K");
-    await within(panel()).findByText(
-      "3 friends joined through GG7N2K in the last 90 days.",
-    );
+    await within(panel()).findByText(COUNT_GG7N2K);
     const allowed = [
       /^Close one friend's journey$/,
       /^Search$/,
       /^Copy member ID [0-9a-f]{24}$/,
-      /^View the steps of [0-9a-f]{24} on .+$/,
+      /^View steps of [0-9a-f]{24} on .+$/,
     ];
     const names = within(panel())
       .getAllByRole("button")
@@ -559,11 +767,34 @@ describe("1B · permission: a viewer (analyst@gogocash.co)", () => {
     }
     await user.click(
       within(panel()).getByRole("button", {
-        name: `View the steps of ${FRIEND_IPHONE} on iPhone`,
+        name: `View steps of ${FRIEND_IPHONE} on iPhone`,
       }),
     );
     for (const control of await controls()) {
       expect(control).toHaveAccessibleName();
     }
+  });
+
+  it("each button's accessible name holds the words it shows, so a voice command reaches it (WCAG 2.5.3, label in name)", async () => {
+    const { user } = renderPanel();
+    await search(user, "GG7N2K");
+    await within(panel()).findByRole("table");
+    const steps = within(panel()).getAllByRole("button", {
+      name: /^View steps of /,
+    });
+    expect(steps).toHaveLength(3);
+    for (const button of steps) {
+      expect(button).toHaveTextContent(/^View steps$/);
+      expectLabelInName(button);
+    }
+    // Every other button with words: Search, and Back in one friend's steps.
+    // The icon-only Close and Copy buttons show no words.
+    const worded = () =>
+      within(panel())
+        .getAllByRole("button")
+        .filter((button) => (button.textContent ?? "").trim() !== "");
+    for (const button of worded()) expectLabelInName(button);
+    await user.click(steps[0]);
+    for (const button of worded()) expectLabelInName(button);
   });
 });

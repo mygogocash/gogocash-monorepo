@@ -34,6 +34,34 @@ function Probe({ code }: { code: string | null }) {
   return <p>waiting</p>;
 }
 
+/** `count` readers of the same code; the first keeps its place as more mount. */
+function Readers({ count }: { count: number }) {
+  return (
+    <>
+      {Array.from({ length: count }, (_, index) => (
+        <Probe key={index} code="GG7N2K" />
+      ))}
+    </>
+  );
+}
+
+/** The app's client set to read again on focus, reconnect and every mount. */
+function eagerClient() {
+  const client = makeQueryClient();
+  const defaults = client.getDefaultOptions();
+  client.setDefaultOptions({
+    ...defaults,
+    queries: {
+      ...defaults.queries,
+      staleTime: 0,
+      refetchOnWindowFocus: "always",
+      refetchOnReconnect: "always",
+      refetchOnMount: "always",
+    },
+  });
+  return client;
+}
+
 /**
  * The app's own client (its retry policy, a 30-minute cache), so only the
  * hook's own options keep a member read to one request and drop it after.
@@ -84,21 +112,9 @@ describe("useInviteCodeJourneys: one invite code's journeys, a logged member rea
 
   it("never reads again by itself, even on a client that refetches on focus, reconnect and mount", async () => {
     api.getInviteCodeJourneys.mockResolvedValue(ANSWER);
-    const client = makeQueryClient();
-    const defaults = client.getDefaultOptions();
-    client.setDefaultOptions({
-      ...defaults,
-      queries: {
-        ...defaults.queries,
-        staleTime: 0,
-        refetchOnWindowFocus: "always",
-        refetchOnReconnect: "always",
-        refetchOnMount: "always",
-      },
-    });
     const { rerender } = renderWithAppQueryClient(
       <Probe code="GG7N2K" />,
-      client,
+      eagerClient(),
     );
     expect(await screen.findByText("answer GG7N2K")).toBeInTheDocument();
     await act(async () => {
@@ -109,6 +125,34 @@ describe("useInviteCodeJourneys: one invite code's journeys, a logged member rea
     });
     rerender(<Probe code="GG7N2K" />);
     await act(async () => {});
+    expect(api.getInviteCodeJourneys).toHaveBeenCalledTimes(1);
+  });
+
+  it("a second reader mounting on the same code reads nothing, even on a client that refetches on every mount", async () => {
+    api.getInviteCodeJourneys.mockResolvedValue(ANSWER);
+    const { rerender } = renderWithAppQueryClient(
+      <Readers count={1} />,
+      eagerClient(),
+    );
+    expect(await screen.findByText("answer GG7N2K")).toBeInTheDocument();
+    rerender(<Readers count={2} />);
+    expect(await screen.findAllByText("answer GG7N2K")).toHaveLength(2);
+    await act(async () => {});
+    expect(api.getInviteCodeJourneys).toHaveBeenCalledTimes(1);
+  });
+
+  it('a write that refreshes every referral read (["admin", "ref"], the inviter repairs) never searches again (#5416 review)', async () => {
+    api.getInviteCodeJourneys.mockResolvedValue(ANSWER);
+    const { client } = renderProbe("GG7N2K");
+    expect(await screen.findByText("answer GG7N2K")).toBeInTheDocument();
+    // InviterRepairPanel.tsx and MemberRepairInviter.tsx after a repair.
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: ["admin", "ref"] });
+    });
+    await act(async () => {
+      await client.refetchQueries();
+    });
+    expect(screen.getByText("answer GG7N2K")).toBeInTheDocument();
     expect(api.getInviteCodeJourneys).toHaveBeenCalledTimes(1);
   });
 
