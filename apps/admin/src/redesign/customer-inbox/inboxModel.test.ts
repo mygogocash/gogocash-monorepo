@@ -1,9 +1,14 @@
 import {
   ADMIN_V2_INBOX_SEARCH_MESSAGE,
+  ADMIN_V2_INBOX_SEARCH_TIMEOUT_MESSAGE,
   type AdminV2InboxMessage,
   type AdminV2InboxThread,
 } from "@gogocash/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
+
+/** The admin proxy's own 503 (`upstreamMisconfiguredResponse`). */
+const PROXY_UNAVAILABLE =
+  "This service is temporarily unavailable. Please try again later, or contact an administrator if it continues.";
 
 import {
   canBlockChannel,
@@ -155,6 +160,19 @@ describe("names (D3)", () => {
         }),
       ),
     ).toBe("LINE chat");
+  });
+
+  it("a linked LINE member with no username is named by the User ID, never the LINE ID (r4 L5)", () => {
+    expect(
+      chatName(
+        thread({
+          channel: "line_oa",
+          channelUserId: "U77c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4",
+          gogocashUserId: "66e91b07c2d4f8a1b3c5e702",
+          memberName: { displayName: null, source: null },
+        }),
+      ),
+    ).toBe("66e91b07c2d4f8a1b3c5e702");
   });
 
   it("tolerates a row with no memberName (a server before #3667)", () => {
@@ -488,22 +506,46 @@ describe("outcomes", () => {
     expect(writeOutcome(new Error("Request timed out")).kind).toBe("unknown");
   });
 
-  it("only a 403 is a refusal; only a searched 503 is a search timeout", () => {
+  it("only a 403 is a refusal; only a searched 503 with the cap's words is a search timeout", () => {
+    const cap = {
+      status: 503,
+      data: { statusCode: 503, message: ADMIN_V2_INBOX_SEARCH_TIMEOUT_MESSAGE },
+    };
     expect(isRefusal({ status: 403 })).toBe(true);
     expect(isRefusal({ status: 404 })).toBe(false);
-    expect(isSearchTimeout({ status: 503 }, "mew")).toBe(true);
-    expect(isSearchTimeout({ status: 503 }, "")).toBe(false);
-    expect(isSearchTimeout({ status: 500 }, "mew")).toBe(false);
+    expect(isSearchTimeout(cap, "mew")).toBe(true);
+    expect(isSearchTimeout(cap, "")).toBe(false);
+    expect(isSearchTimeout({ ...cap, status: 500 }, "mew")).toBe(false);
+    // The admin proxy's own 503 and an edge's are faults, not the search's
+    // answer (r4 L1).
+    expect(
+      isSearchTimeout(
+        { status: 503, data: { message: PROXY_UNAVAILABLE } },
+        "mew",
+      ),
+    ).toBe(false);
+    expect(isSearchTimeout({ status: 503, data: "<html>" }, "mew")).toBe(false);
+    expect(isSearchTimeout({ status: 503 }, "mew")).toBe(false);
   });
 
-  it("a search's own problem is its 400 or its 503; a 500 or a 403 is not", () => {
+  it("a search's own problem is its 400 or its time cap; a 500, a 403 or another 503 is not", () => {
+    const cap = {
+      status: 503,
+      data: { message: ADMIN_V2_INBOX_SEARCH_TIMEOUT_MESSAGE },
+    };
     expect(isSearchProblem({ status: 400 }, "mew")).toBe(true);
-    expect(isSearchProblem({ status: 503 }, "mew")).toBe(true);
+    expect(isSearchProblem(cap, "mew")).toBe(true);
     expect(isSearchProblem({ status: 500 }, "mew")).toBe(false);
     expect(isSearchProblem({ status: 403 }, "mew")).toBe(false);
+    expect(
+      isSearchProblem(
+        { status: 503, data: { message: PROXY_UNAVAILABLE } },
+        "mew",
+      ),
+    ).toBe(false);
     expect(isSearchProblem(new Error("Network Error"), "mew")).toBe(false);
     expect(isSearchProblem({ status: 400 }, "")).toBe(false);
-    expect(isSearchProblem({ status: 503 }, "")).toBe(false);
+    expect(isSearchProblem(cap, "")).toBe(false);
   });
 });
 

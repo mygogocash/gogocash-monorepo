@@ -10,6 +10,7 @@ import {
   ADMIN_V2_INBOX_NOTE_MESSAGE,
   ADMIN_V2_INBOX_SEARCH_MESSAGE,
   ADMIN_V2_INBOX_SEARCH_TIMEOUT_MESSAGE,
+  SUPPORT_CHAT_PAGE_MAX,
   SUPPORT_UNANSWERED_STATUSES,
   type AdminV2InboxListQuery,
   type AdminV2InboxMessage,
@@ -18,7 +19,7 @@ import {
   type AdminV2InboxThread,
   type AdminV2InboxThreadView,
 } from "@gogocash/contracts";
-import { QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider, focusManager } from "@tanstack/react-query";
 import {
   cleanup,
   fireEvent,
@@ -355,6 +356,41 @@ async function openMenu(user: ReturnType<typeof userEvent.setup>) {
   return screen.getByRole("menu");
 }
 
+/** The list reads that carried a search: each is a logged read. */
+function searchCalls() {
+  return api.getInboxThreads.mock.calls.filter(([query]) => query.search);
+}
+
+/** The count on All, as the server answers it. */
+function summaryWith(all: number) {
+  return {
+    summary: {
+      counts: { all, waiting: 5, in_app: 10, line_oa: 9, messenger: 5 },
+      totals: {},
+      items: {},
+      asOf: new Date(now).toISOString(),
+    },
+  };
+}
+
+/** The 300px list column: the view's title, the search box and the chats. */
+function searchBox() {
+  return screen.getByRole("searchbox", { name: "Search chats" });
+}
+
+/** A chat the server adds while the page is open (it matches "boss"). */
+function bossN() {
+  return thread(now, {
+    id: "66e91b07c2d4f8a1b3c5e7c1",
+    gogocashUserId: "66e91b07c2d4f8a1b3c5e7c4",
+    memberName: { displayName: "boss.n", source: "username" },
+  });
+}
+
+/** The admin proxy's own 503 (`upstreamMisconfiguredResponse`). */
+const PROXY_UNAVAILABLE =
+  "This service is temporarily unavailable. Please try again later, or contact an administrator if it continues.";
+
 describe("1A Customer inbox, all chats", () => {
   it("lists every chat: name, newest message, unread in bold with a dot", async () => {
     renderPage();
@@ -404,26 +440,79 @@ describe("1A Customer inbox, all chats", () => {
     );
   });
 
-  it("the count on All reads again every 15 s (r3 L4)", async () => {
+  it("the count on All is not read on the list's 15 s poll (r4 L3)", async () => {
+    // Each read runs five counts, and for a country admin each joins users
+    // (support-inbox.service.ts): the server asks for a view change instead.
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
       renderPage();
       await screen.findByRole("link", { name: "All (24)" });
-      api.getCustomerInboxSummary.mockResolvedValue({
-        summary: {
-          counts: { all: 25, waiting: 6, in_app: 11, line_oa: 9, messenger: 5 },
-          totals: {},
-          items: {},
-          asOf: new Date(now).toISOString(),
-        },
-      });
-      await vi.advanceTimersByTimeAsync(16_000);
+      const counts = api.getCustomerInboxSummary.mock.calls.length;
+      const lists = api.getInboxThreads.mock.calls.length;
+      api.getCustomerInboxSummary.mockResolvedValue(summaryWith(25));
+      await vi.advanceTimersByTimeAsync(31_000);
+      await waitFor(() =>
+        expect(api.getInboxThreads.mock.calls.length).toBeGreaterThan(lists),
+      );
+      expect(api.getCustomerInboxSummary.mock.calls.length).toBe(counts);
       expect(
-        await screen.findByRole("link", { name: "All (25)" }),
+        screen.getByRole("link", { name: "All (24)" }),
       ).toBeInTheDocument();
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("each view change reads the count on All again (r4 L3)", async () => {
+    const { client, rerender } = renderPage();
+    const page = (
+      <QueryClientProvider client={client}>
+        <CustomerInboxPage />
+      </QueryClientProvider>
+    );
+    await screen.findByRole("link", { name: "All (24)" });
+    api.getCustomerInboxSummary.mockResolvedValue(summaryWith(25));
+    url.params = { view: "waiting" };
+    rerender(page);
+    expect(
+      await screen.findByRole("link", { name: "All (25)" }),
+    ).toBeInTheDocument();
+    // Back to a view read a moment ago: read again, not kept from then.
+    api.getCustomerInboxSummary.mockResolvedValue(summaryWith(26));
+    url.params = {};
+    rerender(page);
+    expect(
+      await screen.findByRole("link", { name: "All (26)" }),
+    ).toBeInTheDocument();
+  });
+
+  it("a change reads the count on All again; marking a chat read does not (r4 L3, L5)", async () => {
+    renderPage();
+    await screen.findByRole("link", { name: "All (24)" });
+    const counts = api.getCustomerInboxSummary.mock.calls.length;
+    const user = await openChat("arthit.k");
+    await waitFor(() =>
+      expect(api.markInboxThreadRead).toHaveBeenCalledTimes(1),
+    );
+    const more = screen.getByRole("button", {
+      name: "More: mark as unread, following, mute, block",
+    });
+    // The mark-read and the reads after it are done.
+    await waitFor(() =>
+      expect(more).not.toHaveAttribute("aria-disabled", "true"),
+    );
+    // No count turns on read or unread: the lists are read, the count is not.
+    expect(api.getCustomerInboxSummary.mock.calls.length).toBe(counts);
+    api.getCustomerInboxSummary.mockResolvedValue(summaryWith(25));
+    await user.click(
+      within(await openMenu(user)).getByRole("menuitem", {
+        name: "Mark as following",
+      }),
+    );
+    await screen.findByText("Marked as following");
+    expect(
+      await screen.findByRole("link", { name: "All (25)" }),
+    ).toBeInTheDocument();
   });
 
   it("a blocked chat shows Blocked on its row in the list (r3 L4)", async () => {
@@ -494,6 +583,11 @@ describe("1A Customer inbox, all chats", () => {
     expect(await within(card).findByText(NOTE.text)).toBeInTheDocument();
     expect(card).toHaveTextContent("ploy.k · ");
     expect(api.getInboxNotes).toHaveBeenCalledWith(NATTAYA_USER);
+    // The newest page is the server's largest, so a long chat opens with as
+    // many messages as it allows before Show older messages (r4 L5, M23).
+    expect(api.getInboxThread).toHaveBeenCalledWith(NATTAYA_ID, {
+      limit: SUPPORT_CHAT_PAGE_MAX,
+    });
   });
 
   it("opening an unread chat marks it read once; a read chat is not marked", async () => {
@@ -573,6 +667,20 @@ describe("1A Customer inbox, all chats", () => {
           { name: /arthit\.k/ },
         ),
       ).not.toHaveTextContent("Unread"),
+    );
+  });
+
+  it("after a mark-read the open chat is read again at once (r4 L5)", async () => {
+    renderPage();
+    await openChat("arthit.k");
+    await waitFor(() =>
+      expect(api.markInboxThreadRead).toHaveBeenCalledTimes(1),
+    );
+    // Not at the next 10 s poll.
+    await waitFor(() =>
+      expect(
+        api.getInboxThread.mock.calls.filter(([id]) => id === ARTHIT_ID).length,
+      ).toBeGreaterThanOrEqual(2),
     );
   });
 
@@ -682,9 +790,71 @@ describe("1A Customer inbox, all chats", () => {
     await waitFor(() =>
       expect(api.getInboxThreads.mock.calls.length).toBeGreaterThan(reads),
     );
+    // The chats stay, and the column says the list is not up to date (r4 M1).
+    expect(
+      await screen.findByText(
+        "Could not refresh the list. Internal server error",
+      ),
+    ).toHaveAttribute("role", "status");
     expect(screen.queryByText("Could not load the chats")).toBeNull();
     expect(await chatRow(/nattaya\.s/)).toBeInTheDocument();
     expect(chat("nattaya.s")).toBeInTheDocument();
+  });
+
+  it("the open chat's poll that fails says so until a read works, and the chat stays (r4 M1)", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      renderPage();
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      await user.click(await chatRow(/nattaya\.s/));
+      await within(member()).findByText(NOTE.text);
+      const reads = api.getInboxThread.getMockImplementation()!;
+      api.getInboxThread.mockRejectedValue(
+        apiError(500, "Internal server error"),
+      );
+      await vi.advanceTimersByTimeAsync(11_000);
+      const pane = chat("nattaya.s");
+      expect(
+        await within(pane).findByText(
+          "Could not refresh this chat. Internal server error",
+        ),
+      ).toHaveAttribute("role", "status");
+      expect(within(pane).getByRole("log")).toHaveTextContent(
+        "the cashback is still not there.",
+      );
+      expect(
+        within(pane).getByRole("textbox", { name: "Reply" }),
+      ).toBeInTheDocument();
+      api.getInboxThread.mockImplementation(reads);
+      await vi.advanceTimersByTimeAsync(11_000);
+      await waitFor(() =>
+        expect(
+          within(chat("nattaya.s")).queryByText(/Could not refresh this chat/),
+        ).toBeNull(),
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("nothing polls in a background tab: the list and the open chat wait (r4 L5)", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      renderPage();
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      await user.click(await chatRow(/nattaya\.s/));
+      await within(member()).findByText(NOTE.text);
+      const lists = api.getInboxThreads.mock.calls.length;
+      const chats = api.getInboxThread.mock.calls.length;
+      // Each read of the open chat is a logged read of a member's messages.
+      focusManager.setFocused(false);
+      await vi.advanceTimersByTimeAsync(31_000);
+      expect(api.getInboxThreads.mock.calls.length).toBe(lists);
+      expect(api.getInboxThread.mock.calls.length).toBe(chats);
+    } finally {
+      focusManager.setFocused(undefined);
+      vi.useRealTimers();
+    }
   });
 
   it("no role has a Close: chats never close", async () => {
@@ -903,9 +1073,10 @@ describe("1B More menu: unread, following, mute alerts, block", () => {
     expect(api.markInboxThreadUnread).toHaveBeenCalledTimes(1);
   });
 
-  it("Up and Down move between the items, past one that cannot be picked", async () => {
+  it("Up and Down move through every item, the one that cannot be picked too (r4 L4)", async () => {
     renderPage();
-    // A LINE chat: Block is drawn off.
+    // A LINE chat: Block is drawn off. It stays in the order, so a screen
+    // reader reaches it and reads why it is off (WAI-ARIA menu pattern).
     const user = await openChat("boss.t");
     const menu = await openMenu(user);
     const item = (name: string | RegExp) =>
@@ -918,9 +1089,24 @@ describe("1B More menu: unread, following, mute alerts, block", () => {
     await user.keyboard("{ArrowDown}");
     expect(document.activeElement).toBe(item(/^Mute alerts for boss\.t/));
     await user.keyboard("{ArrowDown}");
+    expect(document.activeElement).toBe(item(/^Block boss\.t/));
+    await user.keyboard("{ArrowDown}");
     expect(document.activeElement).toBe(item("Mark as unread"));
     await user.keyboard("{ArrowUp}");
-    expect(document.activeElement).toBe(item(/^Mute alerts for boss\.t/));
+    expect(document.activeElement).toBe(item(/^Block boss\.t/));
+  });
+
+  it("Tab leaves the More menu and closes it (r4 L5)", async () => {
+    renderPage();
+    const user = await openChat("nattaya.s");
+    const menu = await openMenu(user);
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        within(menu).getByRole("menuitem", { name: "Mark as unread" }),
+      ),
+    );
+    await user.keyboard("{Tab}");
+    expect(screen.queryByRole("menu")).toBeNull();
   });
 });
 
@@ -1118,13 +1304,40 @@ describe("1E Block a member: give a reason", () => {
     expect(api.blockInboxThread).not.toHaveBeenCalled();
   });
 
-  it("a LINE chat cannot be blocked: the item is drawn off with the reason", async () => {
+  it("a reason of exactly 500 characters is sent (r4 L5)", async () => {
+    renderPage();
+    const user = await openChat("nattaya.s");
+    await user.click(
+      within(await openMenu(user)).getByRole("menuitem", {
+        name: "Block nattaya.s…",
+      }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("textbox"));
+    await user.paste("x".repeat(500));
+    await user.click(
+      within(dialog).getByRole("button", { name: "Block nattaya.s" }),
+    );
+    expect(await screen.findByText("Blocked nattaya.s")).toBeInTheDocument();
+    expect(api.blockInboxThread).toHaveBeenCalledWith(NATTAYA_ID, {
+      reason: "x".repeat(500),
+    });
+  });
+
+  it("a LINE chat cannot be blocked: the item is drawn off with the reason, and a press does nothing", async () => {
     renderPage();
     const user = await openChat("boss.t");
     const menu = await openMenu(user);
     const block = within(menu).getByRole("menuitem", { name: /Block boss\.t/ });
-    expect(block).toBeDisabled();
+    // Off, but not `disabled`: it can take focus, so a screen reader reads
+    // the reason (r4 L4).
+    expect(block).toHaveAttribute("aria-disabled", "true");
+    expect(block).not.toBeDisabled();
     expect(block).toHaveTextContent(ADMIN_V2_INBOX_BLOCK_FORBIDDEN_MESSAGE);
+    await user.click(block);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByRole("menu")).toBe(menu);
+    expect(api.blockInboxThread).not.toHaveBeenCalled();
   });
 
   it("a blocked chat offers Unblock", async () => {
@@ -2380,6 +2593,125 @@ describe("more chats", () => {
     await waitFor(() => expect(refresh).not.toHaveAttribute("aria-disabled"));
     expect(document.activeElement).toBe(refresh);
   });
+
+  it("Show more chats that fails says why under the chats, and stays (r4 M1)", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      let holdPoll = false;
+      let answerPoll: () => void = () => undefined;
+      api.getInboxThreads.mockImplementation(
+        async (query: Omit<AdminV2InboxListQuery, "paged">) => {
+          if (query.cursor) throw apiError(500, "Internal server error");
+          const page = { ...listOf(query), next_cursor: "cursor-2" };
+          if (!holdPoll) return page;
+          return new Promise((resolve) => {
+            answerPoll = () => resolve(page);
+          });
+        },
+      );
+      renderPage();
+      await chatRow(/arthit\.k/);
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      await user.click(screen.getByRole("button", { name: "Show more chats" }));
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "Could not load more chats. Internal server error",
+      );
+      const more = screen.getByRole("button", { name: "Show more chats" });
+      expect(more).not.toHaveAttribute("aria-disabled");
+      expect(await chatRow(/arthit\.k/)).toBeInTheDocument();
+      // The list's next 15 s read has not failed: while it runs, the column
+      // still says what did.
+      holdPoll = true;
+      const firstPages = () =>
+        api.getInboxThreads.mock.calls.filter(([query]) => !query.cursor)
+          .length;
+      const before = firstPages();
+      await vi.advanceTimersByTimeAsync(16_000);
+      await waitFor(() => expect(firstPages()).toBeGreaterThan(before));
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "Could not load more chats.",
+      );
+      expect(screen.queryByText(/Could not refresh the list/)).toBeNull();
+      answerPoll();
+      await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("after a failed poll, Show more chats still reading is not said to have failed (r4 M1)", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      let failPoll = false;
+      let failMore = false;
+      let rejectMore: () => void = () => undefined;
+      api.getInboxThreads.mockImplementation(
+        async (query: Omit<AdminV2InboxListQuery, "paged">) => {
+          if (query.cursor) {
+            if (failMore) throw apiError(500, "Internal server error");
+            return new Promise((_resolve, reject) => {
+              rejectMore = () => reject(apiError(500, "Internal server error"));
+            });
+          }
+          if (failPoll) throw apiError(502, "Bad gateway");
+          return { ...listOf(query), next_cursor: "cursor-2" };
+        },
+      );
+      renderPage();
+      await chatRow(/arthit\.k/);
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      failPoll = true;
+      await vi.advanceTimersByTimeAsync(16_000);
+      expect(
+        await screen.findByText("Could not refresh the list. Bad gateway"),
+      ).toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: "Show more chats" }));
+      await screen.findByText("Loading more chats…");
+      expect(
+        screen.getByText("Could not refresh the list. Bad gateway"),
+      ).toBeInTheDocument();
+      expect(screen.queryByText(/Could not load more chats/)).toBeNull();
+      failMore = true;
+      rejectMore();
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "Could not load more chats. Internal server error",
+      );
+      expect(screen.queryByText(/Could not refresh the list/)).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("Refresh list that fails says why, and the chats stay (r4 M1)", async () => {
+    let fail = false;
+    api.getInboxThreads.mockImplementation(
+      async (query: Omit<AdminV2InboxListQuery, "paged">) => {
+        if (fail) throw apiError(500, "Internal server error");
+        return query.cursor
+          ? { items: [], next_cursor: null }
+          : { ...listOf(query), next_cursor: "cursor-2" };
+      },
+    );
+    renderPage();
+    await chatRow(/arthit\.k/);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Show more chats" }));
+    await screen.findByText(
+      "This list stops updating while more chats are shown.",
+    );
+    fail = true;
+    await user.click(screen.getByRole("button", { name: "Refresh list" }));
+    expect(
+      await screen.findByText(
+        "Could not refresh the list. Internal server error",
+      ),
+    ).toHaveAttribute("role", "status");
+    expect(await chatRow(/arthit\.k/)).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Refresh list" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Could not load the chats")).toBeNull();
+  });
 });
 
 describe("roles", () => {
@@ -2464,7 +2796,7 @@ describe("search", () => {
     expect(screen.getByRole("link", { name: "All (24)" })).toBeInTheDocument();
   });
 
-  it("a search the server cannot answer (500) is board 1L, with Try again", async () => {
+  it("a search the server cannot answer (500) is tried once more, then board 1L in the list column (r4 L1, M2)", async () => {
     let fail = true;
     api.getInboxThreads.mockImplementation(async (query) => {
       if (query.search && fail) throw apiError(500, "Internal server error");
@@ -2473,10 +2805,7 @@ describe("search", () => {
     renderPage();
     const user = userEvent.setup();
     await chatRow(/arthit\.k/);
-    await user.type(
-      screen.getByRole("searchbox", { name: "Search chats" }),
-      "boss",
-    );
+    await user.type(searchBox(), "boss");
     expect(
       await screen.findByText(
         "Could not load the chats",
@@ -2484,14 +2813,170 @@ describe("search", () => {
         { timeout: 3000 },
       ),
     ).toBeInTheDocument();
-    // A 500 is a fault that may clear: the query client tries it again.
-    expect(
-      api.getInboxThreads.mock.calls.filter(([query]) => query.search).length,
-    ).toBeGreaterThan(1);
+    // A 500 may clear, so it is tried once more, soon. Not 4 times over 7 s:
+    // each try is a logged read the server may run for its whole 5 s cap.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(searchCalls()).toHaveLength(2);
+    // The search box stays with its words, so the admin can change them.
+    expect(searchBox()).toHaveValue("boss");
     fail = false;
     await user.click(screen.getByRole("button", { name: /Try again/ }));
     const list = await screen.findByRole("list", { name: "All chats" });
     expect(within(list).getAllByRole("button")).toHaveLength(1);
+  });
+
+  it("the admin proxy's own 503 on a search is a fault, not the time cap (r4 L1)", async () => {
+    api.getInboxThreads.mockImplementation(async (query) => {
+      if (query.search) {
+        throw {
+          status: 503,
+          data: { message: PROXY_UNAVAILABLE, code: "upstream_missing" },
+        };
+      }
+      return listOf(query);
+    });
+    renderPage();
+    const user = userEvent.setup();
+    await chatRow(/arthit\.k/);
+    await user.type(searchBox(), "boss");
+    expect(
+      await screen.findByText(
+        "Could not load the chats",
+        {},
+        { timeout: 3000 },
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByText(PROXY_UNAVAILABLE)).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Try again" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText(ADMIN_V2_INBOX_SEARCH_TIMEOUT_MESSAGE),
+    ).toBeNull();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(searchCalls()).toHaveLength(2);
+  });
+
+  it("a searched list's next page past the time cap says why, and is sent once (r4 M1)", async () => {
+    let pageTwo = 0;
+    api.getInboxThreads.mockImplementation(
+      async (query: Omit<AdminV2InboxListQuery, "paged">) => {
+        if (query.cursor) {
+          pageTwo += 1;
+          throw apiError(503, ADMIN_V2_INBOX_SEARCH_TIMEOUT_MESSAGE);
+        }
+        return { ...listOf(query), next_cursor: "cursor-2" };
+      },
+    );
+    renderPage();
+    const user = userEvent.setup();
+    await chatRow(/arthit\.k/);
+    await user.type(searchBox(), "boss");
+    await waitFor(() =>
+      expect(
+        within(screen.getByRole("list", { name: "All chats" })).getAllByRole(
+          "button",
+        ),
+      ).toHaveLength(1),
+    );
+    await user.click(screen.getByRole("button", { name: "Show more chats" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      `Could not load more chats. ${ADMIN_V2_INBOX_SEARCH_TIMEOUT_MESSAGE}`,
+    );
+    expect(pageTwo).toBe(1);
+    // It is not read again by itself either: the column says so.
+    expect(
+      screen.getByText("This list stops updating until the search changes."),
+    ).toBeInTheDocument();
+    expect(await chatRow(/boss\.t/)).toBeInTheDocument();
+  });
+
+  it("a searched list whose poll runs past the time cap keeps its chats, says why, and offers Refresh list (r4 M1)", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      let fail = false;
+      api.getInboxThreads.mockImplementation(async (query) => {
+        if (query.search && fail) {
+          throw apiError(503, ADMIN_V2_INBOX_SEARCH_TIMEOUT_MESSAGE);
+        }
+        return listOf(query);
+      });
+      renderPage();
+      await chatRow(/arthit\.k/);
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      await user.type(searchBox(), "boss");
+      await waitFor(() =>
+        expect(
+          within(screen.getByRole("list", { name: "All chats" })).getAllByRole(
+            "button",
+          ),
+        ).toHaveLength(1),
+      );
+      fail = true;
+      const before = searchCalls().length;
+      await vi.advanceTimersByTimeAsync(16_000);
+      expect(
+        await screen.findByText(
+          `Could not refresh the list. ${ADMIN_V2_INBOX_SEARCH_TIMEOUT_MESSAGE}`,
+        ),
+      ).toHaveAttribute("role", "status");
+      expect(
+        screen.getByText("This list stops updating until the search changes."),
+      ).toBeInTheDocument();
+      // The reason does not replace the chats the search found.
+      expect(await chatRow(/boss\.t/)).toBeInTheDocument();
+      expect(searchCalls()).toHaveLength(before + 1);
+      // A new match on the server: the list stays as it is until the admin
+      // asks, and Refresh list reads it.
+      store.threads = [bossN(), ...store.threads];
+      fail = false;
+      await vi.advanceTimersByTimeAsync(31_000);
+      expect(searchCalls()).toHaveLength(before + 1);
+      await user.click(screen.getByRole("button", { name: "Refresh list" }));
+      expect(await chatRow(/boss\.n/)).toBeInTheDocument();
+      expect(screen.queryByText(/stops updating/)).toBeNull();
+      expect(screen.queryByText(/Could not refresh the list/)).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("a search past the time cap is not sent again when the open chat is marked read (r4 L2)", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      // Each failed mark-read is tried again at the chat's next read, and
+      // reads the lists again (r3 L3): never this search.
+      api.markInboxThreadRead.mockRejectedValue(
+        apiError(500, "Internal server error"),
+      );
+      api.getInboxThreads.mockImplementation(async (query) => {
+        if (query.search) {
+          throw apiError(503, ADMIN_V2_INBOX_SEARCH_TIMEOUT_MESSAGE);
+        }
+        return listOf(query);
+      });
+      renderPage();
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      await user.click(await chatRow(/arthit\.k/));
+      await screen.findByRole("heading", { level: 2, name: "arthit.k" });
+      await user.type(searchBox(), "zzz");
+      await screen.findByText(
+        ADMIN_V2_INBOX_SEARCH_TIMEOUT_MESSAGE,
+        {},
+        { timeout: 3000 },
+      );
+      const searched = searchCalls().length;
+      const marks = api.markInboxThreadRead.mock.calls.length;
+      const counts = api.getCustomerInboxSummary.mock.calls.length;
+      await vi.advanceTimersByTimeAsync(31_000);
+      expect(api.markInboxThreadRead.mock.calls.length).toBeGreaterThan(marks);
+      expect(searchCalls()).toHaveLength(searched);
+      // No count turns on read or unread: a failing mark-read every 10 s
+      // does not read the five counts every 10 s either (r4 L3).
+      expect(api.getCustomerInboxSummary.mock.calls.length).toBe(counts);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("a search the server refuses (400) stays in the list column with its words", async () => {
@@ -2675,6 +3160,107 @@ describe("search", () => {
   });
 });
 
+describe("a list read that fails keeps the open chat (r4 M2)", () => {
+  it("a search that fails keeps the open chat, the reply being typed and the search box", async () => {
+    let fail = true;
+    api.getInboxThreads.mockImplementation(async (query) => {
+      if (query.search && fail) throw apiError(500, "Internal server error");
+      return listOf(query);
+    });
+    renderPage();
+    const user = await openChat("nattaya.s");
+    const words = "Hi Nattaya, I checked order 2410186XK3 and";
+    await user.type(
+      within(chat("nattaya.s")).getByRole("textbox", { name: "Reply" }),
+      words,
+    );
+    await user.type(searchBox(), "boss");
+    expect(
+      await screen.findByText(
+        "Could not load the chats",
+        {},
+        { timeout: 3000 },
+      ),
+    ).toBeInTheDocument();
+    expect(
+      within(chat("nattaya.s")).getByRole("textbox", { name: "Reply" }),
+    ).toHaveValue(words);
+    expect(searchBox()).toHaveValue("boss");
+    // The words can change: cleared, the list is every chat again.
+    await user.clear(searchBox());
+    expect(await chatRow(/arthit\.k/)).toBeInTheDocument();
+    await user.type(searchBox(), "boss");
+    await screen.findByText("Could not load the chats", {}, { timeout: 3000 });
+    fail = false;
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await chatRow(/boss\.t/)).toBeInTheDocument();
+    expect(
+      within(chat("nattaya.s")).getByRole("textbox", { name: "Reply" }),
+    ).toHaveValue(words);
+  });
+
+  it("a view whose first read fails keeps the open chat and the reply being typed", async () => {
+    let fail = true;
+    api.getInboxThreads.mockImplementation(
+      async (query: Omit<AdminV2InboxListQuery, "paged">) => {
+        if (query.unanswered === "1" && fail) {
+          throw apiError(502, "Bad gateway");
+        }
+        return listOf(query);
+      },
+    );
+    const { client, rerender } = renderPage();
+    const user = await openChat("nattaya.s");
+    const words = "Hi Nattaya, the partner confirmed";
+    await user.type(
+      within(chat("nattaya.s")).getByRole("textbox", { name: "Reply" }),
+      words,
+    );
+    url.params = { view: "waiting" };
+    rerender(
+      <QueryClientProvider client={client}>
+        <CustomerInboxPage />
+      </QueryClientProvider>,
+    );
+    expect(
+      await screen.findByText(
+        "Could not load the chats",
+        {},
+        { timeout: 3000 },
+      ),
+    ).toBeInTheDocument();
+    expect(
+      within(chat("nattaya.s")).getByRole("textbox", { name: "Reply" }),
+    ).toHaveValue(words);
+    expect(searchBox()).toBeInTheDocument();
+    fail = false;
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    expect(
+      await screen.findByRole("list", { name: "Waiting chats" }),
+    ).toBeInTheDocument();
+    expect(
+      within(chat("nattaya.s")).getByRole("textbox", { name: "Reply" }),
+    ).toHaveValue(words);
+  });
+
+  it("each chat keeps its own unsent reply when the admin opens another", async () => {
+    renderPage();
+    const user = await openChat("nattaya.s");
+    await user.type(
+      within(chat("nattaya.s")).getByRole("textbox", { name: "Reply" }),
+      "Checking your order now.",
+    );
+    await openChat("arthit.k");
+    expect(
+      within(chat("arthit.k")).getByRole("textbox", { name: "Reply" }),
+    ).toHaveValue("");
+    await openChat("nattaya.s");
+    expect(
+      within(chat("nattaya.s")).getByRole("textbox", { name: "Reply" }),
+    ).toHaveValue("Checking your order now.");
+  });
+});
+
 describe("notes for admins", () => {
   it("saves a note and reads the notes again", async () => {
     renderPage();
@@ -2807,6 +3393,22 @@ describe("notes for admins", () => {
       await within(card).findByText(ADMIN_V2_INBOX_NOTE_MESSAGE),
     ).toBeInTheDocument();
     expect(api.addInboxNote).not.toHaveBeenCalled();
+  });
+
+  it("a note of exactly 1000 characters is sent (r4 L5)", async () => {
+    renderPage();
+    const user = await openChat("nattaya.s");
+    const card = member();
+    await within(card).findByText(NOTE.text);
+    await user.click(
+      within(card).getByRole("textbox", { name: "Note for other admins" }),
+    );
+    await user.paste("x".repeat(1000));
+    await user.click(within(card).getByRole("button", { name: "Save note" }));
+    expect(await screen.findByText("Note saved")).toBeInTheDocument();
+    expect(api.addInboxNote).toHaveBeenCalledWith(NATTAYA_USER, {
+      text: "x".repeat(1000),
+    });
   });
 
   it("a 403 on the notes shows the server's words with no Try again", async () => {

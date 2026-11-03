@@ -93,7 +93,7 @@ export default function ChatMenu({
   useEffect(() => {
     if (!open) return;
     menuRef.current
-      ?.querySelector<HTMLButtonElement>('[role="menuitem"]:not([disabled])')
+      ?.querySelector<HTMLButtonElement>('[role="menuitem"]')
       ?.focus();
     const onPointer = (event: MouseEvent) => {
       if (wrapRef.current && !wrapRef.current.contains(event.target as Node)) {
@@ -114,7 +114,8 @@ export default function ChatMenu({
     };
   }, [open]);
 
-  // Up and Down move between the items that can be picked; Tab leaves.
+  // Up and Down move through every item, one drawn off too: it takes focus,
+  // so a screen reader reads why it is off (review r4, L4). Tab leaves.
   function onMenuKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     if (event.key === "Tab") {
       setOpen(false);
@@ -128,7 +129,7 @@ export default function ChatMenu({
     event.preventDefault();
     const nodes = Array.from(
       menuRef.current?.querySelectorAll<HTMLButtonElement>(
-        '[role="menuitem"]:not([disabled])',
+        '[role="menuitem"]',
       ) ?? [],
     );
     if (nodes.length === 0) return;
@@ -174,13 +175,14 @@ export default function ChatMenu({
                   key={item.action}
                   type="button"
                   role="menuitem"
-                  disabled={item.off}
-                  // A change that started while the menu was open (opening
-                  // the chat marks it read) holds every item until it is
-                  // answered; focus stays put (review r2, L2).
+                  // Never `disabled`: an item drawn off keeps focus, so its
+                  // note is read out, and a press does nothing (review r4,
+                  // L4). A change that started while the menu was open
+                  // (opening the chat marks it read) holds every item until
+                  // it is answered; focus stays put (review r2, L2).
                   aria-disabled={item.off || busy || undefined}
                   onClick={() => {
-                    if (busy) return;
+                    if (busy || item.off) return;
                     setOpen(false);
                     buttonRef.current?.focus();
                     onPick(item.action);

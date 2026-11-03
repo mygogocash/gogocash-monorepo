@@ -9,6 +9,7 @@
 import {
   ADMIN_V2_INBOX_SEARCH_MAX_LENGTH,
   ADMIN_V2_INBOX_SEARCH_MESSAGE,
+  ADMIN_V2_INBOX_SEARCH_TIMEOUT_MESSAGE,
   SUPPORT_STAFF_TEXT_MAX,
   SUPPORT_UNANSWERED_STATUSES,
   bangkokDayKey,
@@ -581,15 +582,24 @@ export function writeOutcome(error: unknown): WriteOutcome {
   return { kind: "unknown", words: NO_CLEAR_ANSWER };
 }
 
-/** A search that ran past the server's 5 s cap (503): keep it, stop polling. */
+/**
+ * A search that ran past the server's 5 s cap: a 503 with the contract's
+ * words. It is the search's answer, so the page keeps it and stops polling.
+ * Any other 503 (the admin proxy's own, an edge's) is a fault that may clear
+ * (review r4, L1).
+ */
 export function isSearchTimeout(error: unknown, search: string): boolean {
-  return Boolean(search) && statusOf(error) === 503;
+  return (
+    Boolean(search) &&
+    statusOf(error) === 503 &&
+    getApiErrorMessage(error, "") === ADMIN_V2_INBOX_SEARCH_TIMEOUT_MESSAGE
+  );
 }
 
 /**
  * The search's own answer: the server refused its words (400) or ran past
- * its time cap (503). The list column says so and the admin changes the
- * words; any other failure is board 1L, with Try again.
+ * its time cap. The list column says so and the admin changes the words;
+ * any other failure is board 1L, with Try again.
  */
 export function isSearchProblem(error: unknown, search: string): boolean {
   return statusOf(error) === 400

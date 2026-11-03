@@ -79,6 +79,12 @@ type Props = {
   /** The last reply tried in this chat and its key; the page keeps it across chats. */
   attempt: ReplyAttempt | null;
   onAttempt: (attempt: ReplyAttempt | null) => void;
+  /**
+   * The reply box's words. The page keeps them per chat, as `attempt`, so
+   * they outlive this chat being closed and opened again (review r4, M2).
+   */
+  draft: string;
+  setDraft: Dispatch<SetStateAction<string>>;
   onToast: (message: ToastMessage) => void;
 };
 
@@ -354,7 +360,7 @@ function Composer({
 }: {
   /** The reply box's id, so focus can come back to it after a send. */
   draftId: string;
-  /** The reply box's words; the chat holds them so Try again can clear them. */
+  /** The reply box's words; the page holds them so Try again can clear them. */
   draft: string;
   setDraft: Dispatch<SetStateAction<string>>;
   thread: AdminV2InboxThread;
@@ -461,6 +467,8 @@ export default function ChatView({
   now,
   attempt,
   onAttempt,
+  draft,
+  setDraft,
   onToast,
 }: Props) {
   const threadQ = useInboxThread(threadId);
@@ -470,7 +478,6 @@ export default function ChatView({
   const [sendProblem, setSendProblem] = useState<string | null>(null);
   const [blockOpen, setBlockOpen] = useState(false);
   const [blockProblem, setBlockProblem] = useState<string | null>(null);
-  const [draft, setDraft] = useState("");
 
   const draftId = useId();
 
@@ -484,16 +491,17 @@ export default function ChatView({
   // chat's next read, so it does not stay unread for the team while the admin
   // reads it. Only the lists are read again at once: re-reading the chat here
   // would retry straight away, in a loop against a failing server. A refusal
-  // (4xx) stays as the server said (review r3, L3).
+  // (4xx) stays as the server said (review r3, L3). No count turns on read
+  // or unread, so the counts are not read again (review r4, L3).
   const readFor = useRef<string | null>(null);
   const keepUnread = useRef(false);
   const markRead = useMutation({
     mutationKey: INBOX_WRITE_KEY,
     mutationFn: () => markInboxThreadRead(threadId),
-    onSuccess: () => reread({ threadId }),
+    onSuccess: () => reread({ threadId, counts: false }),
     onError: (error) => {
       if (writeOutcome(error).kind === "unknown") readFor.current = null;
-      return reread({});
+      return reread({ counts: false });
     },
   });
   const fresh = threadQ.isFetchedAfterMount ? threadQ.data : undefined;
@@ -762,6 +770,14 @@ export default function ChatView({
         {problem ? (
           <p role="alert" className="text-ggc-body text-ggc-danger m-0">
             {problem}
+          </p>
+        ) : null}
+        {/* A read of this chat failed (its 10 s poll, or the read after a
+            change): the messages below are the last ones read (review r4,
+            M1). */}
+        {threadQ.isRefetchError ? (
+          <p role="status" className="text-ggc-body text-ggc-danger m-0">
+            {`Could not refresh this chat. ${getApiErrorMessage(threadQ.error)}`}
           </p>
         ) : null}
         <div className="bg-ggc-line h-px flex-none" />
