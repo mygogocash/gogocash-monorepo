@@ -257,7 +257,9 @@ function FunnelReport({
  * load with the server's words and Try again (1E). A refusal (403, an admin
  * whose markets leave out Thailand) shows the server's words with no Try
  * again (#5363). It writes nothing and messages nobody. One friend's journey
- * (1B) waits on the server (BE-19, #4971), so its side panel opens greyed.
+ * (1B, #5402) opens in the side panel from Search an invite code: one code's
+ * friends and their steps through GET /admin/referral-funnel/journeys (BE-19,
+ * #4971), a member read the server logs (JourneyPanel.tsx).
  */
 export default function InviteFunnelPage() {
   const [range, setRange] = useState<FunnelRange>("30D");

@@ -227,6 +227,12 @@ describe('admin-activity-read', () => {
     expect(isAdminReadAction('transaction.list_viewed')).toBe(false);
   });
 
+  it('isAdminReadAction > registers the Transactions export searched for a person (#5341)', () => {
+    expect(isAdminReadAction('transaction.member_exported')).toBe(true);
+    // Only an export searched for a person is logged, not every export.
+    expect(isAdminReadAction('transaction.list_exported')).toBe(false);
+  });
+
   it('isAdminReadAction > registers the MyCashback users summary (#4361)', () => {
     expect(isAdminReadAction('usermycashback.summary_viewed')).toBe(true);
   });

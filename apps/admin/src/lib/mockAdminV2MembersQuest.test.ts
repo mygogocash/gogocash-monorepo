@@ -13,6 +13,8 @@ import {
   ADMIN_V2_GOGOPASS_STATUS_MESSAGE,
   ADMIN_V2_GOGOPASS_WAIVER_CAP_THB,
   ADMIN_V2_GOGOPASS_WAIVERS_PER_MONTH,
+  ADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_CODE,
+  ADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_MESSAGE,
   ADMIN_V2_POINT_GRANT_CONTROL_MESSAGE,
   ADMIN_V2_POINT_GRANT_DISABLED_CODE,
   ADMIN_V2_POINT_GRANT_DISABLED_MESSAGE,
@@ -630,20 +632,71 @@ describe("Admin v2 Phase 5 mock (#4379)", () => {
         }
       ).id;
 
-    it("a tier with members is refused with the count", () => {
-      expectRefusal(
-        call("DELETE", "admin/membership/tiers/tier_plus"),
-        409,
-        adminV2MembershipTierInUseMessage(10),
-      );
-      expectRefusal(
+    it("a tier with members is refused with the count, and no code", () => {
+      const result = answer(
         call("DELETE", "admin/membership/tiers/tier_basic"),
-        409,
-        adminV2MembershipTierInUseMessage(19),
       );
+      expectRefusal(result, 409, adminV2MembershipTierInUseMessage(19));
+      expect(Object.keys(result.body as object).sort()).toEqual(ENVELOPE);
       expect(listedIds()).toEqual(
         expect.arrayContaining(["tier_basic", "tier_plus"]),
       );
+    });
+
+    it("the tier RevenueCat maps is refused with the code, before the member count (#4367 OD1)", () => {
+      // GoGoPass Plus stands for the API's REVENUECAT_GOGOPASS_TIER_ID. It
+      // has 10 active members, and still gets this refusal, as on the API.
+      expect(
+        answer(
+          classic("GET", "admin/membership/users", undefined, {
+            tierId: "tier_plus",
+            status: "active",
+          }),
+        ).body,
+      ).toMatchObject({ total: 10 });
+      expect(
+        answer(call("DELETE", "admin/membership/tiers/tier_plus")),
+      ).toEqual({
+        status: 409,
+        body: {
+          statusCode: 409,
+          message: ADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_MESSAGE,
+          code: ADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_CODE,
+          timestamp: expect.any(String),
+          path: "/admin/membership/tiers/tier_plus",
+        },
+      });
+      expect(listedIds()).toContain("tier_plus");
+    });
+
+    it("the tier RevenueCat maps is refused with no member on it too (#4367 OD1)", () => {
+      const moved = mockUsers.slice(0, 35).filter((_, i) => i % 3 === 0);
+      for (const user of moved) {
+        classic("PUT", `admin/membership/users/${user._id}/tier`, {
+          tierId: "tier_basic",
+        });
+      }
+      try {
+        expect(
+          answer(
+            classic("GET", "admin/membership/users", undefined, {
+              tierId: "tier_plus",
+            }),
+          ).body,
+        ).toMatchObject({ total: 0 });
+        expectRefusal(
+          call("DELETE", "admin/membership/tiers/tier_plus"),
+          409,
+          ADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_MESSAGE,
+        );
+        expect(listedIds()).toContain("tier_plus");
+      } finally {
+        for (const user of moved) {
+          classic("PUT", `admin/membership/users/${user._id}/tier`, {
+            tierId: "tier_plus",
+          });
+        }
+      }
     });
 
     it("an empty tier is deleted, and then it is not found", () => {
@@ -726,9 +779,14 @@ describe("Admin v2 Phase 5 mock (#4379)", () => {
       );
       setState("tier-delete", "empty");
       expectRefusal(
+        call("DELETE", "admin/membership/tiers/tier_basic"),
+        409,
+        adminV2MembershipTierInUseMessage(19),
+      );
+      expectRefusal(
         call("DELETE", "admin/membership/tiers/tier_plus"),
         409,
-        adminV2MembershipTierInUseMessage(10),
+        ADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_MESSAGE,
       );
     });
   });

@@ -111,7 +111,11 @@ import {
   type ClaimMatch,
   type ClaimRef,
 } from './unclaimed-claims';
-import type { PartnerRefreshPartner } from './dto/money-operation.dto';
+import {
+  INVOLVE_CONVERSION_ID,
+  INVOLVE_REREAD_MAX_IDS,
+  type PartnerRefreshPartner,
+} from './dto/money-operation.dto';
 
 export const MONEY_OPERATIONS_HQ_ONLY =
   'Money and attribution decisions are HQ-only.';
@@ -219,6 +223,24 @@ type ApplyOutcome = {
 };
 
 /**
+ * #5211: how one ID of an Involve re-read batch ended (review L3).
+ * `changed` and `unchanged` compare our stored status before and after the
+ * read. `not_stored`: Involve sent the row, but our checks stored none (no
+ * row before or after). `not_found`: Involve did not send exactly one row for
+ * the ID (the per-ID re-read's `INVOLVE_CONVERSION_SYNC_CARDINALITY_MISMATCH`,
+ * which an unknown ID gets). `read_failed`: any other failure, reading Involve
+ * or storing its row. `before` and `after` are our stored status, or null when
+ * we hold no row: nothing else about the conversion or its member is kept.
+ */
+type InvolveIdReread = {
+  conversion_id: string;
+  ok: boolean;
+  outcome: 'changed' | 'unchanged' | 'not_stored' | 'not_found' | 'read_failed';
+  before: string | null;
+  after: string | null;
+};
+
+/**
  * The claims the fence read for one order, and the refusal it gave, if any. A
  * refusal may carry no claims (the read failed, or the order names no number).
  */
@@ -292,6 +314,65 @@ function claimAttachState(
 /** `member_claim` when a member claimed the order, otherwise `no_claim`. */
 function evidenceKindOf(match: ClaimMatch): 'member_claim' | 'no_claim' {
   return match.claimant_ids.length === 0 ? 'no_claim' : 'member_claim';
+}
+
+/** #5211: which per-row reason an Involve re-read failure gets. */
+function involveRereadFailure(error: unknown): 'not_found' | 'read_failed' {
+  return error instanceof Error &&
+    error.message === 'INVOLVE_CONVERSION_SYNC_CARDINALITY_MISMATCH'
+    ? 'not_found'
+    : 'read_failed';
+}
+
+/** #5211 review L3: one ID's row, from our stored status around its read. */
+function involveRereadRow(
+  conversionId: string,
+  before: string | null,
+  after: string | null,
+  failure: 'not_found' | 'read_failed' | null,
+): InvolveIdReread {
+  if (failure !== null) {
+    return {
+      conversion_id: conversionId,
+      ok: false,
+      outcome: failure,
+      before,
+      after,
+    };
+  }
+  return {
+    conversion_id: conversionId,
+    ok: true,
+    outcome:
+      after === null
+        ? 'not_stored'
+        : after === before
+          ? 'unchanged'
+          : 'changed',
+    before,
+    after,
+  };
+}
+
+/**
+ * #5211: the IDs of one re-read batch, each once, in the order typed: 1 to 20
+ * Involve conversion IDs, digits only. The DTO refuses the same; this is the
+ * service's own fence for any other caller.
+ */
+function involveRereadIds(raw: readonly string[] | undefined): string[] {
+  const ids = [...new Set(raw ?? [])];
+  if (ids.length === 0) {
+    throw new BadRequestException('Send at least one Involve conversion ID.');
+  }
+  if (ids.length > INVOLVE_REREAD_MAX_IDS) {
+    throw new BadRequestException(
+      `Send at most ${INVOLVE_REREAD_MAX_IDS} Involve conversion IDs at a time.`,
+    );
+  }
+  if (!ids.every((id) => INVOLVE_CONVERSION_ID.test(id))) {
+    throw new BadRequestException('Involve conversion IDs are digits only.');
+  }
+  return ids;
 }
 
 function isDuplicateKeyError(error: unknown): boolean {
@@ -1574,6 +1655,187 @@ export class AdminMoneyOperationsService {
     );
   }
 
+  // ---------------------------------------------------------------------------
+  // Refresh these conversion IDs: an audited Involve re-read by ID (#5211)
+  // ---------------------------------------------------------------------------
+
+  /**
+   * #5211: page 22's "Refresh these conversion IDs". Head office only, then
+   * the reconciliation switch, then the IDs, in the month Apply's order. It
+   * reads nothing from Involve: it saves the preview the apply must name.
+   */
+  async previewInvolveRereadIds(
+    input: { conversion_ids: string[] },
+    actor: AdminActor,
+    access: AdminGeoAccess,
+  ) {
+    this.assertHq(access);
+    assertInvolveReconciliationEnabled();
+    const ids = involveRereadIds(input.conversion_ids);
+    const params = { conversion_ids: ids };
+    return this.savePreview('involve.reread_ids', actor, params, params, {
+      partner: 'involve' as const,
+      conversion_ids: ids,
+      count: ids.length,
+      note: [
+        'Apply asks Involve for each ID again, one at a time, and stores what it reports through the ingest, as the single-ID re-read does: statuses only move forward.',
+        'An ID Involve does not hold is reported on its own row.',
+      ].join(' '),
+    });
+  }
+
+  /**
+   * #5211: reads each ID again from Involve with the admin's reason and
+   * request id, through runApply: the same request id replays the first
+   * answer and never reads twice, and the same id for other IDs is refused.
+   * Head office, the switch and the IDs are checked before anything is
+   * written. One Platform activity entry names the actor, the reason and
+   * every ID; each ID's result is its own row.
+   */
+  async applyInvolveRereadIds(
+    input: ConfirmFields & { conversion_ids: string[] },
+    actor: AdminActor,
+    access: AdminGeoAccess,
+  ) {
+    this.assertHq(access);
+    assertInvolveReconciliationEnabled();
+    const ids = involveRereadIds(input.conversion_ids);
+    const params = { conversion_ids: ids };
+    // The same IDs in any order are the same target.
+    const lockKey = `involve-ids:${[...ids].sort().join(',')}`;
+    // #5211 review M1: a batch whose server stopped part-way (a deploy or
+    // restart past the drain) keeps its run `running`. Once it is older than
+    // the lock's stale time, the same request id ends it here, as runApply
+    // ends it for a new request id, so the id answers "failed earlier"
+    // instead of "still running" for ever.
+    await this.abandonStaleRuns(lockKey, OPERATION_LOCK_STALE_MS);
+    return this.runApply(
+      {
+        operation: 'involve.reread_ids',
+        lockKey,
+        params,
+        actor,
+        input,
+        requirePreview: () =>
+          this.requirePreview(
+            'involve.reread_ids',
+            actor,
+            params,
+            input.preview_token,
+          ),
+      },
+      async () => {
+        // #5211 review M1: the Platform activity entry is written before the
+        // first Involve call, so no ID is read without one, and each ID's
+        // outcome is recorded on this run as it lands (rereadInvolveIds).
+        await this.adminActivity.append({
+          actor_type: 'admin',
+          actor_id: actor.id,
+          actor_label: actor.label,
+          action: 'conversion.partner_refresh',
+          entity_type: 'conversion_ids',
+          // Every ID is in subject_ids, so a search by any one of them finds
+          // this entry.
+          entity_id: ids[0],
+          summary: `Reading ${ids.length} Involve conversion ${ids.length === 1 ? 'ID' : 'IDs'} again`,
+          metadata: {
+            idempotency_key: input.idempotency_key,
+            reason: String(input.reason).trim(),
+            conversion_ids: ids,
+            subject_ids: ids,
+          },
+        });
+        const results = await this.rereadInvolveIds(ids, input.idempotency_key);
+        const read = results.filter((row) => row.ok).length;
+        return {
+          status: 'completed',
+          result: { results, read },
+          before: Object.fromEntries(
+            results.map((row) => [row.conversion_id, row.before]),
+          ),
+          after: Object.fromEntries(
+            results.map((row) => [row.conversion_id, row.after]),
+          ),
+        };
+      },
+    );
+  }
+
+  /**
+   * #5211: the one Involve re-read by ID, shared by the IDs box's apply and
+   * partner refresh's ID batch. One ID at a time, in order, through the
+   * per-ID re-read (`JobService.syncConversionByConversionId`, which stores
+   * what Involve reports through the ingest). Each caller checks head office
+   * and the reconciliation switch before anything is written. An ID Involve
+   * does not hold, an ID no stored row can match (partner refresh takes any
+   * text up to 120 characters), or a failure reading Involve or storing its
+   * row, is that ID's own row: the other IDs still run, and the batch never
+   * answers 500 for one ID.
+   *
+   * Review L3: each row says what happened, from our stored status read just
+   * before and just after the ID. Review M1: each row is pushed onto the run
+   * (`progress`) as it lands, so a batch that stops part-way still says how
+   * far it got. If our database cannot read a stored status, or cannot record
+   * a row on the run, the batch stops there and its run is failed (round 2
+   * review Low 1).
+   */
+  private async rereadInvolveIds(
+    ids: readonly string[],
+    idempotencyKey: string,
+  ): Promise<InvolveIdReread[]> {
+    const results: InvolveIdReread[] = [];
+    for (const conversionId of ids) {
+      const before = await this.involveStatusOf(conversionId);
+      let failure: 'not_found' | 'read_failed' | null = null;
+      try {
+        await this.jobService.syncConversionByConversionId(conversionId);
+      } catch (error) {
+        failure = involveRereadFailure(error);
+        this.logger.warn(
+          `involve_id_reread_failed conversion_id=${conversionId} reason=${failure} error=${(error instanceof Error ? error.message : String(error)).slice(0, 200)}`,
+        );
+      }
+      const after = await this.involveStatusOf(conversionId);
+      const row = involveRereadRow(conversionId, before, after, failure);
+      await this.operationModel
+        .updateOne({ idempotency_key: idempotencyKey } as never, {
+          $push: { progress: row },
+        })
+        .exec();
+      results.push(row);
+    }
+    return results;
+  }
+
+  /**
+   * #5211 review L3: our stored status for one Involve ID, or null when we
+   * hold no row. Reads the status only: no member, amount or link data.
+   *
+   * Round 2 review Low 1: `conversion_id` is a Number, so only an ID of digits
+   * that is a safe integer can name a stored row of its own. Any other ID is
+   * null without a read: Number() makes text NaN, which Mongoose refuses with
+   * a CastError that would stop the batch, or another ID ('1e3' is 1000, and
+   * digits past the safe range round). A read that fails still throws.
+   */
+  private async involveStatusOf(conversionId: string): Promise<string | null> {
+    const numericId = Number(conversionId);
+    if (!/^\d+$/.test(conversionId) || !Number.isSafeInteger(numericId)) {
+      return null;
+    }
+    const row = (await this.conversionModel
+      .findOne(
+        {
+          conversion_id: numericId,
+          // Involve rows only; legacy Involve rows have no `source`.
+          source: { $in: ['involve', null] },
+        } as never,
+        { conversion_status: 1, _id: 0 },
+      )
+      .lean()
+      .exec()) as { conversion_status?: unknown } | null;
+    return row ? String(row.conversion_status ?? '') : null;
+  }
+
   /**
    * #4955 — generalised partner refresh preview. Involve reuses the Involve
    * cohort re-read; other networks get a local cohort plan (apply pulls the
@@ -1736,6 +1998,9 @@ export class AdminMoneyOperationsService {
         'Partner refresh apply is switched off (ADMIN_PARTNER_REFRESH_APPLY_ENABLED is not 1).',
       );
     }
+    // #5211 (founder, 2 Nov 2026): one switch stops every partner re-read,
+    // every mode of this one too, before anything is written.
+    assertInvolveReconciliationEnabled();
     const mode = this.partnerRefreshMode(input);
     const params =
       mode.kind === 'ids'
@@ -1769,15 +2034,11 @@ export class AdminMoneyOperationsService {
               'Per-conversion-id refresh is Involve-only.',
             );
           }
-          const results: Array<{ conversion_id: string; ok: boolean }> = [];
-          for (const conversionId of mode.conversion_ids) {
-            try {
-              await this.jobService.syncConversionByConversionId(conversionId);
-              results.push({ conversion_id: conversionId, ok: true });
-            } catch {
-              results.push({ conversion_id: conversionId, ok: false });
-            }
-          }
+          // #5211: the IDs box's loop, so each ID's result is its own row.
+          const results = await this.rereadInvolveIds(
+            mode.conversion_ids,
+            input.idempotency_key,
+          );
           const result = {
             partner: 'involve' as const,
             mode: 'conversion_ids' as const,
@@ -2645,26 +2906,11 @@ export class AdminMoneyOperationsService {
     const preview = await spec.requirePreview();
 
     const now = new Date();
-    await this.operationModel
-      .updateMany(
-        {
-          lock_key: spec.lockKey,
-          status: 'running',
-          started_at: {
-            $lt: new Date(
-              now.getTime() - (spec.lockStaleMs ?? OPERATION_LOCK_STALE_MS),
-            ),
-          },
-        } as never,
-        {
-          $set: {
-            status: 'abandoned',
-            finished_at: now,
-            error: 'lock expired',
-          },
-        },
-      )
-      .exec();
+    await this.abandonStaleRuns(
+      spec.lockKey,
+      spec.lockStaleMs ?? OPERATION_LOCK_STALE_MS,
+      now,
+    );
 
     try {
       await this.operationModel.create({
@@ -2733,6 +2979,34 @@ export class AdminMoneyOperationsService {
         .exec();
       throw error;
     }
+  }
+
+  /**
+   * A `running` run on this target older than `staleMs` is a crashed run: it
+   * becomes `abandoned`, which frees its lock, and a retry of its request id
+   * then answers "failed earlier".
+   */
+  private async abandonStaleRuns(
+    lockKey: string,
+    staleMs: number,
+    now: Date = new Date(),
+  ) {
+    await this.operationModel
+      .updateMany(
+        {
+          lock_key: lockKey,
+          status: 'running',
+          started_at: { $lt: new Date(now.getTime() - staleMs) },
+        } as never,
+        {
+          $set: {
+            status: 'abandoned',
+            finished_at: now,
+            error: 'lock expired',
+          },
+        },
+      )
+      .exec();
   }
 
   private replay(

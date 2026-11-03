@@ -74,12 +74,47 @@ describe('the runbook row for INVOLVE_RECONCILIATION_ENABLED (#5211)', () => {
   });
 
   it('names every re-read that does not check it yet, and what stops the quest one', () => {
-    expect(row).toContain(
-      '`POST /admin/money-operations/partner-refresh/apply`',
-    );
-    expect(row).toContain(
+    const [, notYet = ''] = row.split('**It does not stop yet:**');
+    expect(notYet).toContain(
       '`GET /tasks/update-status-conversions-is-pending/:id`',
     );
-    expect(row).toContain('`QUEST_PROVISIONAL_SCORE_CONSUMER_ENABLED=false`');
+    expect(notYet).toContain(
+      '`QUEST_PROVISIONAL_SCORE_CONSUMER_ENABLED=false`',
+    );
+  });
+
+  // #5211 PR 2: page 22's IDs box and every mode of partner refresh check
+  // the switch now, so the row names them among what it stops, and never
+  // among what it does not stop yet.
+  it('names the IDs box and partner refresh among what it stops (#5211)', () => {
+    const [stops = '', notYet = ''] = row.split('**It does not stop yet:**');
+    expect(stops).toContain(
+      '`POST /admin/money-operations/involve-reread-ids/apply`',
+    );
+    expect(stops).toContain(
+      'every mode of `POST /admin/money-operations/partner-refresh/apply`',
+    );
+    expect(notYet).not.toContain('involve-reread-ids');
+    expect(notYet).not.toContain('partner-refresh');
+  });
+
+  // #5211 review L4: partner refresh checks its own opt-in before the switch,
+  // so the row gives its own refusal first, then the switch's words.
+  it('gives partner refresh its own opt-in refusal first, then the switch words (#5211 review L4)', () => {
+    const at = row.indexOf(
+      'every mode of `POST /admin/money-operations/partner-refresh/apply`',
+    );
+    const optIn = row.indexOf(
+      '"Partner refresh apply is switched off (ADMIN_PARTNER_REFRESH_APPLY_ENABLED is not 1)."',
+      at,
+    );
+    const switchWords = row.indexOf(
+      '"Involve reconciliation is switched off on this server (INVOLVE_RECONCILIATION_ENABLED=false)."',
+      at,
+    );
+    expect(at).toBeGreaterThan(-1);
+    expect(optIn).toBeGreaterThan(at);
+    expect(switchWords).toBeGreaterThan(optIn);
+    expect(row.slice(at, optIn)).toContain('checks its own opt-in first');
   });
 });

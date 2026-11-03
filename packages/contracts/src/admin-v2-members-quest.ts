@@ -9,7 +9,7 @@
  * - BE-25 (#3480): a member's credit score by month (page 3, board 3A).
  * - BE-25 (#3478): a member's sign-ins (page 3, board 7A).
  * - BE-22 (#4367): a membership tier delete is refused while members are on
- *   it (page 26, board 1D).
+ *   it, or while RevenueCat maps it (OD1) (page 26, board 1D).
  * - BE-13 (#4246): the points grant as the API takes and answers it today
  *   (page 63, Give now).
  *
@@ -41,9 +41,10 @@ import type { AdminV2MemberName } from "./admin-v2-shared.ts";
  * every status: `{ statusCode, message, timestamp, path }`. `message` is one
  * string; a list of validation messages is joined with ", ". `path` is the
  * request path with each query value redacted. The filter passes a `code`
- * only from its allowlist, and no refusal below needs one: the page shows
- * `message` as it is. A 5xx or a network failure is the drawn "Could not
- * load" or "Could not save" state.
+ * only from its allowlist; a route below that sends one says so (the points
+ * grant's member refusals, the tier delete's RevenueCat refusal). The page
+ * shows `message` as it is. A 5xx or a network failure is the drawn "Could
+ * not load" or "Could not save" state.
  * - 400 validation: the ValidationPipe's messages (per field, the last
  *   decorator first); a route's own check answers its own message.
  * - 403 refused (role or country scope), 404, 409: the same envelope.
@@ -219,7 +220,20 @@ export interface AdminV2MemberSignInsResponse {
  * `{ deleted: true }`. NEW, after the 404 and before the delete: 409 with
  * `adminV2MembershipTierInUseMessage(n)` while n memberships with this
  * `tier_id` have `status` "active" (GoGoPass rows included); and one
- * Platform activity event for a delete that happens.
+ * Platform activity event for a delete that happens. A refused delete writes
+ * nothing, so it records no event.
+ *
+ * OD1 (founder, 3 Nov 2026, answer A), after the 404 and before the member
+ * count: 409 `ADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_CODE` with
+ * `ADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_MESSAGE` while RevenueCat maps the
+ * tier, even when no member is on it. RevenueCat maps one tier: the one the
+ * API's `REVENUECAT_GOGOPASS_TIER_ID` names, whether or not
+ * `REVENUECAT_ENTITLEMENTS_ENABLED` is on. Every product in
+ * `REVENUECAT_GOGOPASS_PRODUCT_IDS` and the entitlement land on that tier,
+ * and the API keeps no offering map. Each GoGoPass purchase and renewal sync
+ * puts the member on that tier and answers 503 without it. Because the check
+ * comes first, the mapped tier answers this refusal even with members on it
+ * (an admin cannot move a GoGoPass member).
  */
 export function adminV2MembershipTierPath(tierId: string): string {
   return `/admin/membership/tiers/${encodeURIComponent(tierId)}`;
@@ -232,8 +246,27 @@ export function adminV2MembershipTierInUseMessage(members: number): string {
     : `${members} members are on this tier. Move them to another tier before you delete it.`;
 }
 
+/** OD1's 409 code, on the API's client allowlist (`feature-error-codes.ts`). */
+export const ADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_CODE =
+  "MEMBERSHIP_TIER_REVENUECAT_MAPPED";
+/** OD1's 409 words; the page shows them as they are. */
+export const ADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_MESSAGE =
+  "The billing provider puts every GoGoPass purchase and renewal on this tier, so it cannot be deleted, even with no member on it.";
+
 export interface AdminV2MembershipTierDeleteResponse {
   deleted: true;
+}
+
+/**
+ * This route's error body: the shared envelope, plus `code` on OD1's 409
+ * only. The members 409 carries no code.
+ */
+export interface AdminV2MembershipTierDeleteErrorBody {
+  statusCode: number;
+  message: string;
+  code?: typeof ADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_CODE;
+  timestamp: string;
+  path: string;
 }
 
 /* ---------- BE-13 (#4246): the points grant (page 63, Give now) ---------- */
