@@ -44,31 +44,32 @@ export type QuarantineEvidenceCollection = {
 
 export type QuarantineEvidenceLookups = {
   /**
-   * Every deeplink the member (any id form) minted: its offer_id and its
-   * clicks (#5185). Each click adds an entry to the link's `click_date`; a
-   * link that records none counts once, since it was minted on a click.
+   * Every deeplink the member (any id form) minted, with its id (#5185) and,
+   * when the lookups read clicks, when each one was clicked.
    */
-  linkedOffers(
-    candidateUserIds: unknown[],
-  ): Promise<Array<{ offer_id: unknown; clicks: number }>>;
+  linkedOffers(candidateUserIds: unknown[]): Promise<QuarantineLink[]>;
   /** brand_id per offer_id, for the given offers. */
   offerBrands(
     offerIds: unknown[],
   ): Promise<Array<{ offer_id: unknown; brand_id: unknown }>>;
 };
 
-/** #5185: the Held page's click counts, from the read that buckets the row. */
-export type QuarantineClicks = {
-  /** Clicks on the member's links for the row's offer. */
-  this_shop_clicks: number;
-  /** Clicks on the member's links for every other offer. */
-  other_clicks: number;
+/**
+ * #5185: one of the member's links. `clickTimes` holds one time per click:
+ * each `click_date` entry, or the link's mint time when it records none (a
+ * link is minted on a click). A time that is not a date is left out. Empty
+ * when the lookups do not read clicks.
+ */
+export type QuarantineLink = {
+  id: string;
+  offer_id: unknown;
+  clickTimes: Date[];
 };
 
-/** The bucket, and the click counts (null when the row names no member). */
+/** The bucket, and the member's links (null when the row names no member). */
 export type QuarantineEvidence = {
   bucket: QuarantineEvidenceBucket;
-  clicks: QuarantineClicks | null;
+  links: QuarantineLink[] | null;
 };
 
 /** Last 6 of an id — enough to look up, not enough to identify. */
@@ -90,10 +91,29 @@ export function resolveQuarantineUserId(row: {
   return match ? match[1] : null;
 }
 
-export function collectionQuarantineEvidenceLookups(collections: {
-  deeplinks: QuarantineEvidenceCollection;
-  offers: QuarantineEvidenceCollection;
-}): QuarantineEvidenceLookups {
+/** #5185: when each click on a stored link happened (see QuarantineLink). */
+function clickTimesOf(link: Record<string, unknown>): Date[] {
+  const recorded: unknown[] = Array.isArray(link.click_date)
+    ? link.click_date
+    : [];
+  return (recorded.length > 0 ? recorded : [link.createdAt])
+    .map((at) =>
+      at instanceof Date ? at : typeof at === 'string' ? new Date(at) : null,
+    )
+    .filter((at): at is Date => at !== null && Number.isFinite(at.getTime()));
+}
+
+export function collectionQuarantineEvidenceLookups(
+  collections: {
+    deeplinks: QuarantineEvidenceCollection;
+    offers: QuarantineEvidenceCollection;
+  },
+  /**
+   * #5185: `clicks` also reads when each link was clicked, for the Held
+   * page's click proof. Without it the read asks for offer ids only.
+   */
+  options: { clicks?: boolean } = {},
+): QuarantineEvidenceLookups {
   return {
     async linkedOffers(candidateUserIds) {
       const links = await collections.deeplinks
@@ -104,15 +124,17 @@ export function collectionQuarantineEvidenceLookups(collections: {
               { owner_id: { $in: candidateUserIds } },
             ],
           },
-          { projection: { offer_id: 1, click_date: 1 } },
+          {
+            projection: options.clicks
+              ? { offer_id: 1, click_date: 1, createdAt: 1 }
+              : { offer_id: 1 },
+          },
         )
         .toArray();
       return links.map((link) => ({
+        id: String(link._id),
         offer_id: link.offer_id,
-        clicks:
-          Array.isArray(link.click_date) && link.click_date.length > 0
-            ? link.click_date.length
-            : 1,
+        clickTimes: options.clicks ? clickTimesOf(link) : [],
       }));
     },
     async offerBrands(offerIds) {
@@ -138,15 +160,15 @@ export async function classifyQuarantineEvidence(
 }
 
 /**
- * The bucket and the click counts (#5185) from ONE read of the member's
- * links, so the Held page's click proof and its evidence always agree.
+ * The bucket and the member's links (#5185) from ONE read of them, so the
+ * Held page counts its clicks on the very links the evidence reads.
  */
 export async function readQuarantineEvidence(
   row: { offer_id?: unknown; user_id?: unknown; aff_sub1?: unknown },
   lookups: QuarantineEvidenceLookups,
 ): Promise<QuarantineEvidence> {
   const userId = resolveQuarantineUserId(row);
-  if (!userId) return { bucket: 'no_user', clicks: null };
+  if (!userId) return { bucket: 'no_user', links: null };
 
   const candidateIds: unknown[] = [userId];
   if (Types.ObjectId.isValid(userId) && /^[0-9a-fA-F]{24}$/.test(userId)) {
@@ -154,18 +176,10 @@ export async function readQuarantineEvidence(
   }
 
   const links = await lookups.linkedOffers(candidateIds);
-  const clicks: QuarantineClicks = { this_shop_clicks: 0, other_clicks: 0 };
-  for (const link of links) {
-    if (String(link.offer_id) === String(row.offer_id)) {
-      clicks.this_shop_clicks += link.clicks;
-    } else {
-      clicks.other_clicks += link.clicks;
-    }
-  }
   const linkedOfferIds = links.map((link) => link.offer_id);
-  if (linkedOfferIds.length === 0) return { bucket: 'no_deeplink', clicks };
+  if (linkedOfferIds.length === 0) return { bucket: 'no_deeplink', links };
   if (linkedOfferIds.some((id) => String(id) === String(row.offer_id))) {
-    return { bucket: 'same_offer', clicks };
+    return { bucket: 'same_offer', links };
   }
 
   const distinct = [...new Set(linkedOfferIds.map((id) => String(id)))].map(
@@ -185,6 +199,31 @@ export async function readQuarantineEvidence(
     );
   return {
     bucket: sameBrand ? 'same_brand_other_offer' : 'other_brand_only',
-    clicks,
+    links,
   };
+}
+
+/**
+ * #5185: the clicks on `links` from `from` to `to`, both included, split into
+ * the order's own shop and every other link. `isThisShop` is the hold's shop
+ * rule, which the caller supplies; it is never the bucket's offer-id test.
+ */
+export function countQuarantineClicks(
+  links: readonly QuarantineLink[],
+  isThisShop: (link: QuarantineLink) => boolean,
+  from: Date,
+  to: Date,
+): { this_shop_clicks: number; other_clicks: number } {
+  const counts = { this_shop_clicks: 0, other_clicks: 0 };
+  for (const link of links) {
+    const clicks = link.clickTimes.filter(
+      (at) => at.getTime() >= from.getTime() && at.getTime() <= to.getTime(),
+    ).length;
+    if (isThisShop(link)) {
+      counts.this_shop_clicks += clicks;
+    } else {
+      counts.other_clicks += clicks;
+    }
+  }
+  return counts;
 }
