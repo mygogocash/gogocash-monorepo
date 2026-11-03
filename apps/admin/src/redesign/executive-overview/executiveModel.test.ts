@@ -6,6 +6,7 @@ import {
   CARD_LABELS,
   NOT_YET,
   WAITING,
+  asksForShare,
   bangkokDateTime,
   bangkokStamp,
   buildBrands,
@@ -468,13 +469,17 @@ describe("buildCards (board 1A)", () => {
     }
   });
 
-  it("labels the partners' payout as commission; member cashback and GoGoCash's share are not sent yet", () => {
+  it("labels the partners' payout as commission, split into member cashback and GoGoCash's share", () => {
     const commission = card(buildCards(executiveAnswer(), "30D"), "commission");
     expect(CARD_LABELS.commission).toBe("Commission from partners");
-    expect(commission?.notYetParts).toEqual([
+    expect(commission?.parts.map((part) => part.label)).toEqual([
       "Cashback to members",
       "GoGoCash's share",
     ]);
+    // Only the commission is split.
+    for (const other of buildCards(executiveAnswer(), "30D")) {
+      if (other.key !== "commission") expect(other.parts).toEqual([]);
+    }
   });
 
   it("gives each currency its own line and change, never added or converted", () => {
@@ -799,18 +804,109 @@ describe("buildCards (board 1A)", () => {
     expect([
       card(oneDay, "sales")?.trend,
       card(oneDay, "sales")?.trendWaiting,
-    ]).toEqual([null, true]);
-    // Every card with a figure draws one or the other.
+      card(oneDay, "sales")?.trendOneDay,
+    ]).toEqual([null, false, true]);
+    // Every card with a figure draws one of the three, and only one.
     for (const cards of [unsent, oneDay, buildCards(answer, "30D")]) {
       for (const c of cards) {
         if (c.lines.length > 0) {
-          expect([c.key, Boolean(c.trend) !== c.trendWaiting]).toEqual([
+          const drawn = [Boolean(c.trend), c.trendWaiting, c.trendOneDay];
+          expect([c.key, drawn.filter(Boolean).length]).toEqual([c.key, 1]);
+        } else {
+          expect([c.key, c.trendWaiting, c.trendOneDay]).toEqual([
             c.key,
-            true,
+            false,
+            false,
           ]);
         }
       }
     }
+  });
+
+  it("a window of one day waits on nothing: a card the server sends a series for says it has one day so far, never Waiting on the server", () => {
+    const answer = executiveAnswer();
+    // This month on the 1st: the server sends every daily series, and one
+    // day is a point, not a line.
+    const oneDay = buildCards(
+      executiveAnswer({
+        lastUpdated: "2026-11-01T03:00:00.000Z",
+        period: {
+          from: "2026-10-31T17:00:00.000Z",
+          to: "2026-11-01T16:59:59.999Z",
+        },
+        statistics: {
+          ...answer.statistics,
+          day: {
+            description: "",
+            categories: ["2026-11-01"],
+            series: [
+              { name: "Conversions", data: [3] },
+              { name: "Sale Amount", data: [500] },
+              { name: "Estimated Earnings", data: [20] },
+            ],
+          },
+        },
+        growth: {
+          ...(answer.growth as NonNullable<typeof answer.growth>),
+          registrations: [{ date: "2026-11-01", users: 2 }],
+        },
+      }),
+      "This month",
+    );
+    const gaps = oneDay.map((c) => [c.key, c.trendWaiting, c.trendOneDay]);
+    expect(gaps).toEqual([
+      ["sales", false, true],
+      ["commission", false, true],
+      ["conversions", false, true],
+      // These have no series on the server at all: they still wait on it.
+      ["approved", true, false],
+      ["members", true, false],
+      ["newMembers", false, true],
+      ["liveBrands", true, false],
+      ["fees", true, false],
+    ]);
+    // Money in another currency has no series of its own on the server
+    // (D22): it waits on the server on a day as on a month.
+    const myr = { currency: "MYR", conversions: 2, gmv: 300, payout: 12 };
+    const other = buildCards(
+      executiveAnswer({
+        currencyBreakdown: [myr],
+        period: {
+          from: "2026-10-31T17:00:00.000Z",
+          to: "2026-11-01T16:59:59.999Z",
+        },
+      }),
+      "This month",
+    );
+    expect(
+      ["sales", "commission"].map((key) => {
+        const c = card(other, key as ScoreCard["key"]);
+        return [key, c?.trendWaiting, c?.trendOneDay];
+      }),
+    ).toEqual([
+      ["sales", true, false],
+      ["commission", true, false],
+    ]);
+    // A day the server did not send at all still waits on it.
+    const unsent = buildCards(
+      executiveAnswer({
+        period: {
+          from: "2026-10-31T17:00:00.000Z",
+          to: "2026-11-01T16:59:59.999Z",
+        },
+        statistics: { ...answer.statistics, day: undefined },
+      } as unknown as Partial<typeof answer>),
+      "This month",
+    );
+    expect(
+      [card(unsent, "sales"), card(unsent, "conversions")].map((c) => [
+        c?.trendWaiting,
+        c?.trendOneDay,
+      ]),
+    ).toEqual([
+      [true, false],
+      [true, false],
+    ]);
   });
 
   it("D22: a money trend line is drawn only when the window's money is in THB, the daily series' only currency", () => {
@@ -1011,6 +1107,220 @@ describe("buildCards (board 1A)", () => {
     expect(trend).toHaveLength(3660);
     expect(trend?.slice(-3)).toEqual([0, 2, 3]);
     expect(trend?.[0]).toBe(0);
+  });
+});
+
+/** "Cashback to members: 67,488.75 THB" for each part of the commission. */
+function parts(cards: ScoreCard[]): string[][] {
+  const commission = card(cards, "commission");
+  if (!commission) throw new Error("no commission card");
+  return commission.parts.map((part) => [
+    part.label,
+    ...(part.note
+      ? [part.note]
+      : part.lines.map((line) =>
+          line.sent ? `${line.value} ${line.unit}` : `${NOT_YET} ${line.unit}`,
+        )),
+  ]);
+}
+
+describe("the commission's parts: member cashback and GoGoCash's share (#4366)", () => {
+  it("asks the server for the share on every period but All, where the share read runs out of its 3 s bound", () => {
+    expect(
+      (["7D", "30D", "90D", "All", "This month", "Last month"] as const).map(
+        (period) => [period, asksForShare(period)],
+      ),
+    ).toEqual([
+      ["7D", true],
+      ["30D", true],
+      ["90D", true],
+      ["All", false],
+      ["This month", true],
+      ["Last month", true],
+    ]);
+  });
+
+  it("draws member cashback and GoGoCash's share from the period's lines, one per currency, in the server's order, never added or converted", () => {
+    const cards = buildCards(
+      executiveAnswer({ currencyBreakdown: [THB_NOW, USD_NOW] }),
+      "30D",
+    );
+    expect(parts(cards)).toEqual([
+      ["Cashback to members", "67,488.75 THB", "42.87 USD"],
+      ["GoGoCash's share", "28,923.75 THB", "18.38 USD"],
+    ]);
+  });
+
+  it("cuts each figure to 2 decimals, never rounds it, and keeps a share below 0 as the server sends it", () => {
+    const cards = buildCards(
+      executiveAnswer({
+        currencyBreakdown: [
+          { ...THB_NOW, memberCashback: 1.13, gogocashShare: 0.299 },
+          {
+            ...USD_NOW,
+            payout: 10,
+            memberCashback: 12.5,
+            gogocashShare: -2.5,
+          },
+          {
+            currency: "MYR",
+            conversions: 1,
+            gmv: 100,
+            payout: 0.29,
+            memberCashback: 0.2,
+            gogocashShare: 0.09,
+          },
+          // A figure below 0 that cuts to nothing is 0.00, never -0.00.
+          {
+            currency: "SGD",
+            conversions: 1,
+            gmv: 10,
+            payout: 0.29,
+            memberCashback: 0.294,
+            gogocashShare: -0.004,
+          },
+        ],
+      }),
+      "30D",
+    );
+    expect(parts(cards)).toEqual([
+      ["Cashback to members", "1.13 THB", "12.50 USD", "0.20 MYR", "0.29 SGD"],
+      ["GoGoCash's share", "0.29 THB", "-2.50 USD", "0.09 MYR", "0.00 SGD"],
+    ]);
+  });
+
+  it("names a currency the server stored without one as the other figures do", () => {
+    const cards = buildCards(
+      executiveAnswer({
+        currencyBreakdown: [{ ...USD_NOW, currency: "UNKNOWN" }],
+      }),
+      "30D",
+    );
+    expect(parts(cards)).toEqual([
+      ["Cashback to members", "42.87 currency unknown"],
+      ["GoGoCash's share", "18.38 currency unknown"],
+    ]);
+  });
+
+  it("on All both parts wait on the server: the page does not ask for the share there", () => {
+    // Even a line that carries the share is not drawn on All: the page did
+    // not ask for it there, so it is never a figure of some other read.
+    const cards = buildCards(
+      executiveAnswer({ range: "all", currencyBreakdown: [THB_NOW] }),
+      "All",
+    );
+    expect(parts(cards)).toEqual([
+      ["Cashback to members", WAITING],
+      ["GoGoCash's share", WAITING],
+    ]);
+  });
+
+  it("1E: a share the server answers as unavailable is Not available yet, never 0", () => {
+    const { memberCashback, gogocashShare, ...thb } = THB_NOW;
+    expect([memberCashback, gogocashShare]).toEqual([67488.75, 28923.75]);
+    // The Fee Structure could not be read, or the share read ran out of
+    // its bound: no line carries the share.
+    expect(
+      parts(buildCards(executiveAnswer({ currencyBreakdown: [thb] }), "30D")),
+    ).toEqual([
+      ["Cashback to members", NOT_YET],
+      ["GoGoCash's share", NOT_YET],
+    ]);
+    // A server from before #4416 sends no lines at all.
+    expect(
+      parts(
+        buildCards(
+          executiveAnswer({ currencyBreakdown: undefined } as never),
+          "30D",
+        ),
+      ),
+    ).toEqual([
+      ["Cashback to members", NOT_YET],
+      ["GoGoCash's share", NOT_YET],
+    ]);
+    expect(NOT_YET).toBe("Not available yet");
+  });
+
+  it("1E: a line whose sums did not add up is Not available yet in its own currency, and the others keep their figures", () => {
+    const { memberCashback: _c, gogocashShare: _s, ...usd } = USD_NOW;
+    const cards = buildCards(
+      executiveAnswer({ currencyBreakdown: [THB_NOW, usd] }),
+      "30D",
+    );
+    expect(parts(cards)).toEqual([
+      ["Cashback to members", "67,488.75 THB", `${NOT_YET} USD`],
+      ["GoGoCash's share", "28,923.75 THB", `${NOT_YET} USD`],
+    ]);
+  });
+
+  it("1E: the two come together or not at all: one without the other, or one that is no number, is Not available yet", () => {
+    for (const broken of [
+      { ...THB_NOW, gogocashShare: undefined },
+      { ...THB_NOW, memberCashback: undefined },
+      { ...THB_NOW, memberCashback: null },
+      { ...THB_NOW, gogocashShare: "28923.75" },
+      { ...THB_NOW, memberCashback: Number.NaN },
+      { ...THB_NOW, gogocashShare: Number.POSITIVE_INFINITY },
+    ]) {
+      const cards = buildCards(
+        executiveAnswer({ currencyBreakdown: [broken as typeof THB_NOW] }),
+        "30D",
+      );
+      expect(parts(cards)).toEqual([
+        ["Cashback to members", NOT_YET],
+        ["GoGoCash's share", NOT_YET],
+      ]);
+    }
+  });
+
+  it("1E: beside a line that carries the share, a line with one of the two is Not available yet in its own currency in both parts, never half a split", () => {
+    for (const broken of [
+      { ...USD_NOW, gogocashShare: undefined },
+      { ...USD_NOW, memberCashback: undefined },
+      { ...USD_NOW, gogocashShare: null },
+      { ...USD_NOW, memberCashback: "42.87" },
+      { ...USD_NOW, gogocashShare: Number.NaN },
+    ]) {
+      const cards = buildCards(
+        executiveAnswer({
+          currencyBreakdown: [THB_NOW, broken as typeof USD_NOW],
+        }),
+        "30D",
+      );
+      expect(parts(cards)).toEqual([
+        ["Cashback to members", "67,488.75 THB", `${NOT_YET} USD`],
+        ["GoGoCash's share", "28,923.75 THB", `${NOT_YET} USD`],
+      ]);
+    }
+  });
+
+  it("a period whose money the server sends as 0 is 0 in each part: the server worked it out", () => {
+    const cards = buildCards(
+      executiveAnswer({
+        currencyBreakdown: [
+          {
+            currency: "THB",
+            conversions: 4,
+            gmv: 0,
+            payout: 0,
+            memberCashback: 0,
+            gogocashShare: 0,
+          },
+        ],
+      }),
+      "30D",
+    );
+    expect(parts(cards)).toEqual([
+      ["Cashback to members", "0.00 THB"],
+      ["GoGoCash's share", "0.00 THB"],
+    ]);
+  });
+
+  it("1F: a period with no sales says so in each part, never 0", () => {
+    expect(parts(buildCards(noSalesAnswer(), "7D"))).toEqual([
+      ["Cashback to members", "No sales"],
+      ["GoGoCash's share", "No sales"],
+    ]);
   });
 });
 
@@ -1936,6 +2246,45 @@ describe("buildBrands", () => {
     expect(brands.map((b) => b.name)).toEqual(["More", "Fewer"]);
   });
 
+  it("ranks by THB sales even when a brand's first money line is in another currency, never by its first line", () => {
+    const answer = executiveAnswer();
+    const [first] = answer.topOffers;
+    const brand = (
+      offerId: number,
+      name: string,
+      money: { currency: string; gmv: number }[],
+    ) => ({
+      ...first,
+      offerId,
+      offerName: name,
+      conversions: 10,
+      moneyByCurrency: money.map((line) => ({
+        ...line,
+        conversions: 5,
+        payout: 1,
+      })),
+    });
+    // The server sorts each brand's lines by conversions, so a brand's
+    // first line can be USD: comparing first lines would rank 9,000 USD
+    // above 5,000 THB (D22: one currency is never compared with another).
+    const brands = buildBrands({
+      ...answer,
+      topOffers: [
+        brand(1, "USD first", [
+          { currency: "USD", gmv: 9000 },
+          { currency: "THB", gmv: 100 },
+        ]),
+        brand(2, "THB only", [{ currency: "THB", gmv: 5000 }]),
+        brand(3, "USD only", [{ currency: "USD", gmv: 20000 }]),
+      ],
+    });
+    expect(brands.map((b) => b.name)).toEqual([
+      "THB only",
+      "USD first",
+      "USD only",
+    ]);
+  });
+
   it("pairs a brand's money with the page's by currency code, whatever its case", () => {
     const answer = executiveAnswer();
     const [first, second] = answer.topOffers;
@@ -2256,13 +2605,11 @@ describe("export", () => {
       "Scorecard,Sales through GoGoCash,2480320.00,THB,Up 8.2%",
     );
     expect(lines).toContain("Scorecard,Sales through GoGoCash,1520.40,USD,");
-    expect(lines).toContain(
-      "Scorecard,Cashback to members,Waiting on the server,,",
-    );
-    expect(lines).toContain(
-      "Scorecard,GoGoCash's share,Waiting on the server,,",
-    );
-    expect(WAITING).toBe("Waiting on the server");
+    // The commission's parts, one line per currency, as the card draws them.
+    expect(lines).toContain("Scorecard,Cashback to members,67488.75,THB,");
+    expect(lines).toContain("Scorecard,Cashback to members,42.87,USD,");
+    expect(lines).toContain("Scorecard,GoGoCash's share,28923.75,THB,");
+    expect(lines).toContain("Scorecard,GoGoCash's share,18.38,USD,");
     expect(lines).toContain(
       "By partner,Involve Asia,1364176.00,THB,55% of THB sales",
     );
@@ -2353,6 +2700,49 @@ describe("export", () => {
     expect(lines).toContain(
       "Scorecard,Members,18240,,Right now; Change · Waiting on the server",
     );
+  });
+
+  it("writes the commission's parts as the card draws them: waiting on All, Not available yet when the server leaves them out, No sales", () => {
+    const report = (
+      answer: ReturnType<typeof executiveAnswer>,
+      range: Parameters<typeof buildCards>[1],
+    ) =>
+      buildExportCsv({
+        range,
+        period: answer.period,
+        cards: buildCards(answer, range),
+        partners: buildPartners(answer),
+        brands: buildBrands(answer),
+        brandsSentence: brandsSentence(answer.topOffers.length),
+      })
+        .split("\r\n")
+        .filter((line) =>
+          /^Scorecard,(Cashback to members|GoGoCash's share),/.test(line),
+        );
+    expect(report(executiveAnswer({ range: "all" }), "All")).toEqual([
+      "Scorecard,Cashback to members,Waiting on the server,,",
+      "Scorecard,GoGoCash's share,Waiting on the server,,",
+    ]);
+    expect(WAITING).toBe("Waiting on the server");
+    const { memberCashback: _c, gogocashShare: _s, ...usd } = USD_NOW;
+    expect(
+      report(executiveAnswer({ currencyBreakdown: [THB_NOW, usd] }), "30D"),
+    ).toEqual([
+      "Scorecard,Cashback to members,67488.75,THB,",
+      "Scorecard,Cashback to members,Not available yet,USD,",
+      "Scorecard,GoGoCash's share,28923.75,THB,",
+      "Scorecard,GoGoCash's share,Not available yet,USD,",
+    ]);
+    expect(
+      report(executiveAnswer({ currencyBreakdown: [usd] }), "30D"),
+    ).toEqual([
+      "Scorecard,Cashback to members,Not available yet,,",
+      "Scorecard,GoGoCash's share,Not available yet,,",
+    ]);
+    expect(report(noSalesAnswer(), "7D")).toEqual([
+      "Scorecard,Cashback to members,,,No sales",
+      "Scorecard,GoGoCash's share,,,No sales",
+    ]);
   });
 
   it("writes a change the server has nothing for yet as waiting on the server, as the page draws it", () => {

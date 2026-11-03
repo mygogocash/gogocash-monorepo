@@ -24,6 +24,7 @@ import {
   ClaimAttachPreviewDto,
   HeldConversionDecisionDto,
   HeldConversionPreviewDto,
+  HeldListQueryDto,
   InvolveRefreshApplyDto,
   InvolveRefreshPreviewDto,
   MyCashbackAdjudicationDto,
@@ -71,11 +72,17 @@ export class AdminMoneyOperationsController {
     private readonly adminActivity: AdminActivityService,
   ) {}
 
+  /**
+   * #5185: `include_review=true` adds each row's member, username (D3) and
+   * click proof. Only page 17 asks; the classic panel and the dashboard read
+   * the list without them.
+   */
   @Roles('viewer')
   @Get('held-conversions')
-  async listHeld(@Req() request: Request) {
+  async listHeld(@Query() query: HeldListQueryDto, @Req() request: Request) {
     return this.service.listHeldConversions(
       await this.adminScope.resolveFromRequest(request),
+      { includeReview: query.include_review === true },
     );
   }
 
@@ -111,6 +118,7 @@ export class AdminMoneyOperationsController {
       body.conversion_id,
       requireAdminActor(request),
       await this.adminScope.resolveFromRequest(request),
+      { includeReview: body.include_review === true },
     );
   }
 

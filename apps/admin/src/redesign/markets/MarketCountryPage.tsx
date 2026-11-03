@@ -47,7 +47,9 @@ import { useMarketsOverview } from "./useMarketsOverview";
  * layout, Sign-in options and Brands and shops keep the editors the classic
  * country page has today, unchanged, so turning the piece on loses no tool.
  * Those four are head office settings (founder decision, 2 Nov): an admin
- * limited to some countries sees them read only, in every country.
+ * limited to some countries sees them read only, in every country. Their
+ * writes are Super Admin only on the server, so every other role (a viewer
+ * can open the page with the piece on, #4263) reads them too.
  */
 export default function MarketCountryPage({ market }: { market: string }) {
   // `useSearchParams` needs the boundary on a route with generateStaticParams.
@@ -67,6 +69,15 @@ export default function MarketCountryPage({ market }: { market: string }) {
 }
 
 const HEAD_OFFICE_ONLY = "Read only. Only head office changes these settings.";
+const SUPER_ADMIN_ONLY = "Read only. Changing markets needs a Super Admin.";
+
+/**
+ * A line the board draws whose server is not live yet: greyed "Waiting on the
+ * server", never hidden and never a made-up value.
+ */
+function WaitingOnServer() {
+  return <StateBlock variant="waiting">—</StateBlock>;
+}
 
 /**
  * The classic editor under the tab, with one line saying what it changes.
@@ -166,6 +177,14 @@ function SignupTab({
               },
               { label: "App menu tabs", value: row.menu ?? "—" },
               { label: "Time zone", value: row.timezone },
+              // Board 1B's three lines. Languages are what the server keeps
+              // for the country; no server sends Money or Terms of use yet.
+              {
+                label: "Languages",
+                value: row.languages ?? <WaitingOnServer />,
+              },
+              { label: "Money", value: <WaitingOnServer /> },
+              { label: "Terms of use", value: <WaitingOnServer /> },
             ],
           },
           {
@@ -218,13 +237,20 @@ function CountryView({ market }: { market: string }) {
       ).find((item) => item.code === market)
     : undefined;
   const name = row?.name ?? marketDisplayName(market);
+  const superAdmin = isSuperadminApiRole(apiRole);
   const readOnly = canEditCode(market)
     ? null
-    : isSuperadminApiRole(apiRole)
+    : superAdmin
       ? `Read only. Your access does not cover ${name}.`
-      : "Read only. Changing markets needs a Super Admin.";
-  // The other four tabs are head office settings, whatever the role.
-  const classicReadOnly = isHqCountrySet(countrySet) ? null : HEAD_OFFICE_ONLY;
+      : SUPER_ADMIN_ONLY;
+  // The other four tabs are head office settings, and the server takes their
+  // changes from a Super Admin only (`@Roles('superadmin')`), so anyone else,
+  // a viewer included, reads them.
+  const classicReadOnly = !superAdmin
+    ? SUPER_ADMIN_ONLY
+    : isHqCountrySet(countrySet)
+      ? null
+      : HEAD_OFFICE_ONLY;
   const loading = (
     <StateBlock
       variant="loading"
@@ -281,19 +307,18 @@ function CountryView({ market }: { market: string }) {
     // 1F on the country page: no switch is drawn, nothing reads as closed.
     body = (
       <>
-        <Notice tone="rule">
-          The switches are hidden because their state is unknown. Do not read
-          this as closed or paused.
-        </Notice>
         <StateBlock
           variant="error"
           what={name}
           reason={getApiErrorMessage(
             overview.error,
-            "the server did not answer.",
+            "The server did not answer. Try again in a moment.",
           )}
           onRetry={() => void overview.refetch()}
         />
+        <Notice tone="rule">
+          {`The switches stay hidden until ${name} loads, so it never looks closed by mistake.`}
+        </Notice>
       </>
     );
   } else if (!row) {

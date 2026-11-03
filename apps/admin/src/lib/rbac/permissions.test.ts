@@ -2,7 +2,7 @@ import {
   BUILT_IN_ADMIN_ROLE_IDS,
   BUILT_IN_ADMIN_ROLE_PERMISSIONS,
 } from "@gogocash/contracts";
-import { describe, it, expect } from "vitest";
+import { afterEach, describe, it, expect, vi } from "vitest";
 import {
   can,
   canAny,
@@ -129,7 +129,9 @@ describe("permissionForRoute", () => {
    * to super_admin, so asserting it here is what keeps a viewer from reaching a
    * page of numbers nobody measured.
    */
-  it("gates Markets pages to super_admin the same way as Social Login", () => {
+  it("gates Markets pages to super_admin the same way as Social Login while the classic page draws them", () => {
+    // The markets piece is off (unset fails closed): /markets is the classic
+    // page, which draws its editors for anyone who opens it.
     expect(permissionForRoute("/market-availability")).toBe(
       "adminUsers:manage",
     );
@@ -165,6 +167,61 @@ describe("permissionForRoute", () => {
     expect(can("editor", "legal:publish")).toBe(false);
     expect(can("admin", "legal:publish")).toBe(false);
     expect(can("super_admin", "legal:publish")).toBe(true);
+  });
+});
+
+describe("permissionForRoute > Markets on the redesign kit (#4263)", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it.each(["markets", "frame,markets", "all"])(
+    "with the markets piece on (%s), every built-in role opens /markets to read it",
+    (mix) => {
+      vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", mix);
+      for (const path of ["/markets", "/markets/VN"]) {
+        const permission = permissionForRoute(path);
+        expect(permission).not.toBeNull();
+        for (const role of [
+          "viewer",
+          "editor",
+          "accountant",
+          "admin",
+          "super_admin",
+        ] as const) {
+          expect(can(role, permission!)).toBe(true);
+        }
+      }
+      // A custom role still needs the read, so the gate stays closed to one
+      // that holds no view at all.
+      expect(
+        canWithDynamicPermissions(
+          "ops-lead",
+          permissionForRoute("/markets")!,
+          [],
+        ),
+      ).toBe(false);
+    },
+  );
+
+  it.each([undefined, "", "none", "frame", "markets,none"])(
+    "with the markets piece off (%s), /markets stays Super Admin only",
+    (mix) => {
+      vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", mix);
+      expect(permissionForRoute("/markets")).toBe("adminUsers:manage");
+      expect(permissionForRoute("/markets/VN")).toBe("adminUsers:manage");
+      expect(can("viewer", permissionForRoute("/markets")!)).toBe(false);
+    },
+  );
+
+  it("the old Markets URLs and the other Super Admin pages stay Super Admin only with the piece on", () => {
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", "markets");
+    for (const path of [
+      "/market-availability",
+      "/app-menu",
+      "/product-access",
+      "/auth-providers",
+    ]) {
+      expect(permissionForRoute(path)).toBe("adminUsers:manage");
+    }
   });
 });
 

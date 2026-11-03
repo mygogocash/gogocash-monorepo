@@ -199,6 +199,31 @@ describe('kill-switch inventory', () => {
     expect(row).toMatch(/30 s/);
   });
 
+  it('registers REWARD_BATCH_ENABLED as fail-closed, what it needs and what it answers off (#3504)', () => {
+    // BE-12 S1: the reward list moves money, so the switch fails CLOSED and
+    // only the literal `1` opens it. It also needs the reward record switch,
+    // and a row that pays later stays refused until S2 ships.
+    expect(flags).toContain('REWARD_BATCH_ENABLED');
+    const switchSource = readFileSync(
+      path.join(API_SRC, 'admin/rewards/reward-list-switch.ts'),
+      'utf8',
+    );
+    expect(switchSource).toContain("env[REWARD_BATCH_ENABLED_ENV] === '1'");
+    const row = runbook
+      .split('\n')
+      .find((line) => line.startsWith('| `REWARD_BATCH_ENABLED`'));
+    expect(row).toBeDefined();
+    expect(row).toMatch(/fail-closed/i);
+    expect(row).toMatch(/literal `1`/);
+    expect(row).toContain('REWARD_GRANT_WALLET_ADJUSTMENT_ENABLED=1');
+    expect(row).toContain('REWARD_BATCH_DISABLED');
+    expect(row).toContain(
+      'Giving a list of rewards is switched off. Nothing was given.',
+    );
+    expect(row).toContain('REWARD_SCHEDULE_DISABLED');
+    expect(row).toMatch(/roll back/i);
+  });
+
   it('keeps the mock-auth flag documented as never-on-in-production', () => {
     // TELEGRAM_MOCK_AUTH_ENABLED mints a JWT_SECRET-signed token from an
     // unvalidated, attacker-controlled sessionId, accepted platform-wide by
