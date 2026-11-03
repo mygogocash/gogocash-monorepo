@@ -117,9 +117,12 @@ proof check looks for the last one), then run
   it with a closing keyword (in its body, its title or a commit message, which
   the squash message carries) or links it under Development. `closeout.sh`
   refuses such a PR before marking it ready (exit 5), unless `--close-card` is
-  passed, no proof is pending and no other open PR cites the card. If a card
-  that must stay open is closed after the merge anyway, the script reopens it
-  and reports the step FAILED (exit 6).
+  passed, no proof is pending and no other open PR cites the card. If this
+  PR's merge closes a card that must stay open anyway (the card's latest close
+  event names this PR or its merge commit), the script reopens it and reports
+  the step FAILED (exit 6). A card that someone else closed (a sibling PR's
+  close-out, the founder after the proof, a board workflow) stays closed, and
+  its Status and labels are left alone.
 - Each `<run>` is a returned run's worktree prefix (`wf_124b419f-dde`) or one
   `agent-<id>`. Dirty, unpushed, locked or busy worktrees are kept.
 - The card stays open by default with Status In review, as the board rule after
@@ -139,16 +142,17 @@ proof check looks for the last one), then run
   the PRs it names is this session's, remove the claim by hand.
 - A partial failure exits 6; rerun the same command, and finished steps skip.
   A rerun after the merge also finishes the cleanup when another session has
-  claimed the card since, without writing to the card.
+  claimed the card since, without writing to the card. A rerun never reopens
+  a card that someone else closed in the meantime.
 
 ## 2. Every PR is a Draft
 
 cursor[bot] merges any green ready PR within minutes. On 1 Nov #5138 merged at
 11:23Z, two minutes after its CI went green and before its fresh review came
 back FAIL with 2 High findings; #5149 had to carry the fixes. A fresh review
-gates every card PR, so each opens with `gh pr create --draft`, for the reason
+gates every card PR, so each opens as a Draft (`--draft`), for the reason
 `gogocash-ship-pr` keeps money, security and privacy PRs Draft. Only
-`closeout.sh` marks it ready, right before `gh pr merge --match-head-commit`.
+`closeout.sh` marks it ready, right before it merges with `--match-head-commit`.
 
 ## 3. Fresh-review rubric
 
@@ -206,7 +210,7 @@ in `gogocash-admin-redesign-page`.
   retired as unsafe.
 - **After `pushed: false`** the main session pushes the commit from a clean
   tree, with the same 3-try limit, to the PR's branch
-  (`gh pr view <pr> --json headRefName`):
+  (`GH_TOKEN="$(gh auth token --user KunanonJ)" gh pr view <pr> --repo mygogocash/gogocash-monorepo --json headRefName`):
   - a build, whose worktree is on the PR branch:
     `ship.sh <card> <worktree> <branch>` with no paths. It refuses main,
     preview, production and any `r<k>-fix-*` name.
@@ -240,7 +244,8 @@ in `gogocash-admin-redesign-page`.
   1. a "continue" agent that works only in that worktree. Its prompt carries
      the state when it stopped (files changed, HEAD against the PR head) and
      the findings it was fixing. It re-orients (`git status`, `git diff`,
-     `git diff --cached`, `gh pr view <pr> --json headRefName,headRefOid`,
+     `git diff --cached`,
+     `GH_TOKEN="$(gh auth token --user KunanonJ)" gh pr view <pr> --repo mygogocash/gogocash-monorepo --json headRefName,headRefOid`,
      `git fetch origin pull/<pr>/head` and compare), merges the PR head first
      if someone pushed (never a force-push), keeps the earlier work where it is
      right, finishes each Critical, High and Medium finding RED then GREEN,
@@ -255,7 +260,8 @@ in `gogocash-admin-redesign-page`.
 
 ## 6. Conflicts
 
-- The fix round merges `origin/main` when `gh pr view <pr> --json mergeable`
+- The fix round merges `origin/main` when
+  `GH_TOKEN="$(gh auth token --user KunanonJ)" gh pr view <pr> --repo mygogocash/gogocash-monorepo --json mergeable`
   says CONFLICTING (CI never runs on a conflicting PR), keeping both sides'
   intent. The prompts say so; do it by hand for a PR outside a workflow.
 - Route-inventory counts: `apps/api/src/audit/api-route-inventory.spec.ts` pins

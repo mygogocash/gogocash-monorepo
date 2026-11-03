@@ -234,6 +234,9 @@ reset; edit pr.json '.body = "Part of #4365. Fixes #43650, Prefixes #4365, see #
 expect "no closing keyword naming #N -> merged" 0 "$(run 5313 4365 "$SH" "$T/note.md")" 'CLOSEOUT DONE' 'left open' '!issue reopen'
 reset; echo fail > "$T/state/refs"
 expect "closing references unreadable -> refused before ready" 5 "$(run 5313 4365 "$SH" "$T/note.md")" 'cannot read PR 5313 closing' '!pr ready' '!pr merge'
+# Round 6 L1: the second read (title, body and commit messages) failing is refused as well.
+reset; echo fail > "$T/state/commitsread"
+expect "commit messages unreadable -> refused before ready" 5 "$(run 5313 4365 "$SH" "$T/note.md")" 'cannot read PR 5313 closing' '!pr ready' '!pr merge'
 reset; edit pr.json ".body = \"Closes #4365\" | .closingIssuesReferences = [$CLOSES_REF]"; edit issue.json '.labels += [{name: "awaiting-founder-proof"}]'
 expect "--close-card, 'Closes #N', proof pending -> refused" 5 "$(run --close-card 5313 4365 "$SH" "$T/note.md")" 'proof is pending' '!pr ready' '!pr merge'
 reset; edit pr.json ".body = \"Closes #4365\" | .closingIssuesReferences = [$CLOSES_REF]"
@@ -256,6 +259,49 @@ reset; echo fail > "$T/state/stateread"
 expect "card state unreadable after the merge -> exit 6, claim kept" 6 "$(run 5313 4365 "$SH" "$T/note.md")" 'FAILED: read the state of #4365' '!--remove-label' 'CLOSEOUT INCOMPLETE'
 reset; : > "$T/state/mergecloses"; edit issue.json '.labels += [{name: "awaiting-founder-proof"}]'
 expect "--close-card kept open by a proof, merge closed it -> reopened, exit 6" 6 "$(run --close-card 5313 4365 "$SH" "$T/note.md")" 'CARD KEPT OPEN' 'issue reopen 4365' 'CLOSEOUT INCOMPLETE'
+# Round 6 L1: GitHub closes the card a few seconds after the merge. The stub closes it 3 s after
+# the merge; closeout waits CARD_CLOSE_SETTLE (4) seconds before it reads the card, so it sees
+# the close. Without the wait it reads the card while it is still open.
+reset; : > "$T/state/mergecloses"; echo 3 > "$T/state/closedelay"
+expect "merge closes the card 3 s later, settle 4 -> waits, sees it, reopens" 6 "$(CARD_CLOSE_SETTLE=4 && run 5313 4365 "$SH" "$T/note.md")" 'issue reopen 4365' 'FAILED: #4365 was closed' '!left open' 'CLOSEOUT INCOMPLETE'
+[ "$(jq -r .state "$T/state/issue.json")" = OPEN ] && ok "  ...the card is open again" || bad "  ...the card is still closed"
+# The squash commit's message closes the card: the closer is the merge commit, not the PR.
+reset; echo commit > "$T/state/mergecloses"
+expect "the merge commit closed the card -> reopened, exit 6" 6 "$(run 5313 4365 "$SH" "$T/note.md")" 'issue reopen 4365' 'FAILED: #4365 was closed' 'CLOSEOUT INCOMPLETE'
+# --- Round 6 M1: only a close by this PR's merge is undone (the card's latest close event names
+# this PR or its merge commit). A card that someone else closed stays closed, with its Status and
+# labels untouched, on a rerun too.
+MERGED='.state = "MERGED" | .isDraft = false | .mergeCommit = {oid: "abcdef1234567890abcdef1234567890abcdef12"}'
+NOTE13='{body: "Merged in #5313.\n\n<!-- card-closeout pr=5313 -->\n"}'
+# P1: this PR was closed out with the card left open; sibling PR 5400 then finished the card with
+# --close-card (Done, closed by gh issue close, claim removed). A rerun of this close-out (say a
+# worktree removal had failed) must not undo that.
+reset; edit pr.json "$MERGED"
+edit issue.json ".state = \"CLOSED\" | .closer = null | .labels = [{name: \"admin\"}] | .comments += [$NOTE13, {body: \"Merged in #5400.\\n- Not done / needs a human: nothing\\n\\n<!-- card-closeout pr=5400 -->\\n\"}]"
+expect "rerun after a sibling's --close-card closed the card -> left closed" 0 "$(run 5313 4365 "$SH" "$T/note.md")" 'closed by someone else' 'CLOSEOUT DONE' '!issue reopen' '!project item-edit' '!issue edit' '!FAILED'
+[ "$(jq -r .state "$T/state/issue.json")" = CLOSED ] && ok "  ...the card is still closed" || bad "  ...the card was reopened"
+# P2: the card was left open owing a device check; the founder did it and closed the card.
+reset; edit pr.json "$MERGED"
+edit issue.json ".state = \"CLOSED\" | .closer = null | .labels = [{name: \"admin\"}] | .comments += [{body: \"- Not done / needs a human: device check on the Pixel\"}, $NOTE13, {body: \"Founder: checked on the Pixel\"}]"
+expect "rerun after the founder closed the card after the proof -> left closed, no label" 0 "$(run 5313 4365 "$SH" "$T/note.md")" 'closed by someone else' 'CLOSEOUT DONE' '!issue reopen' '!Status In review' '!--add-label' '!project item-edit'
+[ "$(jq -r .state "$T/state/issue.json")" = CLOSED ] && ok "  ...the card is still closed" || bad "  ...the card was reopened"
+# P4: a human closed the card before this Part of PR merged; the merge leaves it closed.
+reset; edit issue.json '.state = "CLOSED" | .closer = null'
+expect "first run, card closed by hand before the merge -> merged, left closed" 0 "$(run 5313 4365 "$SH" "$T/note.md")" 'pr merge 5313' 'closed by someone else' 'removed claimed:test-session' 'CLOSEOUT DONE' '!issue reopen' '!project item-edit'
+# Closed by another PR (one whose number starts with this one's), another commit, or a board
+# workflow: left closed.
+for c in '{__typename: "PullRequest", number: 53130}' '{__typename: "Commit", oid: "0123456789abcdef0123456789abcdef01234567"}' '{__typename: "ProjectV2"}'; do
+  reset; edit pr.json "$MERGED"; edit issue.json ".state = \"CLOSED\" | .closer = $c | .comments += [$NOTE13]"
+  expect "rerun, card closed by $c -> left closed" 0 "$(run 5313 4365 "$SH" "$T/note.md")" 'closed by someone else' '!issue reopen' '!project item-edit'
+done
+# The first run could not reopen the card that this PR's merge closed: the rerun does.
+reset; edit pr.json "$MERGED"; edit issue.json ".state = \"CLOSED\" | .closer = {__typename: \"PullRequest\", number: 5313} | .comments += [$NOTE13]"
+expect "rerun, card still closed by this PR's merge -> reopened, exit 6" 6 "$(run 5313 4365 "$SH" "$T/note.md")" 'issue reopen 4365' 'FAILED: #4365 was closed' 'Status In review' 'CLOSEOUT INCOMPLETE'
+# Who closed it cannot be read: nothing is undone or written, the claim stays, exit 6.
+reset; : > "$T/state/mergecloses"; echo fail > "$T/state/closer"
+expect "merge closed the card, closer unreadable -> exit 6, nothing undone or written" 6 "$(run 5313 4365 "$SH" "$T/note.md")" 'who closed it cannot be read' 'gh issue reopen 4365' '!project item-edit' '!--remove-label' 'CLOSEOUT INCOMPLETE'
+grep -q '^gh issue reopen' "$T/state/calls.log" && bad "  ...it reopened the card" || ok "  ...no reopen call; the manual command is printed"
+[ "$(jq -r .state "$T/state/issue.json")" = CLOSED ] && ok "  ...the card is still closed" || bad "  ...the card was reopened"
 # --- proof pending, in the house wording or only in this run's note (M2)
 reset; edit issue.json '.comments += [{body: "**Status: Draft PR open #5313**\n- Not done / needs a human: device check on the Pixel, founder sign-off"}]'
 expect "--close-card, 'Not done / needs a human: device check' -> kept, labelled" 0 "$(run --close-card 5313 4365 "$SH" "$T/note.md")" 'CARD KEPT OPEN' 'Status In review' '--add-label awaiting-founder-proof' '!issue close'

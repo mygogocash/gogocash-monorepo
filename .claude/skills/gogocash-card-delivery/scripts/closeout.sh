@@ -35,7 +35,10 @@
 #     cheap and closing it by mistake is not, so no comment counts as settled: once the
 #     check is done, a human closes the card;
 #   - a card left open gets Status In review, plus awaiting-founder-proof when a proof is
-#     pending. If the merge closed it anyway, it is reopened and the step reports FAILED;
+#     pending. If this PR's merge closed it anyway (its latest close event names this PR or
+#     its merge commit), it is reopened and the step reports FAILED. A card that someone else
+#     closed (a sibling PR's close-out, the founder after the proof, a board workflow) stays
+#     closed, with its Status and labels untouched, on a rerun too;
 #   - delete the remote branch, and the local one only when it holds nothing past the head.
 # A rerun after the merge (this script's note is on the card) skips the claim guard; if
 # another session has claimed the card since, it skips the card writes and only cleans up.
@@ -180,6 +183,14 @@ closes_card() {
   printf '%s\n' "$text" | grep -Eiq -- "$CLOSES" && return 0
   return 1
 }
+# closed_by: who closed the card last, from its latest ClosedEvent: "pr <n>", "commit <oid>",
+# "none" (by hand, or a script's gh issue close) or the closer's type (ProjectV2: a board
+# workflow). Fails when it cannot be read.
+closed_by() {
+  ghk api graphql -f o="${R%%/*}" -f r="${R#*/}" -F n="$card" \
+    -f query='query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){issue(number:$n){timelineItems(itemTypes:[CLOSED_EVENT],last:1){nodes{...on ClosedEvent{closer{__typename ...on PullRequest{number} ...on Commit{oid}}}}}}}}' \
+    --jq '.data.repository.issue.timelineItems.nodes[0].closer | if . == null then "none" elif .__typename == "PullRequest" then "pr \(.number)" elif .__typename == "Commit" then "commit \(.oid)" else .__typename end'
+}
 
 [ "$STATE" = "OPEN" ] && pr_open=1
 case "$H" in "$reviewed"*) ;; *) echo "head $H is not the reviewed head $reviewed; review again" >&2; exit 3;; esac
@@ -219,7 +230,7 @@ fi
 ST=$(ghk pr view "$pr" --repo "$R" --json state,mergeCommit --jq '"\(.state) \(.mergeCommit.oid)"')
 echo "$ST"
 case "$ST" in MERGED\ ?*) merged=1;; *) echo "NOT MERGED"; exit 4;; esac
-MS=${ST#MERGED }; MS=${MS:0:9}
+MO=${ST#MERGED }; MS=${MO:0:9}
 
 if [ "$card_writes" = 1 ]; then
   if [ "$noted" = 1 ]; then
@@ -248,28 +259,42 @@ if [ "$card_writes" = 1 ]; then
     if [ "$state" = "CLOSED" ]; then echo "#$card already closed"
     else ghk issue close "$card" --repo "$R" --reason completed >/dev/null && echo "#$card closed" || failed "close #$card"; fi
   else
-    setstatus "In review"
-    if [ "$proof" = 1 ] && ! printf '%s\n' "$labels" | grep -qx 'awaiting-founder-proof'; then
-      ghk issue edit "$card" --repo "$R" --add-label awaiting-founder-proof >/dev/null \
-        && echo "#$card labelled awaiting-founder-proof" || failed "label #$card awaiting-founder-proof"
-    fi
-    # The card must stay open. The merge closes it anyway when a closing keyword or a
-    # Development link got past the guard; GitHub does that a few seconds after the merge.
+    # The card stays open. This PR's merge closes it anyway when a closing keyword or a
+    # Development link got past the guard; GitHub does that a few seconds after the merge, so
+    # wait first. Only such a close is undone: a card that someone else closed (a sibling PR's
+    # close-out, the founder after the proof, a board workflow) stays closed, and a rerun leaves
+    # its Status and labels alone.
     if [ -n "$merged_at" ]; then
       w=$((settle - (SECONDS - merged_at)))
       [ "$w" -le 0 ] || sleep "$w"
     fi
+    open=0
     cstate=$(ghk issue view "$card" --repo "$R" --json state --jq .state) || cstate=unknown
     case "$cstate" in
-      OPEN) [ "$close_card" = 1 ] || echo "#$card left open (pass --close-card when this PR finishes it)" ;;
+      OPEN) open=1 ;;
       CLOSED)
-        if ghk issue reopen "$card" --repo "$R" >/dev/null; then
-          failed "#$card was closed (most likely by a closing keyword or a Development link on PR $pr) and is reopened: it must stay open. Cite cards with 'Part of #$card'"
-        else
-          failed "could not reopen #$card, which the merge closed: run 'GH_TOKEN=\"\$(gh auth token --user ${CARD_GH_USER:-KunanonJ})\" gh issue reopen $card --repo $R' now"
-        fi ;;
+        by=$(closed_by) || by=""
+        case "$by" in
+          "pr $pr"|"commit $MO")
+            if ghk issue reopen "$card" --repo "$R" >/dev/null; then
+              open=1
+              failed "#$card was closed by PR $pr's merge (a closing keyword or a Development link) and is reopened: it must stay open. Cite cards with 'Part of #$card'"
+            else
+              failed "could not reopen #$card, which PR $pr's merge closed: run 'GH_TOKEN=\"\$(gh auth token --user ${CARD_GH_USER:-KunanonJ})\" gh issue reopen $card --repo $R' now"
+            fi ;;
+          "") failed "#$card is closed and who closed it cannot be read: if PR $pr's merge closed it, run 'GH_TOKEN=\"\$(gh auth token --user ${CARD_GH_USER:-KunanonJ})\" gh issue reopen $card --repo $R', then rerun" ;;
+          *) echo "#$card closed by someone else ($by), not by PR $pr's merge: left closed, its Status and labels untouched" ;;
+        esac ;;
       *) failed "read the state of #$card (it must stay open)" ;;
     esac
+    if [ "$open" = 1 ]; then
+      setstatus "In review"
+      if [ "$proof" = 1 ] && ! printf '%s\n' "$labels" | grep -qx 'awaiting-founder-proof'; then
+        ghk issue edit "$card" --repo "$R" --add-label awaiting-founder-proof >/dev/null \
+          && echo "#$card labelled awaiting-founder-proof" || failed "label #$card awaiting-founder-proof"
+      fi
+      [ "$cstate" != OPEN ] || [ "$close_card" = 1 ] || echo "#$card left open (pass --close-card when this PR finishes it)"
+    fi
   fi
 
   # Keep the claim while another open PR cites the card, and until the note is posted.

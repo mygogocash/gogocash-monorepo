@@ -60,6 +60,13 @@ while IFS= read -r l; do
   case " $l" in *[[:space:]\;\&\|\(]gh\ *) bare="$bare$l"$'\n' ;; esac
 done < <(awk '/^```(bash|sh)$/ { f = 1; next } f && /^```$/ { f = 0 } f' "$SKILL")
 [ -z "$bare" ] && ok "every gh call in SKILL.md's bash blocks carries the KunanonJ token" || bad "gh calls without the token: $bare"
+# Round 6 L2: the same for the commands in the prose, as `inline code` (a span may wrap a line).
+bare=""
+while IFS= read -r l; do
+  l=${l//"$GHK"/}
+  case " $l" in *[[:space:]\;\&\|\(\`]gh\ *) bare="$bare$l"$'\n' ;; esac
+done < <(awk '/^[[:space:]]*```/ { f = !f; next } !f' "$SKILL" | tr '\n' ' ' | grep -o '`[^`]*`')
+[ -z "$bare" ] && ok "every gh command in SKILL.md's prose carries the KunanonJ token" || bad "gh commands in the prose without the token: $bare"
 echo "step0 tests: $pass passed, $failn failed"
 rm -rf "$T"
 [ "$failn" = 0 ]
