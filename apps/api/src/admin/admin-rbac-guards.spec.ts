@@ -1,5 +1,9 @@
 import 'reflect-metadata';
-import { ExecutionContext, ForbiddenException } from '@nestjs/common';
+import {
+  ExecutionContext,
+  ForbiddenException,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { AdminController } from './admin.controller';
 import { ROLES_KEY } from './roles.decorator';
@@ -2255,6 +2259,135 @@ describe('Global settings are head office only (#5301, #5326)', () => {
         handlerOf(PointController, 'getReferralProgrammeForAdmin'),
       ),
     ).toEqual(['superadmin']);
+  });
+});
+
+/**
+ * #4971 (BE-19): the invite code search names members (each friend who joined
+ * through the code), so it takes GET /admin/referrals' bar: `viewer`, the same
+ * guards and its rate limit, and not MCP-readable. Checked with the REAL
+ * RolesGuard on the REAL route metadata.
+ */
+describe('BE-19 invite code search carries the referral list guards (#4971)', () => {
+  const search = 'getInviteCodeJourneys';
+  const list = 'findAll';
+  const guard = new RolesGuard(new Reflector());
+  const handlerOf = (method: string) =>
+    (ReferralsController.prototype as unknown as Record<string, object>)[
+      method
+    ];
+  const run = (method: string, user: Record<string, unknown>) =>
+    guard.canActivate({
+      switchToHttp: () => ({ getRequest: () => ({ user }) }),
+      getHandler: () => handlerOf(method),
+      getClass: () => ReferralsController,
+    } as unknown as ExecutionContext);
+
+  it('GET /admin/referral-funnel/journeys declares the same roles, permission, guards, MCP keys and rate limit as GET /admin/referrals', () => {
+    expect(handlerOf(search)).toBeDefined();
+    for (const key of [
+      ROLES_KEY,
+      PERMISSIONS_KEY,
+      GUARDS_METADATA,
+      ADMIN_MCP_READ_KEY,
+      ADMIN_MCP_WRITE_KEY,
+      RATE_LIMIT_KEY,
+    ]) {
+      expect(Reflect.getMetadata(key, handlerOf(search))).toEqual(
+        Reflect.getMetadata(key, handlerOf(list)),
+      );
+    }
+    expect(Reflect.getMetadata(ROLES_KEY, handlerOf(search))).toEqual([
+      'viewer',
+    ]);
+    expect(Reflect.getMetadata(GUARDS_METADATA, handlerOf(search))).toEqual([
+      RateLimitGuard,
+    ]);
+    expect(Reflect.getMetadata(RATE_LIMIT_KEY, handlerOf(search))).toEqual({
+      windowMs: 60_000,
+      max: 60,
+    });
+    expect(
+      Reflect.getMetadata(ADMIN_MCP_READ_KEY, handlerOf(search)),
+    ).toBeUndefined();
+    expect(Reflect.getMetadata(GUARDS_METADATA, ReferralsController)).toEqual([
+      AuthAdminGuard,
+      RolesGuard,
+    ]);
+  });
+
+  it('lets every built-in admin role search, like the referral list', () => {
+    for (const method of [search, list]) {
+      for (const role of [
+        'viewer',
+        'support',
+        'approver',
+        'superadmin',
+        'accountant',
+      ]) {
+        expect(run(method, { sub: `${role}-1`, role })).toBe(true);
+      }
+    }
+  });
+
+  it('refuses a custom role, whatever it holds, like the referral list', () => {
+    for (const method of [search, list]) {
+      expect(() =>
+        run(method, {
+          sub: 'custom-1',
+          role: 'ops_custom',
+          permissions: ['users:view', 'referrals:view'],
+        }),
+      ).toThrow(ForbiddenException);
+    }
+  });
+
+  function attempt(
+    user: Record<string, unknown> | undefined,
+    withScope = true,
+  ) {
+    const getInviteCodeJourneys = jest.fn().mockResolvedValue({
+      answer: {
+        code: 'GG7N2K',
+        window_days: 90,
+        since: '2026-08-05T05:00:00.000Z',
+        total: 0,
+        total_capped: false,
+        journeys: [],
+      },
+      inviterId: null,
+    });
+    const appendRead = jest.fn().mockResolvedValue(undefined);
+    const resolveFromRequest = jest.fn().mockResolvedValue(HQ_ACCESS);
+    const controller = new ReferralsController(
+      { getInviteCodeJourneys } as never,
+      { appendRead } as never,
+      withScope ? ({ resolveFromRequest } as never) : undefined,
+    );
+    const result = controller.getInviteCodeJourneys(
+      { code: 'GG7N2K' },
+      (user ? { user } : {}) as never,
+    );
+    return { result, getInviteCodeJourneys, appendRead, resolveFromRequest };
+  }
+
+  it('refuses a session with no admin identity before the scope, the read or the log', async () => {
+    const { result, getInviteCodeJourneys, appendRead, resolveFromRequest } =
+      attempt(undefined);
+    await expect(result).rejects.toBeInstanceOf(UnauthorizedException);
+    expect(resolveFromRequest).not.toHaveBeenCalled();
+    expect(getInviteCodeJourneys).not.toHaveBeenCalled();
+    expect(appendRead).not.toHaveBeenCalled();
+  });
+
+  it('refuses without the scope service rather than reading as head office', async () => {
+    const { result, getInviteCodeJourneys, appendRead } = attempt(
+      { sub: 'viewer-1', email: 'ops@gogocash.co', role: 'viewer' },
+      false,
+    );
+    await expect(result).rejects.toBeInstanceOf(ForbiddenException);
+    expect(getInviteCodeJourneys).not.toHaveBeenCalled();
+    expect(appendRead).not.toHaveBeenCalled();
   });
 });
 

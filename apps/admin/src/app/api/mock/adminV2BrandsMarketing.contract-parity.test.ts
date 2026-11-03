@@ -10,8 +10,15 @@ import {
   ADMIN_V2_BRAND_LIST_BAD_COUNTRY_MESSAGE,
   ADMIN_V2_BRAND_SWITCH_REASON_MAX_LENGTH,
   ADMIN_V2_BRAND_SWITCH_REASON_REQUIRED_MESSAGE,
+  ADMIN_V2_INVITE_CODE_BAD_MESSAGE,
+  ADMIN_V2_INVITE_CODE_JOURNEYS_MAX,
+  ADMIN_V2_INVITE_CODE_JOURNEYS_READ_MAX,
+  ADMIN_V2_INVITE_CODE_JOURNEYS_WINDOW_DAYS,
+  ADMIN_V2_INVITE_CODE_MAX_LENGTH,
   ADMIN_V2_OTHER_COUNTRIES_REGION,
+  ADMIN_V2_OUT_OF_SCOPE_MESSAGE,
   ADMIN_V2_PROGRAM_STATES,
+  ADMIN_V2_REFERRAL_JOURNEY_STEPS,
   SEEDED_COUNTRY_CODES,
   type AdminV2CountriesWithRegionsResponse,
 } from "@gogocash/contracts";
@@ -111,6 +118,7 @@ const ROUTES: [string, string, unknown?][] = [
     "admin/notification-campaigns/nc-send-back-1/send-back",
     { note: "Fix copy" },
   ],
+  ["GET", "admin/referral-funnel/journeys"],
 ];
 
 beforeEach(() => __resetMockAdminV2BrandsMarketingForTest());
@@ -603,5 +611,413 @@ describe("Admin v2 Brands and Marketing mock matches the contract (#4377)", () =
       changed: true,
       campaign: { status: "draft", send_back: { note: "Again" } },
     });
+  });
+});
+
+/**
+ * #4971 (BE-19, page 46 board 1B): one invite code's journeys, joined
+ * friends only. The step list is read from the API's own source, so a step
+ * the API adds, drops or moves fails here before the page draws it wrong.
+ */
+describe("Invite code journeys mock matches the contract (#4971)", () => {
+  const JOURNEYS = "admin/referral-funnel/journeys";
+  const FIXTURE_CODE = "GG7N2K";
+
+  // The mock draws its times back from the request time. Two searches compared
+  // field for field must read one clock, or a millisecond tick between them
+  // fails the comparison on a busy machine.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-11-03T05:00:00.000Z"));
+  });
+  afterEach(() => vi.useRealTimers());
+
+  type Journey = {
+    friend_id: string;
+    joined_at: string;
+    first_seen_at: string | null;
+    last_seen_at: string | null;
+    consent_granted: boolean;
+    steps: Array<{ step: string; reached: boolean; reached_at: string | null }>;
+    stopped_at: string | null;
+  };
+  type Answer = {
+    code: string;
+    window_days: number;
+    since: string;
+    total: number;
+    total_capped: boolean;
+    journeys: Journey[];
+  };
+
+  async function search(code?: string, role = "viewer") {
+    return call(
+      "GET",
+      JOURNEYS,
+      undefined,
+      code === undefined ? {} : { code },
+      role,
+    );
+  }
+
+  function apiSteps(): string[] {
+    const source = readFileSync(
+      resolve(REPO_ROOT, "apps/api/src/user/referral-visit.ts"),
+      "utf8",
+    );
+    const block = captureOnce(
+      source,
+      /export const REFERRAL_VISIT_STEPS = \[([\s\S]*?)\] as const;/,
+    );
+    return [...block[1]!.matchAll(/'([a-z_]+)'/g)].map((m) => m[1]!);
+  }
+
+  /**
+   * Review round 2, L3: the API's own reading of a code, built from the
+   * rules in its source (`normalizeReferralLinkValue`, `normalizeReferralCode`):
+   * the member id pattern, the longest input it looks at, the characters it
+   * keeps, its look-alike folds and the length a code must have. The mock
+   * reads codes by hand, so a rule the API changes must fail here.
+   */
+  function apiCodeReader() {
+    const link = readFileSync(
+      resolve(REPO_ROOT, "apps/api/src/user/referral-link-open.ts"),
+      "utf8",
+    );
+    const source = readFileSync(
+      resolve(REPO_ROOT, "apps/api/src/common/referral-code.ts"),
+      "utf8",
+    );
+    const memberId = new RegExp(
+      captureOnce(link, /const REFERRAL_ID_PATTERN = \/(.+?)\/i;/)[1]!,
+      "i",
+    );
+    // The length `normalizeReferralLinkValue` reads, not the generator's.
+    const length = Number(
+      captureOnce(
+        link,
+        /return normalized\.length === (\d+) \? normalized : '';/,
+      )[1],
+    );
+    const longest = Number(
+      captureOnce(source, /const MAX_INPUT_LENGTH = (\d+);/)[1],
+    );
+    const dropped = new RegExp(
+      captureOnce(
+        source,
+        /const compact = trimmed\.toUpperCase\(\)\.replace\(\/(.+?)\/g, ''\);/,
+      )[1]!,
+      "g",
+    );
+    const block = captureOnce(
+      source,
+      /const LOOKALIKE_REPLACEMENTS: ReadonlyArray<\[RegExp, string\]> = \[([\s\S]*?)\n\];/,
+    )[1]!;
+    const folds = [...block.matchAll(/\[\/(.+?)\/g, '(.*?)'\]/g)].map(
+      (m) => [new RegExp(m[1]!, "g"), m[2]!] as const,
+    );
+    // Every fold parsed: one written another way must fail, not drop out.
+    expect(folds.length).toBeGreaterThan(0);
+    expect(folds).toHaveLength(block.split("[/").length - 1);
+    // The order the API reads in: trim, member id, length guard, fold, length.
+    expect(link).toContain(
+      "const raw = typeof value === 'string' ? value.trim() : '';",
+    );
+    expect(link).toContain(
+      "if (REFERRAL_ID_PATTERN.test(raw) && isValidObjectId(raw)) {",
+    );
+    expect(link).toContain("return new Types.ObjectId(raw).toHexString();");
+    expect(source).toContain(
+      "if (!trimmed || trimmed.length > MAX_INPUT_LENGTH) {",
+    );
+    expect(source).toContain("return LOOKALIKE_REPLACEMENTS.reduce(");
+    const read = (typed: string): string => {
+      const raw = typed.trim();
+      if (!raw) return "";
+      if (memberId.test(raw)) return raw.toLowerCase();
+      if (raw.length > longest) return "";
+      const code = folds.reduce(
+        (text, [pattern, to]) => text.replace(pattern, to),
+        raw.toUpperCase().replace(dropped, ""),
+      );
+      return code.length === length ? code : "";
+    };
+    return { read, folds, length, longest };
+  }
+
+  it("the step list is the API's REFERRAL_VISIT_STEPS, in its order", () => {
+    expect(apiSteps().length).toBeGreaterThanOrEqual(10);
+    expect([...ADMIN_V2_REFERRAL_JOURNEY_STEPS]).toEqual(apiSteps());
+  });
+
+  it("a viewer's search answers the contract's fields, for the answer, every journey and every step", async () => {
+    const { status, body } = await search(FIXTURE_CODE);
+    expect(status, JSON.stringify(body)).toBe(200);
+    expectShape(body, fields("AdminV2InviteCodeJourneysResponse"), "answer");
+    const answer = body as Answer;
+    expect(answer.code).toBe(FIXTURE_CODE);
+    expect(answer.window_days).toBe(ADMIN_V2_INVITE_CODE_JOURNEYS_WINDOW_DAYS);
+    expect(answer.journeys.length).toBeGreaterThan(1);
+    expect(answer.journeys.length).toBeLessThanOrEqual(
+      ADMIN_V2_INVITE_CODE_JOURNEYS_MAX,
+    );
+    expect(answer.total).toBe(answer.journeys.length);
+    // The fixture is far below the read cap, so the count is exact.
+    expect(answer.total_capped).toBe(false);
+    for (const journey of answer.journeys) {
+      expectShape(journey, fields("AdminV2InviteCodeJourney"), "journey");
+      expect(journey.friend_id).toMatch(/^[0-9a-f]{24}$/);
+      expect(journey.steps.map((row) => row.step)).toEqual([
+        ...ADMIN_V2_REFERRAL_JOURNEY_STEPS,
+      ]);
+      for (const row of journey.steps) {
+        expectShape(row, fields("AdminV2InviteCodeJourneyStep"), "step");
+      }
+    }
+  });
+
+  it("joined inside the window, most recent join first, each stopped at its furthest step", async () => {
+    const answer = (await search(FIXTURE_CODE)).body as Answer;
+    const since = Date.parse(answer.since);
+    const windowMs = ADMIN_V2_INVITE_CODE_JOURNEYS_WINDOW_DAYS * 86_400_000;
+    expect(Math.abs(Date.now() - windowMs - since)).toBeLessThan(60_000);
+    const joined = answer.journeys.map((journey) =>
+      Date.parse(journey.joined_at),
+    );
+    for (const at of joined) expect(at).toBeGreaterThanOrEqual(since);
+    expect(joined).toEqual([...joined].sort((a, b) => b - a));
+    for (const journey of answer.journeys) {
+      const reached = journey.steps.filter((row) => row.reached);
+      expect(journey.stopped_at).toBe(reached.at(-1)?.step ?? null);
+      // A joined friend reached Created an account.
+      expect(
+        journey.steps.find((row) => row.step === "signup_completed")?.reached,
+      ).toBe(true);
+    }
+  });
+
+  it("only a friend who accepted cookies has times before the join; any other friend has none, and every join shows", async () => {
+    const answer = (await search(FIXTURE_CODE)).body as Answer;
+    const agreed = answer.journeys.filter((journey) => journey.consent_granted);
+    const refused = answer.journeys.filter(
+      (journey) => !journey.consent_granted,
+    );
+    expect(agreed.length).toBeGreaterThan(0);
+    expect(refused.length).toBeGreaterThan(0);
+    for (const journey of refused) {
+      expect(journey.steps.every((row) => row.reached_at === null)).toBe(true);
+      expect(journey.first_seen_at).toBeNull();
+      expect(journey.last_seen_at).toBeNull();
+      expect(Date.parse(journey.joined_at)).not.toBeNaN();
+    }
+    for (const journey of agreed) {
+      expect(journey.first_seen_at).not.toBeNull();
+      for (const row of journey.steps) {
+        expect(row.reached_at !== null, row.step).toBe(row.reached);
+      }
+    }
+  });
+
+  it("reads the code as sign-up reads it: case, dashes, spaces and look-alikes", async () => {
+    const typed = await search(" gg7-n2k ");
+    expect(typed.status).toBe(200);
+    expect((typed.body as Answer).code).toBe(FIXTURE_CODE);
+    expect((typed.body as Answer).journeys).toEqual(
+      ((await search(FIXTURE_CODE)).body as Answer).journeys,
+    );
+    // O reads as 0, I and L as 1, as normalizeReferralCode reads them.
+    const folded = await search("ab0lio");
+    expect(folded.status).toBe(200);
+    expect((folded.body as Answer).code).toBe("AB0110");
+  });
+
+  it("reads every code as the API's own rules read it, or refuses it with the contract's 400 where the API would", async () => {
+    const api = apiCodeReader();
+    const typed = [
+      FIXTURE_CODE,
+      " gg7-n2k ",
+      "gg 7n 2k",
+      "gg.7n.2k",
+      "ab0lio",
+      "AB0110",
+      "uuuuuu",
+      "GG7N2",
+      "GG7N2KX",
+      "---",
+      "",
+      "665F0C0FFEE00000000C0001",
+      " 665f0c0ffee00000000c0001 ",
+      "665f0c0ffee00000000c000",
+      "665f0c0ffee00000000c00011",
+      "Z".repeat(ADMIN_V2_INVITE_CODE_MAX_LENGTH),
+      // Drawn from the API's rules, so a rule it changes is tried too: each
+      // letter it folds, the lengths either side of its own, and the longest
+      // input it looks at, with one character more.
+      ...api.folds.flatMap(([pattern]) =>
+        [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"]
+          .filter((letter) => new RegExp(pattern.source).test(letter))
+          .map((letter) => letter.toLowerCase().repeat(api.length)),
+      ),
+      ...[api.length - 1, api.length, api.length + 1].map((size) =>
+        "GG7N2KXYZW".slice(0, size),
+      ),
+      ...[api.longest, api.longest + 1].map(
+        (size) => `${"-".repeat(size - api.length)}${FIXTURE_CODE}`,
+      ),
+      // Past the DTO's 64 the pipe answers first; that is pinned below.
+    ].filter((raw) => raw.length <= ADMIN_V2_INVITE_CODE_MAX_LENGTH);
+    expect(typed.length).toBeGreaterThan(20);
+    for (const raw of typed) {
+      const expected = api.read(raw);
+      const { status, body } = await search(raw);
+      if (expected) {
+        expect(status, JSON.stringify(raw)).toBe(200);
+        expect((body as Answer).code, JSON.stringify(raw)).toBe(expected);
+      } else {
+        expect(status, JSON.stringify(raw)).toBe(400);
+        expect((body as { message: string }).message, JSON.stringify(raw)).toBe(
+          ADMIN_V2_INVITE_CODE_BAD_MESSAGE,
+        );
+      }
+    }
+  });
+
+  it("the inviter's member id (a referral_id link) reads as the same invite, in lower-case hex", async () => {
+    const byId = await search(" 665F0C0FFEE00000000C0001 ");
+    expect(byId.status).toBe(200);
+    expect((byId.body as Answer).code).toBe("665f0c0ffee00000000c0001");
+    expect((byId.body as Answer).journeys).toEqual(
+      ((await search(FIXTURE_CODE)).body as Answer).journeys,
+    );
+  });
+
+  it("a code nobody joined through answers no journeys, and does not say whether it exists", async () => {
+    const { status, body } = await search("ZZZZZZ");
+    expect(status).toBe(200);
+    expect(body).toMatchObject({
+      code: "ZZZZZZ",
+      total: 0,
+      total_capped: false,
+      journeys: [],
+    });
+  });
+
+  it.each([
+    ["five characters", "GG7N2"],
+    ["seven characters", "GG7N2KX"],
+    ["only dashes", "---"],
+  ])(
+    "refuses %s with 400 and the contract's words, in the API's envelope",
+    async (_label, code) => {
+      const { status, body } = await search(code);
+      expect(status).toBe(400);
+      expect(body).toEqual({
+        statusCode: 400,
+        message: ADMIN_V2_INVITE_CODE_BAD_MESSAGE,
+        timestamp: expect.any(String),
+        path: `/${JOURNEYS}?code=[redacted]`,
+      });
+    },
+  );
+
+  it("refuses a missing code and a code past 64 characters with the pipe's words", async () => {
+    const missing = await search();
+    expect(missing.status).toBe(400);
+    expect((missing.body as { message: string }).message).toBe(
+      `code must be shorter than or equal to ${ADMIN_V2_INVITE_CODE_MAX_LENGTH} characters, code must be a string`,
+    );
+    const long = await search("A".repeat(ADMIN_V2_INVITE_CODE_MAX_LENGTH + 1));
+    expect(long.status).toBe(400);
+    expect((long.body as { message: string }).message).toBe(
+      `code must be shorter than or equal to ${ADMIN_V2_INVITE_CODE_MAX_LENGTH} characters`,
+    );
+  });
+
+  /** Every journey has the contract's fields, most recent join first, each friend once. */
+  function expectListed(answer: Answer) {
+    expectShape(answer, fields("AdminV2InviteCodeJourneysResponse"), "answer");
+    for (const journey of answer.journeys) {
+      expectShape(journey, fields("AdminV2InviteCodeJourney"), "journey");
+      expect(journey.friend_id).toMatch(/^[0-9a-f]{24}$/);
+      expect(journey.steps.map((row) => row.step)).toEqual([
+        ...ADMIN_V2_REFERRAL_JOURNEY_STEPS,
+      ]);
+      if (!journey.consent_granted) {
+        expect(journey.steps.every((row) => row.reached_at === null)).toBe(
+          true,
+        );
+      }
+    }
+    const joined = answer.journeys.map((journey) =>
+      Date.parse(journey.joined_at),
+    );
+    for (const at of joined) {
+      expect(at).toBeGreaterThanOrEqual(Date.parse(answer.since));
+    }
+    expect(joined).toEqual([...joined].sort((a, b) => b - a));
+    const friends = answer.journeys.map((journey) => journey.friend_id);
+    expect(new Set(friends).size).toBe(friends.length);
+  }
+
+  /*
+   * Review round 2, L4: the two counts the panel draws past one answer,
+   * "50 of N" and "N or more", each reachable against the mock.
+   */
+  it('a code with more friends than one answer lists: the exact total, the latest 50 listed ("50 of N")', async () => {
+    const { status, body } = await search(" many-64 ");
+    expect(status).toBe(200);
+    const answer = body as Answer;
+    expect(answer.code).toBe("MANY64");
+    expectListed(answer);
+    expect(answer.total_capped).toBe(false);
+    expect(answer.total).toBeGreaterThan(ADMIN_V2_INVITE_CODE_JOURNEYS_MAX);
+    expect(answer.total).toBeLessThan(ADMIN_V2_INVITE_CODE_JOURNEYS_READ_MAX);
+    expect(answer.journeys).toHaveLength(ADMIN_V2_INVITE_CODE_JOURNEYS_MAX);
+  });
+
+  it('a code with more joined rows than one search reads: the total is the read cap, a floor, and total_capped says so ("N or more")', async () => {
+    const { status, body } = await search("CAPPED");
+    expect(status).toBe(200);
+    const answer = body as Answer;
+    expectListed(answer);
+    expect(answer.total_capped).toBe(true);
+    expect(answer.total).toBe(ADMIN_V2_INVITE_CODE_JOURNEYS_READ_MAX);
+    expect(answer.journeys).toHaveLength(ADMIN_V2_INVITE_CODE_JOURNEYS_MAX);
+  });
+
+  it("empty: the answer with no journeys, for every code; refused: the contract's out-of-markets words, which are the API's", async () => {
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_V2_MOCK", "invite-code-journeys:empty");
+    for (const code of [FIXTURE_CODE, "MANY64", "CAPPED"]) {
+      const empty = await search(code);
+      expect(empty.status).toBe(200);
+      expectShape(
+        empty.body,
+        fields("AdminV2InviteCodeJourneysResponse"),
+        "empty answer",
+      );
+      expect(empty.body).toMatchObject({
+        total: 0,
+        total_capped: false,
+        journeys: [],
+      });
+    }
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_V2_MOCK", "invite-code-journeys:refused");
+    const refused = await search(FIXTURE_CODE);
+    expect(refused.status).toBe(403);
+    expect((refused.body as { message: string }).message).toBe(
+      ADMIN_V2_OUT_OF_SCOPE_MESSAGE,
+    );
+    // Review round 2, L2: the contract's words are the ones the API throws
+    // (`ADMIN_GEO_OUT_OF_SCOPE`, read from its source), not a copy here.
+    const scope = readFileSync(
+      resolve(REPO_ROOT, "apps/api/src/admin/scope/admin-geo-scope.ts"),
+      "utf8",
+    );
+    expect(
+      captureOnce(
+        scope,
+        /export const ADMIN_GEO_OUT_OF_SCOPE =\s+'([^']*)';/,
+      )[1],
+    ).toBe(ADMIN_V2_OUT_OF_SCOPE_MESSAGE);
   });
 });

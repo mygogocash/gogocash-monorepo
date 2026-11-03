@@ -1028,12 +1028,19 @@ describe('API route inventory', () => {
       //   @MoneyApproval() like the give; X-Expected-Admin-Id and head office
       //   are checked in the handler and the service. No switch: it only
       //   stops a later payout. Not MCP-allowlisted.
-      total: 707,
+      // +1 path / +1 total / +1 role_gated 2026-11-03 (#4971, BE-19): GET
+      //   /admin/referral-funnel/journeys on ReferralsController. `viewer`
+      //   and Thailand only like GET /admin/referral-funnel, rate limited and
+      //   access-logged like GET /admin/referrals (referral.invite_code_searched:
+      //   the count, the friends' ids and the inviter's, never the code), not
+      //   MCP-allowlisted. Read only: the journeys of the friends who opened
+      //   one code before joining.
+      total: 708,
       controllers: 119,
-      paths: 614,
+      paths: 615,
       public: 97,
       authenticated: 149,
-      role_gated: 448,
+      role_gated: 449,
       partner_scoped: 1,
       internal: 12,
     });
