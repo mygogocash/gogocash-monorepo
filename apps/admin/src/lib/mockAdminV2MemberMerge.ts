@@ -19,22 +19,28 @@
  * Unknown keys and states are ignored. Example:
  *   NEXT_PUBLIC_ADMIN_V2_MOCK="member-merge:off" npm run dev
  *
+ * Names (D3, #3667): an account is named as the API's `memberMergeName`
+ * names it: the username (trimmed), else the user ID; an erased account
+ * reads "Deleted member". Never a full name or the email. The u-numbered
+ * members take their usernames from `mockUsers`.
+ *
  * Drawn stories (Super Admin, switch on):
- * - u1 Alice Smith and u4 Ben Lee: a merge. Alice renews GoGoPass, Ben does
- *   not. Alice's balance is 1375.509 (cut to 1375.50) and Ben's is 10.239
+ * - u1 (alice_smith_1) and u4 (diana_kim_4): a merge. u1 renews GoGoPass, u4
+ *   does not. u1's balance is 1375.509 (cut to 1375.50) and u4's is 10.239
  *   (cut to 10.23); the kept balance is 1385.73 (the API's wallet itself
  *   then reads 1385.74: the contract's money note).
- * - u2 Nok P.: wallet frozen by krit.n on 11 Oct 2026 (board 10C).
+ * - u2: wallet frozen by krit.n on 11 Oct 2026 (board 10C).
  * - u5 also renews GoGoPass: merging with u1 is blocked (decision A).
- * - u6 has a cancelled GoGoPass: merging it into u1 keeps Alice's renewal
+ * - u6 has a cancelled GoGoPass: merging it into u1 keeps u1's renewal
  *   date, and merging it into u4 copies nothing (leftover days are not added).
  * - u3 is waiting to be deleted and u82 is erased, from the deletion mock.
- * - u9 Linh V. is a Vietnam account: any pair with it is blocked, since only
+ * - u9 is a Vietnam account: any pair with it is blocked, since only
  *   Thailand accounts merge for now (#4336, answer 1 A).
- * - u10 Mali K. has a withdrawal in progress, like Ben (u4): merging the two
- *   is blocked until one is paid or rejected (#4336, answer 2 A).
- * - 665f0c0ffee00000000000a1 (somchai.k) and 665f0c0ffee00000000000a2 (nok.p,
- *   frozen 20 Oct 2026) match the member-lookup fixture, so a lookup hit
+ * - u10 has a withdrawal in progress, like u4: merging the two is blocked
+ *   until one is paid or rejected (#4336, answer 2 A).
+ * - 665f0c0ffee00000000000a1 (somchai.k), 665f0c0ffee00000000000a2 (nok.p,
+ *   frozen 20 Oct 2026) and 665f0c0ffee00000000000a3 (no username, so named
+ *   by its user ID) match the member-lookup fixture, so a lookup hit
  *   previews here.
  *
  * Blocks come from the contract's `adminV2MemberMergeBlock`, the function the
@@ -139,6 +145,13 @@ type Live = {
   market: string;
 };
 
+/**
+ * A drawn story's facts. `username` is the account's username as `users`
+ * stores it; the sheet's `name` is made from it (`mergeNameOf`), never
+ * written here.
+ */
+type Story = Partial<Omit<Live, "name">> & { username?: string };
+
 type MergeRecord = {
   keptUserId: string;
   closedUserId: string;
@@ -159,9 +172,8 @@ function pass(renews: boolean, renewsAt: string): AdminV2MemberMergeGoGoPass {
   };
 }
 
-const STORY: Readonly<Record<string, Partial<Live>>> = {
+const STORY: Readonly<Record<string, Story>> = {
   u1: {
-    name: "Alice Smith",
     email: "alice.merge@example.com",
     phone: "+66812345001",
     signInMethods: ["email", "google"],
@@ -179,7 +191,6 @@ const STORY: Readonly<Record<string, Partial<Live>>> = {
     gogopass: pass(true, ALICE_RENEWS_AT),
   },
   u2: {
-    name: "Nok P.",
     email: "nok.frozen@example.com",
     phone: "+66812345002",
     signInMethods: ["phone"],
@@ -191,7 +202,6 @@ const STORY: Readonly<Record<string, Partial<Live>>> = {
     walletFrozenAt: "2026-10-11T04:00:00.000Z",
   },
   u4: {
-    name: "Ben Lee",
     email: "ben.merge@example.com",
     phone: "+66812345004",
     signInMethods: ["phone", "line"],
@@ -208,7 +218,6 @@ const STORY: Readonly<Record<string, Partial<Live>>> = {
     creditScore: 480,
   },
   u5: {
-    name: "Pass Two",
     email: "pass.two@example.com",
     phone: "+66812345005",
     signInMethods: ["email", "apple"],
@@ -218,7 +227,6 @@ const STORY: Readonly<Record<string, Partial<Live>>> = {
     gogopass: pass(true, SECOND_RENEWS_AT),
   },
   u6: {
-    name: "Cancelled Pass",
     email: "cancelled.pass@example.com",
     phone: "+66812345006",
     signInMethods: ["email"],
@@ -228,7 +236,6 @@ const STORY: Readonly<Record<string, Partial<Live>>> = {
     gogopass: pass(false, CANCELLED_RENEWS_AT),
   },
   u9: {
-    name: "Linh V.",
     email: "linh.vn@example.com",
     phone: "+84912345009",
     signInMethods: ["email"],
@@ -238,7 +245,6 @@ const STORY: Readonly<Record<string, Partial<Live>>> = {
     market: "VN",
   },
   u10: {
-    name: "Mali K.",
     email: "mali.pending@example.com",
     phone: "+66812345010",
     signInMethods: ["phone"],
@@ -250,7 +256,7 @@ const STORY: Readonly<Record<string, Partial<Live>>> = {
     creditScore: 230,
   },
   "665f0c0ffee00000000000a1": {
-    name: "somchai.k",
+    username: "somchai.k",
     email: "somchai@example.com",
     phone: "+66812345678",
     signInMethods: ["email", "phone"],
@@ -261,7 +267,7 @@ const STORY: Readonly<Record<string, Partial<Live>>> = {
     gogopass: pass(true, ALICE_RENEWS_AT),
   },
   "665f0c0ffee00000000000a2": {
-    name: "nok.p",
+    username: "nok.p",
     email: "nok@example.com",
     phone: "+66898765432",
     signInMethods: ["phone"],
@@ -273,7 +279,26 @@ const STORY: Readonly<Record<string, Partial<Live>>> = {
     walletFrozenBy: "krit.n",
     walletFrozenAt: "2026-10-20T04:00:00.000Z",
   },
+  // No username: the API names it by its user ID.
+  "665f0c0ffee00000000000a3": {
+    username: "",
+    email: "noname@example.com",
+    phone: "+66811112222",
+    signInMethods: ["email"],
+    memberSince: "2024-03-01T00:00:00.000Z",
+    walletBalance: 15,
+    membership: "Basic",
+    creditScore: 160,
+  },
 };
+
+/**
+ * The API's `memberMergeName` (member-merge-facts.ts): the username,
+ * trimmed, else the user ID. An erased account is renamed in `seedOf`.
+ */
+function mergeNameOf(userId: string, username: string): string {
+  return username.trim() || userId;
+}
 
 function blank(userId: string, name: string): Live {
   return {
@@ -306,9 +331,8 @@ function seedOf(userId: string): Live | null {
   const user = mockUsers.find((row) => row._id === userId);
   const story = STORY[userId];
   if (!user && !story) return null;
-  const base = user
-    ? blank(userId, user.username)
-    : blank(userId, story?.name ?? userId);
+  const { username = user?.username ?? "", ...facts }: Story = story ?? {};
+  const base = blank(userId, mergeNameOf(userId, username));
   if (user) {
     base.email = user.email || null;
     base.phone = user.mobile || null;
@@ -317,7 +341,7 @@ function seedOf(userId: string): Live | null {
     base.creditScore = user.creditScore ?? 0;
     base.signInMethods = user.email ? ["email"] : [];
   }
-  const live: Live = { ...base, ...story, userId };
+  const live: Live = { ...base, ...facts, userId };
   live.walletBalance = cutMoney2(live.walletBalance);
   const deletion = mockAdminV2MemberDeletion(userId);
   if (deletion.anonymizedAt) {

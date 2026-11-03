@@ -27,8 +27,14 @@ export function buildMissionOrderCustomerSnapshot(
   };
 }
 
+/**
+ * The claim's `userName`: the claimant's username as the snapshot stored it,
+ * trimmed (D3, #3667). Empty when there is none, never a placeholder: the
+ * admin's member cell then shows the user ID alone, where it used to draw
+ * "Customer" in bold as if that were the username.
+ */
 export function missionOrderCustomerDisplayName(value: unknown): string {
-  return nullableTrimmedString(value) ?? 'Customer';
+  return nullableTrimmedString(value) ?? '';
 }
 
 export function nullableMissionOrderCustomerField(

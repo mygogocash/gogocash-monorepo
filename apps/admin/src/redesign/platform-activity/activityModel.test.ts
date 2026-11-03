@@ -7,6 +7,8 @@ import {
   FIXTURE_WITHDRAW,
 } from "./activityFixtures";
 import {
+  ACTIVITY_ACTION_FILTERS,
+  actionArea,
   actionLabel,
   actorKindLabel,
   bangkokDayKey,
@@ -39,6 +41,25 @@ describe("activityModel", () => {
     expect(actionLabel("gogopass.member_viewed")).toBe(
       "Viewed a member's GoGoPass",
     );
+  });
+
+  it("names the membership tier events and files them under Members (#4367)", () => {
+    expect(actionLabel("membership_tier.created")).toBe(
+      "Membership tier created",
+    );
+    expect(actionLabel("membership_tier.updated")).toBe(
+      "Membership tier updated",
+    );
+    expect(actionLabel("membership_tier.deleted")).toBe(
+      "Membership tier deleted",
+    );
+    expect(actionArea("membership_tier.deleted")).toBe("Members");
+    expect(actionArea("membership_tier.created")).toBe("Members");
+    expect(ACTIVITY_ACTION_FILTERS).toContainEqual({
+      area: "Members",
+      action: "membership_tier.deleted",
+      label: "Membership tier deleted",
+    });
   });
 
   it("formats a before → after line", () => {

@@ -30,7 +30,8 @@ export async function updateWithdrawUserProfile(body: {
   userId: string;
   emails?: string[];
   mobiles?: string[];
-  fullName: string;
+  /** A new username: the API stores `fullName` as the username (#5314). */
+  fullName?: string;
   gender: string;
   birthdate: string;
 }): Promise<void> {

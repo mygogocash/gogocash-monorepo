@@ -21,6 +21,8 @@ import {
   ADMIN_V2_MEMBER_DELETION_STATUSES,
   ADMIN_V2_POINT_GRANT_AMBIGUOUS_MESSAGE,
   ADMIN_V2_POINT_GRANT_CONTROL_MESSAGE,
+  ADMIN_V2_POINT_GRANT_DISABLED_CODE,
+  ADMIN_V2_POINT_GRANT_DISABLED_MESSAGE,
   ADMIN_V2_POINT_GRANT_DUPLICATE_MESSAGE,
   ADMIN_V2_POINT_GRANT_MAX_POINTS,
   ADMIN_V2_POINT_GRANT_NAME_MAX_LENGTH,
@@ -131,6 +133,10 @@ const API_MEMBERSHIP = readSource(
   "apps/api/src/admin/membership/membership.service.ts",
 );
 const API_GRANT = readSource("apps/api/src/point/admin-point-grant.ts");
+/** Where the grant's member refusals live (#5124, #5325). */
+const API_MEMBER_REFUSALS = readSource(
+  "apps/api/src/admin/wallets/frozen-wallet-refusal.ts",
+);
 /** The API joins long messages with `' +` line breaks; join them back. */
 const API_POINTS = readSource("apps/api/src/point/point.service.ts").replace(
   /'\s*\+\s*'/g,
@@ -357,6 +363,39 @@ describe("Admin v2 Phase 5 mock matches the contract (#4379)", () => {
       fields(CONTRACT, "AdminV2PointGrantResponse"),
       "grant",
     );
+  });
+
+  it("points grant: a disabled account is the API's 403, its code and words (#5325)", async () => {
+    expect(API_MEMBER_REFUSALS).toContain(
+      `'${ADMIN_V2_POINT_GRANT_DISABLED_CODE}'`,
+    );
+    expect(API_MEMBER_REFUSALS).toContain(
+      `"${ADMIN_V2_POINT_GRANT_DISABLED_MESSAGE}"`,
+    );
+    // The lookup fixture's disabled member (noname@example.com), by the ID
+    // the lookup found, as the page sends it.
+    const refused = await call("POST", "point/admin-create-point", {
+      ...GRANT,
+      user: "665f0c0ffee00000000000a3",
+    });
+    expect(refused.status).toBe(403);
+    expectShape(
+      refused.body,
+      fields(CONTRACT, "AdminV2PointGrantErrorBody"),
+      "grant refusal",
+    );
+    expect(refused.body).toMatchObject({
+      statusCode: 403,
+      code: ADMIN_V2_POINT_GRANT_DISABLED_CODE,
+      message: ADMIN_V2_POINT_GRANT_DISABLED_MESSAGE,
+      path: "/point/admin-create-point",
+    });
+    // An enabled lookup member is still given the points.
+    const given = await call("POST", "point/admin-create-point", {
+      ...GRANT,
+      user: "665f0c0ffee00000000000a1",
+    });
+    expect(given.status).toBe(201);
   });
 
   it("every route refuses in the API's envelope", async () => {

@@ -27,8 +27,8 @@ const h = vi.hoisted(() => ({
   downloadCsv: vi.fn(),
   perms: {
     apiRole: "superadmin" as string | undefined,
-    /** A worldwide (HQ or region) account; false for one country. */
-    global: true,
+    /** The admin's scope: head office, a region lead, or one country. */
+    scope: "hq" as "hq" | "region" | "country",
   },
 }));
 
@@ -49,10 +49,17 @@ vi.mock("@/lib/api/adminModulesApi", () => ({
   putCreditScoreOverride: h.putCreditScoreOverride,
 }));
 
+/** The 1A note for a Super Admin who is not head office (#5326). */
+const HEAD_OFFICE_NOTE =
+  "How a score is worked out is set by head office for every country, so it is read only here. You can still change a member's score.";
+
 vi.mock("@/hooks/usePermissions", () => ({
   usePermissions: () => ({
     apiRole: h.perms.apiRole,
-    canMutateGlobal: h.perms.global,
+    // The Fee structure rule (head office or a region lead), which this page
+    // no longer reads (#5326), and the head-office rule it does.
+    canMutateGlobal: h.perms.scope !== "country",
+    canChangeGlobalSetting: h.perms.scope === "hq",
   }),
 }));
 
@@ -62,6 +69,7 @@ vi.mock("@/lib/csvExport", async (importOriginal) => ({
 }));
 
 import CreditScorePage from "./CreditScorePage";
+import { memberTitle } from "./MemberScorePanel";
 import {
   scoringConfigFromApi,
   type CreditRow,
@@ -270,7 +278,7 @@ beforeEach(() => {
     fn.mockReset();
   }
   h.perms.apiRole = "superadmin";
-  h.perms.global = true;
+  h.perms.scope = "hq";
   serveList();
   h.getScoringConfig.mockResolvedValue(API_CONFIG);
   h.getCreditScoresSummary.mockResolvedValue(SUMMARY);
@@ -1281,21 +1289,55 @@ describe("Credit score (#4211)", () => {
     ).toBeDisabled();
   });
 
-  // Review L5 on #5252: one global set-up scores every market, so Edit needs
-  // a worldwide account, as on the Fee structure page.
-  it("a Super Admin scoped to one country sees no Edit; Change score stays", async () => {
-    h.perms.global = false;
-    const user = userEvent.setup();
+  // Review L5 on #5252, then #5326 (founder decision, 2 Nov 2026): one global
+  // set-up scores every market, so Edit is head office's. A region lead and a
+  // country admin see it read only, with the note; Change score stays.
+  it.each<[string, "region" | "country"]>([
+    ["a region lead", "region"],
+    ["a Super Admin scoped to one country", "country"],
+  ])(
+    "%s sees no Edit and the head-office note; Change score stays",
+    async (_label, scope) => {
+      h.perms.scope = scope;
+      const user = userEvent.setup();
+      renderPage();
+      const scoring = screen.getByRole("region", {
+        name: "How a score is worked out",
+      });
+      await within(scoring).findByText("Transactions");
+      expect(
+        within(scoring).queryByRole("button", { name: "Edit" }),
+      ).toBeNull();
+      expect(within(scoring).getByText(HEAD_OFFICE_NOTE)).toBeInTheDocument();
+      const panel = await openMember(user, "jaruwat.t");
+      expect(
+        within(panel).getByRole("button", { name: "Change score" }),
+      ).toBeInTheDocument();
+    },
+  );
+
+  it("head office sees Edit and no head-office note", async () => {
+    renderPage();
+    const scoring = screen.getByRole("region", {
+      name: "How a score is worked out",
+    });
+    await within(scoring).findByText("Transactions");
+    expect(
+      within(scoring).getByRole("button", { name: "Edit" }),
+    ).toBeInTheDocument();
+    expect(within(scoring).queryByText(HEAD_OFFICE_NOTE)).toBeNull();
+  });
+
+  it("a viewer in a region > no Edit and no head-office note, as the role is the reason", async () => {
+    h.perms.apiRole = "viewer";
+    h.perms.scope = "region";
     renderPage();
     const scoring = screen.getByRole("region", {
       name: "How a score is worked out",
     });
     await within(scoring).findByText("Transactions");
     expect(within(scoring).queryByRole("button", { name: "Edit" })).toBeNull();
-    const panel = await openMember(user, "jaruwat.t");
-    expect(
-      within(panel).getByRole("button", { name: "Change score" }),
-    ).toBeInTheDocument();
+    expect(within(scoring).queryByText(HEAD_OFFICE_NOTE)).toBeNull();
   });
 
   // Review M1 on #5252 (round 2): the guards around Change the score.
@@ -1571,5 +1613,70 @@ describe("Credit score (#4211)", () => {
         (id ? document.querySelector(`label[for="${id}"]`)?.textContent : null);
       expect(labelled, field.outerHTML).toBeTruthy();
     }
+  });
+});
+
+describe("D3 (#3667): a member is named by username, else the user ID", () => {
+  it("a member with no username: the Member cell is the kit's user ID alone with Copy user ID, never the email or a placeholder", async () => {
+    renderPage();
+    const rows = within(await membersTable())
+      .getAllByRole("row")
+      .slice(1);
+    const cell = within(rows[2]).getAllByRole("cell")[0];
+    // The ID once, with the kit's own words on its one copy button.
+    expect(within(cell).getAllByText(NO_NAME.userId)).toHaveLength(1);
+    expect(within(cell).getAllByRole("button")).toHaveLength(1);
+    expect(
+      within(cell).getByRole("button", { name: "Copy user ID" }),
+    ).toBeInTheDocument();
+    // No bold name line: no placeholder, no email, and the ID never stands
+    // in for the name.
+    expect(cell.querySelector(".font-bold")).toBeNull();
+    expect(cell.textContent).toBe(NO_NAME.userId);
+    // A member with a username keeps it, in bold over the ID.
+    const named = within(rows[0]).getAllByRole("cell")[0];
+    expect(within(named).getByText("nattaya.s")).toHaveClass("font-bold");
+    expect(
+      within(named).getByRole("button", { name: "Copy user ID of nattaya.s" }),
+    ).toBeInTheDocument();
+  });
+
+  it("the panel of a member with no username is titled by the user ID, and its copy button says Copy user ID", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const panel = await openMember(user, NO_NAME.userId);
+    expect(
+      within(panel).getByRole("heading", { level: 2, name: NO_NAME.userId }),
+    ).toBeInTheDocument();
+    expect(
+      within(panel).getByRole("button", { name: "Copy user ID" }),
+    ).toBeInTheDocument();
+    expect(
+      within(panel).queryByRole("button", { name: /^Copy user ID of / }),
+    ).toBeNull();
+    expect(panel.textContent).not.toContain(NO_NAME.email);
+    expect(panel.textContent).not.toMatch(/username|unknown member/i);
+  });
+
+  it("the panel of a member with a username names it on the title and the copy button", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const panel = await openMember(user, "jaruwat.t");
+    expect(
+      within(panel).getByRole("heading", { level: 2, name: "jaruwat.t" }),
+    ).toBeInTheDocument();
+    expect(
+      within(panel).getByRole("button", { name: "Copy user ID of jaruwat.t" }),
+    ).toBeInTheDocument();
+    expect(panel.textContent).not.toContain(JARUWAT.email);
+  });
+
+  it("the View button and the panel title use the shared words: the username, else the user ID, else 'the member'", () => {
+    expect(memberTitle(JARUWAT)).toBe("jaruwat.t");
+    expect(memberTitle(NO_NAME)).toBe(NO_NAME.userId);
+    // An answer row with no ID is never named by an empty string or its email.
+    expect(memberTitle(row({ userId: "", email: "suda.r@example.com" }))).toBe(
+      "the member",
+    );
   });
 });

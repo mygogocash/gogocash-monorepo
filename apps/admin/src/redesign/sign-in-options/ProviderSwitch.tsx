@@ -10,21 +10,35 @@ export default function ProviderSwitch({
   checked,
   onChange,
   disabled = false,
+  describedBy,
+  focusableWhenDisabled = false,
 }: {
   label: string;
   checked: boolean;
   onChange: (next: boolean) => void;
   disabled?: boolean;
+  /** The id of the words that say why the switch is off, or what it does. */
+  describedBy?: string;
+  /**
+   * Off, but still in the tab order (`aria-disabled`), so a keyboard or
+   * screen-reader user reaches it and hears `describedBy`. A press does nothing.
+   */
+  focusableWhenDisabled?: boolean;
 }) {
+  const soft = disabled && focusableWhenDisabled;
   return (
     <button
       type="button"
       role="switch"
       aria-checked={checked}
       aria-label={label}
-      disabled={disabled}
-      onClick={() => onChange(!checked)}
-      className={`rounded-ggc-pill relative inline-flex h-6 w-10 shrink-0 items-center border-0 p-0.5 disabled:cursor-not-allowed ${
+      aria-describedby={describedBy}
+      aria-disabled={soft || undefined}
+      disabled={disabled && !soft}
+      onClick={() => {
+        if (!disabled) onChange(!checked);
+      }}
+      className={`rounded-ggc-pill relative inline-flex h-6 w-10 shrink-0 items-center border-0 p-0.5 disabled:cursor-not-allowed aria-disabled:cursor-not-allowed ${
         checked ? "bg-ggc-accent" : "bg-ggc-line-strong"
       } ${FOCUS}`}
     >

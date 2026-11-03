@@ -14,6 +14,8 @@ import {
   ADMIN_V2_GOGOPASS_WAIVER_CAP_THB,
   ADMIN_V2_GOGOPASS_WAIVERS_PER_MONTH,
   ADMIN_V2_POINT_GRANT_CONTROL_MESSAGE,
+  ADMIN_V2_POINT_GRANT_DISABLED_CODE,
+  ADMIN_V2_POINT_GRANT_DISABLED_MESSAGE,
   ADMIN_V2_POINT_GRANT_DUPLICATE_MESSAGE,
   ADMIN_V2_POINT_GRANT_NO_MEMBER_MESSAGE,
   ADMIN_V2_POINT_GRANT_RECIPIENT_MESSAGE,
@@ -778,6 +780,24 @@ describe("Admin v2 Phase 5 mock (#4379)", () => {
         grant({ user: "665f0c0ffee00000000000a1" }),
         409,
         ADMIN_V2_POINT_GRANT_DUPLICATE_MESSAGE,
+      );
+    });
+
+    // #5325 (founder, 2 Nov 2026): the API refuses a disabled account with
+    // 403 MEMBER_ACCOUNT_DISABLED and writes nothing; the lookup fixture's
+    // disabled member (noname@example.com) is refused the same way.
+    it("refuses the lookup's disabled member with the API's code and words, and gives nothing", () => {
+      const refused = answer(grant({ user: "665f0c0ffee00000000000a3" }));
+      expect(refused.status).toBe(403);
+      expect(refused.body).toMatchObject({
+        statusCode: 403,
+        code: ADMIN_V2_POINT_GRANT_DISABLED_CODE,
+        message: ADMIN_V2_POINT_GRANT_DISABLED_MESSAGE,
+      });
+      // Nothing was written: the next grant is the first one.
+      const next = answer(grant({ user: "665f0c0ffee00000000000a1" }));
+      expect((next.body as AdminV2PointGrantResponse).point_id).toBe(
+        "665f0c0ffee0000000000001",
       );
     });
 

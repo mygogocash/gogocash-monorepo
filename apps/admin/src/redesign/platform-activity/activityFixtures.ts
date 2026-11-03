@@ -142,6 +142,26 @@ export const FIXTURE_WAITING_CHANGES = {
   access_kind: "write" as const,
 } as unknown as AdminV2ActivityEvent;
 
+/**
+ * A Super Admin deleted a tier no member was on (#4367). The fields are what
+ * `MembershipService.deleteTier` writes; the list derives no changes from
+ * this metadata.
+ */
+export const FIXTURE_TIER_DELETED: AdminV2ActivityEvent = {
+  _id: "act_tier_deleted",
+  occurred_at: DAY_B,
+  actor_type: "admin",
+  actor_id: "a1",
+  actor_label: "admin@gogocash.co",
+  action: "membership_tier.deleted",
+  entity_type: "membership_tier",
+  entity_id: "665f0c0ffee00000000000t1",
+  summary: 'Deleted membership tier "Gold"',
+  metadata: { name: "Gold", price: 99, currency: "THB" },
+  access_kind: "write",
+  changes: [],
+};
+
 export const FIXTURE_LIST: AdminV2ActivityEvent[] = [
   FIXTURE_FEE,
   FIXTURE_TOP_BRANDS,

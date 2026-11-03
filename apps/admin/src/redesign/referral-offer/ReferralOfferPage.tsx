@@ -54,6 +54,14 @@ const LANGUAGES = [{ code: "en" }, { code: "th" }] as const;
 
 const LANGUAGE_NAME = { en: "English", th: "Thai" } as const;
 
+/** In place of the wording boxes, for any role below Super Admin. */
+const SUPER_ADMIN_NOTE =
+  "Read only. Changing the card wording needs a Super Admin.";
+
+/** In place of the wording boxes, for a Super Admin outside head office (#5326). */
+const HEAD_OFFICE_NOTE =
+  "The card wording is set by head office for every country, so it is read only here.";
+
 /**
  * What each line is for, in the 1A board's words, by the line's English box.
  * The tag's line says "at the foot" where the board says "on top": the app
@@ -75,13 +83,19 @@ const LINE_HINT: Partial<Record<ReferralCopyField, string>> = {
  * Referral programme page: `GET`/`PATCH /point/admin-referral-programme`,
  * which only a Super Admin may call. Any other role gets the server's own
  * refusal where the page would be, and never a box or Save wording.
+ *
+ * The card is one offer for every country, so its wording is head office's
+ * (founder decision, 2 Nov 2026, #5326): a Super Admin who is a region lead
+ * or assigned to countries reads the card with a note, and gets no box or
+ * Save wording. The server refuses their save too (`requireGlobalSettingWrite`).
  */
 export default function ReferralOfferPage() {
   const queryClient = useQueryClient();
-  const { apiRole, ready } = usePermissions();
+  const { apiRole, canChangeGlobalSetting, ready } = usePermissions();
   // The route is `@Roles('superadmin')` with no permission to fall back on,
   // so a custom role is refused there too.
-  const canEdit = meetsApiRoleFloor(apiRole, "superadmin");
+  const isSuperAdmin = meetsApiRoleFloor(apiRole, "superadmin");
+  const canEdit = isSuperAdmin && canChangeGlobalSetting;
 
   const offerQuery = useQuery({
     queryKey: QUERY_KEY,
@@ -177,6 +191,7 @@ export default function ReferralOfferPage() {
         saved={saved}
         draft={draft}
         canEdit={canEdit}
+        readOnlyNote={isSuperAdmin ? HEAD_OFFICE_NOTE : SUPER_ADMIN_NOTE}
         saving={saveMutation.isPending}
         refusal={refusal}
         language={language}
@@ -226,6 +241,8 @@ type OfferBodyProps = {
   saved: ReferralDraft;
   draft: ReferralDraft;
   canEdit: boolean;
+  /** Why the wording is read only, when it is: the role, or head office's. */
+  readOnlyNote: string;
   saving: boolean;
   /** A refused save's message: the API sends no per-line reasons. */
   refusal: string | null;
@@ -245,6 +262,7 @@ function OfferBody({
   saved,
   draft,
   canEdit,
+  readOnlyNote,
   saving,
   refusal,
   language,
@@ -415,9 +433,7 @@ function OfferBody({
             </div>
           </section>
         ) : (
-          <Notice tone="rule">
-            Read only. Changing the card wording needs a Super Admin.
-          </Notice>
+          <Notice tone="rule">{readOnlyNote}</Notice>
         )}
 
         <div className="flex min-w-0 flex-col gap-2.5">

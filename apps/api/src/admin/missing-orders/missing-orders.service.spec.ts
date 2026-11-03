@@ -298,8 +298,9 @@ describe('MissingOrdersService canonical MissionOrder contract', () => {
     );
     const result = await service.findOne(CLAIM_ID.toHexString());
 
+    // D3 (#3667): no username is an empty name, never a placeholder.
     expect(result).toMatchObject({
-      userName: 'Customer',
+      userName: '',
       email: null,
       phone: '+66812345678',
     });

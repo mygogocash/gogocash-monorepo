@@ -253,7 +253,14 @@ export interface AdminV2MembershipTierDeleteResponse {
  * its Platform activity event (`point.admin_granted`) commit together.
  * A frozen wallet is 403 `MEMBER_WALLET_FROZEN`, and an anonymized account or
  * one scheduled for deletion is 403 `MEMBER_ACCOUNT_CLOSED`; both write
- * nothing (#5124).
+ * nothing (#5124). A disabled account is 403
+ * `ADMIN_V2_POINT_GRANT_DISABLED_CODE` with
+ * `ADMIN_V2_POINT_GRANT_DISABLED_MESSAGE`, and writes nothing (#5325,
+ * founder, 2 Nov 2026): a disabled member cannot sign in, so the points would
+ * be stranded. The member checks run in the order missing, closed, disabled,
+ * frozen, so an anonymized account (anonymizing also disables it) is still
+ * `MEMBER_ACCOUNT_CLOSED`. A retry with the same Idempotency-Key of a grant
+ * that landed before the refusal still replays it.
  *
  * Held, not in these types: "Give later" (a date and time) and the status the
  * system sets ("Could not give"). The API grants at once and keeps no status;
@@ -274,6 +281,28 @@ export const ADMIN_V2_POINT_GRANT_RECIPIENT_MESSAGE =
   "user must be a member id, a valid email address, or a full Thai mobile number.";
 export const ADMIN_V2_POINT_GRANT_CONTROL_MESSAGE =
   "point_name must not contain control characters.";
+/** #5325: on the API's client allowlist (`feature-error-codes.ts`). */
+export const ADMIN_V2_POINT_GRANT_DISABLED_CODE = "MEMBER_ACCOUNT_DISABLED";
+export const ADMIN_V2_POINT_GRANT_DISABLED_MESSAGE =
+  "This member's account is disabled, so they cannot sign in. No points were given.";
+
+/**
+ * This route's error body: the shared envelope, plus `code` on the member
+ * refusals the API's filter allowlists (403 `MEMBER_ACCOUNT_CLOSED`,
+ * `MEMBER_ACCOUNT_DISABLED` and `MEMBER_WALLET_FROZEN`, 409
+ * `MEMBER_ACCOUNT_MERGED`). The page shows the message as written.
+ */
+export interface AdminV2PointGrantErrorBody {
+  statusCode: number;
+  message: string;
+  code?:
+    | "MEMBER_ACCOUNT_CLOSED"
+    | typeof ADMIN_V2_POINT_GRANT_DISABLED_CODE
+    | "MEMBER_WALLET_FROZEN"
+    | "MEMBER_ACCOUNT_MERGED";
+  timestamp: string;
+  path: string;
+}
 
 /** `POST /point/admin-create-point` body (today). Any other key is a 400. */
 export interface AdminV2PointGrantRequest {

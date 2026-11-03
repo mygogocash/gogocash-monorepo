@@ -27,7 +27,6 @@ import DataTable, { TextCell, type DataTableColumn } from "../ui/DataTable";
 import DateTimeCell from "../ui/DateTimeCell";
 import DetailPanelDock from "../ui/DetailPanelDock";
 import FilterBar from "../ui/FilterBar";
-import IdCopy from "../ui/IdCopy";
 import KeyValueList from "../ui/KeyValueList";
 import MemberCell from "../ui/MemberCell";
 import StateBlock from "../ui/StateBlock";
@@ -428,15 +427,11 @@ function memberColumns(
       key: "member",
       header: "Member",
       width: "minmax(0, 1.4fr)",
-      cell: (row) => {
-        const name = gogopassMemberName(row);
-        // D3: the username over the ID; the ID alone when there is none.
-        return name ? (
-          <MemberCell name={name} id={row.userId} />
-        ) : (
-          <IdCopy id={row.userId} copyLabel={`Copy user ID ${row.userId}`} />
-        );
-      },
+      // D3: the username over the ID; the kit cell shows the ID alone, with
+      // "Copy user ID", when there is none.
+      cell: (row) => (
+        <MemberCell name={gogopassMemberName(row)} id={row.userId} />
+      ),
     },
     {
       key: "joined",

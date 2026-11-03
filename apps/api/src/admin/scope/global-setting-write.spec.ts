@@ -4,11 +4,12 @@ import { HQ_ACCESS, type AdminGeoAccess } from './admin-geo-scope';
 import { requireGlobalSettingWrite } from './global-setting-write';
 
 /*
- * #5301: a setting that applies to every country (the referral offer card,
- * a paid product's access mode, the credit-score set-up) is changed only by
- * an admin whose scope is worldwide: head office or a region lead, the rule
- * the Fee structure page and `assertCanMutateGlobal` use. A country team is
- * refused with an allowlisted code and plain words.
+ * #5301 / #5326: a setting that applies to every country (the referral offer
+ * card, a paid product's access mode, the credit-score set-up) is changed by
+ * head office only (founder decision, 2 Nov 2026). A region lead and a
+ * country team are refused with an allowlisted code and plain words. The Fee
+ * structure page keeps its own rule (`assertCanMutateGlobal`), which still
+ * lets a region lead through.
  */
 
 const SEA_REGION: AdminGeoAccess = {
@@ -19,6 +20,10 @@ const TH_ONLY: AdminGeoAccess = {
   scope: { kind: 'country', countryCodes: ['TH'] },
   countrySet: ['TH'],
 };
+const EMPTY_REGION: AdminGeoAccess = {
+  scope: { kind: 'region', regionIds: [] },
+  countrySet: [],
+};
 const EMPTY_COUNTRY: AdminGeoAccess = {
   scope: { kind: 'country', countryCodes: [] },
   countrySet: [],
@@ -27,7 +32,7 @@ const EMPTY_COUNTRY: AdminGeoAccess = {
 const REFUSAL = {
   code: 'GLOBAL_SETTING_COUNTRY_SCOPED',
   message:
-    'This setting applies to every country, so a country team cannot change it. Nothing was saved.',
+    'This setting applies to every country, so only head office can change it. Nothing was saved.',
 };
 
 function scopeAnswering(access: AdminGeoAccess) {
@@ -43,14 +48,11 @@ async function refusalOf(promise: Promise<unknown>): Promise<unknown> {
   throw new Error('expected the write to be refused');
 }
 
-describe('requireGlobalSettingWrite (#5301)', () => {
+describe('requireGlobalSettingWrite (#5301, #5326)', () => {
   const req = { user: { sub: 'admin-1' } };
 
-  it.each<[string, AdminGeoAccess]>([
-    ['head office', HQ_ACCESS],
-    ['a region lead', SEA_REGION],
-  ])('given %s > then the write goes ahead', async (_label, access) => {
-    const scope = scopeAnswering(access);
+  it('given head office > then the write goes ahead', async () => {
+    const scope = scopeAnswering(HQ_ACCESS);
 
     await expect(
       requireGlobalSettingWrite(scope, req),
@@ -59,6 +61,8 @@ describe('requireGlobalSettingWrite (#5301)', () => {
   });
 
   it.each<[string, AdminGeoAccess]>([
+    ['a region lead', SEA_REGION],
+    ['a region lead with no regions', EMPTY_REGION],
     ['a Thailand team', TH_ONLY],
     ['a country team with no countries', EMPTY_COUNTRY],
   ])(

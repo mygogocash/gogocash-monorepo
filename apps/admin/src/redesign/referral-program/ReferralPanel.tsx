@@ -5,6 +5,7 @@ import type { Referral, ReferralReceipt } from "@/types/adminModules";
 import { ButtonLink } from "../ui/Button";
 import DetailPanel from "../ui/DetailPanel";
 import KeyValueList from "../ui/KeyValueList";
+import { memberWords } from "../ui/memberWords";
 import StateBlock from "../ui/StateBlock";
 import {
   bonusFacts,
@@ -92,7 +93,7 @@ export default function ReferralPanel({ row, onClose }: Props) {
       meta={
         row ? (
           <span className="text-ggc-caption text-ggc-ink-faint">
-            {`Invited by ${row.inviterName.trim() || "a member with no username"}`}
+            {`Invited by ${memberWords(row.inviterName, row.inviterId)}`}
           </span>
         ) : null
       }
