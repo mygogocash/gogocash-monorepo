@@ -4,11 +4,14 @@ import {
   IsOptional,
   IsString,
   Matches,
+  MaxLength,
 } from 'class-validator';
-import { ApiPropertyOptional } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
+  ADMIN_V2_INVITE_CODE_MAX_LENGTH,
   ADMIN_V2_REFERRAL_PAYOUT_STATES,
   ADMIN_V2_REFERRAL_UNPAID_REASONS,
+  type AdminV2InviteCodeJourneysQuery,
   type AdminV2ReferralPayoutState,
   type AdminV2ReferralPayoutsQuery,
   type AdminV2ReferralUnpaidQuery,
@@ -185,4 +188,21 @@ export class ReferralInsightsQueryDto {
   @IsOptional()
   @IsString()
   range?: string;
+}
+
+/**
+ * #4971 (BE-19): one invite code, as typed into page 46's side panel. The
+ * pipe checks only that it is text of a sane length; the service reads it
+ * exactly as sign-up reads an invite (`normalizeReferralLinkValue`) and
+ * answers the contract's 400 for anything that does not read as one.
+ */
+export class InviteCodeJourneysQueryDto implements AdminV2InviteCodeJourneysQuery {
+  @ApiProperty({
+    description:
+      "An invite code (e.g. 4PLZ8N), or the inviter's member id from a referral_id link",
+    maxLength: ADMIN_V2_INVITE_CODE_MAX_LENGTH,
+  })
+  @IsString()
+  @MaxLength(ADMIN_V2_INVITE_CODE_MAX_LENGTH)
+  code: string;
 }

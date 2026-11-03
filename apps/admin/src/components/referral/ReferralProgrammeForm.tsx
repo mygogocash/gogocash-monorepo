@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useId, useMemo, useState } from "react";
 import toast from "react-hot-toast";
 
 import Label from "@/components/form/Label";
@@ -59,9 +59,18 @@ interface ProgrammeResponse {
 
 const FRIEND_PURCHASE_LIMIT = 10;
 
+/** Beside the greyed Save, for an admin who may manage fees but is not head office (#5367). */
+const HEAD_OFFICE_NOTE =
+  "The referral card wording is set by head office for every country, so it is read only here.";
+
 export default function ReferralProgrammeForm() {
-  const { can } = usePermissions();
-  const canManage = can("fee:manage");
+  const { can, canChangeGlobalSetting } = usePermissions();
+  const roleCanManage = can("fee:manage");
+  // #5326 and #5367: the card is one offer for every country, so only head
+  // office changes its wording, and the API refuses anyone else (403
+  // GLOBAL_SETTING_COUNTRY_SCOPED).
+  const canManage = roleCanManage && canChangeGlobalSetting;
+  const headOfficeNoteId = useId();
 
   const [draft, setDraft] = useState<ReferralCopyDraft>({});
   const [saved, setSaved] = useState<ReferralCopyDraft>({});
@@ -265,6 +274,11 @@ export default function ReferralProgrammeForm() {
 
           <div className="mt-8 flex flex-wrap items-center gap-4">
             <button
+              aria-describedby={
+                roleCanManage && !canChangeGlobalSetting
+                  ? headOfficeNoteId
+                  : undefined
+              }
               className="bg-brand-500 text-head-sm hover:bg-brand-600 rounded-lg px-5 py-3 text-white transition-colors disabled:cursor-not-allowed disabled:opacity-50"
               disabled={!canManage || saving || problemCount > 0 || !dirty}
               onClick={() => void save()}
@@ -279,10 +293,17 @@ export default function ReferralProgrammeForm() {
                   : `${problemCount} lines still need fixing.`}
               </p>
             ) : null}
-            {!canManage ? (
+            {!roleCanManage ? (
               <p className="text-head-sm-desc text-gray-600 dark:text-gray-400">
                 You can read this page, but changing what members are promised
                 needs the fee:manage permission.
+              </p>
+            ) : !canChangeGlobalSetting ? (
+              <p
+                id={headOfficeNoteId}
+                className="text-head-sm-desc text-gray-600 dark:text-gray-400"
+              >
+                {HEAD_OFFICE_NOTE}
               </p>
             ) : null}
           </div>
