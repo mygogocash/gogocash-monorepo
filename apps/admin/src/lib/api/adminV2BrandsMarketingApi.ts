@@ -13,6 +13,7 @@ import {
   ADMIN_V2_CATEGORY_ORDER_PATH,
   ADMIN_V2_COUNTRIES_WITH_REGIONS_PATH,
   ADMIN_V2_FIND_CAMPAIGN_PATH,
+  ADMIN_V2_INVITE_CODE_JOURNEYS_PATH,
   ADMIN_V2_SEARCH_RULE_CLASH_CHECK_PATH,
   adminV2BrandCountriesPath,
   adminV2BrandPath,
@@ -37,6 +38,8 @@ import {
   type AdminV2CountriesWithRegionsResponse,
   type AdminV2FindCampaignRequest,
   type AdminV2FindCampaignResponse,
+  type AdminV2InviteCodeJourneysQuery,
+  type AdminV2InviteCodeJourneysResponse,
   type AdminV2SearchRuleClashCheckRequest,
   type AdminV2SearchRuleClashCheckResponse,
   type AdminV2SummaryResponse,
@@ -161,6 +164,20 @@ export async function sendBackCampaign(
   const { data } = await client.post<AdminV2CampaignSendBackResponse>(
     adminV2CampaignSendBackPath(campaignId),
     body,
+  );
+  return data;
+}
+
+/**
+ * #4971 BE-19: one invite code's journeys for the Invite funnel side panel
+ * (joined friends only). Each search is access-logged by the API.
+ */
+export async function getInviteCodeJourneys(
+  query: AdminV2InviteCodeJourneysQuery,
+): Promise<AdminV2InviteCodeJourneysResponse> {
+  const { data } = await client.get<AdminV2InviteCodeJourneysResponse>(
+    ADMIN_V2_INVITE_CODE_JOURNEYS_PATH,
+    { params: query },
   );
   return data;
 }
