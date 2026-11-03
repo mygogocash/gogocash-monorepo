@@ -1035,12 +1035,20 @@ describe('API route inventory', () => {
       //   the count, the friends' ids and the inviter's, never the code), not
       //   MCP-allowlisted. Read only: the journeys of the friends who opened
       //   one code before joining.
-      total: 708,
+      // +2 paths / +2 total / +2 role_gated 2026-11-03 (#5211 PR 2): POST
+      //   /admin/money-operations/involve-reread-ids/preview and .../apply on
+      //   AdminMoneyOperationsController (controllers unchanged). `approver` +
+      //   conversion:manage, the floor of the single-ID re-read page 22's IDs
+      //   box used before; head office only and off while
+      //   INVOLVE_RECONCILIATION_ENABLED=false, both in the service. The
+      //   apply re-reads up to 20 Involve IDs through runApply with a reason
+      //   and a request id. Not MCP-allowlisted.
+      total: 710,
       controllers: 119,
-      paths: 615,
+      paths: 617,
       public: 97,
       authenticated: 149,
-      role_gated: 449,
+      role_gated: 451,
       partner_scoped: 1,
       internal: 12,
     });
@@ -1215,6 +1223,13 @@ describe('API route inventory', () => {
       // #3103: changes who a held untagged Involve order is credited to.
       ['POST', '/admin/money-operations/claim-attach/preview', 'approver'],
       ['POST', '/admin/money-operations/claim-attach', 'approver'],
+      // #5211: page 22's IDs box, up to 20 Involve IDs with a reason.
+      [
+        'POST',
+        '/admin/money-operations/involve-reread-ids/preview',
+        'approver',
+      ],
+      ['POST', '/admin/money-operations/involve-reread-ids/apply', 'approver'],
     ] as const) {
       expect(findRoute(inventory, method, path)).toMatchObject({
         classification: 'role-gated',

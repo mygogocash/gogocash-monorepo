@@ -201,8 +201,13 @@ function CashbackMaxCapFields({
 }
 
 export default function FeeForm() {
-  const { canMutateGlobal } = usePermissions();
+  const { canMutateGlobal, canChangeGlobalSetting } = usePermissions();
   const mayMutateGlobal = canMutateGlobal ?? true;
+  // #5366 (founder decision, 3 Nov 2026): the referral bonus applies to every
+  // country, so only head office changes it; anyone else sees it read only.
+  // The API refuses their change too, and accepts the unchanged number the
+  // save sends back.
+  const mayChangeReferralBonus = canChangeGlobalSetting === true;
   const [forms, setForms] = useState<FeeSettingsForm>({
     system: 0,
     fee_withdraw_usd: 0,
@@ -543,7 +548,9 @@ export default function FeeForm() {
               </div>
             </div>
             <div>
-              <Label>Referral bonus % (of the friend&apos;s cashback)</Label>
+              <Label htmlFor="referral-bonus-percent">
+                Referral bonus % (of the friend&apos;s cashback)
+              </Label>
               <p className="mt-0.5 text-sm text-gray-500 dark:text-gray-400">
                 The inviter&apos;s share of the cashback their friend actually
                 receives — 15 means 15% of a 70 cashback, paying 10.50. It comes
@@ -560,11 +567,13 @@ export default function FeeForm() {
               </p>
               <div className="mt-2 flex max-w-md items-center gap-3">
                 <Input
+                  id="referral-bonus-percent"
                   placeholder="0.00"
                   type="number"
                   value={forms.referral_bonus_percent}
                   min="0"
                   max="100"
+                  disabled={!mayChangeReferralBonus}
                   onChange={(e) =>
                     setForms({
                       ...forms,
@@ -576,6 +585,12 @@ export default function FeeForm() {
                   %
                 </span>
               </div>
+              {mayChangeReferralBonus ? null : (
+                <p className="text-head-sm mt-1 font-medium text-amber-600">
+                  The referral bonus is set by head office for every country, so
+                  it is read only here.
+                </p>
+              )}
             </div>
             <div>
               <Label>Max cap</Label>

@@ -226,6 +226,9 @@ describe('Admin money/sensitive controllers enforce roles', () => {
       // #3103: changes who a held untagged Involve order is credited to.
       'previewClaimAttach',
       'claimAttach',
+      // #5211: page 22's IDs box, the floor of the single-ID re-read.
+      'previewInvolveRereadIds',
+      'applyInvolveRereadIds',
     ]) {
       expect(rolesOnMethod(C, method)).toEqual(['approver']);
       expect(permissionsOnMethod(C, method)).toEqual(['conversion:manage']);

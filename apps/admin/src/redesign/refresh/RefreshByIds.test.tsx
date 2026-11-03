@@ -4,16 +4,27 @@
  * it, for a screen reader and a keyboard (review round 1, L3): the reason is
  * the disabled field's and button's description, the greying is announced,
  * and focus never drops to the page body when the field it sat in is
- * disabled.
+ * disabled. Since #5211 the box checks the IDs with the server and asks for a
+ * reason first; where focus goes after each of those outcomes is pinned here
+ * too.
  */
 import React from "react";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-const reread = vi.hoisted(() => vi.fn());
+const api = vi.hoisted(() => ({ preview: vi.fn(), apply: vi.fn() }));
 
-vi.mock("./refreshApi", () => ({ rereadConversion: reread }));
+vi.mock("./refreshApi", () => ({
+  previewIdsReread: api.preview,
+  applyIdsReread: api.apply,
+}));
 
 import RefreshByIds from "./RefreshByIds";
 
@@ -27,7 +38,8 @@ const REASON =
 
 afterEach(() => {
   cleanup();
-  reread.mockReset();
+  api.preview.mockReset();
+  api.apply.mockReset();
 });
 
 function box() {
@@ -128,29 +140,102 @@ describe("RefreshByIds: the switch greys the box, for a screen reader and a keyb
     expect(document.activeElement).toBe(elsewhere);
   });
 
-  it("given a batch was sent with Enter and the switch goes off mid-batch > then focus leaves the field for the reason", async () => {
-    let release: () => void = () => {};
-    reread.mockImplementationOnce(
+  it("given IDs were sent with Enter and the switch goes off while the server checks them > then focus leaves the field for the reason, and nothing is read", async () => {
+    let release: (token: string) => void = () => {};
+    api.preview.mockImplementationOnce(
       () =>
-        new Promise<void>((resolve) => {
+        new Promise<string>((resolve) => {
           release = resolve;
         }),
     );
     const user = userEvent.setup();
     const { rerender } = render(<Page off={null} />);
     await user.type(box().field, "670041412 | 671101377{Enter}");
-    expect(reread).toHaveBeenCalledTimes(1);
+    expect(api.preview).toHaveBeenCalledTimes(1);
     expect(document.activeElement).toBe(box().field);
     rerender(<Page off={OFF} />);
     const active = document.activeElement as HTMLElement;
     expect(active).not.toBe(box().field);
     expect(active.textContent).toContain(REASON);
-    release();
+    release("ids-preview-token-0001");
     expect(
       await within(box().section).findByText(
-        "Stopped: Nightly partner re-read is switched off. 1 of 2 IDs read again; the rest were not read.",
+        "Stopped: Nightly partner re-read is switched off. 0 of 2 IDs read again; the rest were not read.",
       ),
     ).toBeTruthy();
-    expect(reread).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(api.apply).not.toHaveBeenCalled();
+  });
+});
+
+describe("RefreshByIds: focus after each outcome (#5211)", () => {
+  const TOKEN = "ids-preview-token-0001";
+  const WHY = "Involve fixed these approvals (ticket IA-88213).";
+
+  /** Types two IDs, presses Read these again, and waits for the dialog. */
+  async function openReason(user: ReturnType<typeof userEvent.setup>) {
+    await user.type(box().field, "670041412 | 671101377");
+    await user.click(box().button);
+    return screen.findByRole("dialog");
+  }
+
+  it("given the server refuses the IDs > then its words are an alert that takes focus, no dialog opens, and nothing is read", async () => {
+    api.preview.mockRejectedValueOnce({
+      status: 403,
+      data: {
+        statusCode: 403,
+        message: "Money and attribution decisions are HQ-only.",
+      },
+    });
+    const user = userEvent.setup();
+    render(<Page off={null} />);
+    await user.type(box().field, "670041412");
+    await user.click(box().button);
+    const alert = await within(box().section).findByRole("alert");
+    expect(alert.textContent).toBe(
+      "Money and attribution decisions are HQ-only.",
+    );
+    await waitFor(() => expect(document.activeElement).toBe(alert));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(api.apply).not.toHaveBeenCalled();
+    expect(box().button.disabled).toBe(false);
+  });
+
+  it("given the reason dialog is cancelled > then focus goes back to Read these again, and nothing is read", async () => {
+    api.preview.mockResolvedValueOnce(TOKEN);
+    const user = userEvent.setup();
+    render(<Page off={null} />);
+    const dialog = await openReason(user);
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(box().button));
+    expect(api.apply).not.toHaveBeenCalled();
+  });
+
+  it("given the batch is read > then focus goes to the line that says how it ended, even when Enter sent it from the field", async () => {
+    api.preview.mockResolvedValueOnce(TOKEN);
+    api.apply.mockResolvedValueOnce({
+      results: [
+        { conversion_id: "670041412", ok: true },
+        { conversion_id: "671101377", ok: true },
+      ],
+      read: 2,
+      operation_status: "completed",
+      replayed: false,
+    });
+    const user = userEvent.setup();
+    render(<Page off={null} />);
+    // Enter keeps focus in the field, so the dialog would hand it back there.
+    await user.type(box().field, "670041412 | 671101377{Enter}");
+    const dialog = await screen.findByRole("dialog");
+    await user.type(within(dialog).getByRole("textbox"), WHY);
+    await user.click(
+      within(dialog).getByRole("button", { name: "Read again" }),
+    );
+    const done = await within(box().section).findByText(
+      "Finished: 2 of 2 IDs read again. Saved in Platform activity.",
+    );
+    expect(done.getAttribute("role")).toBe("status");
+    await waitFor(() => expect(document.activeElement).toBe(done));
   });
 });

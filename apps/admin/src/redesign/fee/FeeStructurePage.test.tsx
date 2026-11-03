@@ -28,13 +28,18 @@ const api = vi.hoisted(() => ({
 
 vi.mock("@/lib/api", () => ({ default: api, apiClient: api }));
 
-const perms = vi.hoisted(() => ({ manage: true, global: true }));
+const perms = vi.hoisted(() => ({
+  manage: true,
+  global: true,
+  globalSetting: true,
+}));
 
 vi.mock("@/hooks/usePermissions", () => ({
   usePermissions: () => ({
     can: (permission: string) =>
       permission === "fee:manage" ? perms.manage : true,
     canMutateGlobal: perms.global,
+    canChangeGlobalSetting: perms.globalSetting,
   }),
 }));
 
@@ -131,6 +136,7 @@ async function settle() {
 beforeEach(() => {
   perms.manage = true;
   perms.global = true;
+  perms.globalSetting = true;
   api.getFee.mockResolvedValue([liveFee()]);
   api.getFeeRateHistory.mockResolvedValue(HISTORY);
   api.patchFee.mockImplementation(async (_id: string, patch: object) => ({
@@ -674,5 +680,42 @@ describe("FeeStructurePage: withdrawal processing time", () => {
     expect(
       within(countryView).queryByRole("button", { name: /^Edit/ }),
     ).toBeNull();
+  });
+});
+
+/*
+ * #5366 (founder decision, 3 Nov 2026): the referral bonus is head office's.
+ * This page never shows or sends it (the Referral program page owns it), so a
+ * region lead keeps every Edit here, and their saves carry no referral bonus.
+ */
+describe("FeeStructurePage: a region lead and the referral bonus (#5366)", () => {
+  it("keeps Edit on the fees, shows no referral bonus box, and saves the cashback fee without it", async () => {
+    perms.globalSetting = false;
+    renderPage();
+    await settle();
+
+    expect(
+      await screen.findByRole("button", { name: "Edit withdrawal fee" }),
+    ).toBeTruthy();
+    expect(
+      screen.queryByText("Only HQ admins with fee rights can change fees"),
+    ).toBeNull();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Edit cashback fee" }),
+    );
+    expect(screen.queryByRole("textbox", { name: /referral/i })).toBeNull();
+    expect(screen.queryByRole("spinbutton", { name: /referral/i })).toBeNull();
+
+    const input = screen.getByRole("textbox", { name: "GoGoCash keeps (%)" });
+    await userEvent.clear(input);
+    await userEvent.type(input, "28");
+    await userEvent.click(screen.getByRole("checkbox"));
+    await settle();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Save cashback fee" }),
+    );
+
+    expect(api.patchFee).toHaveBeenCalledTimes(1);
+    expect(api.patchFee).toHaveBeenCalledWith("fee-1", { system: 28 });
   });
 });

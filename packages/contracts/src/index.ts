@@ -924,6 +924,8 @@ export type {
   AdminV2UnmappedRejectionNotesResponse,
 } from "./admin-v2-conversions-partners.ts";
 export {
+  ADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_CODE,
+  ADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_MESSAGE,
   ADMIN_V2_MEMBER_DELETION_CHANGED_MESSAGE,
   ADMIN_V2_MEMBER_DELETION_GRACE_DAYS,
   ADMIN_V2_MEMBER_DELETION_PATH,
@@ -1013,6 +1015,7 @@ export type {
   AdminV2MemberSignInsQuery,
   AdminV2MemberSignInsResponse,
   AdminV2MembersQuestErrorBody,
+  AdminV2MembershipTierDeleteErrorBody,
   AdminV2MembershipTierDeleteResponse,
   AdminV2PointGrantErrorBody,
   AdminV2PointGrantRequest,

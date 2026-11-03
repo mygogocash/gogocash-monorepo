@@ -425,3 +425,14 @@ export function errorStatus(error: unknown): number | undefined {
   const status = (error as { status?: unknown }).status;
   return typeof status === "number" ? status : undefined;
 }
+
+/**
+ * The refusal's code from the body the admin client rejects with. The API's
+ * filter sends a code only from its allowlist (#4367 OD1:
+ * `MEMBERSHIP_TIER_REVENUECAT_MAPPED`).
+ */
+export function errorCode(error: unknown): string | undefined {
+  if (!isRecord(error) || !isRecord(error.data)) return undefined;
+  const code = error.data.code;
+  return typeof code === "string" ? code : undefined;
+}

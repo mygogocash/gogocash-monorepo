@@ -11,6 +11,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { Request, Response } from 'express';
+import type { AdminV2TransactionsResponse } from '@gogocash/contracts';
 import { requireAdminActor } from '../activity/admin-activity.actor';
 import { recordAdminRead } from '../activity/admin-activity-read';
 import { AdminActivityService } from '../activity/admin-activity.service';
@@ -20,12 +21,81 @@ import { RolesGuard } from '../roles.guard';
 import { Roles } from '../roles.decorator';
 import { RequirePermission } from '../permissions.decorator';
 import { AdminScopeService } from '../scope/admin-scope.service';
-import { HQ_ACCESS } from '../scope/admin-geo-scope';
-import { TransactionsService, memberIdOfSearch } from './transactions.service';
+import { HQ_ACCESS, type AdminGeoAccess } from '../scope/admin-geo-scope';
+import {
+  TransactionsService,
+  memberIdOfSearch,
+  type ReadRow,
+} from './transactions.service';
 import {
   TransactionQueryDto,
   FlagTransactionDto,
 } from './dto/transaction-query.dto';
+
+/** What each Transactions read of a person writes, by how it found them. */
+const PERSON_READS = {
+  searched: {
+    action: 'transaction.member_searched',
+    byMemberId: 'Searched transactions by User ID',
+    byOwnData: 'Searched transactions by a MyCashback phone or an account name',
+  },
+  exported: {
+    action: 'transaction.member_exported',
+    byMemberId: 'Exported transactions searched by User ID',
+    byOwnData:
+      'Exported transactions searched by a MyCashback phone or an account name',
+  },
+} as const;
+
+/**
+ * #5303, #5341: the one personal-data read entry a Transactions list read or
+ * export writes, or null when its search finds no person. A whole User ID
+ * names its member as the entity. A search whose returned rows are found by
+ * part of a MyCashback phone sub or an account name names the people of
+ * those rows as subjects (`personalDataMatchesOf`), and no one as the
+ * entity; past the last page, where its count finds such a row, it names no
+ * one (`countsPersonalData`, review round 2). Either way the entry keeps the
+ * count the read answered (and on the list its page and size) and the kind
+ * and length of the search: never the search, a phone number, a name or a
+ * row.
+ */
+function personReadOf(
+  read: keyof typeof PERSON_READS,
+  search: string | undefined,
+  memberId: string | null,
+  personal: { subjectIds: string[] } | null,
+  pagination: { total: number; page?: number; limit?: number },
+): Parameters<typeof recordAdminRead>[2] | null {
+  const { action, byMemberId, byOwnData } = PERSON_READS[read];
+  if (memberId) {
+    return {
+      action,
+      entity_type: 'user',
+      entity_id: memberId,
+      summary: byMemberId,
+      // The id as the list read it, so `user_id:<id>` is also kind
+      // `objectid`, length 24. The search text is never kept.
+      search: memberId,
+      // buildReadMetadata reads `pagination`; no row goes in the entry.
+      result: { data: [], pagination },
+    };
+  }
+  if (personal) {
+    return {
+      action,
+      entity_type: 'user',
+      summary: byOwnData,
+      // Only the kind and length of the text are kept.
+      search,
+      // Each person as a row id, for `subject_ids`; no row goes in the entry.
+      result: {
+        data: personal.subjectIds.map((id) => ({ _id: id })),
+        pagination,
+      },
+    };
+  }
+  return null;
+}
 
 @ApiTags('Admin Transactions')
 @Controller('admin/transactions')
@@ -46,40 +116,100 @@ export class TransactionsController {
   }
 
   /**
+   * #5341: only a search that is not a whole User ID can find a person by
+   * their own data, so only such a search is checked. Review round 1: it is
+   * checked against the rows the read returned, so it runs after the read.
+   */
+  private matchesByOwnData(
+    search: string | undefined,
+    memberId: string | null,
+    rows: readonly ReadRow[],
+  ): Promise<{ subjectIds: string[] } | null> {
+    return search && !memberId
+      ? this.transactionsService.personalDataMatchesOf(search, rows)
+      : Promise.resolve(null);
+  }
+
+  /**
+   * #5341 review round 2: the list's check. A page past the last one sends
+   * no row, but its count still says how many rows the search finds. When
+   * one of those rows is found by a person's own data (`countsPersonalData`,
+   * over the list's own filter at the list's clock), the count is a
+   * personal-data read: the entry keeps it and names no one, as no row was
+   * sent. Any other page is checked by its rows.
+   */
+  private async listMatchesByOwnData(
+    query: TransactionQueryDto,
+    memberId: string | null,
+    page: AdminV2TransactionsResponse,
+    access: AdminGeoAccess,
+    now: Date,
+  ): Promise<{ subjectIds: string[] } | null> {
+    if (page.data.length > 0 || page.meta.total === 0) {
+      return this.matchesByOwnData(query.search, memberId, page.data);
+    }
+    const counted =
+      Boolean(query.search) &&
+      !memberId &&
+      (await this.transactionsService.countsPersonalData(query, access, now));
+    return counted ? { subjectIds: [] } : null;
+  }
+
+  /**
    * #5303 (founder decision, 2 Nov 2026): a search by a member's whole User ID
    * is a personal-data read, like opening the member's page. It writes one
    * access-log entry naming the admin and the member id, with the page, size
    * and count the list answered, the kind of search, and none of the rows.
    * The id may be bare or in its stored form, `user_id:<id>`; either is the
-   * only way the list finds a member's rows by who they are. Other searches
-   * and plain list reads write none. A failed read writes nothing; if the
-   * entry cannot be written, the search fails.
+   * only way the list finds a member's rows by who they are. A failed read
+   * writes nothing; if the entry cannot be written, the search fails.
+   *
+   * #5341 (founder decision, 3 Nov 2026): so is a search that returns rows
+   * found by part of a MyCashback phone sub or an account name. It writes one
+   * entry with the same action, naming the people of the returned rows found
+   * that way, and no one else, never the search. Review round 2: so is such
+   * a search past the last page, when its count finds a row that way; that
+   * entry names no one. Other searches and plain list reads write none.
    */
   @Roles('viewer')
   @Get()
   async findAll(@Query() query: TransactionQueryDto, @Req() req?: Request) {
-    const result = await this.transactionsService.findAll(
-      query,
-      await this.resolveAccess(req),
-    );
+    const access = await this.resolveAccess(req);
+    // One clock, so a count checked past the last page is read over the
+    // window the list read (review round 2).
+    const now = new Date();
+    const result = await this.transactionsService.findAll(query, access, now);
     const memberId = memberIdOfSearch(query.search);
-    if (memberId) {
-      await recordAdminRead(this.adminActivity, req, {
-        action: 'transaction.member_searched',
-        entity_type: 'user',
-        entity_id: memberId,
-        summary: 'Searched transactions by User ID',
-        // The id as the list read it, so `user_id:<id>` is also kind
-        // `objectid`, length 24. The search text is never kept.
-        search: memberId,
-        // buildReadMetadata reads `pagination`; no row goes in the entry.
-        result: { data: [], pagination: result.meta },
-      });
-    }
+    const personal = await this.listMatchesByOwnData(
+      query,
+      memberId,
+      result,
+      access,
+      now,
+    );
+    const entry = personReadOf(
+      'searched',
+      query.search,
+      memberId,
+      personal,
+      result.meta,
+    );
+    if (entry) await recordAdminRead(this.adminActivity, req, entry);
     return result;
   }
 
-  // Bulk financial-PII export — restrict to support+ (not read-only viewers).
+  /**
+   * Bulk financial-PII export — restrict to support+ (not read-only viewers).
+   *
+   * #5341 (founder decision, 3 Nov 2026): an export searched by a whole User
+   * ID, or one whose rows are found by part of a MyCashback phone sub or an
+   * account name, writes one personal-data read entry per file,
+   * `transaction.member_exported`: the admin, the member or the people of
+   * those rows in the file, and the number of rows in the file, never a row.
+   * Any other export writes none. The entry is written after the file is
+   * built and checked, and before it is sent: a failed read writes nothing,
+   * and if the entry cannot be written nothing is sent.
+   */
   @Roles('support')
   @Get('export')
   async exportCsv(
@@ -87,16 +217,26 @@ export class TransactionsController {
     @Res() res: Response,
     @Req() req?: Request,
   ) {
-    const csv = await this.transactionsService.exportCsv(
+    const file = await this.transactionsService.exportCsv(
       query,
       await this.resolveAccess(req),
     );
+    const memberId = memberIdOfSearch(query.search);
+    const personal = await this.matchesByOwnData(
+      query.search,
+      memberId,
+      file.rows,
+    );
+    const entry = personReadOf('exported', query.search, memberId, personal, {
+      total: file.rowCount,
+    });
+    if (entry) await recordAdminRead(this.adminActivity, req, entry);
     res.setHeader('Content-Type', 'text/csv');
     res.setHeader(
       'Content-Disposition',
       'attachment; filename=transactions.csv',
     );
-    res.send(csv);
+    res.send(file.csv);
   }
 
   @Roles('viewer')
