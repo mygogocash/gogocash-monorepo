@@ -75,9 +75,12 @@ export type AdminV2DashboardInsightsAnswer = Omit<
   AdminV2DashboardInsightsMoney;
 
 /**
- * Sends `range` and `market` as given. An unknown `range` is not refused
- * (the answer's `range` names the window read); a bad `market` is 400, and a
- * market outside the admin's countries 403, each with the API's words.
+ * Sends `range`, `market` and `include` as given. An unknown `range` is not
+ * refused (the answer's `range` names the window read); a bad `market` or
+ * `include` is 400, and a market outside the admin's countries 403, each
+ * with the API's words. `include: "share"` (#4366) adds GoGoCash's share to
+ * the period lines at the cost of one more database read: only the
+ * Executive overview (page 10) sends it, never the Platform dashboard.
  */
 export async function getDashboardInsights(
   query: AdminV2DashboardInsightsQuery = {},
