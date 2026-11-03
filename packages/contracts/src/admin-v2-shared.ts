@@ -567,6 +567,7 @@ export const ADMIN_V2_FEATURE_STATUS_PATH = "/admin/feature-status";
  * - mycashback_adjudication: MYCASHBACK_ADJUDICATION_ENABLED (page 14)
  * - auto_brand_card_tags: AUTO_BRAND_CARD_TAGS_ENABLED (#3984, page 6)
  * - reward_list: REWARD_BATCH_ENABLED with REWARD_GRANT_WALLET_ADJUSTMENT_ENABLED (#3504 S1, page 4)
+ * - reward_schedule: REWARD_SCHEDULE_ENABLED with REWARD_GRANT_WALLET_ADJUSTMENT_ENABLED (#3504 S2, page 4)
  */
 export const ADMIN_V2_FEATURE_KEYS = [
   "notification_campaign_sending",
@@ -581,6 +582,7 @@ export const ADMIN_V2_FEATURE_KEYS = [
   "mycashback_adjudication",
   "auto_brand_card_tags",
   "reward_list",
+  "reward_schedule",
 ] as const;
 export type AdminV2FeatureKey = (typeof ADMIN_V2_FEATURE_KEYS)[number];
 

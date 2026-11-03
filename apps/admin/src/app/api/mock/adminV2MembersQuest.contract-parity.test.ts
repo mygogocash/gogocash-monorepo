@@ -829,8 +829,17 @@ describe("Admin v2 Phase 5 slice 2 mock matches the contract (#4379)", () => {
     expect(API_ACTOR_CHECK).toContain(
       `'${ADMIN_V2_QUEST_PRIZE_ACTOR_MESSAGE}'`,
     );
-    expect(API_WITHDRAW_CONTROLLER).toMatch(
-      /import \{\n {2}assertExpectedAdminActor,\n[^}]*\} from 'src\/admin\/activity\/admin-activity\.actor';/,
+    // #3504 S2 C0 (S1 round 2 INFO-1): read the import's names, so another
+    // name first or a one-line import still passes, and refuse a local copy.
+    const actorImport = captureOnce(
+      API_WITHDRAW_CONTROLLER,
+      /import \{([^}]*)\} from 'src\/admin\/activity\/admin-activity\.actor';/,
+    )[1];
+    expect(actorImport.split(",").map((name) => name.trim())).toContain(
+      "assertExpectedAdminActor",
+    );
+    expect(API_WITHDRAW_CONTROLLER).not.toMatch(
+      /function assertExpectedAdminActor\(/,
     );
     // Item 4: the handler checks the actor before the service call, and the
     // helper refuses an id longer than 128 characters.
