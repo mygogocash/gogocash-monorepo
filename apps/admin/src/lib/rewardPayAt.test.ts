@@ -62,6 +62,22 @@ const WRITTEN: ReadonlyArray<[string, string, string, string, string, string]> =
       "the hour the clocks repeat: the earlier one",
     ],
     [
+      "Europe/London",
+      "2026-10-25",
+      "01:30",
+      "2026-10-25T01:30:00+01:00",
+      "2026-10-25T00:30:00.000Z",
+      "east of UTC, the hour the clocks repeat: the earlier one",
+    ],
+    [
+      "Australia/Sydney",
+      "2027-04-04",
+      "02:30",
+      "2027-04-04T02:30:00+11:00",
+      "2027-04-03T15:30:00.000Z",
+      "the southern hemisphere, the hour the clocks repeat: the earlier one",
+    ],
+    [
       "America/Los_Angeles",
       "2026-11-01",
       "02:30",
@@ -106,6 +122,12 @@ const WRITTEN: ReadonlyArray<[string, string, string, string, string, string]> =
 /** [zone, date, time, why] */
 const REFUSED: ReadonlyArray<[string, string, string, string]> = [
   ["America/Los_Angeles", "2026-03-08", "02:30", "the hour the clocks skip"],
+  [
+    "Europe/London",
+    "2027-03-28",
+    "01:30",
+    "east of UTC, the hour the clocks skip",
+  ],
   ["Asia/Bangkok", "2026-02-29", "10:00", "29 February in a common year"],
   ["Asia/Bangkok", "2026-13-01", "10:00", "month 13"],
   ["Asia/Bangkok", "2026-11-20", "24:00", "24:00"],

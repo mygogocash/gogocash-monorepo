@@ -749,6 +749,35 @@ describe("GiveList (#4373 slice 2a)", () => {
     expect(mocks.giveRewardList).not.toHaveBeenCalled();
   });
 
+  it("with a single reward and a list both waiting, a refused Retry of the single brings the kept list back within a second, with no new single form (2b-1 review, LOW-2)", async () => {
+    keepPendingSingle();
+    keepList({ key: "admin-reward:kept-1", sent: true, answer: null });
+    mocks.createConversionReward.mockRejectedValueOnce(
+      Object.assign(new Error("User not found"), { status: 400 }),
+    );
+    const user = userEvent.setup();
+    renderPage();
+    const pending = await screen.findByRole("region", {
+      name: "Waiting for an answer",
+    });
+    await user.click(
+      within(pending).getByRole("button", { name: "Retry that exact reward" }),
+    );
+    await user.click(tick());
+    await user.click(giveButton("Give 1 reward"));
+    const list = await screen.findByRole(
+      "region",
+      { name: "Ready to give" },
+      { timeout: 2500 },
+    );
+    expect(within(list).getByText(NOT_YET)).toBeInTheDocument();
+    expect(mocks.createConversionReward).toHaveBeenCalledTimes(1);
+    expect(
+      screen.queryByRole("region", { name: "Waiting for an answer" }),
+    ).toBeNull();
+    expect(mocks.giveRewardList).not.toHaveBeenCalled();
+  });
+
   it("a list saved in another tab is drawn here as soon as that tab saves it, with no reload", async () => {
     state.list = "off";
     renderPage();

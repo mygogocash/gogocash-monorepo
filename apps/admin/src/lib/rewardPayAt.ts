@@ -15,6 +15,7 @@
 const DATE_TEXT = /^(\d{4})-(\d{2})-(\d{2})$/;
 const TIME_TEXT = /^([01]\d|2[0-3]):([0-5]\d)$/;
 const MINUTE_MS = 60_000;
+const DAY_MS = 86_400_000;
 
 type WallTime = Readonly<{
   year: number;
@@ -70,15 +71,23 @@ function sameWallTime(a: WallTime, b: WallTime): boolean {
 }
 
 /**
- * The instant whose wall time in the zone is the one typed: the offset at a
- * first guess, then the offset at the instant it gives. Two reads settle every
- * zone, a change of clocks included. Null for a zone this browser does not
- * know.
+ * The earliest instant whose wall time in the zone is the one typed. The
+ * offsets a day before and a day after give at most two candidates: a time
+ * the clocks repeat keeps the earlier, in every zone east or west of UTC, and
+ * a time the clocks skip has none. Null for a skipped time or a zone this
+ * browser does not know.
  */
-function settledInstant(asUtc: number, timeZone: string): number | null {
+function settledInstant(
+  asUtc: number,
+  typed: WallTime,
+  timeZone: string,
+): number | null {
   try {
-    const guess = asUtc - offsetMinutes(asUtc, timeZone) * MINUTE_MS;
-    return asUtc - offsetMinutes(guess, timeZone) * MINUTE_MS;
+    const candidates = [
+      asUtc - offsetMinutes(asUtc - DAY_MS, timeZone) * MINUTE_MS,
+      asUtc - offsetMinutes(asUtc + DAY_MS, timeZone) * MINUTE_MS,
+    ].filter((ms) => sameWallTime(wallTime(ms, timeZone), typed));
+    return candidates.length > 0 ? Math.min(...candidates) : null;
   } catch {
     return null;
   }
@@ -125,7 +134,7 @@ export function payAtText(
   ) {
     return null;
   }
-  const instant = settledInstant(asUtc, timeZone);
+  const instant = settledInstant(asUtc, typed, timeZone);
   if (instant === null) return null;
   // The hour the clocks skip has no instant: the time read back differs.
   if (!sameWallTime(wallTime(instant, timeZone), typed)) return null;

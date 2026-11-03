@@ -128,6 +128,25 @@ export default function RewardsPage() {
     return () => window.removeEventListener("storage", reread);
   }, [clientReady, heldKey]);
 
+  // Both held (the 2b-1 money review, LOW-2): a refused Retry discards the
+  // single without a proven answer, and a storage event never fires in the
+  // tab that wrote. Read again every second until one of them clears, so
+  // the kept list is drawn as soon as the single stops waiting.
+  useEffect(() => {
+    if (!clientReady || !(held.singlePending && held.listSaved)) return;
+    const timer = window.setInterval(() => {
+      setHeld((previous) => {
+        const next = readHeld(heldKey, true);
+        return next.key === previous.key &&
+          next.singlePending === previous.singlePending &&
+          next.listSaved === previous.listSaved
+          ? previous
+          : next;
+      });
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [clientReady, heldKey, held.singlePending, held.listSaved]);
+
   useEffect(() => {
     if (listAfterSingle) listAfterSingleRef.current?.focus();
   }, [listAfterSingle]);
