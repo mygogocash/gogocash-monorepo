@@ -1,0 +1,707 @@
+"use client";
+
+/**
+ * Give a list of rewards on page 4 (#4373 slice 2a), drawn while the server
+ * reports `reward_list` on, or while this browser keeps a list: one card
+ * per member, one tick, and `POST /admin/rewards/give` (#3504 S1), each
+ * reward paying on its own. Every reward pays now; the paid date and time
+ * come with slice 2b.
+ *
+ * Money guards:
+ * - Review pins each card; Give sends only the pinned cards, and the saved
+ *   list it sends is the one this page showed (`rewardListFingerprint`).
+ * - One request per press: a ref set inside the click, plus the browser-wide
+ *   lock the single give uses.
+ * - Each reward's key is saved with it (`@/lib/rewardListCommand`) before the
+ *   request leaves and kept until the server proves that reward's outcome; a
+ *   refusal of the whole list keeps every key.
+ * - Done shows only after a proven answer and the re-read of Given rewards.
+ */
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useQuery } from "@tanstack/react-query";
+
+import { ADMIN_V2_REWARD_LIST_MAX_ROWS } from "@gogocash/contracts";
+import type { AdminV2MemberLookupHit } from "@gogocash/contracts";
+
+import { getRewardHistory } from "@/lib/api/adminModulesApi";
+import { giveRewardList } from "@/lib/api/adminV2RewardsApi";
+import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
+import {
+  closeRewardList,
+  createRewardListRowId,
+  isRewardListRowDone,
+  isRewardListRowUnresolved,
+  readRewardListCommand,
+  removeRewardListRow,
+  rewardListFingerprint,
+  sendRewardList,
+  type RewardListChange,
+  type RewardListCommand,
+  type RewardListIntent,
+  type RewardListRow,
+} from "@/lib/rewardListCommand";
+
+import Button from "../ui/Button";
+import FormField from "../ui/FormField";
+import KeyValueList from "../ui/KeyValueList";
+import MemberLookupField from "../ui/MemberLookupField";
+import Notice from "../ui/Notice";
+import TickConfirm from "../ui/TickConfirm";
+import {
+  LIST_FULL,
+  LIST_OFF_WORDS,
+  LIST_PENDING,
+  LIST_REASON_MAX,
+  firstPaidRecordId,
+  listChip,
+  listDoneWords,
+  listGiveLabel,
+  listHint,
+  listPayoutLine,
+  listRefusedWords,
+  listRowProblem,
+  listSummaryWords,
+  listTickText,
+  listUnsureWords,
+  rowOutcomeWords,
+  takenWords,
+} from "./rewardListModel";
+import {
+  AMOUNT_RULE,
+  COMPENSATION_RULE,
+  REFERENCE_MAX,
+  REWARD_CURRENCIES,
+  REWARD_KIND_OPTIONS,
+  TYPE_HINT,
+  amountProblem,
+  duplicateWords,
+  earlierSameReference,
+  memberIdNote,
+  readyMember,
+  typedMoneyText,
+  type MemberCheck,
+  type RewardCurrency,
+  type RewardKindChoice,
+} from "./rewardsModel";
+
+const MEMBER_HINT =
+  "The 24-character member ID from their profile. It is checked when you stop typing.";
+const ANOTHER_ADMIN_LIST =
+  "Another admin has a saved reward list in this browser. Reconcile it under that account first.";
+/** `GET /admin/rewards` takes at most 100 characters of search (`q`). */
+const SEARCH_MAX = 100;
+const SEARCH_PAUSE_MS = 300;
+
+function subscribeToClientReady(): () => void {
+  return () => undefined;
+}
+
+function clientReadySnapshot(): boolean {
+  return true;
+}
+
+function serverReadySnapshot(): boolean {
+  return false;
+}
+
+function useDebouncedText(value: string, delayMs: number): string {
+  const [settled, setSettled] = useState(value);
+  useEffect(() => {
+    const timer = setTimeout(() => setSettled(value), delayMs);
+    return () => clearTimeout(timer);
+  }, [value, delayMs]);
+  return settled;
+}
+
+type SavedList = {
+  sessionKey: string;
+  command: RewardListCommand | null;
+  error: string | null;
+};
+
+/** The list this browser kept for this admin; another admin's is never drawn. */
+function restoreList(
+  sessionKey: string,
+  ownerId: string,
+  ready: boolean,
+): SavedList {
+  if (!ready || !ownerId || typeof window === "undefined") {
+    return { sessionKey, command: null, error: null };
+  }
+  try {
+    const command = readRewardListCommand(window.localStorage);
+    if (command && command.ownerId !== ownerId) {
+      return { sessionKey, command: null, error: ANOTHER_ADMIN_LIST };
+    }
+    return { sessionKey, command, error: null };
+  } catch (error) {
+    return {
+      sessionKey,
+      command: null,
+      error: getApiErrorMessage(error, "Could not restore the saved list"),
+    };
+  }
+}
+
+/** A card in Ready to give: a reward not sent yet, or one the list saved. */
+type Card = {
+  id: string;
+  intent: RewardListIntent;
+  saved: RewardListRow | null;
+};
+
+type Props = {
+  ownerId: string;
+  /** The signed-in admin's name, or "" (never the email). */
+  adminName: string;
+  /** `reward_list` is reported on; off, a kept list can still be sent or cleared. */
+  listOn: boolean;
+  /** Reads Given rewards and the totals again; resolves once they are read. */
+  onGiven: (recordId: string | null) => Promise<void>;
+};
+
+export default function GiveList({
+  ownerId,
+  adminName,
+  listOn,
+  onGiven,
+}: Props) {
+  const clientReady = useSyncExternalStore(
+    subscribeToClientReady,
+    clientReadySnapshot,
+    serverReadySnapshot,
+  );
+  const sessionKey = `${clientReady}:${ownerId}`;
+  const [saved, setSaved] = useState<SavedList>(() =>
+    restoreList(sessionKey, ownerId, clientReady),
+  );
+  if (saved.sessionKey !== sessionKey) {
+    setSaved(restoreList(sessionKey, ownerId, clientReady));
+  }
+  const [drafts, setDrafts] = useState<readonly Card[]>([]);
+  const [names, setNames] = useState<ReadonlyMap<string, string>>(
+    () => new Map(),
+  );
+  const [memberText, setMemberText] = useState("");
+  const [check, setCheck] = useState<MemberCheck | null>(null);
+  const [kind, setKind] = useState<RewardKindChoice>("");
+  const [reference, setReference] = useState("");
+  const [currency, setCurrency] = useState<RewardCurrency>("THB");
+  const [amount, setAmount] = useState("");
+  const [reason, setReason] = useState("");
+  const [added, setAdded] = useState(0);
+  const [attempt, setAttempt] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [alertWords, setAlertWords] = useState<string | null>(null);
+  const [summary, setSummary] = useState<string | null>(null);
+  const [doneShown, setDoneShown] = useState(0);
+  // One request per press: set inside the click handler, before any render.
+  const giving = useRef(false);
+  const formHeadingRef = useRef<HTMLHeadingElement>(null);
+  const readyHeadingRef = useRef<HTMLHeadingElement>(null);
+  const doneRef = useRef<HTMLDivElement>(null);
+  const summaryRef = useRef<HTMLDivElement>(null);
+  const alertRef = useRef<HTMLParagraphElement>(null);
+
+  const command = saved.command;
+  const shown = rewardListFingerprint(command);
+  const rows = command?.rows ?? [];
+  const allDone = rows.length > 0 && rows.every(isRewardListRowDone);
+  // A list whose every reward is done gives way to the next (sendRewardList).
+  const savedCards: Card[] = allDone
+    ? []
+    : rows.map((row) => ({ id: row.id, intent: row.intent, saved: row }));
+  const cards = [...savedCards, ...drafts];
+  const sendable = cards.filter(
+    (card) => card.saved === null || !isRewardListRowDone(card.saved),
+  );
+  const unresolved = rows.some(isRewardListRowUnresolved);
+  const member = readyMember(check, memberText);
+  const memberId = member ? member.userId.toLowerCase() : "";
+  const memberName = member ? member.name.displayName || memberId : "";
+  const note = memberIdNote(check, memberText);
+  const taken =
+    memberId !== "" && cards.some((card) => card.intent.user === memberId);
+  const full = cards.length >= ADMIN_V2_REWARD_LIST_MAX_ROWS;
+  const problem = listRowProblem({ kind, reference, currency, amount, reason });
+  const referenceText = reference.trim();
+  const settledReference = useDebouncedText(referenceText, SEARCH_PAUSE_MS);
+  const earlierQ = useQuery({
+    queryKey: [
+      "admin",
+      "rewards",
+      "same-reference",
+      memberId,
+      settledReference,
+    ],
+    queryFn: () =>
+      getRewardHistory({
+        user: memberId,
+        q: settledReference.slice(0, SEARCH_MAX),
+        limit: 100,
+      }),
+    enabled: memberId !== "" && settledReference !== "",
+    refetchOnMount: "always",
+  });
+  const earlier =
+    member && earlierQ.data && settledReference === referenceText
+      ? earlierSameReference(earlierQ.data.data, referenceText)
+      : null;
+  const warning =
+    member && earlier
+      ? duplicateWords(
+          earlier,
+          referenceText,
+          earlier.username?.trim() || memberName,
+        )
+      : null;
+  const canReview =
+    listOn &&
+    !busy &&
+    saved.error === null &&
+    member !== null &&
+    !taken &&
+    !full &&
+    problem === null;
+  const amountWords = amount.trim() ? amountProblem(amount, currency) : null;
+  const givenBy = adminName ? `${adminName} (you)` : "You";
+
+  // Each outcome takes focus, so it is read out and focus never drops to the page.
+  useEffect(() => {
+    if (added) readyHeadingRef.current?.focus();
+  }, [added]);
+  useEffect(() => {
+    if (doneShown) doneRef.current?.focus();
+  }, [doneShown]);
+  useEffect(() => {
+    if (summary) summaryRef.current?.focus();
+  }, [summary]);
+  useEffect(() => {
+    if (alertWords) alertRef.current?.focus();
+  }, [alertWords]);
+
+  function onMemberChange(found: AdminV2MemberLookupHit | null) {
+    setCheck(
+      found ? { text: memberText.trim().toLowerCase(), member: found } : null,
+    );
+  }
+
+  function onReview() {
+    if (!canReview || member === null) return;
+    if (kind !== "giveaway" && kind !== "prize") return;
+    let id: string;
+    try {
+      id = createRewardListRowId();
+    } catch (error) {
+      setAlertWords(getApiErrorMessage(error, "Could not add the reward."));
+      return;
+    }
+    const intent: RewardListIntent = {
+      user: memberId,
+      reward_kind: kind,
+      reason: reason.trim(),
+      reference: referenceText,
+      amount: amount.trim(),
+      currency,
+      pay_at: null,
+    };
+    setDrafts((list) => [...list, { id, intent, saved: null }]);
+    setNames((known) => new Map(known).set(id, memberName));
+    // As drawn: the member ID clears and the other settings stay.
+    setMemberText("");
+    setAlertWords(null);
+    setSummary(null);
+    setAdded((count) => count + 1);
+  }
+
+  function onClearForm() {
+    setMemberText("");
+    setKind("");
+    setReference("");
+    setCurrency("THB");
+    setAmount("");
+    setReason("");
+  }
+
+  function finish() {
+    giving.current = false;
+    setBusy(false);
+    setAttempt((count) => count + 1);
+  }
+
+  function afterChange(change: RewardListChange) {
+    if (change.kind === "blocked") {
+      setAlertWords(change.words);
+      setSaved(restoreList(sessionKey, ownerId, true));
+      return;
+    }
+    setSaved({ sessionKey, command: change.command, error: null });
+  }
+
+  async function onRemove(card: Card) {
+    if (giving.current) return;
+    if (card.saved === null) {
+      setDrafts((list) => list.filter((draft) => draft.id !== card.id));
+      return;
+    }
+    giving.current = true;
+    setBusy(true);
+    setAlertWords(null);
+    try {
+      afterChange(
+        await removeRewardListRow({
+          storage: window.localStorage,
+          ownerId,
+          shown,
+          rowId: card.id,
+        }),
+      );
+    } catch (error) {
+      setAlertWords(getApiErrorMessage(error, "Could not remove the reward."));
+    } finally {
+      finish();
+    }
+  }
+
+  async function onClearList() {
+    if (giving.current) return;
+    setDrafts([]);
+    setAlertWords(null);
+    setSummary(null);
+    if (command === null) {
+      formHeadingRef.current?.focus();
+      return;
+    }
+    giving.current = true;
+    setBusy(true);
+    try {
+      afterChange(
+        await closeRewardList({
+          storage: window.localStorage,
+          ownerId,
+          shown,
+        }),
+      );
+      formHeadingRef.current?.focus();
+    } catch (error) {
+      setAlertWords(getApiErrorMessage(error, "Could not clear the list."));
+    } finally {
+      finish();
+    }
+  }
+
+  async function send(pinned: readonly Card[]) {
+    try {
+      const result = await sendRewardList({
+        storage: window.localStorage,
+        ownerId,
+        shown,
+        drafts: pinned.map((card) => ({ id: card.id, intent: card.intent })),
+        request: (giveRows) => giveRewardList(giveRows, ownerId),
+      });
+      if (result.kind === "blocked") {
+        setAlertWords(result.words);
+        setSaved(restoreList(sessionKey, ownerId, true));
+        return;
+      }
+      if (result.kind === "answered") {
+        const recordId = firstPaidRecordId(result.command.rows);
+        // Given rewards and the totals are read again before the page says
+        // so; a failed read never turns a proven answer into a refusal.
+        await onGiven(recordId).catch(() => undefined);
+        setSaved({ sessionKey, command: result.command, error: null });
+        setDrafts([]);
+        if (result.command.rows.every(isRewardListRowDone)) {
+          setDoneShown((count) => count + 1);
+        } else {
+          setSummary(listSummaryWords(result.command.rows));
+        }
+        return;
+      }
+      setSaved({ sessionKey, command: result.command, error: null });
+      setDrafts([]);
+      const words = getApiErrorMessage(
+        result.error,
+        "Could not give the list.",
+      );
+      setAlertWords(
+        result.kind === "refused"
+          ? listRefusedWords(words)
+          : listUnsureWords(words),
+      );
+    } catch (error) {
+      // The browser-wide lock itself failed, before anything was saved or sent.
+      setAlertWords(getApiErrorMessage(error, "Could not give the list."));
+    } finally {
+      finish();
+    }
+  }
+
+  function give() {
+    if (giving.current || sendable.length === 0) return;
+    giving.current = true;
+    setBusy(true);
+    setAlertWords(null);
+    setSummary(null);
+    void send(drafts);
+  }
+
+  return (
+    <div className="flex flex-col gap-4">
+      {allDone ? (
+        <div className="flex flex-col items-start gap-3">
+          <Notice ref={doneRef} tabIndex={-1} tone="confirmation">
+            {listDoneWords(rows, adminName)}
+          </Notice>
+          <Button
+            variant="secondary"
+            onClick={() => void onClearList()}
+            disabled={busy}
+          >
+            Start a new list
+          </Button>
+        </div>
+      ) : null}
+      {summary ? (
+        <Notice ref={summaryRef} tabIndex={-1} tone="rule">
+          {summary}
+        </Notice>
+      ) : null}
+      {saved.error ? (
+        <p role="alert" className="text-ggc-body text-ggc-danger m-0">
+          {saved.error}
+        </p>
+      ) : null}
+      {alertWords ? (
+        <p
+          ref={alertRef}
+          tabIndex={-1}
+          role="alert"
+          className="text-ggc-body text-ggc-danger m-0"
+        >
+          {alertWords}
+        </p>
+      ) : null}
+      <section
+        aria-labelledby="reward-list-form-heading"
+        className="border-ggc-line bg-ggc-surface rounded-ggc-xl flex flex-col gap-4 border px-5 py-5"
+      >
+        <div className="flex flex-col gap-0.5">
+          <h3
+            id="reward-list-form-heading"
+            ref={formHeadingRef}
+            tabIndex={-1}
+            className="text-ggc-card-title text-ggc-ink m-0 font-bold"
+          >
+            Member and reward
+          </h3>
+          <p className="text-ggc-body text-ggc-ink-muted m-0">{TYPE_HINT}</p>
+        </div>
+        {listOn ? null : (
+          <p className="text-ggc-body text-ggc-ink-muted m-0">
+            {LIST_OFF_WORDS}
+          </p>
+        )}
+        <MemberLookupField
+          label="Member ID"
+          value={memberText}
+          onValueChange={setMemberText}
+          onMemberChange={onMemberChange}
+          hint={MEMBER_HINT}
+          frozenNote="Can't receive rewards."
+          disabled={busy}
+        />
+        {note ? (
+          <p className="text-ggc-body text-ggc-danger m-0">{note}</p>
+        ) : null}
+        {taken ? (
+          <p className="text-ggc-body text-ggc-danger m-0">
+            {takenWords(memberName)}
+          </p>
+        ) : null}
+        <div className="flex flex-wrap gap-3">
+          <FormField
+            as="select"
+            className="min-w-[140px] flex-[1_1_160px]"
+            label="Type"
+            value={kind}
+            options={REWARD_KIND_OPTIONS}
+            onChange={(event) =>
+              setKind(event.target.value as RewardKindChoice)
+            }
+          />
+          <FormField
+            className="min-w-[220px] flex-[2_1_280px]"
+            label="Reference"
+            optional
+            autoComplete="off"
+            placeholder="Campaign, quest or ticket"
+            maxLength={REFERENCE_MAX}
+            value={reference}
+            onChange={(event) => setReference(event.target.value)}
+          />
+        </div>
+        {kind === "compensation" ? (
+          <Notice tone="rule">{COMPENSATION_RULE}</Notice>
+        ) : null}
+        <div className="flex flex-wrap gap-3">
+          <FormField
+            as="select"
+            className="min-w-[140px] flex-[1_1_160px]"
+            label="Currency"
+            value={currency}
+            options={REWARD_CURRENCIES.map((code) => ({
+              value: code,
+              label: code,
+            }))}
+            onChange={(event) =>
+              setCurrency(event.target.value === "USD" ? "USD" : "THB")
+            }
+          />
+          <FormField
+            className="min-w-[220px] flex-[1.4_1_240px]"
+            label="Amount"
+            inputMode="decimal"
+            autoComplete="off"
+            placeholder="0.00"
+            value={amount}
+            state={amountWords ? "invalid" : "default"}
+            help={amountWords ?? AMOUNT_RULE}
+            live={amountWords !== null}
+            onChange={(event) => setAmount(event.target.value)}
+          />
+        </div>
+        <div className="flex flex-wrap gap-3">
+          <FormField
+            className="min-w-[220px] flex-[2_1_280px]"
+            label="Reason"
+            autoComplete="off"
+            placeholder="Why this member gets it"
+            maxLength={LIST_REASON_MAX}
+            value={reason}
+            help={`Saved with the reward. Up to ${LIST_REASON_MAX} characters.`}
+            onChange={(event) => setReason(event.target.value)}
+          />
+          <FormField
+            className="max-w-[280px]"
+            label="Given by"
+            readOnly
+            value={givenBy}
+            help="The signed-in admin."
+          />
+        </div>
+        {warning ? <Notice tone="rule">{warning}</Notice> : null}
+        {earlierQ.isError ? (
+          <p className="text-ggc-body text-ggc-ink-muted m-0">
+            {`Could not check earlier rewards with this reference. ${getApiErrorMessage(earlierQ.error)}`}
+          </p>
+        ) : null}
+        {full ? (
+          <p className="text-ggc-body text-ggc-ink-muted m-0">{LIST_FULL}</p>
+        ) : null}
+        {canReview && cards.length > 0 ? (
+          <p className="text-ggc-body text-ggc-ink-muted m-0">
+            {listHint(memberName)}
+          </p>
+        ) : null}
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+          <Button variant="secondary" onClick={onClearForm} disabled={busy}>
+            Clear
+          </Button>
+          <Button variant="primary" onClick={onReview} disabled={!canReview}>
+            Review reward
+          </Button>
+        </div>
+      </section>
+      {cards.length > 0 ? (
+        <section
+          aria-labelledby="reward-list-ready-heading"
+          className="border-ggc-line bg-ggc-surface rounded-ggc-xl flex flex-col gap-4 border px-5 py-5"
+        >
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+            <h3
+              id="reward-list-ready-heading"
+              ref={readyHeadingRef}
+              tabIndex={-1}
+              className="text-ggc-card-title text-ggc-ink m-0 font-bold"
+            >
+              Ready to give
+            </h3>
+            <span className="rounded-ggc-pill border-ggc-line bg-ggc-subtle text-ggc-caption text-ggc-ink-muted border px-2 py-0.5 tabular-nums">
+              {listChip(cards.map((card) => card.intent))}
+            </span>
+          </div>
+          {unresolved ? (
+            <p className="text-ggc-body text-ggc-ink-muted m-0">
+              {LIST_PENDING}
+            </p>
+          ) : null}
+          {cards.map((card) => {
+            const name = names.get(card.id) ?? null;
+            const words = card.saved ? rowOutcomeWords(card.saved) : null;
+            const removable =
+              card.saved === null ||
+              (!isRewardListRowDone(card.saved) &&
+                !isRewardListRowUnresolved(card.saved));
+            return (
+              <div key={card.id} className="flex flex-col items-start gap-3">
+                <KeyValueList
+                  labelWidth={140}
+                  parts={[
+                    {
+                      items: [
+                        { label: "Member", value: name ?? card.intent.user },
+                        {
+                          label: "Member ID",
+                          value: card.intent.user,
+                          mono: true,
+                          copy: {
+                            text: card.intent.user,
+                            label: "Copy member ID",
+                          },
+                        },
+                        { label: "Payout", value: listPayoutLine(card.intent) },
+                        {
+                          label: "Amount",
+                          value: typedMoneyText(
+                            card.intent.amount,
+                            card.intent.currency,
+                          ),
+                        },
+                        { label: "Paid date", pill: "Now" },
+                      ],
+                    },
+                    {
+                      items: [
+                        { label: "Given by", value: givenBy },
+                        { label: "Reason", value: card.intent.reason },
+                        ...(words ? [{ label: "Answer", value: words }] : []),
+                      ],
+                    },
+                  ]}
+                />
+                <Button
+                  variant="secondary"
+                  onClick={() => void onRemove(card)}
+                  disabled={busy || !removable}
+                  aria-label={`Remove ${name ?? card.intent.user} from the list`}
+                >
+                  Remove
+                </Button>
+              </div>
+            );
+          })}
+          <TickConfirm
+            mode="unlocks"
+            text={listTickText(sendable.length)}
+            actionLabel={listGiveLabel(sendable.length)}
+            onAction={give}
+            resetKey={`${shown}|${drafts.map((card) => card.id).join(",")}|${attempt}`}
+            onClear={() => void onClearList()}
+            disabled={busy || sendable.length === 0}
+          />
+        </section>
+      ) : null}
+    </div>
+  );
+}
