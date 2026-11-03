@@ -23,7 +23,10 @@ import { canExportTransactions } from "@/redesign/transactions/transactionsModel
 import toast from "react-hot-toast";
 import { useId, useState } from "react";
 
-import TransactionDetail from "./TransactionDetail";
+import TransactionDetail, {
+  TX_LIST_ROOT,
+  transactionAmount,
+} from "./TransactionDetail";
 
 /** The UTF-8 byte-order mark, so a spreadsheet reads Thai and Vietnamese. */
 const BOM = "\uFEFF";
@@ -56,8 +59,10 @@ export default function TransactionsManagement() {
   const [page, setPage] = useState(1);
   const [txId, setTxId] = useState<string | null>(null);
 
+  // Under the list's root, so a flag write reads the pages again and never
+  // another row's open window (#5304 review round 2, L1).
   const listQ = useQuery({
-    queryKey: ["admin", "tx", page],
+    queryKey: [...TX_LIST_ROOT, page],
     queryFn: () => getTransactions({ page, limit: 12 }),
   });
 
@@ -124,7 +129,7 @@ export default function TransactionsManagement() {
                   }
                   facts={[
                     { label: "Merchant", value: t.merchantName },
-                    { label: "Amount", value: String(t.amount) },
+                    { label: "Amount", value: transactionAmount(t) },
                     { label: "Type", value: t.type },
                   ]}
                   onClick={() => setTxId(t.id)}
@@ -150,7 +155,6 @@ export default function TransactionsManagement() {
                     <th className="px-3 py-2 font-medium">User</th>
                     <th className="px-3 py-2 font-medium">Merchant</th>
                     <th className="px-3 py-2 font-medium">Amount</th>
-                    <th className="px-3 py-2 font-medium">CB</th>
                     <th className="px-3 py-2 font-medium">Type</th>
                     <th className="px-3 py-2 font-medium">Status</th>
                     <th className="px-3 py-2 font-medium">Actions</th>
@@ -162,9 +166,8 @@ export default function TransactionsManagement() {
                       <td className="px-3 py-2 font-mono text-xs">{t.id}</td>
                       <td className="px-3 py-2">{t.userName}</td>
                       <td className="px-3 py-2">{t.merchantName}</td>
-                      <td className="px-3 py-2 tabular-nums">{t.amount}</td>
                       <td className="px-3 py-2 tabular-nums">
-                        {t.cashbackEarned}
+                        {transactionAmount(t)}
                       </td>
                       <td className="px-3 py-2 capitalize">{t.type}</td>
                       <td className="px-3 py-2 capitalize">

@@ -20,6 +20,7 @@ import {
 import { getPlatformActivity } from "@/lib/api/adminV2SharedApi";
 import { formatDateTime } from "@/lib/dateFormat";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
+import type { Transaction } from "@/types/adminModules";
 import {
   FLAG_NOTE_MAX,
   canFlagTransactions,
@@ -34,8 +35,19 @@ import {
   type SystemHold,
 } from "@/redesign/transactions/transactionsModel";
 
-/** The classic page's reads (its list keys under it too); a flag write reads them all again. */
+/** The classic page's reads: the list's pages, and each row's record and flag events. */
 const TX_ROOT = ["admin", "tx"] as const;
+
+/** The list's pages (`TransactionsManagement`), each keyed by its number under this. */
+export const TX_LIST_ROOT = [...TX_ROOT, "list"] as const;
+
+function recordKey(id: string) {
+  return [...TX_ROOT, "detail", id] as const;
+}
+
+function flagEventsKey(id: string) {
+  return [...TX_ROOT, "flag-activity", id] as const;
+}
 
 const NO_ANSWER = "The server did not answer.";
 const NOT_THIS_RECORD =
@@ -43,6 +55,9 @@ const NOT_THIS_RECORD =
 /** A write's second look found the flag changed, said once the window is closed. */
 const CHANGED_AFTER_CLOSE =
   "It changed while its window was open, so nothing was sent.";
+/** Said on every flagged row to an admin who may never send Remove flag. */
+const ONLY_APPROVER_REMOVES =
+  "Only an approver with conversion rights can remove a flag.";
 /** Where the reviewed release of a held conversion lives. */
 const HELD_CONVERSIONS_PATH = "/conversion/held";
 
@@ -84,6 +99,19 @@ function recordCurrency(answer: unknown): string {
   if (!answer || typeof answer !== "object") return "";
   const currency = (answer as { currency?: unknown }).currency;
   return typeof currency === "string" ? currency : "";
+}
+
+/**
+ * A row's or a record's amount, cut and never rounded, in its own currency
+ * (#3106), the same in the list and in the window (#5304 review round 2,
+ * L4). A type the API does not name reads with a conversion's 2 decimals.
+ */
+export function transactionAmount(row: Pick<Transaction, "amount">): string {
+  return transactionMoney({
+    amount: row.amount,
+    currency: recordCurrency(row),
+    type: recordType(row) ?? "conversion",
+  });
 }
 
 /**
@@ -210,10 +238,20 @@ export default function TransactionDetail({ id, headingId }: Props) {
   const mayFlag = canFlagTransactions(apiRole, can);
 
   const detail = useQuery({
-    queryKey: [...TX_ROOT, "detail", id],
+    queryKey: recordKey(id),
     queryFn: () => getTransactionDetail(id),
     ...FRESH_READ,
   });
+
+  // What a write reads again once it ends: this row's record and flag events,
+  // and the list's pages. Never another row's window: a write that ends after
+  // this window closed would read the next one again, which empties its note
+  // and closes its question (#5304 review round 2, L1).
+  const readAgain = () => {
+    for (const queryKey of [recordKey(id), flagEventsKey(id), TX_LIST_ROOT]) {
+      void queryClient.invalidateQueries({ queryKey });
+    }
+  };
 
   // Whether this window is still open. A write that ends after it closed
   // says so in a toast: nothing else is left on screen to say it.
@@ -262,12 +300,19 @@ export default function TransactionDetail({ id, headingId }: Props) {
       if (open.current) setWritesEnded((count) => count + 1);
     },
     onSuccess: (_answer, { write }) => {
-      toast.success(write.flagged ? "Flag saved" : "Flag removed");
-      void queryClient.invalidateQueries({ queryKey: TX_ROOT });
+      if (open.current) {
+        toast.success(write.flagged ? "Flag saved" : "Flag removed");
+      } else {
+        // Nothing on screen says which row it was, so the toast does.
+        toast.success(
+          write.flagged ? `Flag saved on ${id}` : `Flag removed from ${id}`,
+        );
+      }
+      readAgain();
     },
     onError: (error) => {
       const changed = error instanceof FlagChangedError;
-      if (changed) void queryClient.invalidateQueries({ queryKey: TX_ROOT });
+      if (changed) readAgain();
       if (!open.current) {
         const why = changed
           ? CHANGED_AFTER_CLOSE
@@ -282,7 +327,11 @@ export default function TransactionDetail({ id, headingId }: Props) {
   let facts: ReactNode = null;
   let flag: ReactNode;
   if (!readFresh(detail)) {
-    flag = <p className={MUTED}>Loading…</p>;
+    flag = (
+      <p role="status" className={MUTED}>
+        Loading…
+      </p>
+    );
   } else if (detail.isError) {
     flag = (
       <ReadFailed
@@ -302,13 +351,7 @@ export default function TransactionDetail({ id, headingId }: Props) {
         />
       );
     } else {
-      // Cut, never rounded, in the record's own currency (#3106).
-      const money = transactionMoney({
-        amount: answer.amount,
-        currency: recordCurrency(answer),
-        type,
-      });
-      facts = <p className={TEXT}>{`Amount: ${money}`}</p>;
+      facts = <p className={TEXT}>{`Amount: ${transactionAmount(answer)}`}</p>;
       const send = (write: FlagWrite) => {
         if (writing.current) return;
         writing.current = true;
@@ -376,7 +419,10 @@ function ReadFailed({
 }) {
   return (
     <div className="space-y-2">
-      <p className={ALERT}>{words}</p>
+      {/* Said as it appears, as a failed write is (#5304 review round 2, L3). */}
+      <p role="alert" className={ALERT}>
+        {words}
+      </p>
       <ControlButton role="secondary" onClick={onRetry}>
         Try again
       </ControlButton>
@@ -429,7 +475,9 @@ function FlagDispute({
  * record and the newest `transaction.flag` event in Platform activity: an
  * admin's flag offers Remove flag; the system's (a hold on the record, or no
  * admin flag as the newest event) and an unknown one (still loading, failed,
- * or hidden from a country scope) do not, and say why.
+ * or hidden from a country scope) do not, and say why. An admin who may
+ * never send Remove flag is told that instead, in one line that reads the
+ * same in every state (#5304 review round 2, L2).
  */
 function FlaggedBlock({
   id,
@@ -449,61 +497,76 @@ function FlaggedBlock({
   send: (write: FlagWrite) => void;
 }) {
   const activity = useQuery({
-    queryKey: [...TX_ROOT, "flag-activity", id],
+    queryKey: flagEventsKey(id),
     queryFn: () => getPlatformActivity(flagActivityQuery(id)),
     ...FRESH_READ,
   });
 
+  let source: ReactNode;
   if (!readFresh(activity)) {
-    return <p className={MUTED}>Checking who flagged it…</p>;
-  }
-  if (activity.isError) {
-    return (
+    source = (
+      <p role="status" className={MUTED}>
+        Checking who flagged it…
+      </p>
+    );
+  } else if (activity.isError) {
+    source = (
       <>
         <ReadFailed
           words={`Could not check who flagged it. ${getApiErrorMessage(activity.error, NO_ANSWER)}`}
           onRetry={() => void activity.refetch()}
         />
-        <p className={MUTED}>
-          Remove flag is off until it is known who flagged it.
-        </p>
+        {mayFlag ? (
+          <p className={MUTED}>
+            Remove flag is off until it is known who flagged it.
+          </p>
+        ) : null}
         <LastAdminNote note={state.note} />
       </>
     );
+  } else {
+    const events = activity.data?.data ?? [];
+    const by = flagSource(events, isHq, state.systemHold);
+    if (by.kind === "admin") {
+      source = (
+        <AdminFlag
+          type={type}
+          state={state}
+          source={by}
+          shownEventId={newestFlagEventId(events)}
+          mayFlag={mayFlag}
+          pending={pending}
+          send={send}
+        />
+      );
+    } else if (by.kind === "system") {
+      source = (
+        <SystemFlag
+          type={type}
+          state={state}
+          hold={by.hold}
+          also={by.alsoAdmin}
+          mayFlag={mayFlag}
+        />
+      );
+    } else {
+      source = (
+        <>
+          <p className={MUTED}>
+            {mayFlag
+              ? "Who flagged it is not shown for your country scope, so Remove flag is off here. An HQ admin can check it in Platform activity and remove it."
+              : "Who flagged it is not shown for your country scope."}
+          </p>
+          <LastAdminNote note={state.note} />
+        </>
+      );
+    }
   }
 
-  const events = activity.data?.data ?? [];
-  const source = flagSource(events, isHq, state.systemHold);
-  if (source.kind === "admin") {
-    return (
-      <AdminFlag
-        type={type}
-        state={state}
-        source={source}
-        shownEventId={newestFlagEventId(events)}
-        mayFlag={mayFlag}
-        pending={pending}
-        send={send}
-      />
-    );
-  }
-  if (source.kind === "system") {
-    return (
-      <SystemFlag
-        type={type}
-        state={state}
-        hold={source.hold}
-        also={source.alsoAdmin}
-      />
-    );
-  }
   return (
     <>
-      <p className={MUTED}>
-        Who flagged it is not shown for your country scope, so Remove flag is
-        off here. An HQ admin can check it in Platform activity and remove it.
-      </p>
-      <LastAdminNote note={state.note} />
+      {source}
+      {mayFlag ? null : <p className={MUTED}>{ONLY_APPROVER_REMOVES}</p>}
     </>
   );
 }
@@ -577,18 +640,21 @@ function AdminFlag({
 /**
  * The system's flag: never removed here, even with an admin's flag on top,
  * since clearing it would release the system's hold without its check. Only
- * a conversion held for review links to Held conversions.
+ * a conversion held for review links to Held conversions. Why Remove flag is
+ * off is said only to an admin who could otherwise send it.
  */
 function SystemFlag({
   type,
   state,
   hold,
   also,
+  mayFlag,
 }: {
   type: AdminV2TransactionType;
   state: FlagState;
   hold: SystemHold;
   also: FlaggedBy | null;
+  mayFlag: boolean;
 }) {
   return (
     <>
@@ -604,10 +670,12 @@ function SystemFlag({
           {`An admin also flagged it: ${also.by} · ${formatDateTime(also.at)}.`}
         </p>
       ) : null}
-      <p className={MUTED}>
-        Remove flag is off here, because it would release the system&apos;s hold
-        too.
-      </p>
+      {mayFlag ? (
+        <p className={MUTED}>
+          Remove flag is off here, because it would release the system&apos;s
+          hold too.
+        </p>
+      ) : null}
       <LastAdminNote note={state.note} />
       {type === "conversion" && hold === "quarantined" ? (
         <ControlLink href={HELD_CONVERSIONS_PATH}>

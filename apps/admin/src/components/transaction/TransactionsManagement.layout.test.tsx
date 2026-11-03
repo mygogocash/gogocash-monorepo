@@ -146,6 +146,61 @@ describe("TransactionsManagement withdrawal status (#3473)", () => {
   });
 });
 
+describe("TransactionsManagement amounts (#5304 review round 2, L4)", () => {
+  /** A conversion and a token withdrawal, as `GET /admin/transactions` maps them. */
+  function serveMoneyRows() {
+    api.getTransactions.mockResolvedValue({
+      data: [
+        {
+          id: "665f0c0ffee0000000000c01",
+          userName: "Somchai",
+          merchantName: "Shop A",
+          amount: 1290.559,
+          currency: "THB",
+          type: "conversion",
+          status: "pending",
+        },
+        {
+          id: "665f0c0ffee0000000000d01",
+          userName: "Nok",
+          merchantName: "",
+          amount: 10.5555559,
+          currency: "USDT",
+          type: "withdrawal",
+          status: "pending",
+        },
+      ],
+      page: 1,
+      totalPages: 1,
+      total: 2,
+      limit: 12,
+    });
+  }
+
+  it("given the table > then each amount is cut, never rounded, in its own currency, and no column is left that the API never fills", async () => {
+    setViewport(1280);
+    serveMoneyRows();
+    renderTable();
+
+    expect(await screen.findByText("1,290.55 THB")).toBeInTheDocument();
+    expect(screen.getByText("10.555555 USDT")).toBeInTheDocument();
+    expect(screen.queryByText("1290.559")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("columnheader", { name: "CB" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("given the cards > then each amount is cut, never rounded, in its own currency", async () => {
+    setViewport(800);
+    serveMoneyRows();
+    renderTable();
+
+    expect(await screen.findByText("1,290.55 THB")).toBeInTheDocument();
+    expect(screen.getByText("10.555555 USDT")).toBeInTheDocument();
+    expect(screen.queryByText("10.5555559")).not.toBeInTheDocument();
+  });
+});
+
 describe("TransactionsManagement Export (#5304)", () => {
   let saved: Blob[];
   let restore: () => void;
