@@ -71,11 +71,12 @@ describe('TransactionsService', () => {
     });
   });
 
-  it('exports transactions as CSV format', async () => {
-    const csv = await service.exportCsv({});
+  it('exports transactions as CSV format, with the number of rows in the file (#5341)', async () => {
+    const { csv, rowCount } = await service.exportCsv({});
     expect(csv).toContain(
       '_id,type,user_id,amount,currency,status,date,offer_name,flagged',
     );
+    expect(rowCount).toBe(0);
   });
 
   it('carries a withdrawal rejection code through the list, so the page can say Expired (#3473)', async () => {
@@ -136,7 +137,7 @@ describe('TransactionsService', () => {
       ],
     } as unknown as Awaited<ReturnType<TransactionsService['findAll']>>);
 
-    const [expired, rejected] = (await service.exportCsv({}))
+    const [expired, rejected] = (await service.exportCsv({})).csv
       .split('\n')
       .slice(1);
 
@@ -171,7 +172,7 @@ describe('TransactionsService', () => {
       jest.spyOn(service, 'findAll').mockResolvedValue({
         data: rows,
       } as unknown as Awaited<ReturnType<TransactionsService['findAll']>>);
-      return (await service.exportCsv({})).split('\n').slice(1);
+      return (await service.exportCsv({})).csv.split('\n').slice(1);
     };
 
     it.each([

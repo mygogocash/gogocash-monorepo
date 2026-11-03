@@ -1,5 +1,6 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { AdminActivityService } from '../activity/admin-activity.service';
+import { subjectIdsFrom } from '../activity/admin-activity-read';
 import type { AdminActor } from '../activity/admin-activity.actor';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
@@ -81,6 +82,22 @@ const MEMBER_ID_SEARCH = /^(?:user_id:)?([0-9a-f]{24})$/;
  * spacing.
  */
 const AFF_SUB_NAMES_A_MEMBER = /[0-9a-f]{24}/i;
+
+/**
+ * #5341: a MyCashback buyer's `aff_sub1`. It is the buyer's id,
+ * `tmn.<phone>` (`usermycashbacks.buyerId`, prefix included; the reward
+ * reconciler reads the same shape, `isMyCashbackConversion`), so part of it
+ * is part of a phone number. Case and leading spaces are ignored, so no
+ * spelling of the prefix escapes the personal-data check.
+ */
+const MYCASHBACK_PHONE_SUB = /^\s*tmn\./i;
+
+/**
+ * #5341: the most rows `personalDataMatchesOf` reads from each list, newest
+ * first, for the members it names. It is the read log's own cap on the
+ * members one entry names (`subjectIdsFrom`).
+ */
+const PERSONAL_DATA_MATCH_ROWS = 200;
 
 /**
  * The member a search names by a whole User ID, trimmed and lower-cased; null
@@ -171,6 +188,17 @@ function transactionNarrowing(
   };
 }
 
+/** The lists a `type` reads: both when it is absent. */
+function listsRead(type: string | undefined): {
+  conversions: boolean;
+  withdrawals: boolean;
+} {
+  return {
+    conversions: type === 'conversion' || !type,
+    withdrawals: type === 'withdrawal' || !type,
+  };
+}
+
 /**
  * The clauses the two filters add to one list's filter. Each list is dated
  * by the field its rows show as `date`: a conversion by its purchase
@@ -236,21 +264,18 @@ export class TransactionsService {
       };
     }
 
-    const queryOnlyConversion = query.type === 'conversion' || !query.type;
-    const queryOnlyWithdrawal = query.type === 'withdrawal' || !query.type;
+    const lists = listsRead(query.type);
 
     let conversions: any[] = [];
     let conversionTotal = 0;
     let withdrawals: any[] = [];
     let withdrawalTotal = 0;
 
-    if (queryOnlyConversion) {
-      const conversionFilter = mergeMarketScope(
-        {
-          ...this.buildConversionFilter(query.search, query.status),
-          ...narrowingClauses(narrowing, 'datetime_conversion'),
-        },
-        access.countrySet,
+    if (lists.conversions) {
+      const conversionFilter = this.conversionListFilter(
+        query,
+        narrowing,
+        access,
       );
       [conversions, conversionTotal] = await Promise.all([
         this.conversionModel
@@ -268,14 +293,8 @@ export class TransactionsService {
       ]);
     }
 
-    if (queryOnlyWithdrawal) {
-      const withdrawFilter = mergeMarketScope(
-        {
-          ...this.buildWithdrawFilter(query.search, query.status),
-          ...narrowingClauses(narrowing, 'createdAt'),
-        },
-        access.countrySet,
-      );
+    if (lists.withdrawals) {
+      const withdrawFilter = this.withdrawListFilter(query, narrowing, access);
       [withdrawals, withdrawalTotal] = await Promise.all([
         this.withdrawModel
           .find(withdrawFilter)
@@ -334,10 +353,97 @@ export class TransactionsService {
   }
 
   /**
+   * #5341 (founder decision, 3 Nov 2026): a search that finds a person's
+   * rows by their own data, and not by a whole User ID, is a personal-data
+   * read too. That is part of a MyCashback buyer's phone sub (`tmn.<phone>`,
+   * `MYCASHBACK_PHONE_SUB`) on a conversion, or part of the account name on a
+   * withdrawal. This reads the rows the list's own filter finds (search,
+   * type, status, both filters and the admin's countries, at the same `now`)
+   * that also match that way, so it finds exactly the rows the list can
+   * answer by a person's own data.
+   *
+   * Null when no row matches that way, and when nothing is checked: no
+   * search, a whole User ID (logged by its member, `memberIdOfSearch`), or an
+   * admin with no country. Otherwise the members of those rows, each once:
+   * the conversions' first, then the withdrawals', each list newest first and
+   * read to at most 200 rows. A MyCashback buyer with no member account adds
+   * no id, so the list can be empty while a row matched.
+   */
+  async personalDataMatchesOf(
+    query: {
+      search?: string;
+      type?: string;
+      status?: string;
+      range?: string;
+      flagged?: string;
+    },
+    access: AdminGeoAccess = HQ_ACCESS,
+    now: Date = new Date(),
+  ): Promise<{ memberIds: string[] } | null> {
+    const narrowing = transactionNarrowing(query, now);
+    if (
+      !query.search ||
+      memberIdOfSearch(query.search) ||
+      isEmptyCountryAssignment(access.countrySet)
+    ) {
+      return null;
+    }
+    // The text clause the list itself reads (`buildConversionFilter`,
+    // `buildWithdrawFilter`): the search as text, case ignored.
+    const text = {
+      $regex: escapeRegexLiteral(query.search),
+      $options: 'i',
+    };
+    const lists = listsRead(query.type);
+    const [conversions, withdrawals] = await Promise.all([
+      lists.conversions
+        ? this.conversionModel
+            .find(
+              {
+                $and: [
+                  this.conversionListFilter(query, narrowing, access),
+                  { aff_sub1: text },
+                  { aff_sub1: MYCASHBACK_PHONE_SUB },
+                ],
+              },
+              { user_id: 1 },
+            )
+            .sort({ datetime_conversion: -1 })
+            .limit(PERSONAL_DATA_MATCH_ROWS)
+            .lean()
+            .exec()
+        : [],
+      lists.withdrawals
+        ? this.withdrawModel
+            .find(
+              {
+                $and: [
+                  this.withdrawListFilter(query, narrowing, access),
+                  { account_name: text },
+                ],
+              },
+              { user_id: 1 },
+            )
+            .sort({ createdAt: -1 })
+            .limit(PERSONAL_DATA_MATCH_ROWS)
+            .lean()
+            .exec()
+        : [],
+    ]);
+    const matched = [...conversions, ...withdrawals];
+    if (matched.length === 0) return null;
+    return { memberIds: subjectIdsFrom(matched, 'user_id') };
+  }
+
+  /**
    * #4195 BE-31: the export reads the list's filters, `range` and `flagged`
    * included, through the same `findAll` at the same `now`. It still asks for
    * 10000 rows, which `findAll` cuts to 100: left as it is, an owner decision
    * on #4195.
+   *
+   * #5341: it also answers the number of rows in the file, for the
+   * personal-data read the controller writes when the export is searched for
+   * a person.
    */
   async exportCsv(
     query: {
@@ -349,7 +455,7 @@ export class TransactionsService {
     },
     access: AdminGeoAccess = HQ_ACCESS,
     now: Date = new Date(),
-  ): Promise<string> {
+  ): Promise<{ csv: string; rowCount: number }> {
     const result = await this.findAll(
       {
         ...query,
@@ -378,7 +484,7 @@ export class TransactionsService {
         .join(','),
     );
 
-    return [header, ...rows].join('\n');
+    return { csv: [header, ...rows].join('\n'), rowCount: rows.length };
   }
 
   async flagTransaction(
@@ -470,6 +576,40 @@ export class TransactionsService {
     }
 
     throw new NotFoundException(`Unknown transaction type: ${type}`);
+  }
+
+  /**
+   * The filter the list reads conversions with: the search, the status and
+   * both filters, in the admin's countries. #5341: `personalDataMatchesOf`
+   * reads the same, so the two cannot drift apart.
+   */
+  private conversionListFilter(
+    query: { search?: string; status?: string },
+    narrowing: TransactionNarrowing,
+    access: AdminGeoAccess,
+  ): Record<string, any> {
+    return mergeMarketScope(
+      {
+        ...this.buildConversionFilter(query.search, query.status),
+        ...narrowingClauses(narrowing, 'datetime_conversion'),
+      },
+      access.countrySet,
+    );
+  }
+
+  /** The same for withdrawals. */
+  private withdrawListFilter(
+    query: { search?: string; status?: string },
+    narrowing: TransactionNarrowing,
+    access: AdminGeoAccess,
+  ): Record<string, any> {
+    return mergeMarketScope(
+      {
+        ...this.buildWithdrawFilter(query.search, query.status),
+        ...narrowingClauses(narrowing, 'createdAt'),
+      },
+      access.countrySet,
+    );
   }
 
   private buildConversionFilter(

@@ -738,6 +738,7 @@ describe('Transactions range and flagged filters (#4195 BE-31)', () => {
 });
 
 describe('Transactions export with range and flagged (#4195 BE-31)', () => {
+  // #5341: the export also answers how many rows the file holds.
   it('takes range and flagged: the CSV holds the rows the list keeps, amounts as stored', async () => {
     await expect(
       harness().service.exportCsv(
@@ -745,30 +746,32 @@ describe('Transactions export with range and flagged (#4195 BE-31)', () => {
         HQ_ACCESS,
         NOW,
       ),
-    ).resolves.toBe(
-      [
+    ).resolves.toEqual({
+      csv: [
         HEADER,
         `${id('c02')},conversion,${member(2)},12.345,THB,pending,${iso(daysAgo(3))},Lazada TH,true`,
         `${id('d02')},withdrawal,${member(5)},250.75,THB,Expired,${iso(daysAgo(20))},,true`,
       ].join('\n'),
-    );
+      rowCount: 2,
+    });
   });
 
   it('takes flagged alone: every flagged row of all time, the 100-day-old one included', async () => {
     await expect(
       harness().service.exportCsv({ flagged: 'true' }, HQ_ACCESS, NOW),
-    ).resolves.toBe(
-      [
+    ).resolves.toEqual({
+      csv: [
         HEADER,
         `${id('c02')},conversion,${member(2)},12.345,THB,pending,${iso(daysAgo(3))},Lazada TH,true`,
         `${id('d02')},withdrawal,${member(5)},250.75,THB,Expired,${iso(daysAgo(20))},,true`,
         `${id('c05')},conversion,${member(7)},8.8,THB,approved,${iso(daysAgo(100))},Grab,true`,
       ].join('\n'),
-    );
+      rowCount: 3,
+    });
   });
 
   it('reads the window at the same now as the list: the edge rows of 7D', async () => {
-    const csv = await harness(
+    const { csv } = await harness(
       EDGE_CONVERSIONS,
       EDGE_WITHDRAWS,
     ).service.exportCsv({ range: '7d' }, HQ_ACCESS, NOW);
@@ -777,9 +780,23 @@ describe('Transactions export with range and flagged (#4195 BE-31)', () => {
 
   it('still holds at most 100 rows: it asks for 10000 and findAll cuts to 100 (unchanged)', async () => {
     const { service, conversions } = harness(MANY, []);
-    const csv = await service.exportCsv({}, HQ_ACCESS, NOW);
+    const { csv, rowCount } = await service.exportCsv({}, HQ_ACCESS, NOW);
     expect(csv.split('\n')).toHaveLength(101);
+    // #5341: the rows in the file, not the 150 the search matched.
+    expect(rowCount).toBe(100);
     expect(conversions.limits).toEqual([100]);
+  });
+
+  it('counts a row whose shop name holds a line break once (#5341)', async () => {
+    const conversionDocs = [
+      { ...storedConversion('c31', daysAgo(1)), offer_name: 'Shop\nTH' },
+    ];
+    const { csv, rowCount } = await harness(
+      conversionDocs,
+      [],
+    ).service.exportCsv({}, HQ_ACCESS, NOW);
+    expect(csv.split('\n')).toHaveLength(3);
+    expect(rowCount).toBe(1);
   });
 });
 
@@ -823,9 +840,10 @@ describe('TransactionsController scope for the list and the export (#4195 BE-31)
 
   it('the export reads the scope from this request, gives the service that scope and the query as sent, and sends its CSV', async () => {
     const service = {
-      exportCsv: jest.fn(
-        async (_query: unknown, _access: unknown) => 'csv-body',
-      ),
+      exportCsv: jest.fn(async (_query: unknown, _access: unknown) => ({
+        csv: 'csv-body',
+        rowCount: 0,
+      })),
     };
     const adminScope = scopeAnswering();
     const controller = new TransactionsController(
@@ -879,8 +897,19 @@ describe('GET /admin/transactions and /export HTTP boundary (#4195 BE-31)', () =
   const EXPORT = '/admin/transactions/export';
   let app: INestApplication;
   const service = {
-    findAll: jest.fn(async (_query: unknown, _access: unknown) => EMPTY_PAGE),
-    exportCsv: jest.fn(async (_query: unknown, _access: unknown) => 'csv-body'),
+    findAll: jest.fn(
+      async (_query: unknown, _access: unknown, _now?: Date) => EMPTY_PAGE,
+    ),
+    // #5341: a search here finds no one by their own data.
+    personalDataMatchesOf: jest.fn(
+      async (_query: unknown, _access: unknown, _now?: Date) => null,
+    ),
+    exportCsv: jest.fn(
+      async (_query: unknown, _access: unknown, _now?: Date) => ({
+        csv: 'csv-body',
+        rowCount: 0,
+      }),
+    ),
   };
   // Answers by the signed-in admin on the request, as the real service does.
   const scope = {
@@ -946,6 +975,7 @@ describe('GET /admin/transactions and /export HTTP boundary (#4195 BE-31)', () =
       expect(service.findAll).toHaveBeenCalledWith(
         expect.objectContaining({ range, flagged: 'true' }),
         TH_ACCESS,
+        expect.any(Date),
       );
     },
   );
@@ -961,6 +991,7 @@ describe('GET /admin/transactions and /export HTTP boundary (#4195 BE-31)', () =
     expect(service.exportCsv).toHaveBeenCalledWith(
       expect.objectContaining({ range: '30d', flagged: 'true' }),
       TH_ACCESS,
+      expect.any(Date),
     );
     expect(service.findAll).not.toHaveBeenCalled();
   });
@@ -979,6 +1010,7 @@ describe('GET /admin/transactions and /export HTTP boundary (#4195 BE-31)', () =
     expect(service.findAll).toHaveBeenCalledWith(
       expect.objectContaining(sent),
       expect.anything(),
+      expect.any(Date),
     );
   });
 
@@ -1161,7 +1193,7 @@ describe('Transactions flag note and User ID search (#4195 BE-31b)', () => {
   });
 
   it('the export keeps its columns: no note column, and no note text', async () => {
-    const csv = await harness(
+    const { csv } = await harness(
       NOTED_CONVERSIONS,
       NOTED_WITHDRAWS,
     ).service.exportCsv({}, HQ_ACCESS, NOW);
@@ -1283,7 +1315,7 @@ describe('Transactions flag note and User ID search (#4195 BE-31b)', () => {
   });
 
   it('the export finds a member by User ID through the same read', async () => {
-    const csv = await harness(
+    const { csv } = await harness(
       [...NOTED_CONVERSIONS, NO_SUB_CONVERSION],
       NOTED_WITHDRAWS,
     ).service.exportCsv({ search: member(3) }, HQ_ACCESS, NOW);
@@ -1459,4 +1491,487 @@ describe('Transactions search through the stored affiliate sub (#5303 review rou
       ]);
     },
   );
+});
+
+/**
+ * #5341 (founder decision, 3 Nov 2026, precedent R146): a search that finds a
+ * person's rows by their own data, and is not a whole User ID, is a
+ * personal-data read too: part of a MyCashback buyer's phone sub
+ * (`tmn.<phone>`) on a conversion, or part of a withdrawal's account name.
+ * `personalDataMatchesOf` reads the list's own filter beside that clause, so
+ * it finds exactly the rows the list can answer that way, and names the
+ * members of those rows. The entry it leads to never holds the search, a
+ * phone number, a name or a row. The export writes one entry per file the
+ * same way, and one for a User ID search, with the number of rows in the
+ * file.
+ */
+describe("Transactions search by a person's own data (#5341)", () => {
+  const bought = (
+    tail: string,
+    days: number,
+    affSub1: string,
+    offerName: string,
+    owner?: string,
+  ): Doc => {
+    const row: Doc = {
+      ...storedConversion(tail, daysAgo(days)),
+      aff_sub1: affSub1,
+      offer_name: offerName,
+    };
+    if (owner) row.user_id = new Types.ObjectId(owner);
+    else delete row.user_id;
+    return row;
+  };
+  /**
+   * c21 is a MyCashback buyer with no member account, known only by the phone
+   * sub; c22 and c25 are buyers whose rows also name a member. c23 is a
+   * member's own purchase and c24 a guest click: no phone in either sub.
+   */
+  const PHONE_ROWS: Doc[] = [
+    bought('c21', 4, 'tmn.0812345678', 'Grab'),
+    bought('c22', 2, 'tmn.0898765432', 'Lazada TH', member(11)),
+    bought('c23', 1, `user_id:${member(12)}`, 'Shopee TH', member(12)),
+    bought('c24', 3, 'user_id:guest', 'Klook'),
+    bought('c25', 10, 'tmn.0811111111', 'Agoda', member(13)),
+  ];
+  const TEXT = (search: string) => ({
+    $regex: escapeRegexLiteral(search),
+    $options: 'i',
+  });
+  const matchesOf = (
+    query: ListQuery,
+    access: AdminGeoAccess = HQ_ACCESS,
+    conversionDocs: readonly Doc[] = PHONE_ROWS,
+    withdrawDocs: readonly Doc[] = WITHDRAWS,
+  ) =>
+    harness(conversionDocs, withdrawDocs).service.personalDataMatchesOf(
+      query,
+      access,
+      NOW,
+    );
+
+  it.each([
+    ['part of a phone number', '0812', []],
+    ['digits two numbers share', '081', [member(13)]],
+    ['a whole phone number', '0898765432', [member(11)]],
+    [
+      'the sub prefix and digits every sub shares, newest first',
+      'tmn.08',
+      [member(11), member(13)],
+    ],
+    ['the prefix in upper case', 'TMN.0812', []],
+  ])(
+    "part of a MyCashback phone sub finds the buyer's rows: %s",
+    async (_label, search, memberIds) => {
+      await expect(matchesOf({ search, type: 'conversion' })).resolves.toEqual({
+        memberIds,
+      });
+    },
+  );
+
+  it.each([
+    ['part of an account name, in any case', 'krit', [member(3)]],
+    ['a whole account name', 'Tor Nakorn', [member(8)]],
+    ['part of two account names, newest first', 'ai', [member(5), member(6)]],
+  ])(
+    'part of an account name finds its withdrawals: %s',
+    async (_label, search, memberIds) => {
+      await expect(matchesOf({ search, type: 'withdrawal' })).resolves.toEqual({
+        memberIds,
+      });
+    },
+  );
+
+  it("reads both lists with no type: the conversions' members, then the withdrawals', each once", async () => {
+    // "n" is in every phone sub's prefix and in Tor Nakorn.
+    await expect(matchesOf({ search: 'n' })).resolves.toEqual({
+      memberIds: [member(11), member(13), member(8)],
+    });
+    const namesake = {
+      ...storedWithdrawal('d11', daysAgo(1)),
+      user_id: oid('011'),
+      account_name: 'Nok Siri',
+    };
+    await expect(
+      matchesOf({ search: 'n' }, HQ_ACCESS, PHONE_ROWS, [namesake]),
+    ).resolves.toEqual({ memberIds: [member(11), member(13)] });
+  });
+
+  it.each([
+    ['a bank name', 'Kasikorn'],
+    ['a shop name', 'Shopee'],
+    ['part of the guest sentinel', 'guest'],
+    ['the member tag prefix', 'user_id:'],
+    ['part of a User ID', member(12).slice(0, 12)],
+    ['digits in no phone sub', '777'],
+    ['an email', 'ann@example.com'],
+  ])('%s finds no one by their own data', async (_label, search) => {
+    await expect(matchesOf({ search })).resolves.toBeNull();
+  });
+
+  it.each([
+    ['no search', {}],
+    ['an empty search', { search: '' }],
+    ['a whole User ID', { search: member(3) }],
+    ['the stored form of one', { search: ` user_id:${member(3)} ` }],
+  ])('%s is not checked: null, and no read', async (_label, query) => {
+    const { service, conversions, withdraws } = harness(PHONE_ROWS, WITHDRAWS);
+    await expect(
+      service.personalDataMatchesOf(query, HQ_ACCESS, NOW),
+    ).resolves.toBeNull();
+    expect(conversions.find).not.toHaveBeenCalled();
+    expect(withdraws.find).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [
+      'a type that reads the other list',
+      { search: 'krit', type: 'conversion' },
+      null,
+    ],
+    [
+      'the other list, for a phone',
+      { search: '0898', type: 'withdrawal' },
+      null,
+    ],
+    [
+      'a status the row does not have',
+      { search: 'krit', status: 'paid' },
+      null,
+    ],
+    ['the status it has', { search: 'krit', status: 'pending' }, [member(3)]],
+    ['a window the row is outside', { search: 'Ploy', range: '7d' }, null],
+    [
+      'a window the row is inside',
+      { search: 'Ploy', range: '30d' },
+      [member(5)],
+    ],
+    [
+      'flagged, on a row that is not',
+      { search: 'krit', flagged: 'true' },
+      null,
+    ],
+    [
+      'flagged, on a row that is',
+      { search: 'Ploy', flagged: 'true' },
+      [member(5)],
+    ],
+    ['a buyer row outside the window', { search: '0811', range: '7d' }, null],
+    ['a buyer row inside it', { search: '0811', range: '30d' }, [member(13)]],
+    ['a status no buyer row has', { search: '0898', status: 'approved' }, null],
+  ])("reads the list's own filter: %s", async (_label, query, memberIds) => {
+    await expect(matchesOf(query)).resolves.toEqual(
+      memberIds === null ? null : { memberIds },
+    );
+  });
+
+  it("a Thai admin never finds another market's person by their own data; head office does", async () => {
+    const withdrawDocs = [...WITHDRAWS, VN_WITHDRAWAL];
+    await expect(
+      matchesOf({ search: 'Nguyen' }, TH_ACCESS, PHONE_ROWS, withdrawDocs),
+    ).resolves.toBeNull();
+    await expect(
+      matchesOf({ search: 'Nguyen' }, HQ_ACCESS, PHONE_ROWS, withdrawDocs),
+    ).resolves.toEqual({ memberIds: [member(10)] });
+  });
+
+  it('an admin with no country finds no one, and reads nothing', async () => {
+    const none: AdminGeoAccess = {
+      scope: { kind: 'country', countryCodes: [] },
+      countrySet: [],
+    };
+    const { service, conversions, withdraws } = harness(PHONE_ROWS, WITHDRAWS);
+    await expect(
+      service.personalDataMatchesOf({ search: 'krit' }, none, NOW),
+    ).resolves.toBeNull();
+    expect(conversions.find).not.toHaveBeenCalled();
+    expect(withdraws.find).not.toHaveBeenCalled();
+  });
+
+  it("sends Mongo the list's own filter with the personal-data clause beside it, never in place of it", async () => {
+    const query = {
+      search: 'krit',
+      status: 'pending',
+      range: '7d',
+      flagged: 'true',
+    };
+    const listed = harness(PHONE_ROWS, WITHDRAWS);
+    await listed.service.findAll(query, TH_ACCESS, NOW);
+    const check = harness(PHONE_ROWS, WITHDRAWS);
+    await check.service.personalDataMatchesOf(query, TH_ACCESS, NOW);
+    expect(check.conversions.finds).toEqual([
+      {
+        $and: [
+          listed.conversions.finds[0],
+          { aff_sub1: TEXT('krit') },
+          { aff_sub1: /^\s*tmn\./i },
+        ],
+      },
+    ]);
+    expect(check.withdraws.finds).toEqual([
+      { $and: [listed.withdraws.finds[0], { account_name: TEXT('krit') }] },
+    ]);
+    expect(check.conversions.limits).toEqual([200]);
+    expect(check.withdraws.limits).toEqual([200]);
+  });
+
+  it('reads the search as text, not as a pattern', async () => {
+    // As a pattern "." would match every account name; as text, only the
+    // dot in each phone sub.
+    await expect(matchesOf({ search: '.' })).resolves.toEqual({
+      memberIds: [member(11), member(13)],
+    });
+    await expect(matchesOf({ search: '(' })).resolves.toBeNull();
+  });
+
+  it('reads the search as text against the account name of a row the list finds by its bank name', async () => {
+    // The list finds this row by its bank name. As a pattern, "." would also
+    // match the account name, and "(" would not read at all.
+    const withdrawDocs = [
+      {
+        ...storedWithdrawal('d13', daysAgo(1)),
+        user_id: oid('016'),
+        account_name: 'Krit Sombat',
+        bank_name: 'K. Bank (TH)',
+      },
+    ];
+    for (const search of ['.', '(']) {
+      const answer = await list({ search }, [], withdrawDocs);
+      expect(ids(answer)).toEqual([id('d13')]);
+      await expect(
+        matchesOf({ search }, HQ_ACCESS, [], withdrawDocs),
+      ).resolves.toBeNull();
+    }
+  });
+
+  it('a phone sub stored with its prefix in upper case or after spaces is still one', async () => {
+    const conversionDocs = [
+      bought('c26', 1, ' TMN.0822222222', 'Grab', member(14)),
+      // The prefix must lead the sub: "tmn." inside another sub is not one.
+      bought('c27', 2, 'ref.tmn.0833333333', 'Grab', member(15)),
+    ];
+    await expect(
+      matchesOf({ search: '08' }, HQ_ACCESS, conversionDocs, []),
+    ).resolves.toEqual({ memberIds: [member(14)] });
+  });
+
+  it('reads at most 200 rows a list, newest first, so one entry names at most 200 members', async () => {
+    const hex = (n: number) => n.toString(16).padStart(24, '0');
+    const namesakes: Doc[] = Array.from({ length: 250 }, (_, i) => ({
+      ...storedWithdrawal('d12', at(-(i + 1) * MINUTE)),
+      _id: new Types.ObjectId(hex(1000 + i)),
+      user_id: new Types.ObjectId(hex(i + 1)),
+      account_name: 'Krit Sombat',
+    }));
+    const match = await matchesOf(
+      { search: 'krit', type: 'withdrawal' },
+      HQ_ACCESS,
+      [],
+      namesakes,
+    );
+    expect(match?.memberIds).toHaveLength(200);
+    expect(match?.memberIds[0]).toBe(hex(1));
+    expect(match?.memberIds[199]).toBe(hex(200));
+  });
+
+  describe('behind the real controller', () => {
+    const ADMIN_REQ = {
+      user: { sub: 'admin-1', email: 'ops@gogocash.co', role: 'support' },
+    };
+    const ADMIN = { actor_id: 'admin-1', actor_label: 'ops@gogocash.co' };
+    const OWN_DATA =
+      'Searched transactions by a MyCashback phone or an account name';
+    const readsOver = (
+      conversionDocs: readonly Doc[] = PHONE_ROWS,
+      withdrawDocs: readonly Doc[] = WITHDRAWS,
+    ) => {
+      const appendRead = jest.fn(async (_entry: unknown) => undefined);
+      const { service } = harness(conversionDocs, withdrawDocs);
+      const controller = new TransactionsController(
+        service,
+        { appendRead } as never,
+        { resolveFromRequest: async () => HQ_ACCESS } as never,
+      );
+      const entries = () => appendRead.mock.calls.map(([entry]) => entry);
+      return { controller, service, entries };
+    };
+    const exported = async (
+      query: ListQuery,
+      conversionDocs?: readonly Doc[],
+      withdrawDocs?: readonly Doc[],
+    ) => {
+      const reads = readsOver(conversionDocs, withdrawDocs);
+      const res = { setHeader: jest.fn(), send: jest.fn() };
+      await reads.controller.exportCsv(
+        query as never,
+        res as never,
+        ADMIN_REQ as never,
+      );
+      return { ...reads, csv: String(res.send.mock.calls[0]?.[0] ?? '') };
+    };
+
+    it('part of an account name lists the withdrawal and writes one entry naming its member, never the name', async () => {
+      const { controller, entries } = readsOver();
+      const answer = await controller.findAll(
+        { search: 'krit' } as never,
+        ADMIN_REQ as never,
+      );
+      expect(ids(answer)).toEqual([id('d01')]);
+      expect(entries()).toEqual([
+        {
+          ...ADMIN,
+          action: 'transaction.member_searched',
+          entity_type: 'user',
+          summary: OWN_DATA,
+          metadata: {
+            result_count: 1,
+            page: 1,
+            limit: 20,
+            query_kind: 'text',
+            query_len: 4,
+            subject_ids: [member(3)],
+          },
+        },
+      ]);
+      const written = JSON.stringify(entries());
+      for (const shown of ['krit', 'Krit', 'Sombat', 'Kasikorn', id('d01')]) {
+        expect(written).not.toContain(shown);
+      }
+    });
+
+    it("a whole phone number lists the buyer's row and keeps the kind and length of the search, never the number", async () => {
+      const { controller, entries } = readsOver();
+      const answer = await controller.findAll(
+        { search: '0812345678' } as never,
+        ADMIN_REQ as never,
+      );
+      expect(ids(answer)).toEqual([id('c21')]);
+      // The buyer has no member account, so no member is named.
+      expect(entries()).toEqual([
+        {
+          ...ADMIN,
+          action: 'transaction.member_searched',
+          entity_type: 'user',
+          summary: OWN_DATA,
+          metadata: {
+            result_count: 1,
+            page: 1,
+            limit: 20,
+            query_kind: 'phone',
+            query_len: 10,
+            subject_ids: [],
+          },
+        },
+      ]);
+      expect(JSON.stringify(entries())).not.toContain('0812');
+    });
+
+    it.each([
+      ['a bank name', 'Kasikorn', [id('d01'), id('d03')]],
+      ['a shop name', 'Shopee', [id('c23')]],
+      ['part of the guest sentinel', 'guest', [id('c24')]],
+    ])(
+      'a search by %s lists its rows and writes no entry',
+      async (_label, search, rows) => {
+        const { controller, entries } = readsOver();
+        const answer = await controller.findAll(
+          { search } as never,
+          ADMIN_REQ as never,
+        );
+        expect(ids(answer)).toEqual(rows);
+        expect(entries()).toEqual([]);
+      },
+    );
+
+    it('a whole User ID is not checked, and still writes exactly one entry naming the member', async () => {
+      const { controller, service, entries } = readsOver();
+      const check = jest.spyOn(service, 'personalDataMatchesOf');
+      await controller.findAll(
+        { search: member(12) } as never,
+        ADMIN_REQ as never,
+      );
+      expect(check).not.toHaveBeenCalled();
+      expect(entries()).toEqual([
+        {
+          ...ADMIN,
+          action: 'transaction.member_searched',
+          entity_type: 'user',
+          entity_id: member(12),
+          summary: 'Searched transactions by User ID',
+          metadata: {
+            result_count: 1,
+            page: 1,
+            limit: 20,
+            query_kind: 'objectid',
+            query_len: 24,
+            subject_ids: [],
+          },
+        },
+      ]);
+    });
+
+    it('an export searched by User ID writes one entry: the member and the rows in the file', async () => {
+      const { csv, entries } = await exported({ search: member(3) });
+      expect(csvIds(csv)).toEqual([id('d01')]);
+      expect(entries()).toEqual([
+        {
+          ...ADMIN,
+          action: 'transaction.member_exported',
+          entity_type: 'user',
+          entity_id: member(3),
+          summary: 'Exported transactions searched by User ID',
+          metadata: {
+            result_count: 1,
+            query_kind: 'objectid',
+            query_len: 24,
+            subject_ids: [],
+          },
+        },
+      ]);
+    });
+
+    it('the count is the rows in the file, not the rows the search matched', async () => {
+      // 150 purchases of member 001: the file holds 100.
+      const { csv, entries } = await exported({ search: member(1) }, MANY, []);
+      expect(csv.split('\n')).toHaveLength(101);
+      expect(entries()).toEqual([
+        expect.objectContaining({
+          action: 'transaction.member_exported',
+          entity_id: member(1),
+          metadata: expect.objectContaining({ result_count: 100 }),
+        }),
+      ]);
+    });
+
+    it('an export searched by part of an account name writes one entry naming its member', async () => {
+      const { csv, entries } = await exported({ search: 'krit' });
+      expect(csvIds(csv)).toEqual([id('d01')]);
+      expect(entries()).toEqual([
+        {
+          ...ADMIN,
+          action: 'transaction.member_exported',
+          entity_type: 'user',
+          summary:
+            'Exported transactions searched by a MyCashback phone or an account name',
+          metadata: {
+            result_count: 1,
+            query_kind: 'text',
+            query_len: 4,
+            subject_ids: [member(3)],
+          },
+        },
+      ]);
+      expect(JSON.stringify(entries())).not.toContain('Sombat');
+    });
+
+    it.each([
+      ['no search', {}],
+      ['a shop name', { search: 'Shopee' }],
+      ['a bank name', { search: 'Kasikorn' }],
+    ])('an export with %s writes no entry', async (_label, query) => {
+      const { csv, entries } = await exported(query);
+      expect(csv.split('\n')[0]).toBe(HEADER);
+      expect(entries()).toEqual([]);
+    });
+  });
 });
