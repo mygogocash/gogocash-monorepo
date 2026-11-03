@@ -20,12 +20,18 @@ const api = vi.hoisted(() => ({
 
 vi.mock("@/lib/api", () => ({ default: api, apiClient: api }));
 
-const perms = vi.hoisted(() => ({ global: true, globalSetting: true }));
+const perms = vi.hoisted(() => ({
+  global: true,
+  // undefined: the hook result carries no head-office flag at all.
+  globalSetting: true as boolean | undefined,
+}));
 
 vi.mock("@/hooks/usePermissions", () => ({
   usePermissions: () => ({
     canMutateGlobal: perms.global,
-    canChangeGlobalSetting: perms.globalSetting,
+    ...(perms.globalSetting === undefined
+      ? {}
+      : { canChangeGlobalSetting: perms.globalSetting }),
   }),
 }));
 
@@ -178,5 +184,14 @@ describe("FeeForm: the referral bonus is head office only (#5366)", () => {
     expect(bonus.disabled).toBe(true);
     expect(screen.getByText(NOTE)).toBeTruthy();
     expect(screen.queryByRole("button", { name: /^Save/ })).toBeNull();
+  });
+
+  // Review round 2, L3: no head-office flag must read as "not head office".
+  it("given the head-office flag is missing > then the referral bonus stays read only with the note", async () => {
+    perms.globalSetting = undefined;
+    const bonus = await renderLoaded();
+
+    expect(bonus.disabled).toBe(true);
+    expect(screen.getByText(NOTE)).toBeTruthy();
   });
 });

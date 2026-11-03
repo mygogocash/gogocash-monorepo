@@ -106,7 +106,8 @@ describe('requireGlobalSettingWrite (#5301, #5326)', () => {
 /*
  * #5366 (founder decision, 3 Nov 2026): the Fee structure save already holds
  * the admin's scope, so it calls the refusal directly for the referral bonus.
- * Same rule, same code, same words.
+ * Same rule and code, and the same words unless it names a more precise
+ * reason.
  */
 describe('assertGlobalSettingWrite (#5366)', () => {
   it('given head office > then the write goes ahead', () => {
@@ -133,4 +134,23 @@ describe('assertGlobalSettingWrite (#5366)', () => {
       expect((error as ForbiddenException).getResponse()).toEqual(REFUSAL);
     },
   );
+
+  // Review round 2 (L4): the fee save names a more precise reason, under the
+  // same code, when the record holds no referral bonus yet.
+  it('given a reason of its own > then the same code with those words, and head office still goes ahead', () => {
+    const words = 'Head office must set this first. Nothing was saved.';
+    let error: unknown = 'not refused';
+    try {
+      assertGlobalSettingWrite(SEA_REGION, words);
+    } catch (caught) {
+      error = caught;
+    }
+
+    expect(error).toBeInstanceOf(ForbiddenException);
+    expect((error as ForbiddenException).getResponse()).toEqual({
+      code: 'GLOBAL_SETTING_COUNTRY_SCOPED',
+      message: words,
+    });
+    expect(() => assertGlobalSettingWrite(HQ_ACCESS, words)).not.toThrow();
+  });
 });

@@ -371,25 +371,45 @@ export function assertFeeRateUpdate(
 }
 
 /**
+ * Words for a refused change to a fee record that holds no number for the
+ * referral bonus yet (#5366 round 2). The admin shows the schema's 10 there
+ * while the payout engine pays its own 15, so a region lead's classic save
+ * sends back a 10 that is a change; the shared words would point at a box
+ * they did not touch.
+ */
+const REFERRAL_BONUS_NOT_SET =
+  'The referral bonus has not been set yet, and only head office can set it. Ask head office to set it first. Nothing was saved.';
+
+/**
  * #5366 (founder decision, 3 Nov 2026): the referral bonus is head office's,
- * like the referral offer card, whose rate falls back to it. A request that
- * sends back the number the record already holds does not change it, so a
- * region lead's save of the other fees still goes ahead. Any other value from
- * outside head office is refused, including one sent to a record that holds
- * no number yet: that save would set the rate the payout engine reads.
+ * like the referral offer card, whose rate falls back to it.
+ * - No fee record under this id: the save would create one, and a new record
+ *   always carries a referral bonus (the schema's 10 when the request leaves
+ *   it out), so only head office creates it.
+ * - A request that leaves the bonus out, or sends back the number the record
+ *   already holds, does not change it, so a region lead's save of the other
+ *   fees still goes ahead.
+ * - Any other value from outside head office is refused, including one sent
+ *   to a record that holds no number yet (that save would set the rate the
+ *   payout engine reads); then the words say head office must set it first.
  */
 export function assertReferralBonusWrite(
   update: Record<string, unknown>,
   before: Record<string, unknown> | null,
   access: Pick<AdminGeoAccess, 'scope'>,
 ): void {
+  if (!before) {
+    assertGlobalSettingWrite(access);
+    return;
+  }
   if (!Object.prototype.hasOwnProperty.call(update, 'referral_bonus_percent')) {
     return;
   }
-  if (
-    sameNumber(before?.referral_bonus_percent, update.referral_bonus_percent)
-  ) {
+  const stored = before.referral_bonus_percent;
+  if (sameNumber(stored, update.referral_bonus_percent)) return;
+  if (typeof stored === 'number' && Number.isFinite(stored)) {
+    assertGlobalSettingWrite(access);
     return;
   }
-  assertGlobalSettingWrite(access);
+  assertGlobalSettingWrite(access, REFERRAL_BONUS_NOT_SET);
 }

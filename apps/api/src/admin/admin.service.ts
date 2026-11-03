@@ -2924,9 +2924,11 @@ export class AdminService {
           .session(session)
           .lean()
           .exec()) as unknown as Record<string, unknown> | null;
-        // #5366: only head office changes the referral bonus. Checked here,
-        // against the stored number, so a save that sends it back
-        // unchanged is not a change.
+        // #5366: only head office changes the referral bonus, or creates
+        // the fee record (a new record carries one). Checked here, against
+        // the record this transaction read, so a save that sends the
+        // stored number back is not a change and a newer head-office
+        // number is never missed.
         assertReferralBonusWrite(update, before, access);
         // Refuse inside the transaction, before the write, so a rejected
         // change is never recorded and an untouched legacy field can be
