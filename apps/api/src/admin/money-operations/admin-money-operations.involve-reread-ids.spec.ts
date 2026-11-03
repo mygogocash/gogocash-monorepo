@@ -3,9 +3,11 @@ import {
   ConflictException,
   ForbiddenException,
 } from '@nestjs/common';
+import mongoose from 'mongoose';
 
 import { InvolveConversionSyncError } from 'src/involve/involve.service';
 import { JobService } from 'src/withdraw/cronjob/job.service';
+import { ConversionSchema } from 'src/withdraw/schemas/conversion.schema';
 
 import { HQ_ACCESS, type AdminGeoAccess } from '../scope/admin-geo-scope';
 import {
@@ -40,6 +42,15 @@ const OPT_IN_WORDS =
 /** The stored status read: Involve rows only, the status only. */
 const STATUS_FILTER_SOURCE = { $in: ['involve', null] };
 const STATUS_PROJECTION = { conversion_status: 1, _id: 0 };
+/**
+ * A real model on the real conversion schema, only to cast a filter the way
+ * Mongoose does before it queries. `cast` does no I/O; nothing connects.
+ */
+const CastingConversion = (mongoose.models.InvolveRereadIdsSpecConversion ??
+  mongoose.model(
+    'InvolveRereadIdsSpecConversion',
+    ConversionSchema,
+  )) as unknown as mongoose.Model<Record<string, unknown>>;
 
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 
@@ -180,6 +191,10 @@ function build(
     declined?: string[];
     /** The Platform activity write fails. */
     activityFails?: boolean;
+    /** The status read casts its filter as Mongoose does before it queries. */
+    castLikeMongoose?: boolean;
+    /** Our database fails the status read with this number (the first is 1). */
+    statusReadFailsOn?: number;
   } = {},
 ) {
   const w = options.world ?? world();
@@ -248,18 +263,31 @@ function build(
     }),
     appendRequired: jest.fn(async () => undefined),
   };
+  let statusReads = 0;
   const conversionModel = {
     aggregate: jest.fn(() => query([])),
     countDocuments: jest.fn(() => ({ exec: async () => 0 })),
     findOne: jest.fn(
       (
         filter: { conversion_id: number; source: unknown },
-        _projection: Record<string, number>,
-      ) =>
-        query(() => {
+        projection: Record<string, number>,
+      ) => {
+        statusReads += 1;
+        const read = statusReads;
+        return query(() => {
+          if (read === options.statusReadFailsOn) {
+            throw new Error('status read failed');
+          }
+          if (options.castLikeMongoose) {
+            // A filter Mongoose refuses throws its CastError here.
+            CastingConversion.findOne(filter as never, projection).cast(
+              CastingConversion,
+            );
+          }
           const status = w.stored.get(String(filter.conversion_id));
           return status === undefined ? null : { conversion_status: status };
-        }),
+        });
+      },
     ),
   };
   const unused = {} as never;
@@ -363,6 +391,36 @@ function row(
     before,
     after,
   };
+}
+
+/**
+ * A batch whose server stops part-way (a deploy past the 20 s drain): process
+ * 1 stores every ID but the last, then waits for Involve on the last for ever.
+ * Resolves with its run once the first ID's row has landed on it.
+ */
+async function stoppedBatch(
+  shared: World,
+  ids: string[],
+  idempotencyKey: string,
+): Promise<Record<string, unknown>> {
+  const first = build({
+    world: shared,
+    involve: Object.fromEntries(ids.map((id) => [id, 'approved'])),
+    hanging: ids.slice(-1),
+  });
+  void apply(first, ids, { idempotencyKey });
+  const run = () =>
+    shared.operations.docs.find(
+      (doc) => doc.idempotency_key === idempotencyKey,
+    );
+  for (
+    let i = 0;
+    i < 200 && ((run()?.progress as unknown[] | undefined) ?? []).length === 0;
+    i += 1
+  ) {
+    await tick();
+  }
+  return run() ?? {};
 }
 
 const ENV_KEYS = [
@@ -716,6 +774,89 @@ describe('AdminMoneyOperationsService: Refresh these conversion IDs (#5211)', ()
     });
   });
 
+  it('apply > given our database fails to read a stored status > then the batch stops there: the run is failed with the rows so far, and the activity entry names every ID (#5211 round 2 review Low 1)', async () => {
+    // An ID no stored row can match is null without a read (Low 1); a read
+    // that fails is our database failing, never "no row". The third read is
+    // the status before the second ID.
+    const ctx = build({
+      involve: { '670041412': 'approved', '671101377': 'approved' },
+      statusReadFailsOn: 3,
+    });
+    const idempotencyKey = key();
+
+    const refusal = await refusalOf(
+      apply(ctx, ['670041412', '671101377'], { idempotencyKey }),
+    );
+
+    expect(refusal).toEqual(new Error('status read failed'));
+    expect(idsRead(ctx)).toEqual(['670041412']);
+    expect(ctx.operations.docs[0]).toMatchObject({
+      status: 'failed',
+      error: 'status read failed',
+      progress: [row('670041412', 'changed', null, 'approved')],
+    });
+    expect(ctx.adminActivity.append).toHaveBeenCalledTimes(1);
+    expect(ctx.adminActivity.append.mock.calls[0][0]).toMatchObject({
+      metadata: {
+        idempotency_key: idempotencyKey,
+        conversion_ids: ['670041412', '671101377'],
+      },
+    });
+  });
+
+  it('apply > given a stopped batch whose IDs were typed out of sorted order > then its own request id, typed the same way, ends it once it is stale (#5211 round 2 review Low 3, R2-A1)', async () => {
+    const shared = world();
+    // The run's lock key sorts the IDs, so the step that ends a stale run
+    // must sort them too.
+    const ids = ['671101377', '670041412'];
+    const idempotencyKey = key();
+    const run = await stoppedBatch(shared, ids, idempotencyKey);
+    expect(run).toMatchObject({
+      status: 'running',
+      lock_key: 'involve-ids:670041412,671101377',
+      progress: [row('671101377', 'changed', null, 'approved')],
+    });
+    run.started_at = new Date(Date.now() - 31 * 60 * 1000);
+
+    const second = build({ world: shared });
+    const stopped = await refusalOf(apply(second, ids, { idempotencyKey }));
+
+    expect((stopped as ConflictException).getResponse()).toMatchObject({
+      code: 'OPERATION_FAILED_EARLIER',
+    });
+    expect(run).toMatchObject({ status: 'abandoned', error: 'lock expired' });
+    expect(second.getConversionAll).not.toHaveBeenCalled();
+  });
+
+  it('apply > given a stale stopped batch > then a country-scoped admin, or a request while the switch is off, is refused before it can end that run (#5211 round 2 review Low 3, R2-A2)', async () => {
+    const shared = world();
+    const ids = ['670041412', '671101377'];
+    const idempotencyKey = key();
+    const run = await stoppedBatch(shared, ids, idempotencyKey);
+    run.started_at = new Date(Date.now() - 31 * 60 * 1000);
+    const second = build({ world: shared });
+    // Even with the run's own request id: head office and the switch are
+    // checked first.
+    const token = 'preview-token-000000000001';
+
+    const country = await refusalOf(
+      apply(second, ids, { idempotencyKey, token, access: COUNTRY_ACCESS }),
+    );
+    process.env.INVOLVE_RECONCILIATION_ENABLED = 'false';
+    const switchedOff = await refusalOf(
+      apply(second, ids, { idempotencyKey, token }),
+    );
+
+    expect(country).toBeInstanceOf(ForbiddenException);
+    expect((country as ForbiddenException).message).toBe(
+      MONEY_OPERATIONS_HQ_ONLY,
+    );
+    expect(switchedOff).toBeInstanceOf(ForbiddenException);
+    expect((switchedOff as ForbiddenException).message).toBe(SWITCH_WORDS);
+    expect(run).toMatchObject({ status: 'running' });
+    expect(second.getConversionAll).not.toHaveBeenCalled();
+  });
+
   it('apply > given the same request id again > then the first answer is replayed and nothing is read twice', async () => {
     const ctx = build({
       involve: { '670041412': 'approved', '671101377': 'approved' },
@@ -1014,5 +1155,95 @@ describe('AdminMoneyOperationsService: partner refresh obeys the switch and shar
       operation_status: 'completed',
     });
     expect(idsRead(ctx)).toEqual(['670041412', '671101377']);
+  });
+
+  it('its ID batch gives an ID no stored row can match (not all digits, or past a safe integer) its own row and reads no status for it, never a 500 (#5211 round 2 review Low 1)', async () => {
+    const ctx = build({
+      world: world({ '670041412': 'pending' }),
+      involve: { '670041412': 'approved' },
+      castLikeMongoose: true,
+    });
+    process.env.ADMIN_PARTNER_REFRESH_APPLY_ENABLED = '1';
+    // Partner refresh takes any text up to 120 characters as an ID. Number()
+    // turns the second into NaN, which Mongoose refuses on the Number path
+    // conversion_id, and rounds the third, one past the largest safe integer,
+    // to 9007199254740992, another ID.
+    const body = {
+      partner: 'involve' as const,
+      conversion_ids: ['670041412', 'IA-670041413', '9007199254740993'],
+    };
+    const { preview_token } = await ctx.service.previewPartnerRefresh(
+      body,
+      ADMIN,
+      HQ_ACCESS,
+    );
+
+    const answer = await ctx.service.applyPartnerRefresh(
+      { ...confirmFields, ...body, preview_token, idempotency_key: key() },
+      ADMIN,
+      HQ_ACCESS,
+    );
+
+    expect(answer).toMatchObject({
+      mode: 'conversion_ids',
+      results: [
+        row('670041412', 'changed', 'pending', 'approved'),
+        row('IA-670041413', 'not_found', null, null),
+        row('9007199254740993', 'not_found', null, null),
+      ],
+      synced: 1,
+      operation_status: 'completed',
+    });
+    expect(idsRead(ctx)).toEqual([
+      '670041412',
+      'IA-670041413',
+      '9007199254740993',
+    ]);
+    // Our stored status is read for the first ID only: before and after.
+    expect(
+      ctx.conversionModel.findOne.mock.calls.map(
+        ([filter]) => filter.conversion_id,
+      ),
+    ).toEqual([670041412, 670041412]);
+    expect(ctx.adminActivity.append).toHaveBeenCalledTimes(1);
+    expect(ctx.operations.docs[0]).toMatchObject({ status: 'completed' });
+  });
+
+  it('its ID batch keeps each ID row on its own run (#5211 round 2 review Low 3, R2-P1)', async () => {
+    const ctx = build({ involve: { '671101377': 'approved' } });
+    process.env.ADMIN_PARTNER_REFRESH_APPLY_ENABLED = '1';
+    const body = {
+      partner: 'involve' as const,
+      conversion_ids: ['670041412', '671101377'],
+    };
+    const { preview_token } = await ctx.service.previewPartnerRefresh(
+      body,
+      ADMIN,
+      HQ_ACCESS,
+    );
+    const idempotencyKey = key();
+
+    await ctx.service.applyPartnerRefresh(
+      {
+        ...confirmFields,
+        ...body,
+        preview_token,
+        idempotency_key: idempotencyKey,
+      },
+      ADMIN,
+      HQ_ACCESS,
+    );
+
+    expect(ctx.operations.docs).toEqual([
+      expect.objectContaining({
+        operation: 'partner.refresh',
+        idempotency_key: idempotencyKey,
+        status: 'completed',
+        progress: [
+          row('670041412', 'not_found', null, null),
+          row('671101377', 'changed', null, 'approved'),
+        ],
+      }),
+    ]);
   });
 });

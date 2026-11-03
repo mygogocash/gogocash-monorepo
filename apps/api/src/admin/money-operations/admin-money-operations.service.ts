@@ -1767,13 +1767,17 @@ export class AdminMoneyOperationsService {
    * per-ID re-read (`JobService.syncConversionByConversionId`, which stores
    * what Involve reports through the ingest). Each caller checks head office
    * and the reconciliation switch before anything is written. An ID Involve
-   * does not hold, or any other failure, is its own row: the other IDs still
-   * run, and the batch never answers 500 for one ID.
+   * does not hold, an ID no stored row can match (partner refresh takes any
+   * text up to 120 characters), or a failure reading Involve or storing its
+   * row, is that ID's own row: the other IDs still run, and the batch never
+   * answers 500 for one ID.
    *
    * Review L3: each row says what happened, from our stored status read just
    * before and just after the ID. Review M1: each row is pushed onto the run
    * (`progress`) as it lands, so a batch that stops part-way still says how
-   * far it got; if the row cannot be recorded, the batch stops there.
+   * far it got. If our database cannot read a stored status, or cannot record
+   * a row on the run, the batch stops there and its run is failed (round 2
+   * review Low 1).
    */
   private async rereadInvolveIds(
     ids: readonly string[],
@@ -1806,12 +1810,22 @@ export class AdminMoneyOperationsService {
   /**
    * #5211 review L3: our stored status for one Involve ID, or null when we
    * hold no row. Reads the status only: no member, amount or link data.
+   *
+   * Round 2 review Low 1: `conversion_id` is a Number, so only an ID of digits
+   * that is a safe integer can name a stored row of its own. Any other ID is
+   * null without a read: Number() makes text NaN, which Mongoose refuses with
+   * a CastError that would stop the batch, or another ID ('1e3' is 1000, and
+   * digits past the safe range round). A read that fails still throws.
    */
   private async involveStatusOf(conversionId: string): Promise<string | null> {
+    const numericId = Number(conversionId);
+    if (!/^\d+$/.test(conversionId) || !Number.isSafeInteger(numericId)) {
+      return null;
+    }
     const row = (await this.conversionModel
       .findOne(
         {
-          conversion_id: Number(conversionId),
+          conversion_id: numericId,
           // Involve rows only; legacy Involve rows have no `source`.
           source: { $in: ['involve', null] },
         } as never,
