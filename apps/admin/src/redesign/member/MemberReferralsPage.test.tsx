@@ -227,6 +227,34 @@ describe("MemberReferralsPage as board 8A draws it (owner, 25 Oct 2026)", () => 
     );
   });
 
+  it("friends > a friend is the username over the ID; with none, the ID alone with Copy user ID, never a dash (D3)", async () => {
+    const BARE = "670a8b13c2d94e5f6a7b8c91";
+    h.getUserReferralSummary.mockResolvedValue({
+      ...SUMMARY,
+      data: [
+        SUMMARY.data[0],
+        { ...SUMMARY.data[0], id: BARE, friendId: BARE, friendName: "  " },
+      ],
+      total: 2,
+    });
+    renderPage();
+    const table = await screen.findByRole("table", { name: "Invited friends" });
+    const [named, bare] = within(table)
+      .getAllByRole("row")
+      .slice(1)
+      .map((row) => within(row).getAllByRole("cell")[0]!);
+    expect(within(named!).getByText("Nicha Wongsa")).toBeTruthy();
+    expect(
+      within(named!).getByRole("button", {
+        name: "Copy user ID of Nicha Wongsa",
+      }),
+    ).toBeTruthy();
+    expect(bare!.textContent).toBe(BARE);
+    expect(
+      within(bare!).getByRole("button", { name: "Copy user ID" }),
+    ).toBeTruthy();
+  });
+
   it("friends > Conversions asks the server for that band (#4067)", async () => {
     renderPage();
     await screen.findByRole("table", { name: "Invited friends" });

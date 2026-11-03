@@ -36,9 +36,10 @@ import { HQ_ACCESS } from './scope/admin-geo-scope';
  *   length of the search, the members counted and, for a search, the members
  *   it matched (at most 100), never the search.
  * - POST /admin/notification-campaigns/preview pages through deliverable
- *   member emails, 50 a call. It is rate limited to 10 a minute.
+ *   member emails, 50 a call. It is rate limited to 10 a minute. Since
+ *   #4232 only a Super Admin gets the emails; other roles get the counts.
  * - GET /admin/emails/members pages through the same emails, 50 a page. It
- *   takes GET /user's rate limit.
+ *   takes GET /user's rate limit. Super Admin only since #4232.
  * A failed write fails the read; a failed read writes nothing.
  */
 
@@ -272,10 +273,10 @@ describe('#5041 viewer reads carry a rate limit', () => {
     expect(Reflect.getMetadata(RATE_LIMIT_KEY, handler)).toEqual(
       GET_USER_BUDGET,
     );
-    expect(Reflect.getMetadata(ROLES_KEY, handler)).toEqual(['viewer']);
-    expect(Reflect.getMetadata(PERMISSIONS_KEY, handler)).toEqual([
-      'notification:view',
-    ]);
+    // #4232 (page 50, decision 2): Super Admin only since, with no
+    // custom-role permission (D6, #4380); the limit stays.
+    expect(Reflect.getMetadata(ROLES_KEY, handler)).toEqual(['superadmin']);
+    expect(Reflect.getMetadata(PERMISSIONS_KEY, handler)).toBeUndefined();
   });
 });
 

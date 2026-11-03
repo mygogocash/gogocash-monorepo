@@ -170,6 +170,19 @@ describe("StoreOverviewPage boards", () => {
     expect(screen.queryByText(/The store is not open/)).toBeNull();
   });
 
+  it("1A Store overview > the member's ID line is the kit cell's: the ID once with Copy user ID (D3)", async () => {
+    renderPage();
+    expect(await screen.findByText("GGC-1001")).toBeTruthy();
+    expect(screen.getAllByText("66f1c2a9e4b07d3a1c5e8f20")).toHaveLength(1);
+    expect(screen.getAllByText("66f1c2a9e4b07d3a1c5e8f21")).toHaveLength(1);
+    expect(
+      screen.getAllByRole("button", { name: "Copy user ID" }),
+    ).toHaveLength(2);
+    expect(
+      screen.queryByRole("button", { name: /^Copy user ID ./ }),
+    ).toBeNull();
+  });
+
   it("1B The store has nothing yet > not-open line and first steps", async () => {
     api.banners.mockResolvedValue([]);
     api.shops.mockResolvedValue([]);

@@ -5,7 +5,7 @@ import type { AdminV2CommerceOrder } from "@gogocash/contracts";
 import { formatDateTimeLine } from "../format";
 import Button from "../ui/Button";
 import DetailPanel, { DetailPanelSection } from "../ui/DetailPanel";
-import IdCopy from "../ui/IdCopy";
+import MemberCell from "../ui/MemberCell";
 import StateBlock from "../ui/StateBlock";
 import StatusPill from "../ui/StatusPill";
 import {
@@ -156,13 +156,8 @@ export default function StoreOrdersPanel({
       </DetailPanelSection>
 
       <DetailPanelSection title="Member">
-        <div className="flex min-w-0 flex-col gap-1">
-          <p className="text-ggc-body text-ggc-ink m-0 font-medium">{name}</p>
-          <IdCopy
-            id={order.user_id}
-            copyLabel={`Copy member ID ${order.user_id}`}
-          />
-        </div>
+        {/* D3: the username over the ID; the ID alone with "Copy user ID". */}
+        <MemberCell name={name} id={order.user_id} />
       </DetailPanelSection>
 
       <DetailPanelSection title="History">

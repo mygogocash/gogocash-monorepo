@@ -1313,3 +1313,48 @@ describe("Missing conversions: permissions and keyboard", () => {
     await waitFor(() => expect(document.activeElement).toBe(opener));
   });
 });
+
+describe("Missing conversions: a claimant with no username (D3, #3667)", () => {
+  const MEMBER_ID = "66f1c2a9e4b07d3a1c5e8f20";
+
+  it("given the API's empty name > then the Member cell is the user ID alone with Copy user ID, never a placeholder or the email", async () => {
+    // The API answers an empty `userName` when the claim's snapshot has no
+    // username (mission-order.contract.ts); it used to answer "Customer".
+    api.getMissingOrders.mockResolvedValue(page([claim({ userName: "" })]));
+    renderPage();
+    const table = await screen.findByRole("table", { name: "Claims" });
+    const row = within(table).getAllByRole("row")[1];
+
+    const id = within(row).getByText(MEMBER_ID);
+    expect(id.className).toContain("font-ggc-mono");
+    expect(within(row).getAllByText(MEMBER_ID)).toHaveLength(1);
+    const cell = id.closest('[role="cell"]');
+    if (!(cell instanceof HTMLElement)) throw new Error("no Member cell");
+    expect(cell.querySelector(".font-bold")).toBeNull();
+    expect(
+      within(cell).getByRole("button", { name: "Copy user ID" }),
+    ).toBeTruthy();
+    expect(
+      within(row).queryByRole("button", { name: /^Copy user ID of / }),
+    ).toBeNull();
+    expect(within(row).queryByText("Customer")).toBeNull();
+    expect(row.textContent).not.toContain("@");
+  });
+
+  it("given the API's empty name > then the claim panel has no Name line, and the User ID line stands alone", async () => {
+    const detail = claim({ userName: "" });
+    api.getMissingOrders.mockResolvedValue(page([detail]));
+    renderPage();
+    const panel = await openClaim("1234567890120001", detail);
+    await within(panel).findByRole("checkbox");
+
+    expect(within(panel).queryByText("Name")).toBeNull();
+    expect(within(panel).queryByText("Customer")).toBeNull();
+    expect(within(panel).getByText(MEMBER_ID).className).toContain(
+      "font-ggc-mono",
+    );
+    expect(
+      within(panel).getByRole("button", { name: "Copy user ID" }),
+    ).toBeTruthy();
+  });
+});

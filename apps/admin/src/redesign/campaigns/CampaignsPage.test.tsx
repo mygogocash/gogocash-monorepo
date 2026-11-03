@@ -1139,3 +1139,157 @@ describe("CampaignsPage (#4239, slice 1)", () => {
     expect(h.approve).not.toHaveBeenCalled();
   });
 });
+
+describe("CampaignsPage: a question after a refusal or a newer save (#5265)", () => {
+  /** The writer's newer save of the waiting campaign. */
+  const NEWER = {
+    ...WAITING,
+    copy: {
+      en: {
+        title: "Cashback week, now longer",
+        body: "Two more days to shop.",
+      },
+    },
+    updated_at: "2026-11-15T04:00:00.000Z",
+  };
+
+  /** The list is read again, as after any write, and returns `campaigns`. */
+  async function readAgain(
+    client: ReturnType<typeof makeQueryClient>,
+    campaigns: NotificationCampaign[],
+  ) {
+    h.list.mockResolvedValue(listOf(campaigns));
+    await act(async () => {
+      void client.invalidateQueries({ queryKey: ["admin", "campaigns"] });
+    });
+  }
+
+  it("while a newer version waits, Cancel campaign still asks first and cancels, as cancel carries no version", async () => {
+    const user = userEvent.setup();
+    const words =
+      "This campaign changed while you were reviewing it. Reload it and approve again.";
+    h.approve.mockRejectedValueOnce(refusal(409, words, "CAMPAIGN_CHANGED"));
+    h.cancel.mockResolvedValue({ ...NEWER, status: "cancelled" });
+    renderPage();
+    const panel = await openCampaign(user, "Songkran cashback week");
+    h.list.mockResolvedValue(listOf([NEWER, ...ALL.slice(1)]));
+    await user.click(within(panel).getByRole("button", { name: "Approve" }));
+    await user.click(
+      within(
+        screen.getByRole("dialog", { name: "Approve Songkran cashback week?" }),
+      ).getByRole("button", { name: "Approve" }),
+    );
+    expect(
+      await within(panel).findByText("A newer version was saved."),
+    ).toBeInTheDocument();
+    expect(within(panel).getByRole("alert")).toHaveTextContent(words);
+    await user.click(
+      within(panel).getByRole("button", { name: "Cancel campaign" }),
+    );
+    const ask = screen.getByRole("dialog", {
+      name: "Cancel Songkran cashback week?",
+    });
+    await user.click(
+      within(ask).getByRole("button", { name: "Cancel campaign" }),
+    );
+    await waitFor(() =>
+      expect(h.cancel).toHaveBeenCalledWith("cmp-0001-aaaaaaaa", "TH"),
+    );
+    expect(
+      await screen.findByText("You cancelled Songkran cashback week."),
+    ).toBeInTheDocument();
+  });
+
+  it("Send now is off while a recount runs", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const panel = await openCampaign(user, "Bank holiday notice");
+    const countNow = within(panel).getByRole("button", {
+      name: "Count who gets it",
+    });
+    await user.click(countNow);
+    await within(panel).findByText("1,420 members get it now.");
+    const sendNow = within(panel).getByRole("button", { name: "Send now" });
+    expect(sendNow).toBeEnabled();
+    const recount = deferred<typeof PREVIEW>();
+    h.preview.mockReturnValueOnce(recount.promise);
+    await user.click(countNow);
+    expect(sendNow).toBeDisabled();
+    await act(async () => {
+      recount.resolve(PREVIEW);
+    });
+    expect(sendNow).toBeEnabled();
+  });
+
+  it("an open Send question that meets a newer save closes, and nothing is sent", async () => {
+    const user = userEvent.setup();
+    const { client } = renderPage();
+    const panel = await openCampaign(user, "Bank holiday notice");
+    await user.click(
+      within(panel).getByRole("button", { name: "Count who gets it" }),
+    );
+    await within(panel).findByText("1,420 members get it now.");
+    await user.click(within(panel).getByRole("button", { name: "Send now" }));
+    const ask = screen.getByRole("dialog", {
+      name: "Send Bank holiday notice now?",
+    });
+    await user.click(
+      within(ask).getByRole("checkbox", {
+        name: "I checked what members read and who gets it.",
+      }),
+    );
+    await readAgain(client, [
+      ...ALL.slice(0, 6),
+      { ...PLAIN, updated_at: "2026-11-15T04:00:00.000Z" },
+      CANCELLED,
+    ]);
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("dialog", { name: "Send Bank holiday notice now?" }),
+      ).toBeNull(),
+    );
+    expect(
+      within(panel).getByText("A newer version was saved."),
+    ).toBeInTheDocument();
+    expect(h.send).not.toHaveBeenCalled();
+  });
+
+  it("a refusal that closes a question moves focus to the server's words in the panel", async () => {
+    const user = userEvent.setup();
+    const words = "You cannot approve this campaign.";
+    h.approve.mockRejectedValueOnce(refusal(403, words));
+    renderPage();
+    const panel = await openCampaign(user, "Songkran cashback week");
+    await user.click(within(panel).getByRole("button", { name: "Approve" }));
+    await user.click(
+      within(
+        screen.getByRole("dialog", { name: "Approve Songkran cashback week?" }),
+      ).getByRole("button", { name: "Approve" }),
+    );
+    const alert = await within(panel).findByRole("alert");
+    expect(alert).toHaveTextContent(words);
+    expect(alert).toHaveFocus();
+  });
+
+  it("a newer save that closes a question moves focus to Show it", async () => {
+    const user = userEvent.setup();
+    const { client } = renderPage();
+    const panel = await openCampaign(user, "Songkran cashback week");
+    await user.click(within(panel).getByRole("button", { name: "Approve" }));
+    expect(
+      screen.getByRole("dialog", { name: "Approve Songkran cashback week?" }),
+    ).toBeInTheDocument();
+    await readAgain(client, [NEWER, ...ALL.slice(1)]);
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("dialog", {
+          name: "Approve Songkran cashback week?",
+        }),
+      ).toBeNull(),
+    );
+    expect(
+      within(panel).getByRole("button", { name: "Show it" }),
+    ).toHaveFocus();
+    expect(h.approve).not.toHaveBeenCalled();
+  });
+});

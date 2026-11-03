@@ -45,9 +45,8 @@ export default function GoGoPassMemberPanel({ member, onClose }: Props) {
         member ? (
           <IdCopy
             id={member.userId}
-            copyLabel={
-              name ? `Copy user ID of ${name}` : `Copy user ID ${member.userId}`
-            }
+            // D3: the kit cell's words, "Copy user ID" with no username.
+            copyLabel={name ? `Copy user ID of ${name}` : "Copy user ID"}
           />
         ) : null
       }

@@ -1039,6 +1039,8 @@ export type {
 } from "./admin-v2-members-quest.ts";
 export {
   ADMIN_V2_DASHBOARD_DEFAULT_RANGE,
+  ADMIN_V2_DASHBOARD_INCLUDE_MESSAGE,
+  ADMIN_V2_DASHBOARD_INCLUDE_SHARE,
   ADMIN_V2_DASHBOARD_INSIGHTS_PATH,
   ADMIN_V2_DASHBOARD_MARKET_MESSAGE,
   ADMIN_V2_DASHBOARD_RANGE_PRESETS,
@@ -1072,6 +1074,7 @@ export type {
   AdminV2DashboardInsightsMoney,
   AdminV2DashboardInsightsQuery,
   AdminV2DashboardNetwork,
+  AdminV2DashboardPeriodMoney,
   AdminV2DashboardRange,
   AdminV2DashboardRangePreset,
   AdminV2DashboardTopOffer,

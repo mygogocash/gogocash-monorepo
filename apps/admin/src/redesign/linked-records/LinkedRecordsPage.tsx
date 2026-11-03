@@ -15,7 +15,7 @@ import { memberSearchHref, opsSearchHref } from "@/lib/globalDashboardSearch";
 import PageHeader from "../PageHeader";
 import Button, { ButtonLink } from "../ui/Button";
 import FormField from "../ui/FormField";
-import IdCopy from "../ui/IdCopy";
+import IdCopy, { CopyButton } from "../ui/IdCopy";
 import KeyValueList from "../ui/KeyValueList";
 import StateBlock from "../ui/StateBlock";
 import StatusPill from "../ui/StatusPill";
@@ -27,6 +27,7 @@ import {
   SEARCH_TOO_LONG,
   SHORTCUT_LINE,
   chainEntries,
+  chainMemberName,
   chainTitle,
   emptyChainText,
   foundLine,
@@ -269,23 +270,38 @@ function ChainCard({
   const title = chainTitle(chain);
   const entries = chainEntries(chain);
   const member = chain.member;
+  const name = chainMemberName(chain);
   return (
     <section
       aria-labelledby={headingId}
       className="flex min-w-0 flex-col gap-3"
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="flex min-w-0 flex-col gap-0.5">
-          <h2
-            id={headingId}
-            className="text-ggc-card-title text-ggc-ink m-0 font-bold [overflow-wrap:anywhere]"
-          >
-            {title}
-          </h2>
-          {member ? (
-            <IdCopy id={member._id} copyLabel={`Copy user ID of ${title}`} />
-          ) : null}
-        </div>
+        {member && !name ? (
+          // D3: no username, so the user ID alone, once, with "Copy user
+          // ID" (the kit MemberCell's words). The ID is the heading itself.
+          <div className="flex max-w-full items-center gap-0.5">
+            <h2
+              id={headingId}
+              className="font-ggc-mono text-ggc-id-body text-ggc-ink m-0 [overflow-wrap:anywhere]"
+            >
+              {title}
+            </h2>
+            <CopyButton value={member._id} label="Copy user ID" size={28} />
+          </div>
+        ) : (
+          <div className="flex min-w-0 flex-col gap-0.5">
+            <h2
+              id={headingId}
+              className="text-ggc-card-title text-ggc-ink m-0 font-bold [overflow-wrap:anywhere]"
+            >
+              {title}
+            </h2>
+            {member ? (
+              <IdCopy id={member._id} copyLabel={`Copy user ID of ${title}`} />
+            ) : null}
+          </div>
+        )}
         {member ? (
           <ButtonLink
             href={memberSearchHref(member)}

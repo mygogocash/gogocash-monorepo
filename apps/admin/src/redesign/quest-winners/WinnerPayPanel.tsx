@@ -6,11 +6,12 @@ import type { QuestLeaderboardRow } from "@/types/quest";
 
 import DetailPanel from "../ui/DetailPanel";
 import FormField from "../ui/FormField";
-import KeyValueList from "../ui/KeyValueList";
+import KeyValueList, { type KeyValueItem } from "../ui/KeyValueList";
 import Notice from "../ui/Notice";
 import StateBlock from "../ui/StateBlock";
 import StatusPill from "../ui/StatusPill";
 import TickConfirm from "../ui/TickConfirm";
+import { memberWords } from "../ui/memberWords";
 import { prizeWords, QUEST_PRIZE_REASON_LIVE } from "./questWinnersModel";
 
 const PAY_PANEL_TITLE = "Pay a prize into the wallet";
@@ -52,7 +53,14 @@ export default function WinnerPayPanel({
   onClose,
 }: Props) {
   const [reason, setReason] = useState("");
-  const name = row.username || "Unknown member";
+  // D3 (#3667): the Member line is the username, trimmed. With none, only the
+  // User ID line shows, as the kit's member cell does, and the sentences name
+  // the user ID instead.
+  const username = typeof row.username === "string" ? row.username.trim() : "";
+  const who = memberWords(row.username, row.user_id);
+  const member: KeyValueItem[] = username
+    ? [{ label: "Member", value: username }]
+    : [];
   const prize = prizeWords(row);
   const reasonMissing = QUEST_PRIZE_REASON_LIVE && reason.trim() === "";
 
@@ -85,7 +93,7 @@ export default function WinnerPayPanel({
       footer={
         <TickConfirm
           mode="unlocks"
-          text={`I checked that ${name} holds rank ${row.rank} and the prize is ${prize}`}
+          text={`I checked that ${who} holds rank ${row.rank} and the prize is ${prize}`}
           actionLabel={busy ? "Paying…" : `Pay ${prize} into the wallet`}
           onAction={() => onPay(reason)}
           resetKey={`${row.rank}:${row.user_id}:${attempt}`}
@@ -101,12 +109,17 @@ export default function WinnerPayPanel({
             items: [
               { label: "Quest", value: questLabel },
               { label: "Rank", value: String(row.rank) },
-              { label: "Member", value: name },
+              ...member,
               {
                 label: "User ID",
                 value: row.user_id,
                 mono: true,
-                copy: { text: row.user_id, label: `Copy user ID of ${name}` },
+                copy: {
+                  text: row.user_id,
+                  label: username
+                    ? `Copy user ID of ${username}`
+                    : "Copy user ID",
+                },
               },
               { label: "Prize", value: prize, tone: "accent" },
             ],
