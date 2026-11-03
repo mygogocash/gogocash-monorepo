@@ -13,10 +13,11 @@ import {
   acknowledgeDurableRewardGrantCommand,
   confirmDurableRewardGrantCommand,
   discardPendingDurableRewardGrantCommand,
-  isDefiniteRewardGrantRefusal,
   isValidRewardMemberId,
+  normalizeRewardGrantIntent,
   readDurableRewardGrantCommand,
   REWARD_KINDS,
+  rewardKeyReleased,
   stageDurableRewardGrantCommand,
   type ConfirmedRewardGrantCommand,
   type RewardKind,
@@ -195,6 +196,13 @@ function CreateRewardFormForOwner({
         ...(trimmedReference ? { reference: trimmedReference } : {}),
       };
       const result = await withRewardGrantCommandLock(async () => {
+        // A retry sends a key that was already sent; a first send stages a
+        // new key, which nothing on the server can have read yet (#5358).
+        const prior = readDurableRewardGrantCommand(window.localStorage);
+        const retry =
+          prior?.status === "pending" &&
+          prior.ownerId === ownerId &&
+          prior.intent === normalizeRewardGrantIntent(payload);
         const command = stageDurableRewardGrantCommand(
           window.localStorage,
           ownerId,
@@ -220,7 +228,7 @@ function CreateRewardFormForOwner({
           // Keep compare-and-remove inside the browser-wide command lock. A
           // different tab must never stage a newer command between the refusal
           // and cleanup and then have this tab delete it.
-          if (isDefiniteRewardGrantRefusal(error)) {
+          if (rewardKeyReleased(error, retry)) {
             discardPendingDurableRewardGrantCommand(
               window.localStorage,
               command,

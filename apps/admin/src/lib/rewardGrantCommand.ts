@@ -543,3 +543,37 @@ export function isDefiniteRewardGrantRefusal(error: unknown): boolean {
     DEFINITE_PRE_WRITE_CONFLICT_CODES.has(failure.code)
   );
 }
+
+/**
+ * Statuses a retry keeps its key on: they can answer before the route reads
+ * the key (sign-in, the role and money-approval guards, the actor check,
+ * head office), so they say nothing about the send that went first.
+ */
+const RETRY_KEEPS: readonly number[] = [401, 404, 409];
+
+/**
+ * Whether a refused send releases its key (#4373 fix round, built on the
+ * classic Create Reward rule, `isDefiniteRewardGrantRefusal`):
+ * - a first send, whose key this press staged, follows the classic rule,
+ *   plus 409 MEMBER_ACCOUNT_MERGED: the reward record path refuses a merge
+ *   before it reads the key, so a key never sent before cannot have paid;
+ * - a retry of a key already sent keeps it on 401, a 403 without a code,
+ *   404 and every 409. A 400 or a 422 refuses the same body the first send
+ *   carried, and a coded 403 (a frozen wallet, a closed account) comes after
+ *   the route read the key, so those release it.
+ */
+export function rewardKeyReleased(error: unknown, retry: boolean): boolean {
+  const failure = (error && typeof error === "object" ? error : {}) as {
+    status?: unknown;
+    code?: unknown;
+  };
+  if (!retry) {
+    return (
+      isDefiniteRewardGrantRefusal(error) ||
+      (failure.status === 409 && failure.code === "MEMBER_ACCOUNT_MERGED")
+    );
+  }
+  if (!isDefiniteRewardGrantRefusal(error)) return false;
+  if (RETRY_KEEPS.includes(Number(failure.status))) return false;
+  return !(failure.status === 403 && typeof failure.code !== "string");
+}

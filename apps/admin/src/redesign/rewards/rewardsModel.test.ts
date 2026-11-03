@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import { normalizeRewardGrantIntent } from "@/lib/rewardGrantCommand";
+import {
+  normalizeRewardGrantIntent,
+  rewardKeyReleased,
+} from "@/lib/rewardGrantCommand";
 
 import { formatDateTimeLine } from "../format";
 import {
@@ -25,7 +28,6 @@ import {
   pendingRewardOf,
   readyMember,
   rewardFrames,
-  rewardKeyReleased,
   rewardPayload,
   typedMoneyText,
   unsureWords,
