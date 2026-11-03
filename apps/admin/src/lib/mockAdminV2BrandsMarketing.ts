@@ -39,8 +39,11 @@
  * Invite code journeys (#4971, joined friends only): GG7N2K, and its
  * inviter's member id 665f0c0ffee00000000c0001 (a `referral_id` link), answer
  * three friends who joined in the last days (one said no to cookies, so has
- * no times); any other code that reads answers no journeys. Times are drawn
- * back from the request time, so they always sit inside the 90-day window.
+ * no times). Two busy codes reach the counts past one answer: MANY64 lists
+ * 50 of an exact 64 ("50 of N"); CAPPED lists 50 of a total of 500 with
+ * `total_capped` true ("N or more"). Any other code that reads answers no
+ * journeys. Times are drawn back from the request time, so they always sit
+ * inside the 90-day window.
  * "*" applies to every key; an exact key wins over "*". Unknown keys and
  * states are ignored. Writes ignore "empty" except send-back (empty = not
  * waiting). Example:
@@ -92,8 +95,10 @@ import {
   ADMIN_V2_FIND_CAMPAIGN_PARTNERS,
   ADMIN_V2_INVITE_CODE_BAD_MESSAGE,
   ADMIN_V2_INVITE_CODE_JOURNEYS_MAX,
+  ADMIN_V2_INVITE_CODE_JOURNEYS_READ_MAX,
   ADMIN_V2_INVITE_CODE_JOURNEYS_WINDOW_DAYS,
   ADMIN_V2_INVITE_CODE_MAX_LENGTH,
+  ADMIN_V2_OUT_OF_SCOPE_MESSAGE,
   ADMIN_V2_PROGRAM_STATES,
   ADMIN_V2_REFERRAL_JOURNEY_STEPS,
   ADMIN_V2_SEARCH_RULE_KEYWORD_MAX_LENGTH,
@@ -164,8 +169,11 @@ const MOCK_STATES: readonly MockState[] = ["empty", "error", "refused"];
 
 const FORBIDDEN_MESSAGE =
   "You don't have permission for this action. Ask an administrator if you need access.";
-/** The API's `ADMIN_GEO_OUT_OF_SCOPE`: a country outside the admin's markets. */
-const OUT_OF_MARKETS_MESSAGE = "This record is outside your assigned markets.";
+/**
+ * A country outside the admin's markets: the contract's words, which the
+ * parity tests pin to the API's `ADMIN_GEO_OUT_OF_SCOPE`.
+ */
+const OUT_OF_MARKETS_MESSAGE = ADMIN_V2_OUT_OF_SCOPE_MESSAGE;
 /** The API's `assertCanMutateGlobal`: categories are the same in every country. */
 const COUNTRY_TEAM_MESSAGE =
   "Country teams cannot change worldwide brand settings.";
@@ -1671,7 +1679,47 @@ const INVITE_JOURNEY_SEEDS: readonly InviteJourneySeed[] = [
   },
 ];
 
-/** The API's `normalizeReferralLinkValue`: a member id, or a 6-character code; "" otherwise. */
+/**
+ * Two busy codes, for the counts the panel draws past one answer: MANY64 has
+ * 64 joined friends, so an answer lists 50 "of 64"; CAPPED has as many as one
+ * search reads and more on record past them, so its total is the read cap, a
+ * floor ("500 or more"), and `total_capped` is true.
+ */
+const INVITE_BUSY_CODES: ReadonlyMap<
+  string,
+  { friends: number; capped: boolean }
+> = new Map([
+  ["MANY64", { friends: 64, capped: false }],
+  ["CAPPED", { friends: ADMIN_V2_INVITE_CODE_JOURNEYS_READ_MAX, capped: true }],
+]);
+
+/** `count` friends on a busy code, three hours apart, the latest first. */
+function busyInviteSeeds(count: number): InviteJourneySeed[] {
+  return Array.from({ length: count }, (_, index) => {
+    const consent = index % 3 !== 0;
+    return {
+      friend: `665f0c0ffee00000000d${index.toString(16).padStart(4, "0")}`,
+      joinedDaysAgo: (1 + index) / 8,
+      device: index % 2 === 0 ? "iphone" : "android",
+      linkShape: "ref",
+      consent,
+      reached: [
+        "link_opened",
+        "inviter_shown",
+        "consent_shown",
+        consent ? "consent_accepted" : "consent_declined",
+        "signup_started",
+        "signup_completed",
+      ],
+    };
+  });
+}
+
+/**
+ * The API's `normalizeReferralLinkValue`: a member id, or a 6-character code;
+ * "" otherwise. Written by hand, so the parity test checks it against the
+ * rules in the API's source.
+ */
 function readInviteCode(raw: string): string {
   const trimmed = raw.trim();
   if (!trimmed) return "";
@@ -1732,9 +1780,13 @@ function inviteCodeJourneys(
   const fixture =
     state !== "empty" &&
     (code === INVITE_FIXTURE_CODE || code === INVITE_FIXTURE_INVITER);
-  const journeys = fixture
-    ? INVITE_JOURNEY_SEEDS.map((seed) => inviteJourney(seed, now))
-    : [];
+  const busy = state === "empty" ? undefined : INVITE_BUSY_CODES.get(code);
+  const seeds = busy
+    ? busyInviteSeeds(busy.friends)
+    : fixture
+      ? INVITE_JOURNEY_SEEDS
+      : [];
+  const journeys = seeds.map((seed) => inviteJourney(seed, now));
   const answer: AdminV2InviteCodeJourneysResponse = {
     code,
     window_days: ADMIN_V2_INVITE_CODE_JOURNEYS_WINDOW_DAYS,
@@ -1742,8 +1794,8 @@ function inviteCodeJourneys(
       now - ADMIN_V2_INVITE_CODE_JOURNEYS_WINDOW_DAYS * MS_DAY,
     ).toISOString(),
     total: journeys.length,
-    // The fixture is far below ADMIN_V2_INVITE_CODE_JOURNEYS_READ_MAX.
-    total_capped: false,
+    // Only CAPPED has joined rows on record past the ones one search reads.
+    total_capped: busy?.capped === true,
     journeys: journeys.slice(0, ADMIN_V2_INVITE_CODE_JOURNEYS_MAX),
   };
   return ok(answer);

@@ -199,6 +199,27 @@ describe('GET /admin/referral-funnel/journeys over HTTP (#4971)', () => {
     });
   });
 
+  /*
+   * Review round 2, L1: the entry counts every journey found, like GET
+   * /admin/referrals' total, not only the 50 an answer lists.
+   */
+  it('logs the whole count found, not only the journeys shown', async () => {
+    service.getInviteCodeJourneys.mockImplementation(async () => ({
+      answer: { ...ANSWER, total: 500, total_capped: true },
+      inviterId: INVITER,
+    }));
+    await request(app.getHttpServer())
+      .get(PATH)
+      .query({ code: 'GG7N2K' })
+      .expect(200);
+    expect(appendRead.mock.calls[0]?.[0]).toMatchObject({
+      metadata: {
+        result_count: 500,
+        subject_ids: [FRIEND_A, FRIEND_B, INVITER],
+      },
+    });
+  });
+
   it('logs a search that found nobody too, naming the inviter searched', async () => {
     service.getInviteCodeJourneys.mockImplementation(async () => ({
       answer: { ...ANSWER, total: 0, journeys: [] },

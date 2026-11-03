@@ -5,6 +5,7 @@ import {
   ADMIN_V2_INVITE_CODE_JOURNEYS_MAX,
   ADMIN_V2_INVITE_CODE_JOURNEYS_READ_MAX,
   ADMIN_V2_INVITE_CODE_JOURNEYS_WINDOW_DAYS,
+  ADMIN_V2_OUT_OF_SCOPE_MESSAGE,
   ADMIN_V2_REFERRAL_JOURNEY_STEPS,
   type AdminV2ReferralLinkShape,
 } from '@gogocash/contracts';
@@ -211,11 +212,19 @@ describe('ReferralsService.getInviteCodeJourneys (#4971)', () => {
     },
   );
 
-  it('refuses an admin whose markets leave out Thailand, before anything is read', async () => {
+  it('refuses an admin whose markets leave out Thailand with 403 and the contract words, before anything is read', async () => {
     const { service, userModel, visitModel } = setup();
-    await expect(
-      service.getInviteCodeJourneys({ code: CODE }, VN_ACCESS, NOW),
-    ).rejects.toBeInstanceOf(ForbiddenException);
+    const refused = service.getInviteCodeJourneys(
+      { code: CODE },
+      VN_ACCESS,
+      NOW,
+    );
+    await expect(refused).rejects.toBeInstanceOf(ForbiddenException);
+    // Review round 2, L2: the words the contract promises and the admin
+    // mock's refused state answers, not merely some 403.
+    await expect(refused).rejects.toThrow(
+      new ForbiddenException(ADMIN_V2_OUT_OF_SCOPE_MESSAGE),
+    );
     expect(visitModel.find).not.toHaveBeenCalled();
     expect(userModel.findOne).not.toHaveBeenCalled();
   });
@@ -617,23 +626,27 @@ describe('ReferralsService.getInviteCodeJourneys (#4971)', () => {
    * read stops at ADMIN_V2_INVITE_CODE_JOURNEYS_READ_MAX rows, and the answer
    * says when it did, so the count reads "N or more".
    */
-  it(`reads at most ${ADMIN_V2_INVITE_CODE_JOURNEYS_READ_MAX} rows and says the total is a floor when more are on record`, async () => {
-    const visits = Array.from(
-      { length: ADMIN_V2_INVITE_CODE_JOURNEYS_READ_MAX + 1 },
-      (_, index) => ({
-        ...VISIT_A,
-        _id: new Types.ObjectId(),
-        converted_user_id: new Types.ObjectId(),
-        converted_at: new Date(NOW.getTime() - (index + 1) * 60_000),
-      }),
-    );
-    const { service, userModel } = setup({
+  /** `count` joined friends on the code, one row each, the latest first. */
+  function busyCode(count: number) {
+    const visits = Array.from({ length: count }, (_, index) => ({
+      ...VISIT_A,
+      _id: new Types.ObjectId(),
+      converted_user_id: new Types.ObjectId(),
+      converted_at: new Date(NOW.getTime() - (index + 1) * 60_000),
+    }));
+    return setup({
       visits,
       members: visits.map((visit) => ({
         _id: visit.converted_user_id,
         createdAt: visit.converted_at,
       })),
     });
+  }
+
+  it(`reads at most ${ADMIN_V2_INVITE_CODE_JOURNEYS_READ_MAX} rows and says the total is a floor when more are on record`, async () => {
+    const { service, userModel } = busyCode(
+      ADMIN_V2_INVITE_CODE_JOURNEYS_READ_MAX + 1,
+    );
     const { answer } = await service.getInviteCodeJourneys(
       { code: CODE },
       TH_ACCESS,
@@ -644,6 +657,29 @@ describe('ReferralsService.getInviteCodeJourneys (#4971)', () => {
     expect(answer.journeys).toHaveLength(ADMIN_V2_INVITE_CODE_JOURNEYS_MAX);
     // The extra row only proves there is more; nobody is looked up for it.
     expect(userModel.find).toHaveBeenCalledTimes(1);
+    const [filter] = userModel.find.mock.calls[0] as [
+      { _id: { $in: unknown[] } },
+    ];
+    expect(filter._id.$in).toHaveLength(ADMIN_V2_INVITE_CODE_JOURNEYS_READ_MAX);
+  });
+
+  /*
+   * Review round 2, L1: the boundary. A code with exactly
+   * ADMIN_V2_INVITE_CODE_JOURNEYS_READ_MAX joined rows has no row past the
+   * read, so its total is exact: "500", never "500 or more".
+   */
+  it(`reads exactly ${ADMIN_V2_INVITE_CODE_JOURNEYS_READ_MAX} rows as the whole history: the total is exact, not a floor`, async () => {
+    const { service, userModel } = busyCode(
+      ADMIN_V2_INVITE_CODE_JOURNEYS_READ_MAX,
+    );
+    const { answer } = await service.getInviteCodeJourneys(
+      { code: CODE },
+      TH_ACCESS,
+      NOW,
+    );
+    expect(answer.total_capped).toBe(false);
+    expect(answer.total).toBe(ADMIN_V2_INVITE_CODE_JOURNEYS_READ_MAX);
+    expect(answer.journeys).toHaveLength(ADMIN_V2_INVITE_CODE_JOURNEYS_MAX);
     const [filter] = userModel.find.mock.calls[0] as [
       { _id: { $in: unknown[] } },
     ];
