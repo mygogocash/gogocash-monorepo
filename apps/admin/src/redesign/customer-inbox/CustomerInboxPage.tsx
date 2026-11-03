@@ -109,7 +109,11 @@ export default function CustomerInboxPage() {
       });
   }
 
-  const allCount = summaryQ.data?.summary.counts.all;
+  // A count read that failed drops the number rather than keep an old one:
+  // it is read only on a view change and after a change (review r5, L4).
+  const allCount = summaryQ.isError
+    ? undefined
+    : summaryQ.data?.summary.counts.all;
   const tabs = INBOX_VIEWS.map((item) => ({
     label:
       item.key === "all" && typeof allCount === "number"
@@ -128,8 +132,9 @@ export default function CustomerInboxPage() {
   // (board 1L), and the open chat, its reply and the search box stay, so the
   // admin can change the words (review r4, M2). A refusal (403) and the
   // search's own refusal (400) or time cap have no Try again: the same read
-  // gets the same answer.
-  const listFailed = listQ.isError && !listQ.data;
+  // gets the same answer. A refusal on a later read takes the chats off the
+  // screen too, as on a first read (review r5, L5).
+  const listFailed = listQ.isError && (!listQ.data || isRefusal(listQ.error));
   const failure = listFailed
     ? {
         words: reason,
@@ -157,12 +162,10 @@ export default function CustomerInboxPage() {
   const open = openId;
   // The boards' 820px, fixed: chats never close, so a chat, the list and the
   // member card each scroll inside it, and the reply box stays in view
-  // (review r2, M1).
+  // (review r2, M1). While the list reads, only its own list container in
+  // ChatList is busy, never the open chat (review r5, L3).
   const body = (
-    <div
-      aria-busy={loading || undefined}
-      className="rounded-ggc-2xl border-ggc-line flex h-[820px] overflow-hidden border"
-    >
+    <div className="rounded-ggc-2xl border-ggc-line flex h-[820px] overflow-hidden border">
       <ChatList
         view={view}
         rows={rows}

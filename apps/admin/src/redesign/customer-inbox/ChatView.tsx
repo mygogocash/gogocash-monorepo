@@ -47,6 +47,7 @@ import {
   composerPlaceholder,
   headerFacts,
   isRefusal,
+  isWithheld,
   messageLine,
   messageTime,
   pausedUntil,
@@ -190,7 +191,9 @@ function PhotoChips({
                 const link = await getInboxPhotoLink(threadId, photoId);
                 window.open(link.url, "_blank", "noopener,noreferrer");
               } catch (error) {
-                setProblem(getApiErrorMessage(error));
+                setProblem(
+                  `Could not open the photo. ${getApiErrorMessage(error)}`,
+                );
               }
             }}
           >
@@ -329,7 +332,7 @@ function useOlderMessages(
       setOlder((current) => [...page.messages, ...current]);
       setCursor(page.next_before);
     } catch (error) {
-      setProblem(getApiErrorMessage(error));
+      setProblem(`Could not load older messages. ${getApiErrorMessage(error)}`);
     } finally {
       setLoading(false);
     }
@@ -428,32 +431,6 @@ function Composer({
   );
 }
 
-function Loading() {
-  return (
-    <>
-      <div
-        aria-busy="true"
-        className="border-ggc-line flex min-w-0 flex-auto flex-col gap-5 border-r px-7 py-5"
-      >
-        <StateBlock
-          variant="loading"
-          shape="lines"
-          count={6}
-          label="Loading the chat"
-        />
-      </div>
-      <div className="w-[270px] flex-none px-5 py-6">
-        <StateBlock
-          variant="loading"
-          shape="lines"
-          count={3}
-          label="Loading the member"
-        />
-      </div>
-    </>
-  );
-}
-
 /**
  * One open chat (boards 1A to 1H, 1M): the header with its More menu, the
  * messages, the reply box, and the member column on the right. Opening a chat
@@ -480,6 +457,15 @@ export default function ChatView({
   const [blockProblem, setBlockProblem] = useState<string | null>(null);
 
   const draftId = useId();
+  // The chat's column: one element from Loading to the open chat, so focus
+  // that Try again moves here stays while the chat reads (review r5, M1).
+  const columnRef = useRef<HTMLElement>(null);
+
+  // A 403 or 404 on a later read: the server no longer shows this chat to
+  // the admin. Its messages, the member card and the reply box leave the
+  // screen, as on a first read with that answer (review r5, L5).
+  const withheld = threadQ.isError && isWithheld(threadQ.error);
+  const view = withheld ? undefined : threadQ.data;
 
   // Opening the chat marks it read, and so does each new member message
   // while it is open (one read per member message, keyed by its time). After
@@ -491,8 +477,9 @@ export default function ChatView({
   // chat's next read, so it does not stay unread for the team while the admin
   // reads it. Only the lists are read again at once: re-reading the chat here
   // would retry straight away, in a loop against a failing server. A refusal
-  // (4xx) stays as the server said (review r3, L3). No count turns on read
-  // or unread, so the counts are not read again (review r4, L3).
+  // (4xx) stays as the server said (review r3, L3), and the chat says why:
+  // it stays unread for the team (review r5, L6). No count turns on read or
+  // unread, so the counts are not read again (review r4, L3).
   const readFor = useRef<string | null>(null);
   const keepUnread = useRef(false);
   const markRead = useMutation({
@@ -500,11 +487,13 @@ export default function ChatView({
     mutationFn: () => markInboxThreadRead(threadId),
     onSuccess: () => reread({ threadId, counts: false }),
     onError: (error) => {
-      if (writeOutcome(error).kind === "unknown") readFor.current = null;
+      const outcome = writeOutcome(error);
+      if (outcome.kind === "unknown") readFor.current = null;
+      else setProblem(`Could not mark this chat as read. ${outcome.words}`);
       return reread({ counts: false });
     },
   });
-  const fresh = threadQ.isFetchedAfterMount ? threadQ.data : undefined;
+  const fresh = threadQ.isFetchedAfterMount ? view : undefined;
   // Each read of the chat, even one the cache keeps as the same object.
   const freshAt = threadQ.dataUpdatedAt;
   const mutateRead = markRead.mutate;
@@ -548,7 +537,6 @@ export default function ChatView({
     },
   });
 
-  const view = threadQ.data;
   const older = useOlderMessages(
     threadId,
     view?.next_before ?? null,
@@ -579,12 +567,41 @@ export default function ChatView({
     if (heldSent) onAttempt(null);
   }, [heldSent, onAttempt]);
 
+  // Try again gives the board's place to Loading while the chat reads, so
+  // focus goes to the chat's column rather than the page (review r5, M1).
+  function retryRead() {
+    columnRef.current?.focus();
+    void threadQ.refetch();
+  }
+
   if (!view) {
-    if (threadQ.isError) {
-      const words = getApiErrorMessage(threadQ.error);
-      return (
-        <div className="flex min-w-0 flex-auto flex-col px-7 py-5">
-          {isRefusal(threadQ.error) ? (
+    // Loading, or why the chat could not load (its first read, or a later
+    // 403 or 404). The column is the same `section` as the open chat's, so
+    // React keeps the element, and the focus Try again gave it, from one
+    // state to the next.
+    const failed = threadQ.isError;
+    const words = failed ? getApiErrorMessage(threadQ.error) : "";
+    return (
+      <>
+        <section
+          ref={columnRef}
+          aria-label="Chat"
+          aria-busy={failed ? undefined : true}
+          tabIndex={-1}
+          className={
+            failed
+              ? "flex min-w-0 flex-auto flex-col px-7 py-5 outline-none"
+              : "border-ggc-line flex min-w-0 flex-auto flex-col gap-5 border-r px-7 py-5 outline-none"
+          }
+        >
+          {!failed ? (
+            <StateBlock
+              variant="loading"
+              shape="lines"
+              count={6}
+              label="Loading the chat"
+            />
+          ) : isRefusal(threadQ.error) ? (
             <p role="alert" className="text-ggc-body text-ggc-danger m-0">
               {words}
             </p>
@@ -593,13 +610,22 @@ export default function ChatView({
               variant="error"
               what="this chat"
               reason={words}
-              onRetry={() => void threadQ.refetch()}
+              onRetry={retryRead}
             />
           )}
-        </div>
-      );
-    }
-    return <Loading />;
+        </section>
+        {failed ? null : (
+          <div className="w-[270px] flex-none px-5 py-6">
+            <StateBlock
+              variant="loading"
+              shape="lines"
+              count={3}
+              label="Loading the member"
+            />
+          </div>
+        )}
+      </>
+    );
   }
 
   const thread = view.thread;
@@ -731,8 +757,10 @@ export default function ChatView({
   return (
     <>
       <section
+        ref={columnRef}
         aria-label={`Chat with ${name}`}
-        className="border-ggc-line bg-ggc-surface flex min-h-0 min-w-0 flex-auto flex-col gap-5 border-r px-7 pt-5 pb-6"
+        tabIndex={-1}
+        className="border-ggc-line bg-ggc-surface flex min-h-0 min-w-0 flex-auto flex-col gap-5 border-r px-7 pt-5 pb-6 outline-none"
       >
         <div className="flex flex-wrap items-center gap-3">
           <div className="flex min-w-0 flex-[1_1_240px] flex-col gap-0.5">

@@ -563,6 +563,16 @@ export function isRefusal(error: unknown): boolean {
   return statusOf(error) === 403;
 }
 
+/**
+ * A 403 or a 404 on a chat: the server no longer shows it to this admin (the
+ * permission went, or the chat left their markets). Its messages and member
+ * card leave the screen, and it is not polled (review r5, L5).
+ */
+export function isWithheld(error: unknown): boolean {
+  const status = statusOf(error);
+  return status === 403 || status === 404;
+}
+
 const NO_CLEAR_ANSWER =
   "No clear answer came back, so this may have been saved. The chat was read again.";
 

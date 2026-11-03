@@ -22,7 +22,10 @@ export type ListPause = "pages" | "search";
 type Props = {
   view: InboxView;
   rows: readonly AdminV2InboxThread[];
-  /** The list has not answered yet. */
+  /**
+   * The list has not answered yet. Its list container is `aria-busy`
+   * meanwhile, not the search box or the open chat (review r5, L3).
+   */
   loading: boolean;
   /**
    * The list's first read for this view and search failed, so the column
@@ -184,6 +187,7 @@ export default function ChatList({
 }: Props) {
   const title = viewLabel(view);
   const listRef = useRef<HTMLUListElement>(null);
+  const titleRef = useRef<HTMLHeadingElement>(null);
 
   // Show more chats stays focusable while it reads (a disabled button drops
   // focus to the page). With the last page in, the button leaves, so focus
@@ -215,13 +219,20 @@ export default function ChatList({
       </div>
     );
   } else if (failure) {
-    body = failure.retry ? (
+    const retry = failure.retry;
+    body = retry ? (
       <div className="px-4">
         <StateBlock
           variant="error"
           what="the chats"
           reason={failure.words}
-          onRetry={failure.retry}
+          onRetry={() => {
+            // The board gives way to Loading while the list reads again, so
+            // focus goes to the column's title rather than the page (review
+            // r5, M1).
+            titleRef.current?.focus();
+            retry();
+          }}
         />
       </div>
     ) : (
@@ -257,7 +268,11 @@ export default function ChatList({
   }
   return (
     <div className="bg-ggc-chat-list flex min-h-0 w-[300px] flex-none flex-col gap-0.5 pb-3">
-      <h2 className="text-ggc-card-title text-ggc-ink m-0 px-6 pt-4 pb-2.5 font-bold">
+      <h2
+        ref={titleRef}
+        tabIndex={-1}
+        className="text-ggc-card-title text-ggc-ink m-0 px-6 pt-4 pb-2.5 font-bold outline-none"
+      >
         {title}
       </h2>
       <div className="px-4 pb-2">
@@ -295,8 +310,12 @@ export default function ChatList({
         </div>
       ) : null}
       {/* The chats scroll on their own under the title and the search
-          (review r2, M1). */}
-      <div className="min-h-0 flex-1 overflow-y-auto">
+          (review r2, M1). Only this list container is busy while the list
+          reads: never the search box or the open chat (review r5, L3). */}
+      <div
+        aria-busy={loading || undefined}
+        className="min-h-0 flex-1 overflow-y-auto"
+      >
         {body}
         {moreProblem && !loading && !failure ? (
           <p
