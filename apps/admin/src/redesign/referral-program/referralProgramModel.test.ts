@@ -307,8 +307,8 @@ describe("referralProgramModel (#4233)", () => {
       lines: [],
       totals: { slots: 3, conversions: 4, friendReceived: 428, earned: 1290 },
     };
+    // D3 (#3667): the friend has no username, so the user ID line stands alone.
     expect(referralFacts(receipt)).toEqual([
-      { label: "Friend", value: "No username" },
       {
         label: "Friend user ID",
         value: "f1",
@@ -362,6 +362,56 @@ describe("referralProgramModel (#4233)", () => {
       { label: "Friend received", value: EMPTY_VALUE },
       { label: "Share", value: "15%" },
     ]);
+  });
+
+  it("names each member by username, else lists the user ID line alone; never a placeholder (D3, #3667)", () => {
+    const receipt = (inviter: string, friend: string): ReferralReceipt => ({
+      inviter: { id: "66f1c2a9e4b07d3a1c5e8f40", name: inviter },
+      friend: {
+        id: "66f1c2a9e4b07d3a1c5e8f41",
+        name: friend,
+        createdAt: new Date(2026, 9, 14, 20, 41).toISOString(),
+      },
+      maxConversions: 10,
+      lines: [],
+      totals: { slots: 0, conversions: 0, friendReceived: 0, earned: 0 },
+    });
+    const members = (facts: ReturnType<typeof referralFacts>) =>
+      facts.filter((item) => /^(Friend|Inviter)( user ID)?$/.test(item.label));
+
+    expect(members(referralFacts(receipt(" somchai.j ", "mali.t")))).toEqual([
+      { label: "Friend", value: "mali.t" },
+      {
+        label: "Friend user ID",
+        value: "66f1c2a9e4b07d3a1c5e8f41",
+        mono: true,
+        copy: {
+          text: "66f1c2a9e4b07d3a1c5e8f41",
+          label: "Copy friend user ID",
+        },
+      },
+      { label: "Inviter", value: "somchai.j" },
+      {
+        label: "Inviter user ID",
+        value: "66f1c2a9e4b07d3a1c5e8f40",
+        mono: true,
+        copy: {
+          text: "66f1c2a9e4b07d3a1c5e8f40",
+          label: "Copy inviter user ID",
+        },
+      },
+    ]);
+
+    const nameless = referralFacts(receipt("   ", ""));
+    expect(members(nameless).map((item) => item.label)).toEqual([
+      "Friend user ID",
+      "Inviter user ID",
+    ]);
+    // Each ID once: never also standing in for the name.
+    for (const id of ["66f1c2a9e4b07d3a1c5e8f40", "66f1c2a9e4b07d3a1c5e8f41"]) {
+      expect(nameless.filter((item) => item.value === id)).toHaveLength(1);
+    }
+    expect(JSON.stringify(nameless)).not.toMatch(/username|unknown member/i);
   });
 
   it("names a period's state and lines; half a period is none, and the rate is always the usual one", () => {

@@ -64,6 +64,7 @@ involve/schemas/affiliate-mint-reservation.schema.ts::AffiliateMintReservation.u
 involve/schemas/deeplink.schema.ts::Deeplink.user_id | forward:C | A tracked link of the closed account; a re-pull or postback lands on the kept account (AC 7).
 legal-documents/schemas/terms-acceptance.schema.ts::TermsAcceptance.user_id | keep | Legal evidence of what this account accepted, kept as written.
 legal-documents/schemas/terms-decision.schema.ts::TermsDecision.user_id | keep | Legal decision evidence, kept on purpose after erasure too.
+member-sign-in/schemas/member-sign-in-event.schema.ts::MemberSignInEvent.user_id | keep | Security log of the closed account's own sign-ins as they happened; sign-ins forwarded after the merge are logged on the kept account. Expires after 90 days.
 notification-campaign/schemas/campaign-inbox-cursor.schema.ts::CampaignInboxCursor.user_id | keep | Read position of the closed account's own feed.
 notification-campaign/schemas/campaign-inbox-item.schema.ts::CampaignInboxItem.user_id | keep | Messages delivered to the closed account.
 notification-campaign/schemas/campaign-recipient.schema.ts::CampaignRecipient.user_id | keep | Who a past campaign was sent to.

@@ -19,6 +19,7 @@ import {
   memberMergeEndpointsReady,
   mergeAfter,
   mergeBlockView,
+  mergeCellName,
   mergeCompareRows,
   mergedWalletBalance,
   mergeGoGoPassWords,
@@ -374,6 +375,28 @@ describe("isSameMember > the profile member found again", () => {
       isSameMember("665f0c0ffee00000000000a1", "665F0C0FFEE00000000000A1"),
     ).toBe(true);
     expect(isSameMember("u1", "u4")).toBe(false);
+  });
+});
+
+describe("mergeCellName > the username a member cell shows (D3, #3667)", () => {
+  it("is the trimmed username; none when the name is blank or is the user ID, which the API sends for an account with no username", () => {
+    expect(mergeCellName(" somchai.k ", "665f0c0ffee00000000000a1")).toBe(
+      "somchai.k",
+    );
+    expect(
+      mergeCellName("665f0c0ffee00000000000a3", "665f0c0ffee00000000000a3"),
+    ).toBeNull();
+    expect(
+      mergeCellName(" 665F0C0FFEE00000000000A3 ", "665f0c0ffee00000000000a3"),
+    ).toBeNull();
+    expect(mergeCellName("u4", "u4")).toBeNull();
+    expect(mergeCellName("   ", "u4")).toBeNull();
+    expect(mergeCellName(null, "u4")).toBeNull();
+    expect(mergeCellName(undefined, "u4")).toBeNull();
+    // Another member's ID is a name like any other.
+    expect(mergeCellName("u5", "u4")).toBe("u5");
+    // The API's label for an erased account: the only sign of which side it is.
+    expect(mergeCellName("Deleted member", "u82")).toBe("Deleted member");
   });
 });
 

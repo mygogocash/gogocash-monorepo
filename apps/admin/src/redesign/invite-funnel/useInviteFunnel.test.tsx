@@ -1,6 +1,5 @@
 // @vitest-environment happy-dom
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const api = vi.hoisted(() => ({ getReferralFunnel: vi.fn() }));
@@ -12,6 +11,9 @@ vi.mock("@/lib/api/adminModulesApi", () => ({
 import { boardFunnel } from "./inviteFunnelFixtures";
 import { useInviteFunnel } from "./useInviteFunnel";
 
+import { makeQueryClient } from "@/lib/query/queryClient";
+import { renderWithAppQueryClient } from "@/redesign/testing/appQueryClient";
+
 function Probe({ range }: { range: "7d" | "30d" | "90d" }) {
   const query = useInviteFunnel(range);
   if (query.isSuccess) return <p>{`steps ${query.data.steps.length}`}</p>;
@@ -19,13 +21,16 @@ function Probe({ range }: { range: "7d" | "30d" | "90d" }) {
   return <p>waiting</p>;
 }
 
+/** Which period's answer is on screen: the server echoes the range it read. */
+function RangeProbe({ range }: { range: "7d" | "30d" | "90d" }) {
+  const query = useInviteFunnel(range);
+  return <p>{query.isSuccess ? `answer ${query.data.range}` : "waiting"}</p>;
+}
+
 function renderProbe(range: "7d" | "30d" | "90d") {
-  // No retry default on this client, so the hook's own setting is what runs.
-  return render(
-    <QueryClientProvider client={new QueryClient()}>
-      <Probe range={range} />
-    </QueryClientProvider>,
-  );
+  // The app's own client, its retry policy included, so only the hook's own
+  // `retry: false` keeps a failed read to one call.
+  return renderWithAppQueryClient(<Probe range={range} />, makeQueryClient());
 }
 
 afterEach(() => {
@@ -47,5 +52,22 @@ describe("useInviteFunnel (#4235)", () => {
     renderProbe("30d");
     expect(await screen.findByText("read failed")).toBeInTheDocument();
     expect(api.getReferralFunnel).toHaveBeenCalledTimes(1);
+  });
+
+  it("rerendered from 30d to 7d, it asks the server for 7d and shows the 7-day answer, never the 30-day one", async () => {
+    api.getReferralFunnel.mockImplementation(
+      async ({ range }: { range: string }) => ({ ...boardFunnel(), range }),
+    );
+    // The app's own client: a 2-minute staleTime keeps a cached answer. The
+    // provider is the render's wrapper, so the rerender keeps the same client.
+    const { rerender } = renderWithAppQueryClient(
+      <RangeProbe range="30d" />,
+      makeQueryClient(),
+    );
+    expect(await screen.findByText("answer 30d")).toBeInTheDocument();
+    rerender(<RangeProbe range="7d" />);
+    expect(await screen.findByText("answer 7d")).toBeInTheDocument();
+    expect(api.getReferralFunnel).toHaveBeenCalledTimes(2);
+    expect(api.getReferralFunnel).toHaveBeenLastCalledWith({ range: "7d" });
   });
 });

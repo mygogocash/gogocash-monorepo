@@ -560,7 +560,7 @@ export const PERMISSION_CATALOG: Record<Permission, PermissionMeta> = {
     id: "notification:view",
     label: "View notification campaigns",
     description:
-      "See campaigns, deliverable member emails, the transactional catalog, and ops routing.",
+      "See campaigns, the transactional catalog, and ops routing. Member emails are for a Super Admin only.",
     risk: "low",
     category: "engagement",
     resource: "notification",
@@ -588,10 +588,14 @@ export const PERMISSION_CATALOG: Record<Permission, PermissionMeta> = {
     id: "notification:approve",
     label: "Approve notification campaigns",
     description:
-      'Sign off another admin\'s promotional or claim-making campaign (numbers, %, THB, "up to") so it can be sent.',
-    includes: ["Approve a campaign written or last edited by someone else"],
-    // The second pair of eyes on a claim that reaches every member at once and
-    // cannot be recalled; the author and the last editor can never approve.
+      "Sign off another admin's campaign so it can be sent, or send it back to its writer with a note. Every campaign needs a second admin before it sends.",
+    includes: [
+      "Approve a campaign written or last edited by someone else",
+      "Send a waiting campaign back to its writer with a note",
+    ],
+    // The second pair of eyes on a message that reaches every member at once
+    // and cannot be recalled (D5, #4232); the author and the last editor can
+    // never approve or send back.
     risk: "high",
     category: "engagement",
     resource: "notification",

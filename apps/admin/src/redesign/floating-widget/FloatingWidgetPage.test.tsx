@@ -4,7 +4,7 @@
  * plus the viewer permission gate.
  */
 import React from "react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import {
   cleanup,
   fireEvent,
@@ -115,10 +115,10 @@ vi.mock("next/link", () => ({
 import FloatingWidgetPage from "./FloatingWidgetPage";
 import { FIXTURE_ADMIN_SET } from "./widgetFixtures";
 
+import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
+
 function renderPage() {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-  });
+  const client = makeTestQueryClient();
   return render(
     <QueryClientProvider client={client}>
       <FloatingWidgetPage />

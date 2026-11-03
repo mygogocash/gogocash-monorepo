@@ -18,6 +18,7 @@ import { formatDateTimeLine, formatMoney } from "../format";
 import PageHeader from "../PageHeader";
 import { ButtonLink } from "../ui/Button";
 import IdCopy from "../ui/IdCopy";
+import MemberCell from "../ui/MemberCell";
 import Notice from "../ui/Notice";
 import StateBlock from "../ui/StateBlock";
 import StatusPill from "../ui/StatusPill";
@@ -284,21 +285,35 @@ export default function QuestHomePage() {
             </p>
           ) : (
             <ol className="border-ggc-line rounded-ggc-xl m-0 list-none border p-0">
-              {stats.top5.map((row, index) => (
-                <li
-                  key={row.user_id}
-                  className={`flex flex-wrap items-center justify-between gap-2 px-4 py-3 ${
-                    index > 0 ? "border-ggc-line border-t" : ""
-                  }`}
-                >
-                  <span className="text-ggc-body text-ggc-ink font-medium">
-                    {row.rank}. {row.username || row.email || row.user_id}
-                  </span>
-                  <span className="text-ggc-body text-ggc-ink-muted tabular-nums">
-                    {row.point.toLocaleString("en-US")} points
-                  </span>
-                </li>
-              ))}
+              {stats.top5.map((row, index) => {
+                // D3 (#3667): the username, trimmed. With none, the kit's
+                // user ID alone with "Copy user ID"; never the email the
+                // leaderboard also sends.
+                const name =
+                  typeof row.username === "string" ? row.username.trim() : "";
+                return (
+                  <li
+                    key={row.user_id}
+                    className={`flex flex-wrap items-center justify-between gap-2 px-4 py-3 ${
+                      index > 0 ? "border-ggc-line border-t" : ""
+                    }`}
+                  >
+                    {name ? (
+                      <span className="text-ggc-body text-ggc-ink font-medium">
+                        {`${row.rank}. ${name}`}
+                      </span>
+                    ) : (
+                      <span className="text-ggc-body text-ggc-ink flex items-center gap-1 font-medium">
+                        {`${row.rank}.`}
+                        <MemberCell name={null} id={row.user_id} />
+                      </span>
+                    )}
+                    <span className="text-ggc-body text-ggc-ink-muted tabular-nums">
+                      {row.point.toLocaleString("en-US")} points
+                    </span>
+                  </li>
+                );
+              })}
             </ol>
           )}
         </section>

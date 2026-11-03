@@ -32,6 +32,9 @@ import { AdminCatalogController } from 'src/catalog/catalog.controller';
 import { AdminGoGoPassController } from './gogopass/admin-gogopass.controller';
 import { MemberMergeController } from './member-merge/member-merge.controller';
 import { MemberMergeSwitchGuard } from './member-merge/member-merge-switch';
+import { AdminEmailsController } from 'src/notification-campaign/admin-emails.controller';
+import { NotificationCampaignAdminController } from 'src/notification-campaign/notification-campaign-admin.controller';
+import { MemberActivityController } from './member-activity/member-activity.controller';
 
 /**
  * Pins the admin-controller authorization contract so a future edit that drops
@@ -1081,6 +1084,82 @@ describe('BE-25 score history carries the audit read guards (#3480)', () => {
 });
 
 /**
+ * #3478 (BE-25): the member sign-ins read carries the member billing read's
+ * guards: `viewer` on the handler, AuthAdminGuard and RolesGuard from the
+ * class, and no permission, rate limit or MCP key on either. Checked with
+ * the REAL RolesGuard on the REAL route metadata.
+ */
+describe('BE-25 member sign-ins carry the billing read guards (#3478)', () => {
+  const signIns = 'signIns';
+  const billing = 'billing';
+  const guard = new RolesGuard(new Reflector());
+  const handlerOf = (method: string) =>
+    (MemberActivityController.prototype as unknown as Record<string, object>)[
+      method
+    ];
+  const run = (method: string, user: Record<string, unknown>) =>
+    guard.canActivate({
+      switchToHttp: () => ({ getRequest: () => ({ user }) }),
+      getHandler: () => handlerOf(method),
+      getClass: () => MemberActivityController,
+    } as unknown as ExecutionContext);
+
+  it('GET /admin/members/:userId/sign-ins declares the same roles, permission, guards, MCP keys and rate limit as GET /admin/members/:userId/billing', () => {
+    expect(handlerOf(signIns)).toBeDefined();
+    for (const key of [
+      ROLES_KEY,
+      PERMISSIONS_KEY,
+      GUARDS_METADATA,
+      ADMIN_MCP_READ_KEY,
+      ADMIN_MCP_WRITE_KEY,
+      RATE_LIMIT_KEY,
+    ]) {
+      expect(Reflect.getMetadata(key, handlerOf(signIns))).toEqual(
+        Reflect.getMetadata(key, handlerOf(billing)),
+      );
+    }
+    expect(Reflect.getMetadata(ROLES_KEY, handlerOf(signIns))).toEqual([
+      'viewer',
+    ]);
+    expect(
+      Reflect.getMetadata(ADMIN_MCP_READ_KEY, handlerOf(signIns)),
+    ).toBeUndefined();
+    expect(
+      Reflect.getMetadata(ADMIN_MCP_READ_KEY, MemberActivityController),
+    ).toBeUndefined();
+    expect(
+      Reflect.getMetadata(GUARDS_METADATA, MemberActivityController),
+    ).toEqual([AuthAdminGuard, RolesGuard]);
+  });
+
+  it('lets every built-in admin role read, like the billing read', () => {
+    for (const method of [signIns, billing]) {
+      for (const role of [
+        'viewer',
+        'support',
+        'approver',
+        'superadmin',
+        'accountant',
+      ]) {
+        expect(run(method, { sub: `${role}-1`, role })).toBe(true);
+      }
+    }
+  });
+
+  it('refuses a custom role, whatever it holds, like the billing read', () => {
+    for (const method of [signIns, billing]) {
+      expect(() =>
+        run(method, {
+          sub: 'custom-1',
+          role: 'ops_custom',
+          permissions: ['users:view', 'withdraw:view'],
+        }),
+      ).toThrow(ForbiddenException);
+    }
+  });
+});
+
+/**
  * #3890: Find campaign takes Create brand's bar (`support` + brands:manage).
  * Checked with the REAL RolesGuard on the REAL route metadata.
  */
@@ -1724,6 +1803,102 @@ describe('the membership summary carries its list guards (#4361)', () => {
 });
 
 /**
+ * #4232 BE-18, checked with the REAL RolesGuard:
+ * - Send back (POST /admin/notification-campaigns/:id/send-back) has the same
+ *   access as Approve: Admin (approver) and above, or a custom role holding
+ *   notification:approve. Viewer, Editor (support) and the Accountant are
+ *   refused, and so is a custom role that can only manage campaigns.
+ * - Member emails (GET /admin/emails/members) are Super Admin only (page 50,
+ *   decision 2): every lower built-in rank and any custom role is refused,
+ *   whatever it holds.
+ */
+describe('BE-18 campaign Send back and member emails (#4232)', () => {
+  type Routed = { prototype: object };
+  const guard = new RolesGuard(new Reflector());
+  const run = (
+    controller: Routed,
+    method: string,
+    user: Record<string, unknown>,
+  ) =>
+    guard.canActivate({
+      switchToHttp: () => ({ getRequest: () => ({ user }) }),
+      getHandler: () =>
+        (controller.prototype as Record<string, object>)[method],
+      getClass: () => controller,
+    } as unknown as ExecutionContext);
+
+  it('lets Admin and Super Admin send a campaign back, and refuses lower ranks', () => {
+    for (const role of ['approver', 'admin', 'superadmin', 'super_admin']) {
+      expect(
+        run(NotificationCampaignAdminController, 'sendBack', {
+          sub: `${role}-1`,
+          role,
+        }),
+      ).toBe(true);
+    }
+    for (const role of ['viewer', 'support', 'editor', 'accountant']) {
+      expect(() =>
+        run(NotificationCampaignAdminController, 'sendBack', {
+          sub: `${role}-1`,
+          role,
+        }),
+      ).toThrow(ForbiddenException);
+    }
+  });
+
+  it('lets a custom role send back only with notification:approve', () => {
+    expect(
+      run(NotificationCampaignAdminController, 'sendBack', {
+        sub: 'custom-1',
+        role: 'ops_custom',
+        permissions: ['notification:view', 'notification:approve'],
+      }),
+    ).toBe(true);
+    expect(() =>
+      run(NotificationCampaignAdminController, 'sendBack', {
+        sub: 'custom-2',
+        role: 'ops_custom',
+        permissions: ['notification:view', 'notification:manage'],
+      }),
+    ).toThrow(ForbiddenException);
+  });
+
+  it('keeps member emails to Super Admin', () => {
+    for (const role of ['superadmin', 'super_admin']) {
+      expect(
+        run(AdminEmailsController, 'members', { sub: `${role}-1`, role }),
+      ).toBe(true);
+    }
+    for (const role of [
+      'viewer',
+      'support',
+      'approver',
+      'admin',
+      'accountant',
+    ]) {
+      expect(() =>
+        run(AdminEmailsController, 'members', { sub: `${role}-1`, role }),
+      ).toThrow(ForbiddenException);
+    }
+    expect(() =>
+      run(AdminEmailsController, 'members', {
+        sub: 'custom-1',
+        role: 'ops_custom',
+        permissions: ['notification:view', 'notification:manage'],
+      }),
+    ).toThrow(ForbiddenException);
+  });
+
+  it('leaves the email catalog and ops routing as viewer reads', () => {
+    for (const method of ['catalog', 'opsRouting']) {
+      expect(
+        run(AdminEmailsController, method, { sub: 'viewer-1', role: 'viewer' }),
+      ).toBe(true);
+    }
+  });
+});
+
+/**
  * #4273 (BE-08, page 12): the v2 inbox's chat-state writes carry exactly the
  * guards of today's reply route: `support` + `inbox:manage` on the inbox
  * class guards, no admin MCP key. Checked with the REAL RolesGuard.
@@ -1805,13 +1980,14 @@ describe('BE-08 inbox chat-state writes carry the reply guards (#4273)', () => {
 });
 
 /**
- * #5301: founder decision of 2 Nov 2026. A setting that applies to every
- * country is changed by a Super Admin with worldwide scope only: head office
- * or a region lead. Each write keeps its role gate (the REAL RolesGuard on
- * the REAL route metadata), and the handler then refuses a country scope
- * before the service is reached. The reads keep their roles.
+ * #5301 / #5326: founder decisions of 2 Nov 2026. A setting that applies to
+ * every country is changed by a head-office Super Admin only; a region lead
+ * and a country team see it read only. Each write keeps its role gate (the
+ * REAL RolesGuard on the REAL route metadata), and the handler then refuses
+ * any scope but head office before the service is reached. The reads keep
+ * their roles.
  */
-describe('Global settings refuse a country-scoped Super Admin (#5301)', () => {
+describe('Global settings are head office only (#5301, #5326)', () => {
   type Routed = { prototype: object };
   const guard = new RolesGuard(new Reflector());
   const handlerOf = (controller: Routed, method: string) =>
@@ -1838,7 +2014,7 @@ describe('Global settings refuse a country-scoped Super Admin (#5301)', () => {
   const REFUSAL = {
     code: 'GLOBAL_SETTING_COUNTRY_SCOPED',
     message:
-      'This setting applies to every country, so a country team cannot change it. Nothing was saved.',
+      'This setting applies to every country, so only head office can change it. Nothing was saved.',
   };
   const req = { user: { sub: 'super-1', role: 'superadmin' } };
   const scopeOf = (access: unknown) => ({
@@ -1943,30 +2119,27 @@ describe('Global settings refuse a country-scoped Super Admin (#5301)', () => {
   );
 
   it.each(writes)(
-    '$route refuses a Thailand-scoped Super Admin with the allowlisted code, before the write',
+    '$route refuses a region lead and a Thailand-scoped Super Admin with the allowlisted code, before the write',
     async ({ call }) => {
-      const { write, result } = call(TH_ONLY);
-
-      const error = await result.then(
-        () => undefined,
-        (caught: unknown) => caught,
-      );
-      expect(error).toBeInstanceOf(ForbiddenException);
-      expect((error as ForbiddenException).getResponse()).toEqual(REFUSAL);
-      expect(write).not.toHaveBeenCalled();
-    },
-  );
-
-  it.each(writes)(
-    '$route still lets head office and a region lead write',
-    async ({ call }) => {
-      for (const access of [HQ_ACCESS, SEA_REGION]) {
+      for (const access of [SEA_REGION, TH_ONLY]) {
         const { write, result } = call(access);
-        await expect(result).resolves.toBeDefined();
-        expect(write).toHaveBeenCalledTimes(1);
+
+        const error = await result.then(
+          () => undefined,
+          (caught: unknown) => caught,
+        );
+        expect(error).toBeInstanceOf(ForbiddenException);
+        expect((error as ForbiddenException).getResponse()).toEqual(REFUSAL);
+        expect(write).not.toHaveBeenCalled();
       }
     },
   );
+
+  it.each(writes)('$route still lets head office write', async ({ call }) => {
+    const { write, result } = call(HQ_ACCESS);
+    await expect(result).resolves.toBeDefined();
+    expect(write).toHaveBeenCalledTimes(1);
+  });
 
   it('keeps the reads at their roles: the set-up and product list are viewer, the wording read is Super Admin', () => {
     expect(

@@ -26,7 +26,6 @@ import { EMPTY_VALUE, formatDateTimeLine } from "../format";
 import Button from "../ui/Button";
 import DetailPanel, { DetailPanelSection } from "../ui/DetailPanel";
 import FormField from "../ui/FormField";
-import IdCopy from "../ui/IdCopy";
 import KeyValueList, { type KeyValueItem } from "../ui/KeyValueList";
 import MemberCell from "../ui/MemberCell";
 import MemberLookupField from "../ui/MemberLookupField";
@@ -54,21 +53,16 @@ import {
   type DecisionBody,
 } from "./inviteClaimsModel";
 
-/** A member by username (D3) with the user ID and its Copy; "No username" when the account has none. */
+/**
+ * D3 (#3667): the kit's MemberCell, the username over the user ID; with no
+ * username, the user ID alone with "Copy user ID". A member with no user ID
+ * shows the username, else the dash.
+ */
 export function MemberName({ name, id }: { name: string; id: string }) {
-  const shown = name.trim();
-  if (shown && id) return <MemberCell name={shown} id={id} />;
-  if (id) {
-    return (
-      <span className="flex min-w-0 flex-col items-start gap-0.5">
-        <span className="text-ggc-body text-ggc-ink-muted">No username</span>
-        <IdCopy id={id} copyLabel="Copy user ID" />
-      </span>
-    );
-  }
+  if (id) return <MemberCell name={name} id={id} />;
   return (
     <span className="text-ggc-body text-ggc-ink-muted">
-      {shown || EMPTY_VALUE}
+      {name.trim() || EMPTY_VALUE}
     </span>
   );
 }

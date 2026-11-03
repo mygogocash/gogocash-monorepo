@@ -1,10 +1,11 @@
 // @vitest-environment happy-dom
 import { ADMIN_V2_OUT_OF_SCOPE_MESSAGE } from "@gogocash/contracts";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
 import type { ReferralFunnel } from "@/types/adminModules";
 
 const h = vi.hoisted(() => ({ useInviteFunnel: vi.fn() }));
@@ -50,9 +51,7 @@ function axiosError(status: number, message: string) {
 }
 
 function renderPage() {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
+  const client = makeTestQueryClient();
   return render(
     <QueryClientProvider client={client}>
       <InviteFunnelPage />
@@ -226,6 +225,33 @@ describe("Invite funnel, page 46 (#4235)", () => {
     expect(
       screen.getByText("What we keep").closest("p")?.textContent,
     ).toContain(`0 visitor records held. Next deletion ${EMPTY_VALUE}.`);
+  });
+
+  it("1C · a late first approved purchase is not a visit: No visits in this period, and no bars", () => {
+    const quiet = quietFunnel();
+    answer({
+      data: {
+        ...quiet,
+        steps: quiet.steps.map((row) =>
+          row.step === "first_conversion_approved"
+            ? { ...row, reached: 1 }
+            : row,
+        ),
+      },
+    });
+    renderPage();
+    expect(screen.getByText("No visits in this period")).toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: "Where they stop" })).toBeNull();
+  });
+
+  it("1C · after switching to 7D, the sentence names the last 7 days", async () => {
+    answer({ data: quietFunnel() });
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(screen.getByRole("radio", { name: "7D" }));
+    expect(
+      screen.getByText("Nobody opened an invite link in the last 7 days."),
+    ).toBeInTheDocument();
   });
 
   it("1D · loading: grey rows read as Loading the invite funnel, and no figure", () => {

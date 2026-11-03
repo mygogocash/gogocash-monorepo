@@ -2,6 +2,7 @@ import { meetsApiRoleFloor } from "@/lib/rbac/roles";
 import type { ReferralClaim } from "@/types/adminModules";
 
 import { EMPTY_VALUE } from "../format";
+import { memberWords } from "../ui/memberWords";
 import type { ChartColor, SummaryType } from "../ui/SummaryFrames";
 
 /*
@@ -82,9 +83,14 @@ export function isWaiting(claim: Pick<ReferralClaim, "status">): boolean {
   return claim.status === "pending" || claim.status === "unmatched";
 }
 
-/** The inviter as the panel title and the row action name them: the username (D3). */
-export function inviterWord(claim: Pick<ReferralClaim, "inviterName">): string {
-  return claim.inviterName.trim() || "a member";
+/**
+ * The inviter as the panel title and the row action name them (D3, #3667):
+ * the username, else the user ID, else "the member".
+ */
+export function inviterWord(
+  claim: Pick<ReferralClaim, "inviterName" | "inviterId">,
+): string {
+  return memberWords(claim.inviterName, claim.inviterId);
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;

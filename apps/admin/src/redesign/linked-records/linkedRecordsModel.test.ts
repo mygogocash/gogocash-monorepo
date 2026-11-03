@@ -12,12 +12,16 @@ import {
 
 import { EMPTY_VALUE } from "../format";
 import {
+  ORDER_CLAIMS_ONLY,
   ORDER_RULE,
   chainEntries,
+  chainMemberName,
   chainTitle,
+  emptyChainText,
   foundLine,
   memberFacts,
   nothingFoundText,
+  orderNumberLine,
   partialFailure,
   resultNotes,
 } from "./linkedRecordsModel";
@@ -70,7 +74,7 @@ describe("chainEntries: the chain as a timeline", () => {
     ]);
     expect(entries[0]).toMatchObject({
       pill: { label: "Link made", tone: "positive" },
-      facts: "Involve · offer 5031",
+      facts: "Involve · flow affiliate tracking link · offer 5031",
       copyLabel: "Copy click ID t_66f1c2a9e4b07d3a1c5e8f40",
     });
     expect(entries[1]).toMatchObject({
@@ -117,14 +121,30 @@ describe("chainEntries: the chain as a timeline", () => {
     expect(entries[2].pill).toEqual({ status: "New" });
   });
 
-  it("words a partner record's status as members see it and never invents one", () => {
-    const pill = (status?: string) =>
-      chainEntries(chain({ conversions: [{ conversion_id: "1", status }] }))[0]
-        .pill;
-    expect(pill("approved")).toEqual({ status: "Approved" });
-    expect(pill("reversed")).toEqual({ status: "Rejected" });
-    expect(pill("processing")).toEqual({ status: "Pending" });
-    expect(pill(undefined)).toBeNull();
+  it.each([
+    ["approved", { status: "Approved" }],
+    ["pending", { status: "Pending" }],
+    ["rejected", { status: "Rejected" }],
+    ["quarantined", { label: "Held", tone: "review" }],
+    ["processing", { label: "Processing", tone: "neutral" }],
+    ["reversed", { label: "Reversed", tone: "neutral" }],
+    ["cancelled", { label: "Cancelled", tone: "neutral" }],
+    ["declined", { label: "Declined", tone: "neutral" }],
+  ] as const)(
+    "given a partner record %s > then it reads as the Conversions page words it (#5214)",
+    (status, pill) => {
+      expect(
+        chainEntries(
+          chain({ conversions: [{ conversion_id: "1", status }] }),
+        )[0].pill,
+      ).toEqual(pill);
+    },
+  );
+
+  it("given a partner record with no status > then it shows no pill", () => {
+    expect(
+      chainEntries(chain({ conversions: [{ conversion_id: "1" }] }))[0].pill,
+    ).toBeNull();
   });
 
   it("keeps an unknown claim status in its own words on a neutral pill", () => {
@@ -166,6 +186,10 @@ describe("chainEntries: the chain as a timeline", () => {
 describe("the member card", () => {
   it("names the member by username (D3) and lists the masked contacts, country and match", () => {
     expect(chainTitle(WHOLE)).toBe("somchai.j");
+    expect(chainMemberName(WHOLE)).toBe("somchai.j");
+    expect(
+      chainTitle(chain({ member: { _id: "m1", username: " mali.t " } })),
+    ).toBe("mali.t");
     expect(memberFacts(WHOLE)).toEqual([
       { label: "Email", value: "s***@example.com" },
       { label: "Phone", value: "***5678" },
@@ -174,14 +198,35 @@ describe("the member card", () => {
     ]);
   });
 
-  it("falls back to the masked email, and names a chain with no member", () => {
+  it("names a member with no username by the user ID, never the masked email (D3)", () => {
+    const noName = chain({
+      member: { _id: "66f1c2a9e4b07d3a1c5e8f2a", email: "a***@example.com" },
+    });
+    const blank = chain({
+      member: {
+        _id: "66f1c2a9e4b07d3a1c5e8f2b",
+        username: "   ",
+        email: "b***@example.com",
+      },
+    });
+    expect(chainTitle(noName)).toBe("66f1c2a9e4b07d3a1c5e8f2a");
+    expect(chainTitle(blank)).toBe("66f1c2a9e4b07d3a1c5e8f2b");
+    expect(chainMemberName(noName)).toBeNull();
+    expect(chainMemberName(blank)).toBeNull();
+  });
+
+  it("never names a member with a placeholder: no username and no email is the user ID (D3)", () => {
     expect(
-      chainTitle(chain({ member: { _id: "m1", email: "a***@example.com" } })),
-    ).toBe("a***@example.com");
+      chainTitle(chain({ member: { _id: "66f1c2a9e4b07d3a1c5e8f2c" } })),
+    ).toBe("66f1c2a9e4b07d3a1c5e8f2c");
+  });
+
+  it("names a chain with no member by what is missing", () => {
     expect(chainTitle(chain({ member_missing: true }))).toBe(
       "Member record not found",
     );
     expect(chainTitle(chain())).toBe("Records with no linked member");
+    expect(chainMemberName(chain())).toBeNull();
     expect(memberFacts(chain({ matched_by: ["tap", "order_key"] }))).toEqual([
       {
         label: "Matched by",
@@ -215,10 +260,36 @@ describe("partialFailure: what the search could not read (1E)", () => {
         }),
       ),
     ).toEqual({
-      what: "clicks, partner records by order number, claims and compensations",
+      what: "clicks, claims and compensations",
       reason:
-        "Clicks, partner records by order number, claims and compensations could not be read just now, so the search may have missed records. Try again in a moment.",
+        "Clicks, claims and compensations could not be read just now, so the search may have missed records. Try again in a moment.",
     });
+  });
+
+  it.each([
+    [{ taps_unavailable: true }, "clicks"],
+    [{ claims_unavailable: true }, "claims"],
+    [{ compensations_unavailable: true }, "compensations"],
+  ] as const)("given only %j > then it names %s (#5214)", (flags, what) => {
+    expect(partialFailure(result(flags))?.what).toBe(what);
+  });
+
+  it("given only order_key_unavailable > then it is no failure: the order-number line says claims only and promises no retry (#5214)", () => {
+    const claimsOnly = result({
+      searched_as: ["order_number"],
+      order_key_unavailable: true,
+    });
+    expect(partialFailure(claimsOnly)).toBeNull();
+    expect(orderNumberLine(claimsOnly)).toBe(ORDER_CLAIMS_ONLY);
+    expect(nothingFoundText(claimsOnly)).toBe(ORDER_CLAIMS_ONLY);
+    expect(ORDER_CLAIMS_ONLY).not.toMatch(/try again/i);
+    expect(ORDER_CLAIMS_ONLY).toContain(
+      "search its partner record ID or its member",
+    );
+    expect(orderNumberLine(result({ searched_as: ["order_number"] }))).toBe(
+      ORDER_RULE,
+    );
+    expect(orderNumberLine(result({ searched_as: ["member_id"] }))).toBeNull();
   });
 
   it("is null when every part was read; hidden compensations and a cut list are notes", () => {
@@ -229,6 +300,24 @@ describe("partialFailure: what the search could not read (1E)", () => {
       "Compensations are not shown: your role cannot open the Rewards and compensation history.",
       "Only the most recent linked records are shown. Open a record's screen for the full list.",
     ]);
+  });
+});
+
+describe("emptyChainText: a member card with no linked rows (#5214)", () => {
+  it("given every part read > then nothing is linked yet", () => {
+    expect(emptyChainText(result())).toBe(
+      "No clicks, partner records, claims or payouts are linked yet.",
+    );
+  });
+
+  it("given a partial read > then it names what could not be read, never linked yet", () => {
+    expect(
+      emptyChainText(
+        result({ taps_unavailable: true, claims_unavailable: true }),
+      ),
+    ).toBe(
+      "No linked records were found. Clicks and claims could not be read just now, so some may be missing.",
+    );
   });
 });
 

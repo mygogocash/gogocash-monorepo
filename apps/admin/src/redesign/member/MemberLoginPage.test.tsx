@@ -1,10 +1,12 @@
 // @vitest-environment happy-dom
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import MemberLoginPage from "./MemberLoginPage";
 import { memberLinks } from "./memberLinks";
+
+import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
 
 const h = vi.hoisted(() => ({ getTrackingLinks: vi.fn() }));
 
@@ -52,11 +54,7 @@ afterEach(() => {
 
 function renderPage(log: typeof LOG = LOG) {
   return render(
-    <QueryClientProvider
-      client={
-        new QueryClient({ defaultOptions: { queries: { retry: false } } })
-      }
-    >
+    <QueryClientProvider client={makeTestQueryClient()}>
       <MemberLoginPage
         userId="u1"
         heading="Somchai Jaidee"

@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import {
   cleanup,
   render,
@@ -10,6 +10,7 @@ import {
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
 import type { HeldConversionRow } from "@/lib/api/moneyOperationsApi";
 
 const api = vi.hoisted(() => ({
@@ -25,6 +26,7 @@ vi.mock("@/lib/api/moneyOperationsApi", async (importOriginal) => ({
 
 import HeldDecision from "./HeldDecision";
 import { BOARD_ROWS, heldPreview, heldRow } from "./heldFixtures";
+import { DECISION_UNKNOWN, DECISION_UNKNOWN_CLOSED } from "./heldModel";
 
 const REASON = "Matched the order in the partner export";
 const KEY_SHAPE = /^[A-Za-z0-9_-]{16,128}$/;
@@ -42,20 +44,20 @@ function board(id: string): HeldConversionRow {
 
 function renderDecision(row: HeldConversionRow) {
   const onDecided = vi.fn();
+  const onProblem = vi.fn();
   const onListChanged = vi.fn();
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-  });
+  const client = makeTestQueryClient();
   render(
     <QueryClientProvider client={client}>
       <HeldDecision
         row={row}
         onDecided={onDecided}
+        onProblem={onProblem}
         onListChanged={onListChanged}
       />
     </QueryClientProvider>,
   );
-  return { onDecided, onListChanged };
+  return { onDecided, onProblem, onListChanged };
 }
 
 /** The decide request bodies, in order. */
@@ -369,7 +371,7 @@ describe("Held conversions decision, boards 1B and 1C (#4202 slice 2)", () => {
     await user.click(screen.getByRole("checkbox", { name: TICK }));
     await user.click(screen.getByRole("button", { name: "Keep on hold" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Couldn't reach the server. Check your connection and try again.",
+      DECISION_UNKNOWN,
     );
     expect(onListChanged).not.toHaveBeenCalled();
     expect(api.previewHeldConversion).toHaveBeenCalledTimes(1);
@@ -379,6 +381,71 @@ describe("Held conversions decision, boards 1B and 1C (#4202 slice 2)", () => {
     const [first, second] = sentBodies();
     expect(second.idempotency_key).toBe(first.idempotency_key);
     expect(second.preview_token).toBe(first.preview_token);
+  });
+
+  it("a 502 from the edge is no answer: it may have been saved, the cards and the reason lock, and the retry repeats the same request (#5218)", async () => {
+    api.previewHeldConversion.mockResolvedValue(heldPreview(board("90401")));
+    api.decideHeldConversion
+      .mockRejectedValueOnce({
+        status: 502,
+        data: "<html>502 Bad Gateway</html>",
+      })
+      .mockResolvedValueOnce({
+        kept: true,
+        conversion_id: "90401",
+        operation_status: "completed",
+        idempotency_key: "server-echo-0000007",
+        replayed: true,
+      });
+    const user = userEvent.setup();
+    const { onDecided, onProblem, onListChanged } = renderDecision(
+      board("90401"),
+    );
+    await user.type(
+      await screen.findByRole("textbox", { name: "Reason" }),
+      REASON,
+    );
+    await user.click(screen.getByRole("checkbox", { name: TICK }));
+    await user.click(screen.getByRole("button", { name: "Keep on hold" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(DECISION_UNKNOWN);
+    expect(alert).not.toHaveTextContent("Nothing was written");
+    expect(onProblem).toHaveBeenCalledWith(DECISION_UNKNOWN_CLOSED, true);
+    expect(onListChanged).not.toHaveBeenCalled();
+    expect(api.previewHeldConversion).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("radio", { name: "Release" })).toBeDisabled();
+    expect(screen.getByRole("radio", { name: "Keep on hold" })).toBeDisabled();
+    expect(screen.getByRole("textbox", { name: "Reason" })).toBeDisabled();
+    await user.click(screen.getByRole("checkbox", { name: TICK }));
+    await user.click(screen.getByRole("button", { name: "Keep on hold" }));
+    await waitFor(() => expect(onDecided).toHaveBeenCalledTimes(1));
+    const [first, second] = sentBodies();
+    expect(second).toEqual(first);
+    await waitFor(() => expect(onListChanged).toHaveBeenCalledTimes(1));
+  });
+
+  it("a refusal moves focus to the problem line, inside the panel, while the fresh preview loads (#5218)", async () => {
+    api.previewHeldConversion
+      .mockResolvedValueOnce(heldPreview(board("90401")))
+      .mockReturnValueOnce(new Promise(() => {}));
+    api.decideHeldConversion.mockRejectedValueOnce({
+      status: 409,
+      data: { statusCode: 409, message: STALE },
+    });
+    const user = userEvent.setup();
+    renderDecision(board("90401"));
+    await user.type(
+      await screen.findByRole("textbox", { name: "Reason" }),
+      REASON,
+    );
+    await user.click(screen.getByRole("checkbox", { name: TICK }));
+    await user.click(screen.getByRole("button", { name: "Keep on hold" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(STALE);
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "Loading the decision",
+    );
+    expect(alert).toHaveFocus();
   });
 
   it("the preview's own refusal shows the server's words, and Try again asks again", async () => {
