@@ -3,7 +3,10 @@
 import { useState, type ReactNode } from "react";
 
 import { isAdminApiConfigured } from "@/lib/adminApiMode";
-import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
+import {
+  friendlyStatusMessage,
+  getApiErrorMessage,
+} from "@/lib/getApiErrorMessage";
 import type {
   ReferralFunnel,
   ReferralFunnelDeadLink,
@@ -11,6 +14,7 @@ import type {
 } from "@/types/adminModules";
 
 import PageHeader from "../PageHeader";
+import { isRefusal } from "../referral-payouts/referralPayoutsModel";
 import Button from "../ui/Button";
 import DataTable, { TextCell, type DataTableColumn } from "../ui/DataTable";
 import DetailPanelDock from "../ui/DetailPanelDock";
@@ -250,9 +254,10 @@ function FunnelReport({
  * piece `invite-funnel`. One read, GET /admin/referral-funnel (every admin
  * role, Thailand only), through the classic page's client: where invited
  * friends stop (1A), no visits in the period (1C), loading (1D) and could not
- * load with the server's words (1E). It writes nothing and messages nobody.
- * One friend's journey (1B) waits on the server (BE-19, #4971), so its side
- * panel opens greyed.
+ * load with the server's words and Try again (1E). A refusal (403, an admin
+ * whose markets leave out Thailand) shows the server's words with no Try
+ * again (#5363). It writes nothing and messages nobody. One friend's journey
+ * (1B) waits on the server (BE-19, #4971), so its side panel opens greyed.
  */
 export default function InviteFunnelPage() {
   const [range, setRange] = useState<FunnelRange>("30D");
@@ -261,7 +266,15 @@ export default function InviteFunnelPage() {
   const days = range.replace("D", "");
 
   let content: ReactNode;
-  if (funnelQ.isError) {
+  if (funnelQ.isError && isRefusal(funnelQ.error)) {
+    // A 403: the server's words, announced as Could not load was, and no Try
+    // again, since trying again cannot change a refusal (#5363).
+    content = (
+      <p role="alert" className="text-ggc-body text-ggc-ink-muted m-0">
+        {getApiErrorMessage(funnelQ.error, friendlyStatusMessage(403))}
+      </p>
+    );
+  } else if (funnelQ.isError) {
     content = (
       <StateBlock
         variant="error"

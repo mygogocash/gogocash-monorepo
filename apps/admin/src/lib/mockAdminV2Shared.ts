@@ -749,6 +749,12 @@ const FEATURES: Record<AdminV2FeatureKey, FeatureFixture> = {
     when_off:
       "Rewards are given one at a time with Create Reward. Engineering turns the list on after a check on preview.",
   },
+  reward_schedule: {
+    label: "Pay a reward later",
+    enabled: true,
+    when_off:
+      "Every reward in a list pays when it is given; a row with a later time is refused. Engineering turns later payouts on after a check on preview.",
+  },
 };
 
 function featureReply(empty: boolean): AdminV2FeatureStatusResponse {

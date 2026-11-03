@@ -23,11 +23,15 @@ import {
   type AdminV2RewardGiveCounts,
   type AdminV2RewardGiveResponse,
   type AdminV2RewardGiveRow,
-  type AdminV2RewardNotGivenCode,
+  type AdminV2RewardScheduleNotGivenCode,
   type AdminV2RewardRowResult,
 } from '@gogocash/contracts';
 
-import { MERGED_ACCOUNT_REFUSED_MESSAGE } from 'src/user/merged-account-lock';
+import {
+  MERGED_ACCOUNT_REFUSED_MESSAGE,
+  NOT_MERGED,
+  refuseIfMerged,
+} from 'src/user/merged-account-lock';
 import { User } from 'src/user/schemas/user.schema';
 import {
   Conversion,
@@ -45,6 +49,10 @@ import {
 import {
   MEMBER_ACCOUNT_CLOSED,
   MEMBER_WALLET_FROZEN,
+  closedAccountCreditRefusal,
+  frozenWalletCreditRefusal,
+  isAccountClosed,
+  isWalletFrozen,
 } from '../wallets/frozen-wallet-refusal';
 import { WalletAdjustment } from '../wallets/schemas/wallet-adjustment.schema';
 import {
@@ -54,11 +62,17 @@ import {
   type WalletAdjustmentEffect,
 } from '../wallets/wallet-adjustment-command';
 import { isRewardListEnabled } from './reward-list-switch';
+import { isRewardScheduleEnabled } from './reward-schedule-switch';
+import {
+  ScheduledReward,
+  ensureScheduledRewardIndexes,
+} from './schemas/scheduled-reward.schema';
 
 const REWARD_BATCH_DISABLED = 'REWARD_BATCH_DISABLED';
 const REWARD_SCHEDULE_DISABLED = 'REWARD_SCHEDULE_DISABLED';
 /** The single give's code for a key a reward conversion holds; here it only ever becomes the row's key_conflict. */
-const KEY_HELD_BY_CONVERSION = 'REWARD_KEY_ALREADY_GRANTED_AS_CONVERSION';
+export const KEY_HELD_BY_CONVERSION =
+  'REWARD_KEY_ALREADY_GRANTED_AS_CONVERSION';
 
 type RowPlan =
   | {
@@ -70,17 +84,34 @@ type RowPlan =
     }
   | { kind: 'conflict'; key: string; user: string; payAtMs: number | null }
   | {
+      kind: 'replayed_scheduled';
+      key: string;
+      user: string;
+      payAtMs: number | null;
+      scheduledId: string;
+      payAt: string;
+    }
+  | {
       kind: 'new';
       key: string;
       user: string;
       payAtMs: number | null;
       effect: WalletAdjustmentEffect;
       effectHash: string;
+      /** Whole minor units, as the contract read the amount text. */
+      amountMinor: number;
     };
 type NewRowPlan = Extract<RowPlan, { kind: 'new' }>;
 
-/** A writer refusal as the row's not-given code; null when the error is not a refusal. */
-function notGivenCodeOf(error: unknown): AdminV2RewardNotGivenCode | null {
+/**
+ * A writer refusal as the row's not-given code, or a later payout's at its
+ * time (ScheduledRewardPayoutService); null when the error is not a refusal.
+ * It never answers `failed`: that is only a definite abort, which the caller
+ * decides by reading the key again.
+ */
+export function notGivenCodeOf(
+  error: unknown,
+): AdminV2RewardScheduleNotGivenCode | null {
   if (error instanceof NotFoundException) return 'member_not_found';
   if (!(error instanceof HttpException)) return null;
   const body = error.getResponse();
@@ -131,13 +162,42 @@ function grantedActivity(
   };
 }
 
+function scheduledActivity(
+  plan: NewRowPlan,
+  actor: AdminActor,
+  scheduledId: string,
+  payAt: Date,
+): AppendActivityInput {
+  const { effect } = plan;
+  return {
+    actor_type: 'admin',
+    actor_id: actor.id,
+    actor_label: actor.label,
+    action: ADMIN_V2_REWARD_ACTIVITY_ACTIONS.scheduled,
+    entity_type: 'scheduled_reward',
+    entity_id: scheduledId,
+    summary: `Scheduled ${effect.amount} ${effect.currency} ${effect.reward_kind} for ${payAt.toISOString()}`,
+    metadata: {
+      scheduled_id: scheduledId,
+      user_id: plan.user,
+      reward_kind: effect.reward_kind,
+      reason: effect.reason,
+      reference: effect.reference ?? null,
+      amount: effect.amount,
+      currency: effect.currency,
+      pay_at: payAt.toISOString(),
+      source: 'reward_list',
+    },
+  };
+}
+
 /**
  * #3504 S1 (BE-12), founder decision A and answers (a) and (b), 1 Nov 2026:
  * give a list of 1 to 50 rewards in one confirmation; each row pays on its
  * own through the one reward record writer (commitWalletAdjustment), in its
  * own transaction, one after another. The checks, their order and every word
  * come from packages/contracts/src/admin-v2-rewards.ts. A row that pays later
- * is refused until S2 builds the schedule.
+ * is kept as a later payout while REWARD_SCHEDULE_ENABLED is on (#3504 S2).
  */
 @Injectable()
 export class RewardListService {
@@ -149,6 +209,8 @@ export class RewardListService {
     private readonly conversionModel: Model<Conversion>,
     @InjectConnection() private readonly connection: Connection,
     private readonly adminActivity: AdminActivityService,
+    @InjectModel(ScheduledReward.name)
+    private readonly scheduledRewardModel: Model<ScheduledReward>,
   ) {}
 
   async give(
@@ -194,22 +256,26 @@ export class RewardListService {
         throw new BadRequestException(adminV2RewardRowMessage(index, late));
       }
     }
-    // #3504 S2 reads REWARD_SCHEDULE_ENABLED here. Until then a new row that
-    // pays later is always refused, and nothing in the list is given.
-    if (
-      plans.some(
-        (plan) =>
-          plan.kind === 'new' && plan.payAtMs !== null && plan.payAtMs > nowMs,
-      )
-    ) {
+    // #3504 S2: a new row whose pay_at is later than now is a later payout.
+    // While REWARD_SCHEDULE_ENABLED is off the whole list is refused and
+    // nothing in it is given. A replayed or conflicting row is never checked.
+    const later = plans.some(
+      (plan) =>
+        plan.kind === 'new' && plan.payAtMs !== null && plan.payAtMs > nowMs,
+    );
+    if (later && !isRewardScheduleEnabled()) {
       throw new ServiceUnavailableException({
         code: REWARD_SCHEDULE_DISABLED,
         message: ADMIN_V2_REWARD_SCHEDULE_OFF_MESSAGE,
       });
     }
+    // The payouts' unique { user_id, idempotency_key } index is in place
+    // before the first one is kept (the collection is autoIndex: false).
+    if (later) await ensureScheduledRewardIndexes(this.scheduledRewardModel);
 
     const results: AdminV2RewardRowResult[] = [];
-    for (const plan of plans) results.push(await this.settle(plan, actor));
+    for (const plan of plans)
+      results.push(await this.settle(plan, actor, nowMs));
     const counts: AdminV2RewardGiveCounts = {
       paid: 0,
       scheduled: 0,
@@ -238,6 +304,26 @@ export class RewardListService {
       pay_at: payAtMs,
     };
     const effectHash = walletAdjustmentEffectHash(effect);
+    // #3504 S2: a later payout keeps its effect on scheduled_rewards under
+    // the same key, so read it first: the contract replays a later payout as
+    // `scheduled` with its first scheduled_id, even once it has paid.
+    const kept = await this.scheduledRewardModel
+      .findOne({ user_id: new Types.ObjectId(user), idempotency_key: row.key })
+      .lean()
+      .exec();
+    if (kept) {
+      return kept.idempotency_effect_hash === effectHash
+        ? {
+            kind: 'replayed_scheduled',
+            key: row.key,
+            user,
+            payAtMs,
+            scheduledId: String(kept._id),
+            payAt: kept.pay_at.toISOString(),
+          }
+        : { kind: 'conflict', key: row.key, user, payAtMs };
+    }
+
     const held = await this.walletAdjustmentModel
       .findOne({ user_id: new Types.ObjectId(user), idempotency_key: row.key })
       .lean()
@@ -256,7 +342,15 @@ export class RewardListService {
     if (await this.conversionHoldsKey(row.key)) {
       return { kind: 'conflict', key: row.key, user, payAtMs };
     }
-    return { kind: 'new', key: row.key, user, payAtMs, effect, effectHash };
+    return {
+      kind: 'new',
+      key: row.key,
+      user,
+      payAtMs,
+      effect,
+      effectHash,
+      amountMinor,
+    };
   }
 
   /** Any reward conversion (single give or quest prize, any member) under this key. */
@@ -275,6 +369,7 @@ export class RewardListService {
   private async settle(
     plan: RowPlan,
     actor: AdminActor,
+    nowMs: number,
   ): Promise<AdminV2RewardRowResult> {
     if (plan.kind === 'replayed') {
       return {
@@ -282,6 +377,16 @@ export class RewardListService {
         user: plan.user,
         outcome: 'paid',
         record_id: plan.recordId,
+        replayed: true,
+      };
+    }
+    if (plan.kind === 'replayed_scheduled') {
+      return {
+        key: plan.key,
+        user: plan.user,
+        outcome: 'scheduled',
+        scheduled_id: plan.scheduledId,
+        pay_at: plan.payAt,
         replayed: true,
       };
     }
@@ -294,6 +399,10 @@ export class RewardListService {
         replayed: false,
       };
     }
+    // #3504 S2: later than now is a later payout; up to now pays now.
+    if (plan.payAtMs !== null && plan.payAtMs > nowMs) {
+      return this.scheduleRow(plan, actor, plan.payAtMs);
+    }
     return this.payRow(plan, actor);
   }
 
@@ -302,6 +411,9 @@ export class RewardListService {
     actor: AdminActor,
   ): Promise<AdminV2RewardRowResult> {
     const base = { key: plan.key, user: plan.user };
+    // S1 review INFO-1: this row's own id, so the read-again below can tell
+    // a row this request committed from one another list committed.
+    const recordId = new Types.ObjectId();
     try {
       const { adjustment, created } = await commitWalletAdjustmentWithOutcome(
         {
@@ -315,8 +427,25 @@ export class RewardListService {
           effect: plan.effect,
           actor,
           idempotencyKey: plan.key,
+          adjustmentId: recordId,
           refuseClosedAccount: true,
           beforeWrite: async (session) => {
+            // S2a review INFO-1: a later payout another list kept under this
+            // key for another effect since the plan read is key_conflict, as
+            // keepPayout refuses a record that holds another effect.
+            const kept = await this.scheduledRewardModel
+              .findOne({
+                user_id: new Types.ObjectId(plan.user),
+                idempotency_key: plan.key,
+              })
+              .session(session)
+              .lean()
+              .exec();
+            if (kept && kept.idempotency_effect_hash !== plan.effectHash) {
+              throw new ConflictException(
+                WALLET_ADJUSTMENT_KEY_CONFLICT_MESSAGE,
+              );
+            }
             if (await this.conversionHoldsKey(plan.key, session)) {
               throw new ConflictException({
                 code: KEY_HELD_BY_CONVERSION,
@@ -369,9 +498,193 @@ export class RewardListService {
         ...base,
         outcome: 'paid',
         record_id: String(after._id),
-        replayed: false,
+        replayed: String(after._id) !== String(recordId),
       };
     }
+  }
+
+  /**
+   * #3504 S2: keeps a later payout in its own transaction, as the reward
+   * record writer orders its checks: the member lock, the key read again
+   * under it, then #5124's member checks on the locked row (closed, then
+   * frozen), then the payout and its `reward.scheduled` row. No reward
+   * record, no balance change: ScheduledRewardPayoutService pays it at its
+   * time.
+   */
+  private async scheduleRow(
+    plan: NewRowPlan,
+    actor: AdminActor,
+    payAtMs: number,
+  ): Promise<AdminV2RewardRowResult> {
+    const base = { key: plan.key, user: plan.user };
+    const payAt = new Date(payAtMs);
+    // This payout's own id, so the read-again below can tell a payout this
+    // request kept from one another list kept (S1 review INFO-1).
+    const scheduledId = new Types.ObjectId();
+    const session = await this.connection.startSession();
+    let result: AdminV2RewardRowResult | undefined;
+    try {
+      await session.withTransaction(async () => {
+        result = undefined;
+        result = await this.keepPayout(
+          plan,
+          actor,
+          payAt,
+          scheduledId,
+          session,
+        );
+      });
+    } catch (error) {
+      const code = notGivenCodeOf(error);
+      if (code !== null) {
+        return { ...base, outcome: 'not_given', code, replayed: false };
+      }
+      // Not a refusal, so the commit's result may be unknown: read the key
+      // again before answering (the contract's rule for `failed`).
+      const after = await this.scheduledRewardModel
+        .findOne({
+          user_id: new Types.ObjectId(plan.user),
+          idempotency_key: plan.key,
+        })
+        .lean()
+        .exec();
+      if (!after) {
+        return {
+          ...base,
+          outcome: 'not_given',
+          code: 'failed',
+          replayed: false,
+        };
+      }
+      if (after.idempotency_effect_hash !== plan.effectHash) {
+        return {
+          ...base,
+          outcome: 'not_given',
+          code: 'key_conflict',
+          replayed: false,
+        };
+      }
+      return {
+        ...base,
+        outcome: 'scheduled',
+        scheduled_id: String(after._id),
+        pay_at: after.pay_at.toISOString(),
+        replayed: String(after._id) !== String(scheduledId),
+      };
+    } finally {
+      await session.endSession();
+    }
+    return (
+      result ?? {
+        ...base,
+        outcome: 'not_given',
+        code: 'failed',
+        replayed: false,
+      }
+    );
+  }
+
+  /** The body of scheduleRow's transaction. */
+  private async keepPayout(
+    plan: NewRowPlan,
+    actor: AdminActor,
+    payAt: Date,
+    scheduledId: Types.ObjectId,
+    session: ClientSession,
+  ): Promise<AdminV2RewardRowResult> {
+    const base = { key: plan.key, user: plan.user };
+    const memberId = new Types.ObjectId(plan.user);
+    // The per-member lock commitWalletAdjustment takes first: it orders this
+    // write against a racing list that pays or keeps the same key, and
+    // against a freeze. A merged account is not locked (#4336).
+    const member = await this.userModel
+      .findOneAndUpdate(
+        { _id: memberId, ...NOT_MERGED },
+        { $inc: { withdraw_lock_seq: 1 } },
+        { returnDocument: 'after', session },
+      )
+      .lean()
+      .exec();
+    if (!member) {
+      await refuseIfMerged(this.userModel, memberId, session);
+      throw new NotFoundException(`User ${plan.user} not found`);
+    }
+    const keptNow = await this.scheduledRewardModel
+      .findOne({ user_id: memberId, idempotency_key: plan.key })
+      .session(session)
+      .lean()
+      .exec();
+    if (keptNow) {
+      if (keptNow.idempotency_effect_hash !== plan.effectHash) {
+        throw new ConflictException(WALLET_ADJUSTMENT_KEY_CONFLICT_MESSAGE);
+      }
+      return {
+        ...base,
+        outcome: 'scheduled',
+        scheduled_id: String(keptNow._id),
+        pay_at: keptNow.pay_at.toISOString(),
+        replayed: true,
+      };
+    }
+    const paidNow = await this.walletAdjustmentModel
+      .findOne({ user_id: memberId, idempotency_key: plan.key })
+      .session(session)
+      .lean()
+      .exec();
+    if (paidNow) {
+      if (paidNow.idempotency_effect_hash !== plan.effectHash) {
+        throw new ConflictException(WALLET_ADJUSTMENT_KEY_CONFLICT_MESSAGE);
+      }
+      return {
+        ...base,
+        outcome: 'paid',
+        record_id: String(paidNow._id),
+        replayed: true,
+      };
+    }
+    if (await this.conversionHoldsKey(plan.key, session)) {
+      throw new ConflictException({
+        code: KEY_HELD_BY_CONVERSION,
+        message:
+          'This key already names a reward conversion. Nothing was credited.',
+      });
+    }
+    // #5124's order on the locked row: closed, then frozen.
+    if (isAccountClosed(member)) throw closedAccountCreditRefusal();
+    if (isWalletFrozen(member)) throw frozenWalletCreditRefusal();
+    const { effect } = plan;
+    await this.scheduledRewardModel.create(
+      [
+        {
+          _id: scheduledId,
+          user_id: memberId,
+          idempotency_key: plan.key,
+          idempotency_effect_hash: plan.effectHash,
+          reward_kind: effect.reward_kind,
+          reason: effect.reason,
+          ...(effect.reference ? { reference: effect.reference } : {}),
+          amount_minor: plan.amountMinor,
+          currency: effect.currency,
+          pay_at: payAt,
+          status: 'scheduled',
+          admin_id: actor.id,
+          admin_name: actor.label,
+          attempts: 0,
+        },
+      ],
+      { session },
+    );
+    await this.adminActivity.appendRequired(
+      scheduledActivity(plan, actor, String(scheduledId), payAt),
+      session,
+    );
+    return {
+      ...base,
+      outcome: 'scheduled',
+      scheduled_id: String(scheduledId),
+      pay_at: payAt.toISOString(),
+      replayed: false,
+    };
   }
 
   /** One `reward.list_given` row per answered list, in its own transaction. */
@@ -396,7 +709,7 @@ export class RewardListService {
             actor_label: actor.label,
             action: ADMIN_V2_REWARD_ACTIVITY_ACTIONS.listGiven,
             entity_type: 'reward_list',
-            summary: `Gave a list of ${results.length} rewards: ${counts.paid} paid, ${counts.not_given} not given`,
+            summary: `Gave a list of ${results.length} rewards: ${counts.paid} paid, ${counts.scheduled} scheduled, ${counts.not_given} not given`,
             metadata: {
               rows: results.length,
               paid: counts.paid,

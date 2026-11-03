@@ -8,10 +8,12 @@ import {
   ADMIN_V2_REWARD_LIST_ROWS_MESSAGE,
   ADMIN_V2_REWARD_LIST_SWITCH,
   ADMIN_V2_REWARD_SCHEDULE_OFF_MESSAGE,
+  ADMIN_V2_REWARD_SCHEDULE_SWITCH,
 } from '@gogocash/contracts';
 
 import { HQ_ACCESS, type AdminGeoAccess } from '../scope/admin-geo-scope';
 import { REWARD_BATCH_ENABLED_ENV } from './reward-list-switch';
+import { REWARD_SCHEDULE_ENABLED_ENV } from './reward-schedule-switch';
 import { RewardListService } from './reward-list.service';
 
 /**
@@ -43,6 +45,7 @@ const ENV_NAMES = [
   'REWARD_GRANT_WALLET_ADJUSTMENT_ENABLED',
   'REWARD_CONVERSION_IDEMPOTENCY_INDEX_READY',
   'PAYOUT_RECORD_DUAL_WRITE_ENABLED',
+  'REWARD_SCHEDULE_ENABLED',
 ] as const;
 const TH_ACCESS: AdminGeoAccess = {
   scope: { kind: 'country', countryCodes: ['TH'] },
@@ -73,8 +76,19 @@ function harness() {
   const conversions: Row[] = [];
   const lateAdjustments: Row[] = [];
   const lateConversions: Row[] = [];
+  const scheduled: Row[] = [];
+  const lateScheduled: Row[] = [];
   const activity: Array<{ row: Row; inTransaction: boolean }> = [];
-  const failures: { nextWrite: unknown; commitUnknown: boolean } = {
+  const failures: {
+    nextWrite: unknown;
+    commitUnknown: boolean;
+    /** Runs once after a transaction rolled back: another writer committing meanwhile. */
+    afterAbort?: () => void;
+    /** The next later-payout insert throws this. */
+    nextSchedule?: unknown;
+    /** createIndexes on scheduled_rewards rejects with this. */
+    indexes?: unknown;
+  } = {
     nextWrite: undefined,
     commitUnknown: false,
   };
@@ -141,6 +155,35 @@ function harness() {
       ),
     ),
   };
+  const findScheduled = (filter: Row, pool: Row[]) =>
+    pool.find(
+      (row) =>
+        String(row.user_id) === String(filter.user_id) &&
+        row.idempotency_key === filter.idempotency_key,
+    ) ?? null;
+  const scheduledRewardModel = {
+    findOne: jest.fn((filter: Row) =>
+      query((inSession) =>
+        findScheduled(
+          filter,
+          inSession ? [...scheduled, ...lateScheduled] : scheduled,
+        ),
+      ),
+    ),
+    create: jest.fn(async (docs: Row[]) => {
+      if (failures.nextSchedule !== undefined) {
+        const error = failures.nextSchedule;
+        failures.nextSchedule = undefined;
+        throw error;
+      }
+      const row = { createdAt: NOW, ...docs[0] };
+      scheduled.push(row);
+      return [row];
+    }),
+    createIndexes: jest.fn(async () => {
+      if (failures.indexes !== undefined) throw failures.indexes;
+    }),
+  };
   const adminActivity = {
     appendRequired: jest.fn(async (row: Row, session?: FakeSession) => {
       activity.push({ row, inTransaction: session?.inTransaction === true });
@@ -152,13 +195,21 @@ function harness() {
       const session: FakeSession = {
         inTransaction: false,
         withTransaction: async (body) => {
-          const sizes = [adjustments.length, activity.length] as const;
+          const sizes = [
+            adjustments.length,
+            activity.length,
+            scheduled.length,
+          ] as const;
           session.inTransaction = true;
           try {
             await body();
           } catch (error) {
             adjustments.length = sizes[0];
             activity.length = sizes[1];
+            scheduled.length = sizes[2];
+            const meanwhile = failures.afterAbort;
+            failures.afterAbort = undefined;
+            meanwhile?.();
             throw error;
           } finally {
             session.inTransaction = false;
@@ -179,6 +230,7 @@ function harness() {
     conversionModel as never,
     connection as never,
     adminActivity as never,
+    scheduledRewardModel as never,
   );
   const member = (fields: Row = {}): string => {
     const id = new Types.ObjectId().toHexString();
@@ -198,6 +250,9 @@ function harness() {
     userModel,
     walletAdjustmentModel,
     connection,
+    scheduled,
+    lateScheduled,
+    scheduledRewardModel,
   };
 }
 
@@ -248,6 +303,7 @@ beforeEach(() => {
   process.env.REWARD_GRANT_WALLET_ADJUSTMENT_ENABLED = '1';
   process.env.REWARD_CONVERSION_IDEMPOTENCY_INDEX_READY = 'true';
   delete process.env.PAYOUT_RECORD_DUAL_WRITE_ENABLED;
+  delete process.env.REWARD_SCHEDULE_ENABLED;
 });
 afterAll(() => {
   for (const name of ENV_NAMES) {
@@ -825,6 +881,154 @@ describe('POST /admin/rewards/give: a write that fails (#3504 S1)', () => {
   });
 });
 
+/**
+ * #3504 S2 C0, from the S1 money review: the in-transaction key_conflict path
+ * (LOW-1(a)), conflict rows skip the pay_at window and the schedule check
+ * (LOW-1(b)), and `replayed` after a failed write (INFO-1).
+ */
+describe('POST /admin/rewards/give: the S1 review carryover (#3504 S2 C0)', () => {
+  const otherHash = hashOf({
+    amount: 999,
+    currency: 'THB',
+    pay_at: null,
+    reason: REASON,
+    reference: null,
+    reward_kind: 'prize',
+    type: 'credit',
+  });
+  const sameHash = hashOf({
+    amount: 500,
+    currency: 'THB',
+    pay_at: null,
+    reason: REASON,
+    reference: null,
+    reward_kind: 'prize',
+    type: 'credit',
+  });
+  const at = (offsetMs: number) =>
+    new Date(NOW.getTime() + offsetMs).toISOString();
+
+  it('LOW-1(a): a key another list took for another amount between the plan and the write > key_conflict, nothing written', async () => {
+    const h = harness();
+    const a = h.member();
+    h.lateAdjustments.push({
+      _id: new Types.ObjectId(),
+      user_id: new Types.ObjectId(a),
+      idempotency_key: 'k-late-other',
+      idempotency_effect_hash: otherHash,
+    });
+
+    const answer = await give(h, [row(a, { key: 'k-late-other' })]);
+
+    expect(answer.results[0]).toEqual({
+      key: 'k-late-other',
+      user: a,
+      outcome: 'not_given',
+      code: 'key_conflict',
+      replayed: false,
+    });
+    expect(h.walletAdjustmentModel.create).not.toHaveBeenCalled();
+    expect(
+      h.activity.filter(
+        (entry) => entry.row.action === 'conversion.reward_granted',
+      ),
+    ).toEqual([]);
+  });
+
+  it("LOW-1(a): a key another list took for another amount while this row's own write failed > key_conflict, never paid", async () => {
+    const h = harness();
+    const a = h.member();
+    h.failures.nextWrite = new Error('connection reset');
+    h.failures.afterAbort = () => {
+      h.adjustments.push({
+        _id: new Types.ObjectId(),
+        user_id: new Types.ObjectId(a),
+        idempotency_key: 'k-failed-other',
+        idempotency_effect_hash: otherHash,
+      });
+    };
+
+    const answer = await give(h, [row(a, { key: 'k-failed-other' })]);
+
+    expect(answer.results[0]).toEqual({
+      key: 'k-failed-other',
+      user: a,
+      outcome: 'not_given',
+      code: 'key_conflict',
+      replayed: false,
+    });
+    expect(h.adjustments).toHaveLength(1);
+  });
+
+  it('LOW-1(b): a conflict row with pay_at 10 minutes ahead skips the schedule check: key_conflict while the other row pays', async () => {
+    const h = harness();
+    const a = h.member();
+    await give(h, [row(a, { key: 'k-conflict-ahead', amount: '50.00' })]);
+
+    const answer = await give(h, [
+      row(a, {
+        key: 'k-conflict-ahead',
+        amount: '51.00',
+        pay_at: at(10 * MINUTE),
+      }),
+      row(h.member()),
+    ]);
+
+    expect(answer.results.map((r) => [r.outcome, r.code ?? null])).toEqual([
+      ['not_given', 'key_conflict'],
+      ['paid', null],
+    ]);
+    expect(h.adjustments).toHaveLength(2);
+  });
+
+  it('LOW-1(b): a conflict row with pay_at 6 minutes past skips the window check: key_conflict while the other row pays', async () => {
+    const h = harness();
+    const a = h.member();
+    await give(h, [row(a, { key: 'k-conflict-past', amount: '50.00' })]);
+
+    const answer = await give(h, [
+      row(a, {
+        key: 'k-conflict-past',
+        amount: '51.00',
+        pay_at: at(-6 * MINUTE),
+      }),
+      row(h.member()),
+    ]);
+
+    expect(answer.results.map((r) => [r.outcome, r.code ?? null])).toEqual([
+      ['not_given', 'key_conflict'],
+      ['paid', null],
+    ]);
+    expect(h.adjustments).toHaveLength(2);
+  });
+
+  it("INFO-1: a row another identical list paid while this row's own write failed > paid, replayed", async () => {
+    const h = harness();
+    const a = h.member();
+    const raced = {
+      _id: new Types.ObjectId(),
+      user_id: new Types.ObjectId(a),
+      idempotency_key: 'k-failed-same',
+      idempotency_effect_hash: sameHash,
+    };
+    h.failures.nextWrite = new Error('write conflict retries spent');
+    h.failures.afterAbort = () => {
+      h.adjustments.push(raced);
+    };
+
+    const answer = await give(h, [row(a, { key: 'k-failed-same' })]);
+
+    expect(answer.results[0]).toEqual({
+      key: 'k-failed-same',
+      user: a,
+      outcome: 'paid',
+      record_id: String(raced._id),
+      replayed: true,
+    });
+    expect(h.adjustments).toEqual([raced]);
+  });
+});
+
 describe('POST /admin/rewards/give: Platform activity (#3504 S1)', () => {
   it("one conversion.reward_granted row per paid row, in that row's own transaction", async () => {
     const h = harness();
@@ -898,5 +1102,563 @@ describe('POST /admin/rewards/give: Platform activity (#3504 S1)', () => {
     await refusalOf(give(h, []));
 
     expect(h.activity).toEqual([]);
+  });
+});
+
+/**
+ * #3504 S2 (BE-12): a new row whose pay_at is later than now is kept as a
+ * later payout (scheduled_rewards) while REWARD_SCHEDULE_ENABLED is on. The
+ * worker pays it (scheduled-reward-payout.service.spec.ts).
+ */
+describe('POST /admin/rewards/give: a row that pays later (#3504 S2)', () => {
+  const at = (offsetMs: number) =>
+    new Date(NOW.getTime() + offsetMs).toISOString();
+  /** A row paying 10 minutes after NOW. */
+  const later = (user: string, patch: Row = {}) =>
+    row(user, { pay_at: at(10 * MINUTE), ...patch });
+  const scheduledActions = (h: ReturnType<typeof harness>) =>
+    h.activity.filter((entry) => entry.row.action === 'reward.scheduled');
+  const keptHash = (payAtMs: number) =>
+    hashOf({
+      amount: 500,
+      currency: 'THB',
+      pay_at: payAtMs,
+      reason: REASON,
+      reference: null,
+      reward_kind: 'prize',
+      type: 'credit',
+    });
+
+  beforeEach(() => {
+    process.env.REWARD_SCHEDULE_ENABLED = '1';
+  });
+
+  it('names the switch as the contract does', () => {
+    expect(REWARD_SCHEDULE_ENABLED_ENV).toBe(ADMIN_V2_REWARD_SCHEDULE_SWITCH);
+  });
+
+  it.each<[string, string | undefined]>([
+    ['unset', undefined],
+    ['"0"', '0'],
+    ['"true"', 'true'],
+    ['" 1"', ' 1'],
+  ])(
+    'REWARD_SCHEDULE_ENABLED %s > a new later row is 503 REWARD_SCHEDULE_DISABLED, nothing in the list written',
+    async (_label, value) => {
+      if (value === undefined) delete process.env.REWARD_SCHEDULE_ENABLED;
+      else process.env.REWARD_SCHEDULE_ENABLED = value;
+      const h = harness();
+
+      const refusal = await refusalOf(
+        give(h, [row(h.member()), later(h.member())]),
+      );
+
+      expect(refusal.getStatus()).toBe(503);
+      expect(refusal.getResponse()).toEqual({
+        code: 'REWARD_SCHEDULE_DISABLED',
+        message: ADMIN_V2_REWARD_SCHEDULE_OFF_MESSAGE,
+      });
+      expect(h.connection.startSession).not.toHaveBeenCalled();
+      expect(h.adjustments).toEqual([]);
+      expect(h.scheduled).toEqual([]);
+    },
+  );
+
+  it('a new later row is kept: scheduled_id and pay_at in UTC, no reward record, no balance change, one reward.scheduled row in its transaction', async () => {
+    const h = harness();
+    const a = h.member();
+    const payAtMs = NOW.getTime() + 10 * MINUTE;
+
+    const answer = await give(h, [
+      row(a, {
+        key: 'k-later',
+        amount: '250.50',
+        pay_at: new Date(payAtMs).toISOString(),
+      }),
+    ]);
+
+    expect(h.scheduled).toHaveLength(1);
+    const [kept] = h.scheduled;
+    expect(answer.results).toEqual([
+      {
+        key: 'k-later',
+        user: a,
+        outcome: 'scheduled',
+        scheduled_id: String(kept._id),
+        pay_at: '2026-11-03T03:10:00.000Z',
+        replayed: false,
+      },
+    ]);
+    expect(answer.counts).toEqual({ paid: 0, scheduled: 1, not_given: 0 });
+    expect(h.adjustments).toEqual([]);
+    expect(String(kept.user_id)).toBe(a);
+    expect(kept).toMatchObject({
+      idempotency_key: 'k-later',
+      idempotency_effect_hash: hashOf({
+        amount: 250.5,
+        currency: 'THB',
+        pay_at: payAtMs,
+        reason: REASON,
+        reference: null,
+        reward_kind: 'prize',
+        type: 'credit',
+      }),
+      reward_kind: 'prize',
+      reason: REASON,
+      amount_minor: 25_050,
+      currency: 'THB',
+      pay_at: new Date(payAtMs),
+      status: 'scheduled',
+      admin_id: 'admin-7',
+      admin_name: 'Admin A',
+      attempts: 0,
+    });
+    expect(kept).not.toHaveProperty('reference');
+    expect(scheduledActions(h)).toEqual([
+      {
+        row: expect.objectContaining({
+          actor_type: 'admin',
+          actor_id: 'admin-7',
+          actor_label: 'Admin A',
+          entity_type: 'scheduled_reward',
+          entity_id: String(kept._id),
+          metadata: expect.objectContaining({
+            source: 'reward_list',
+            user_id: a,
+            amount: 250.5,
+            currency: 'THB',
+            pay_at: '2026-11-03T03:10:00.000Z',
+          }),
+        }),
+        inTransaction: true,
+      },
+    ]);
+  });
+
+  it('a pay_at written with an offset is answered and kept in UTC', async () => {
+    const h = harness();
+
+    const answer = await give(h, [
+      row(h.member(), { pay_at: '2026-11-03T10:30:00+07:00' }),
+    ]);
+
+    expect(answer.results[0]).toMatchObject({
+      outcome: 'scheduled',
+      pay_at: '2026-11-03T03:30:00.000Z',
+    });
+    expect(h.scheduled[0].pay_at).toEqual(new Date('2026-11-03T03:30:00.000Z'));
+  });
+
+  it('rows paying now and later settle on their own, in order, and the list row counts the kept one', async () => {
+    const h = harness();
+    const a = h.member();
+    const frozen = h.member({ wallet_frozen: true });
+
+    const answer = await give(h, [row(a), later(a), later(frozen)]);
+
+    expect(answer.results.map((r) => [r.outcome, r.code ?? null])).toEqual([
+      ['paid', null],
+      ['scheduled', null],
+      ['not_given', 'wallet_frozen'],
+    ]);
+    expect(answer.counts).toEqual({ paid: 1, scheduled: 1, not_given: 1 });
+    expect(h.adjustments).toHaveLength(1);
+    expect(h.scheduled).toHaveLength(1);
+    expect(
+      h.activity.find((entry) => entry.row.action === 'reward.list_given')?.row
+        .metadata,
+    ).toMatchObject({ rows: 3, paid: 1, scheduled: 1, not_given: 1 });
+  });
+
+  it.each<[string, Row | null, string]>([
+    ['whose wallet is frozen', { wallet_frozen: true }, 'wallet_frozen'],
+    [
+      'whose account is anonymized',
+      { anonymized_at: new Date('2026-10-30T00:00:00.000Z') },
+      'account_closed',
+    ],
+    [
+      'whose account is scheduled for deletion',
+      { deletion_scheduled_for: new Date('2026-11-30T00:00:00.000Z') },
+      'account_closed',
+    ],
+    [
+      'whose account was merged into another',
+      { merged_into_user_id: new Types.ObjectId() },
+      'account_closed',
+    ],
+    ['that does not exist', null, 'member_not_found'],
+  ])(
+    'a later row to a member %s > not_given %s, nothing kept',
+    async (_label, fields, code) => {
+      const h = harness();
+      const user =
+        fields === null ? new Types.ObjectId().toHexString() : h.member(fields);
+
+      const answer = await give(h, [later(user)]);
+
+      expect(answer.results[0]).toMatchObject({
+        outcome: 'not_given',
+        code,
+        replayed: false,
+      });
+      expect(h.scheduled).toEqual([]);
+      expect(scheduledActions(h)).toEqual([]);
+    },
+  );
+
+  it('a later row to a closed account with a frozen wallet is account_closed (closed is checked first)', async () => {
+    const h = harness();
+    const closedFrozen = h.member({
+      deletion_scheduled_for: new Date('2026-11-30T00:00:00.000Z'),
+      wallet_frozen: true,
+    });
+
+    const answer = await give(h, [later(closedFrozen)]);
+
+    expect(answer.results[0].code).toBe('account_closed');
+  });
+
+  it('the same list again before its time: replayed as scheduled with its first scheduled_id, nothing written, no member lock taken', async () => {
+    const h = harness();
+    const rows = [later(h.member())];
+    const first = await give(h, rows);
+    const locks = h.userModel.findOneAndUpdate.mock.calls.length;
+
+    const again = await give(
+      h,
+      rows,
+      HQ_ACCESS,
+      new Date(NOW.getTime() + 5 * MINUTE),
+    );
+
+    expect(again.results).toEqual([{ ...first.results[0], replayed: true }]);
+    expect(again.counts).toEqual({ paid: 0, scheduled: 1, not_given: 0 });
+    expect(h.scheduled).toHaveLength(1);
+    expect(h.userModel.findOneAndUpdate.mock.calls.length).toBe(locks);
+  });
+
+  it('the same list again after the payout paid: still scheduled with its first scheduled_id, never paid again (the contract)', async () => {
+    const h = harness();
+    const a = h.member();
+    const rows = [later(a)];
+    const first = await give(h, rows);
+    // The worker paid it: a record under the same key and effect, and the
+    // payout marked paid.
+    const [kept] = h.scheduled;
+    h.adjustments.push({
+      _id: new Types.ObjectId(),
+      user_id: new Types.ObjectId(a),
+      idempotency_key: kept.idempotency_key,
+      idempotency_effect_hash: kept.idempotency_effect_hash,
+    });
+    kept.status = 'paid';
+
+    const again = await give(
+      h,
+      rows,
+      HQ_ACCESS,
+      new Date(NOW.getTime() + 60 * MINUTE),
+    );
+
+    expect(again.results).toEqual([{ ...first.results[0], replayed: true }]);
+    expect(h.adjustments).toHaveLength(1);
+    expect(h.scheduled).toHaveLength(1);
+  });
+
+  it.each<[string, Row]>([
+    ['another pay_at', { pay_at: at(20 * MINUTE) }],
+    ['another amount', { amount: '501.00' }],
+    ['no pay_at (paying now)', { pay_at: undefined }],
+  ])(
+    'a key a later payout holds, sent with %s > key_conflict, nothing written',
+    async (_label, patch) => {
+      const h = harness();
+      const a = h.member();
+      await give(h, [later(a, { key: 'k-kept' })]);
+
+      const again = await give(h, [
+        { ...later(a, { key: 'k-kept' }), ...patch },
+      ]);
+
+      expect(again.results[0]).toMatchObject({
+        outcome: 'not_given',
+        code: 'key_conflict',
+        replayed: false,
+      });
+      expect(h.scheduled).toHaveLength(1);
+      expect(h.adjustments).toEqual([]);
+    },
+  );
+
+  it('a row another list kept between the plan and the write > scheduled, replayed, nothing written', async () => {
+    const h = harness();
+    const a = h.member();
+    const payAtMs = NOW.getTime() + 10 * MINUTE;
+    const raced = {
+      _id: new Types.ObjectId(),
+      user_id: new Types.ObjectId(a),
+      idempotency_key: 'k-raced-keep',
+      idempotency_effect_hash: keptHash(payAtMs),
+      pay_at: new Date(payAtMs),
+    };
+    h.lateScheduled.push(raced);
+
+    const answer = await give(h, [
+      row(a, { key: 'k-raced-keep', pay_at: new Date(payAtMs).toISOString() }),
+    ]);
+
+    expect(answer.results[0]).toEqual({
+      key: 'k-raced-keep',
+      user: a,
+      outcome: 'scheduled',
+      scheduled_id: String(raced._id),
+      pay_at: '2026-11-03T03:10:00.000Z',
+      replayed: true,
+    });
+    expect(h.scheduledRewardModel.create).not.toHaveBeenCalled();
+    expect(scheduledActions(h)).toEqual([]);
+  });
+
+  it('a later row whose key another list paid now, for another effect, between the plan and the write > key_conflict, nothing kept', async () => {
+    const h = harness();
+    const a = h.member();
+    h.lateAdjustments.push({
+      _id: new Types.ObjectId(),
+      user_id: new Types.ObjectId(a),
+      idempotency_key: 'k-raced-paid',
+      idempotency_effect_hash: hashOf({
+        amount: 500,
+        currency: 'THB',
+        pay_at: null,
+        reason: REASON,
+        reference: null,
+        reward_kind: 'prize',
+        type: 'credit',
+      }),
+    });
+
+    const answer = await give(h, [later(a, { key: 'k-raced-paid' })]);
+
+    expect(answer.results[0]).toMatchObject({
+      outcome: 'not_given',
+      code: 'key_conflict',
+    });
+    expect(h.scheduled).toEqual([]);
+  });
+
+  it('a later row whose key a reward conversion took between the plan and the write > key_conflict, nothing kept', async () => {
+    const h = harness();
+    h.lateConversions.push({ reward_idempotency_key: 'k-raced-conversion' });
+
+    const answer = await give(h, [
+      later(h.member(), { key: 'k-raced-conversion' }),
+    ]);
+
+    expect(answer.results[0]).toMatchObject({
+      outcome: 'not_given',
+      code: 'key_conflict',
+    });
+    expect(h.scheduled).toEqual([]);
+  });
+
+  it('a payout write that throws and left nothing > failed, and the next rows still settle', async () => {
+    const h = harness();
+    h.failures.nextSchedule = new Error('lock timed out');
+
+    const answer = await give(h, [later(h.member()), later(h.member())]);
+
+    expect(answer.results.map((r) => [r.outcome, r.code ?? null])).toEqual([
+      ['not_given', 'failed'],
+      ['scheduled', null],
+    ]);
+    expect(h.scheduled).toHaveLength(1);
+  });
+
+  it("a row another identical list kept while this row's own write failed > scheduled, replayed", async () => {
+    const h = harness();
+    const a = h.member();
+    const payAtMs = NOW.getTime() + 10 * MINUTE;
+    const raced = {
+      _id: new Types.ObjectId(),
+      user_id: new Types.ObjectId(a),
+      idempotency_key: 'k-raced-failed-keep',
+      idempotency_effect_hash: keptHash(payAtMs),
+      pay_at: new Date(payAtMs),
+    };
+    h.failures.nextSchedule = new Error('write conflict retries spent');
+    h.failures.afterAbort = () => {
+      h.scheduled.push(raced);
+    };
+
+    const answer = await give(h, [
+      row(a, {
+        key: 'k-raced-failed-keep',
+        pay_at: new Date(payAtMs).toISOString(),
+      }),
+    ]);
+
+    expect(answer.results[0]).toEqual({
+      key: 'k-raced-failed-keep',
+      user: a,
+      outcome: 'scheduled',
+      scheduled_id: String(raced._id),
+      pay_at: '2026-11-03T03:10:00.000Z',
+      replayed: true,
+    });
+    expect(h.scheduled).toEqual([raced]);
+  });
+
+  it('builds the payouts indexes before the first one is kept; when that fails nothing in the list is written', async () => {
+    const h = harness();
+    h.failures.indexes = new Error('index build failed');
+
+    await expect(give(h, [row(h.member()), later(h.member())])).rejects.toThrow(
+      'index build failed',
+    );
+
+    expect(h.adjustments).toEqual([]);
+    expect(h.scheduled).toEqual([]);
+    expect(h.activity).toEqual([]);
+  });
+
+  it('a list with no later row builds no payouts index', async () => {
+    const h = harness();
+
+    await give(h, [row(h.member())]);
+
+    expect(h.scheduledRewardModel.createIndexes).not.toHaveBeenCalled();
+  });
+
+  it("the member cap counts a later row with the rows paying now in the same list (the contract's adminV2RewardListProblem)", async () => {
+    const h = harness();
+    const a = h.member();
+
+    const refusal = await refusalOf(
+      give(h, [row(a, { amount: '6000.00' }), later(a, { amount: '4000.01' })]),
+    );
+
+    expect(refusal.getResponse()).toEqual({
+      code: 'REWARD_OVER_CAP',
+      message: `Rows 1 and 2: member ${a} would get 10,000.01 THB in this list, over the 10,000.00 THB one member can get in one list. Nothing in the list was given.`,
+    });
+    expect(h.scheduled).toEqual([]);
+  });
+
+  it('each list is counted on its own: what an earlier list kept for a member does not count in the next list', async () => {
+    const h = harness();
+    const a = h.member();
+    await give(h, [later(a, { amount: '10000.00' })]);
+
+    const answer = await give(h, [row(a, { amount: '10000.00' })]);
+
+    expect(answer.results[0]).toMatchObject({ outcome: 'paid' });
+    expect(h.scheduled).toHaveLength(1);
+    expect(h.adjustments).toHaveLength(1);
+  });
+});
+
+/**
+ * #3504 S2b C0, from the S2a money review: the read-again after a failed
+ * keep tells a payout another list kept for another effect (LOW-2(a)), and a
+ * row paying now reads the payouts inside its transaction (INFO-1).
+ */
+describe('POST /admin/rewards/give: the S2a review carryover (#3504 S2b C0)', () => {
+  const payAtMs = NOW.getTime() + 10 * MINUTE;
+  const effectHash = (ms: number | null) =>
+    hashOf({
+      amount: 500,
+      currency: 'THB',
+      pay_at: ms,
+      reason: REASON,
+      reference: null,
+      reward_kind: 'prize',
+      type: 'credit',
+    });
+
+  beforeEach(() => {
+    process.env.REWARD_SCHEDULE_ENABLED = '1';
+  });
+
+  it("LOW-2(a): a key another list kept for another effect while this row's own keep failed > key_conflict, not replayed, nothing kept by this list", async () => {
+    const h = harness();
+    const a = h.member();
+    const other = {
+      _id: new Types.ObjectId(),
+      user_id: new Types.ObjectId(a),
+      idempotency_key: 'k-failed-keep-other',
+      idempotency_effect_hash: effectHash(payAtMs + MINUTE),
+      pay_at: new Date(payAtMs + MINUTE),
+    };
+    h.failures.nextSchedule = new Error('write conflict retries spent');
+    h.failures.afterAbort = () => {
+      h.scheduled.push(other);
+    };
+
+    const answer = await give(h, [
+      row(a, {
+        key: 'k-failed-keep-other',
+        pay_at: new Date(payAtMs).toISOString(),
+      }),
+    ]);
+
+    expect(answer.results[0]).toEqual({
+      key: 'k-failed-keep-other',
+      user: a,
+      outcome: 'not_given',
+      code: 'key_conflict',
+      replayed: false,
+    });
+    expect(h.scheduled).toEqual([other]);
+    expect(
+      h.activity.filter((entry) => entry.row.action === 'reward.scheduled'),
+    ).toEqual([]);
+  });
+
+  it('INFO-1: a row paying now whose key another list kept as a later payout for another effect since the plan > key_conflict, nothing paid', async () => {
+    const h = harness();
+    const a = h.member();
+    h.lateScheduled.push({
+      _id: new Types.ObjectId(),
+      user_id: new Types.ObjectId(a),
+      idempotency_key: 'k-kept-meanwhile',
+      idempotency_effect_hash: effectHash(payAtMs),
+      pay_at: new Date(payAtMs),
+    });
+
+    const answer = await give(h, [row(a, { key: 'k-kept-meanwhile' })]);
+
+    expect(answer.results[0]).toEqual({
+      key: 'k-kept-meanwhile',
+      user: a,
+      outcome: 'not_given',
+      code: 'key_conflict',
+      replayed: false,
+    });
+    expect(h.walletAdjustmentModel.create).not.toHaveBeenCalled();
+    expect(h.adjustments).toEqual([]);
+  });
+
+  it('INFO-1: a row paying now whose key another list kept for the same effect since the plan pays once; that payout finds this record at its time', async () => {
+    const h = harness();
+    const a = h.member();
+    const pastMs = NOW.getTime() - MINUTE;
+    h.lateScheduled.push({
+      _id: new Types.ObjectId(),
+      user_id: new Types.ObjectId(a),
+      idempotency_key: 'k-kept-same',
+      idempotency_effect_hash: effectHash(pastMs),
+      pay_at: new Date(pastMs),
+    });
+
+    const answer = await give(h, [
+      row(a, { key: 'k-kept-same', pay_at: new Date(pastMs).toISOString() }),
+    ]);
+
+    expect(answer.results[0]).toMatchObject({
+      outcome: 'paid',
+      replayed: false,
+    });
+    expect(h.adjustments).toHaveLength(1);
   });
 });

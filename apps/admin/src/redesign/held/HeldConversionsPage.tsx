@@ -1,5 +1,6 @@
 "use client";
 
+import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { usePermissions } from "@/hooks/usePermissions";
@@ -21,6 +22,7 @@ import StateBlock from "../ui/StateBlock";
 import SummaryFrames from "../ui/SummaryFrames";
 import HeldPanel from "./HeldPanel";
 import {
+  CLASSIC_HELD_LIST_KEY,
   canDecideHeld,
   countLine,
   decisionPageLine,
@@ -48,13 +50,16 @@ const SUBTITLE =
  * Boards: 1A (three reason frames that filter, biggest payout first, search,
  * pager, "Kept by" on kept rows), 1B the side panel with Release and Keep for
  * an admin who may decide (Review), 1C Release off when the server says it
- * cannot, 1D loading, 1E nothing held, 1F could not load. Same data and API
- * client as the classic panel (#2889): the held list (the 500 oldest), then
- * preview and decide; every decision re-reads the list. Head office only.
+ * cannot, 1D loading, 1E nothing held, 1F could not load. Same routes and
+ * API client as the classic panel (#2889): the held list (the 500 oldest),
+ * then preview and decide. Page 17 asks both for the Review panel's facts
+ * (#5185, `include_review`) and keeps its list under its own key; every
+ * decision re-reads that list and the classic panel's. Head office only.
  */
 export default function HeldConversionsPage() {
   const { isHq, apiRole, can } = usePermissions();
   const canDecide = canDecideHeld(isHq, apiRole, can);
+  const queryClient = useQueryClient();
   const query = useHeldConversions(isHq);
   const [reason, setReason] = useState<HeldReason | null>(null);
   const [search, setSearch] = useState("");
@@ -262,7 +267,16 @@ export default function HeldConversionsPage() {
           onProblem={(id, words, inPanel) =>
             setOutcome({ id, tone: "problem", words, inPanel })
           }
-          onListChanged={() => void query.refetch()}
+          onListChanged={() => {
+            void query.refetch();
+            // #5185: the classic panel's plain list has its own key now; a
+            // copy held in this session is read again, not left stale.
+            void queryClient.invalidateQueries({
+              queryKey: CLASSIC_HELD_LIST_KEY,
+              exact: true,
+              refetchType: "all",
+            });
+          }}
         />
       </DetailPanelDock>
     </div>

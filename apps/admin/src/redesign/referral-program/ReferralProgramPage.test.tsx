@@ -66,6 +66,7 @@ vi.mock("next/link", () => ({
 }));
 
 import { makeQueryClient } from "@/lib/query/queryClient";
+import { renderWithAppQueryClient } from "@/redesign/testing/appQueryClient";
 
 import ReferralProgramPage from "./ReferralProgramPage";
 import { periodBoundaryLine } from "./referralProgramModel";
@@ -88,6 +89,8 @@ const MAY_HAVE_SAVED =
   "It may still have been saved. The cards below show the server's latest answer.";
 const LATE_TAIL =
   "was not confirmed, and has now answered. The cards show the server's latest answer.";
+/** The fixture's start date line: programme() sets it in local time, so it reads the same in any zone. */
+const STARTED = "22/09/2026 · 21:27, set by the system";
 const SERVER_ERROR = "Internal server error";
 /** #5255's stored-wording notice (ReferralProgramPage.tsx WORDING_REFUSED). */
 const WORDING_NOTICE =
@@ -2753,5 +2756,812 @@ describe("Item 3 (#5244): a save with no answer in 30 seconds", () => {
     ).toBeInTheDocument();
     expect(screen.queryByText(/were not paused/)).toBeNull();
     expect(within(rules()).getByText("Running")).toBeInTheDocument();
+  });
+
+  /** Edit, set the share to `rate`, tick and Save rules. */
+  function saveRulesNow(rate: string) {
+    fireEvent.click(
+      within(rules()).getByRole("button", { name: "Edit how inviters earn" }),
+    );
+    fireEvent.change(
+      within(rules()).getByRole("textbox", {
+        name: "Share of the friend's cashback (%)",
+      }),
+      { target: { value: rate } },
+    );
+    fireEvent.click(
+      within(rules()).getByRole("checkbox", { name: RULES_TICK }),
+    );
+    fireEvent.click(
+      within(rules()).getByRole("button", { name: "Save rules" }),
+    );
+  }
+
+  function resumeNow() {
+    fireEvent.click(
+      within(rules()).getByRole("button", { name: "Resume payouts" }),
+    );
+    const dialog = screen.getByRole("dialog", {
+      name: "Resume referral payouts?",
+    });
+    fireEvent.click(
+      within(dialog).getByRole("checkbox", { name: RESUME_TICK }),
+    );
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Resume payouts" }),
+    );
+  }
+
+  /** Plan a bonus period for 1 to 30 Nov, tick and save it. */
+  function planNow() {
+    fireEvent.click(
+      screen.getByRole("button", { name: "Plan a bonus period" }),
+    );
+    const dialog = screen.getByRole("dialog", { name: "Plan a bonus period" });
+    fireEvent.change(within(dialog).getByLabelText("Starts"), {
+      target: { value: "2026-11-01" },
+    });
+    fireEvent.change(within(dialog).getByLabelText("Ends"), {
+      target: { value: "2026-11-30" },
+    });
+    fireEvent.click(
+      within(dialog).getByRole("checkbox", { name: PERIOD_TICK }),
+    );
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Save bonus period" }),
+    );
+  }
+
+  /** The next save waits until the test answers it with the returned function. */
+  function heldSave() {
+    let land: (value: unknown) => void = () => {};
+    h.save.mockReturnValueOnce(
+      new Promise((resolve) => {
+        land = resolve;
+      }),
+    );
+    return (value: unknown) => land(value);
+  }
+
+  it("#5281 item 1: two rules saves get no answer in turn; the older one's late answer leaves the newer one's line, and the newer one's own late answer changes it", async () => {
+    const landOlder = heldSave();
+    const landNewer = heldSave();
+    const notConfirmed = `Saving the rules is not confirmed. ${NO_ANSWER} ${MAY_HAVE_SAVED}`;
+    renderWithAppQueryClient(<ReferralProgramPage />);
+    await flush();
+    saveRulesNow("15");
+    await flush(30_000);
+    expect(screen.getByText(notConfirmed)).toBeInTheDocument();
+    saveRulesNow("16");
+    await flush(30_000);
+    expect(h.save).toHaveBeenCalledTimes(2);
+    expect(h.save).toHaveBeenLastCalledWith({ inviter_reward_percent: 16 });
+    expect(screen.getByText(notConfirmed)).toBeInTheDocument();
+    expect(h.get).toHaveBeenCalledTimes(3);
+
+    landOlder(programme({ inviter_reward_percent: 15 }));
+    await flush();
+    // The older save answered: the page reads again, and the newer save's line stays.
+    expect(h.get).toHaveBeenCalledTimes(4);
+    expect(screen.getByText(notConfirmed)).toBeInTheDocument();
+    expect(screen.queryByText(`Saving the rules ${LATE_TAIL}`)).toBeNull();
+
+    landNewer(programme({ inviter_reward_percent: 16 }));
+    await flush();
+    expect(h.get).toHaveBeenCalledTimes(5);
+    expect(
+      screen.getByText(`Saving the rules ${LATE_TAIL}`),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(notConfirmed)).toBeNull();
+  });
+
+  it("#5281 item 3: a rules save that answers after its deadline changes its line to 'has now answered'", async () => {
+    const landLate = heldSave();
+    renderWithAppQueryClient(<ReferralProgramPage />);
+    await flush();
+    saveRulesNow("15");
+    await flush(30_000);
+    expect(
+      screen.getByText(
+        `Saving the rules is not confirmed. ${NO_ANSWER} ${MAY_HAVE_SAVED}`,
+      ),
+    ).toBeInTheDocument();
+
+    landLate(programme({ inviter_reward_percent: 15 }));
+    await flush();
+    expect(
+      screen.getByText(`Saving the rules ${LATE_TAIL}`),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Saving the rules is not confirmed/)).toBeNull();
+    expect(screen.queryByText("You saved how inviters earn.")).toBeNull();
+  });
+
+  it("#5281 item 3: a Resume that answers after its deadline changes its line to 'has now answered'", async () => {
+    h.get.mockResolvedValue(programme({ referral_bonus_paused: true }));
+    const landLate = heldSave();
+    renderWithAppQueryClient(<ReferralProgramPage />);
+    await flush();
+    resumeNow();
+    await flush(30_000);
+    expect(
+      screen.getByText(
+        `Resuming payouts is not confirmed. ${NO_ANSWER} ${MAY_HAVE_SAVED}`,
+      ),
+    ).toBeInTheDocument();
+
+    landLate(programme());
+    await flush();
+    expect(
+      screen.getByText(`Resuming payouts ${LATE_TAIL}`),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Resuming payouts is not confirmed/)).toBeNull();
+    expect(screen.queryByText(/You resumed referral payouts/)).toBeNull();
+  });
+
+  it("#5281 item 3: a bonus period save that answers after its deadline names Saving the bonus period in its line, never Clearing", async () => {
+    const landLate = heldSave();
+    renderWithAppQueryClient(<ReferralProgramPage />);
+    await flush();
+    planNow();
+    await flush(30_000);
+    expect(
+      screen.getByText(
+        `Saving the bonus period is not confirmed. ${NO_ANSWER} ${MAY_HAVE_SAVED}`,
+      ),
+    ).toBeInTheDocument();
+
+    landLate(programme(NOVEMBER));
+    await flush();
+    expect(
+      screen.getByText(`Saving the bonus period ${LATE_TAIL}`),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", {
+        name: "Dismiss the note on saving the bonus period",
+      }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Clearing the bonus period/)).toBeNull();
+  });
+
+  it("#5281 item 3: a line dismissed before its save answers comes back, saying it has now answered, when the late answer comes", async () => {
+    const landLate = heldSave();
+    renderWithAppQueryClient(<ReferralProgramPage />);
+    await flush();
+    pauseNow();
+    await flush(30_000);
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Dismiss the note on pausing payouts",
+      }),
+    );
+    expect(screen.queryByText(/Pausing payouts/)).toBeNull();
+
+    landLate(programme({ referral_bonus_paused: true }));
+    await flush();
+    expect(
+      screen.getByText(`Pausing payouts ${LATE_TAIL}`),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", {
+        name: "Dismiss the note on pausing payouts",
+      }),
+    ).toBeInTheDocument();
+  });
+
+  it("#5281 item 4: the lines sit in one polite status region that is there before any line, so a new line and a changed one are read out", async () => {
+    const landLate = heldSave();
+    renderWithAppQueryClient(<ReferralProgramPage />);
+    await flush();
+    const region = screen.getByRole("status", { name: "Notes on saves" });
+    expect(region).toHaveAttribute("aria-atomic", "false");
+    expect(region).not.toHaveAttribute("aria-live");
+    expect(region).toBeEmptyDOMElement();
+    // Empty, it is screen-reader only, so it adds no gap to the page column.
+    expect(region).toHaveClass("sr-only");
+
+    pauseNow();
+    await flush(30_000);
+    expect(
+      within(region).getByText(
+        `Pausing payouts is not confirmed. ${NO_ANSWER} ${MAY_HAVE_SAVED}`,
+      ),
+    ).toBeInTheDocument();
+    expect(region).not.toHaveClass("sr-only");
+
+    landLate(programme({ referral_bonus_paused: true }));
+    await flush();
+    expect(screen.getByRole("status", { name: "Notes on saves" })).toBe(region);
+    expect(
+      within(region).getByText(`Pausing payouts ${LATE_TAIL}`),
+    ).toBeInTheDocument();
+  });
+
+  /** Plan a bonus period with the max cap set to `cap`, tick and save it. */
+  function planCapNow(cap: string) {
+    fireEvent.click(
+      screen.getByRole("button", { name: "Plan a bonus period" }),
+    );
+    const dialog = screen.getByRole("dialog", { name: "Plan a bonus period" });
+    fireEvent.change(
+      within(dialog).getByRole("textbox", { name: "Max cap (THB)" }),
+      { target: { value: cap } },
+    );
+    fireEvent.click(
+      within(dialog).getByRole("checkbox", { name: PERIOD_TICK }),
+    );
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Save bonus period" }),
+    );
+  }
+
+  /** Clear the stored bonus period after its own tick. */
+  function clearNow() {
+    fireEvent.click(
+      screen.getByRole("button", { name: "Plan a bonus period" }),
+    );
+    const dialog = screen.getByRole("dialog", { name: "Plan a bonus period" });
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Clear bonus period" }),
+    );
+    const confirm = screen.getByRole("dialog", {
+      name: "Clear the special bonus period?",
+    });
+    fireEvent.click(
+      within(confirm).getByRole("checkbox", { name: CLEAR_TICK }),
+    );
+    fireEvent.click(
+      within(confirm).getByRole("button", { name: "Clear bonus period" }),
+    );
+  }
+
+  it("#5281 review M1: an open editor never shows Payouts or the start date from before a failed read, shows the failure, and shows them again once a read answers", async () => {
+    h.save.mockReturnValueOnce(new Promise(() => {}));
+    renderWithAppQueryClient(<ReferralProgramPage />);
+    await flush();
+    pauseNow();
+    await flush();
+    fireEvent.click(
+      within(rules()).getByRole("button", { name: "Edit how inviters earn" }),
+    );
+    expect(within(rules()).getByText("Running")).toBeInTheDocument();
+    expect(within(rules()).getByText(STARTED)).toBeInTheDocument();
+
+    // The Pause has no answer in 30 seconds, and the read after it fails.
+    h.get.mockRejectedValueOnce(apiError(500, SERVER_ERROR));
+    await flush(30_000);
+    expect(
+      screen.getByText(
+        `Pausing payouts is not confirmed. ${NO_ANSWER} ${MAY_HAVE_SAVED}`,
+      ),
+    ).toBeInTheDocument();
+    expect(
+      within(rules()).getByRole("textbox", {
+        name: "Share of the friend's cashback (%)",
+      }),
+    ).toBeInTheDocument();
+    expect(within(rules()).queryByText("Running")).toBeNull();
+    expect(within(rules()).queryByText(STARTED)).toBeNull();
+    expect(
+      within(rules()).getByText("Could not load how inviters earn"),
+    ).toBeInTheDocument();
+    expect(
+      within(rules()).getByText(
+        "The boxes keep the rules as you opened them. Payouts and the start date show again when a read answers.",
+      ),
+    ).toBeInTheDocument();
+
+    // Try again in the editor: the read answers paused, and the editor shows it.
+    h.get.mockResolvedValueOnce(programme({ referral_bonus_paused: true }));
+    fireEvent.click(within(rules()).getByRole("button", { name: "Try again" }));
+    await flush();
+    expect(within(rules()).getByText("Paused")).toBeInTheDocument();
+    expect(within(rules()).getByText(STARTED)).toBeInTheDocument();
+    expect(
+      within(rules()).queryByText("Could not load how inviters earn"),
+    ).toBeNull();
+    expect(
+      within(rules()).getByRole("textbox", {
+        name: "Share of the friend's cashback (%)",
+      }),
+    ).toBeInTheDocument();
+  });
+
+  it("#5281 review L1: an older rules save's late answer leaves a newer rules save's 5xx line", async () => {
+    const landOlder = heldSave();
+    h.save.mockRejectedValueOnce(apiError(500, SERVER_ERROR));
+    const newer = `Saving the rules is not confirmed. ${SERVER_ERROR}. ${MAY_HAVE_SAVED}`;
+    renderWithAppQueryClient(<ReferralProgramPage />);
+    await flush();
+    saveRulesNow("15");
+    await flush(30_000);
+    saveRulesNow("16");
+    await flush();
+    expect(screen.getByText(newer)).toBeInTheDocument();
+
+    landOlder(programme({ inviter_reward_percent: 15 }));
+    await flush();
+    expect(screen.getByText(newer)).toBeInTheDocument();
+    expect(screen.queryByText(`Saving the rules ${LATE_TAIL}`)).toBeNull();
+  });
+
+  it("#5281 review L1: an older bonus period save's late answer leaves a newer Clear's line on the shared period line", async () => {
+    const landSave = heldSave();
+    h.save.mockReturnValueOnce(new Promise(() => {}));
+    const clearing = `Clearing the bonus period is not confirmed. ${NO_ANSWER} ${MAY_HAVE_SAVED}`;
+    renderWithAppQueryClient(<ReferralProgramPage />);
+    await flush();
+    // The read after the save's deadline brings a stored period, so Clear is offered.
+    h.get.mockResolvedValue(programme(NOVEMBER));
+    planNow();
+    await flush(30_000);
+    clearNow();
+    await flush(30_000);
+    expect(screen.getByText(clearing)).toBeInTheDocument();
+
+    landSave(programme(NOVEMBER));
+    await flush();
+    expect(screen.getByText(clearing)).toBeInTheDocument();
+    expect(screen.queryByText(/Saving the bonus period/)).toBeNull();
+  });
+
+  it("#5281 review L4: after a Dismiss, a newer save's late answer replaces the older save's late line that came back", async () => {
+    h.get.mockResolvedValue(programme(NOVEMBER));
+    const landClear = heldSave();
+    const landSave = heldSave();
+    renderWithAppQueryClient(<ReferralProgramPage />);
+    await flush();
+    clearNow();
+    await flush(30_000);
+    expect(
+      screen.getByText(
+        `Clearing the bonus period is not confirmed. ${NO_ANSWER} ${MAY_HAVE_SAVED}`,
+      ),
+    ).toBeInTheDocument();
+    planCapNow("300");
+    await flush(30_000);
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Dismiss the note on saving the bonus period",
+      }),
+    );
+
+    landClear(programme());
+    await flush();
+    expect(
+      screen.getByText(`Clearing the bonus period ${LATE_TAIL}`),
+    ).toBeInTheDocument();
+
+    landSave(programme({ ...NOVEMBER, bonus_period_max_cap: 300 }));
+    await flush();
+    expect(
+      screen.getByText(`Saving the bonus period ${LATE_TAIL}`),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Clearing the bonus period/)).toBeNull();
+  });
+
+  it("#5281 review L4: an older save's late answer never replaces a newer save's late line", async () => {
+    h.get.mockResolvedValue(programme(NOVEMBER));
+    const landClear = heldSave();
+    const landSave = heldSave();
+    renderWithAppQueryClient(<ReferralProgramPage />);
+    await flush();
+    clearNow();
+    await flush(30_000);
+    planCapNow("300");
+    await flush(30_000);
+    landSave(programme({ ...NOVEMBER, bonus_period_max_cap: 300 }));
+    await flush();
+    expect(
+      screen.getByText(`Saving the bonus period ${LATE_TAIL}`),
+    ).toBeInTheDocument();
+
+    landClear(programme());
+    await flush();
+    expect(
+      screen.getByText(`Saving the bonus period ${LATE_TAIL}`),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Clearing the bonus period/)).toBeNull();
+  });
+
+  it("#5281 review L3: a late line takes no focus: the control the admin is on keeps it", async () => {
+    const landLate = heldSave();
+    renderWithAppQueryClient(<ReferralProgramPage />);
+    await flush();
+    pauseNow();
+    await flush(30_000);
+    const search = screen.getByRole("searchbox", { name: "Search referrals" });
+    act(() => {
+      search.focus();
+    });
+    expect(search).toHaveFocus();
+
+    landLate(programme({ referral_bonus_paused: true }));
+    await flush();
+    expect(
+      screen.getByText(`Pausing payouts ${LATE_TAIL}`),
+    ).toBeInTheDocument();
+    expect(search).toHaveFocus();
+  });
+});
+
+describe("Referral program: late lines, the kept editor, focus and read-out (#5281)", () => {
+  const PROGRAMME_KEY = ["admin", "referral-program", "programme"];
+  const RULES_NOT_CONFIRMED = `Saving the rules is not confirmed. ${SERVER_ERROR}. ${MAY_HAVE_SAVED}`;
+  const PERIOD_NOT_CONFIRMED = `Saving the bonus period is not confirmed. ${SERVER_ERROR}. ${MAY_HAVE_SAVED}`;
+  const PAUSE_NOT_CONFIRMED = `Pausing payouts is not confirmed. ${SERVER_ERROR}. ${MAY_HAVE_SAVED}`;
+  const RESUME_NOT_CONFIRMED = `Resuming payouts is not confirmed. ${SERVER_ERROR}. ${MAY_HAVE_SAVED}`;
+
+  async function resumeFlow(
+    user: ReturnType<typeof userEvent.setup>,
+    rules: HTMLElement,
+  ) {
+    await user.click(
+      await within(rules).findByRole("button", { name: "Resume payouts" }),
+    );
+    const dialog = screen.getByRole("dialog", {
+      name: "Resume referral payouts?",
+    });
+    await user.click(
+      within(dialog).getByRole("checkbox", { name: RESUME_TICK }),
+    );
+    await user.click(
+      within(dialog).getByRole("button", { name: "Resume payouts" }),
+    );
+  }
+
+  /** Plan a bonus period for 1 to 30 Nov and save it, once Plan is on. */
+  async function planSave(user: ReturnType<typeof userEvent.setup>) {
+    const plan = await screen.findByRole("button", {
+      name: "Plan a bonus period",
+    });
+    await waitFor(() => expect(plan).toBeEnabled());
+    await user.click(plan);
+    const dialog = screen.getByRole("dialog", { name: "Plan a bonus period" });
+    fireEvent.change(within(dialog).getByLabelText("Starts"), {
+      target: { value: "2026-11-01" },
+    });
+    fireEvent.change(within(dialog).getByLabelText("Ends"), {
+      target: { value: "2026-11-30" },
+    });
+    await user.click(
+      within(dialog).getByRole("checkbox", { name: PERIOD_TICK }),
+    );
+    await user.click(
+      within(dialog).getByRole("button", { name: "Save bonus period" }),
+    );
+  }
+
+  /** Waits for the read after a save to land, so Edit is on again. */
+  async function editOn(rules: HTMLElement) {
+    await waitFor(() =>
+      expect(
+        within(rules).getByRole("button", { name: "Edit how inviters earn" }),
+      ).toBeEnabled(),
+    );
+  }
+
+  it("#5281 item 2: a read that fails while a rules save runs keeps the editor, so the save's outcome still shows", async () => {
+    let landSave: (value: unknown) => void = () => {};
+    h.save.mockReturnValueOnce(
+      new Promise((resolve) => {
+        landSave = resolve;
+      }),
+    );
+    const { client } = renderWithAppQueryClient(<ReferralProgramPage />);
+    const user = userEvent.setup();
+    const rules = await rulesCard();
+    await saveRate(user, rules, "15");
+    await waitFor(() => expect(h.save).toHaveBeenCalledTimes(1));
+
+    h.get.mockRejectedValueOnce(apiError(500, SERVER_ERROR));
+    await act(async () => {
+      await client.refetchQueries({ queryKey: PROGRAMME_KEY });
+    });
+    // The failed read shows in the other card before the save answers.
+    const period = screen.getByRole("region", { name: "Special bonus period" });
+    expect(
+      await within(period).findByText(
+        "Could not load the special bonus period",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      within(rules).getByRole("button", { name: "Saving…" }),
+    ).toBeDisabled();
+
+    landSave(programme({ inviter_reward_percent: 15 }));
+    expect(
+      await screen.findByText("You saved how inviters earn."),
+    ).toBeInTheDocument();
+    expect(await within(rules).findByText("15%")).toBeInTheDocument();
+  });
+
+  it("#5281 item 2: a read that fails while a rules save runs keeps the editor, so a save that then ends with a 500 still draws its not-confirmed line", async () => {
+    let failSave: (reason: unknown) => void = () => {};
+    h.save.mockReturnValueOnce(
+      new Promise((_resolve, reject) => {
+        failSave = reject;
+      }),
+    );
+    const { client } = renderWithAppQueryClient(<ReferralProgramPage />);
+    const user = userEvent.setup();
+    const rules = await rulesCard();
+    await saveRate(user, rules, "15");
+    await waitFor(() => expect(h.save).toHaveBeenCalledTimes(1));
+
+    h.get.mockRejectedValueOnce(apiError(500, SERVER_ERROR));
+    await act(async () => {
+      await client.refetchQueries({ queryKey: PROGRAMME_KEY });
+    });
+    // The failed read shows in the other card before the save answers.
+    const period = screen.getByRole("region", { name: "Special bonus period" });
+    expect(
+      await within(period).findByText(
+        "Could not load the special bonus period",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      within(rules).getByRole("button", { name: "Saving…" }),
+    ).toBeDisabled();
+
+    failSave(apiError(500, SERVER_ERROR));
+    expect(await screen.findByText(RULES_NOT_CONFIRMED)).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", {
+        name: "Dismiss the note on saving the rules",
+      }),
+    ).toBeInTheDocument();
+  });
+
+  it("#5281 item 2: a read that lands while the editor is open, without one of the rules, keeps the editor on the copy it opened with", async () => {
+    const { client } = renderWithAppQueryClient(<ReferralProgramPage />);
+    const user = userEvent.setup();
+    const rules = await rulesCard();
+    await user.click(
+      await within(rules).findByRole("button", {
+        name: "Edit how inviters earn",
+      }),
+    );
+    const share = within(rules).getByRole("textbox", {
+      name: "Share of the friend's cashback (%)",
+    });
+    await user.clear(share);
+    await user.type(share, "15");
+
+    h.get.mockResolvedValueOnce(
+      programme({ ...NOVEMBER, inviter_max_cap: null }),
+    );
+    await act(async () => {
+      await client.refetchQueries({ queryKey: PROGRAMME_KEY });
+    });
+    // The read has landed: the other card shows the bonus period it brought.
+    const period = screen.getByRole("region", { name: "Special bonus period" });
+    expect(
+      await within(period).findByText("500.00 THB on each bonus"),
+    ).toBeInTheDocument();
+    expect(
+      within(rules).getByRole("textbox", {
+        name: "Share of the friend's cashback (%)",
+      }),
+    ).toHaveValue("15");
+    expect(within(rules).getByRole("button", { name: "Cancel" })).toBeEnabled();
+  });
+
+  it("#5281 item 3: a rules line goes when the next rules save is saved", async () => {
+    h.save
+      .mockRejectedValueOnce(apiError(500, SERVER_ERROR))
+      .mockResolvedValueOnce(programme({ inviter_reward_percent: 15 }));
+    renderWithAppQueryClient(<ReferralProgramPage />);
+    const user = userEvent.setup();
+    const rules = await rulesCard();
+    await saveRate(user, rules, "15");
+    expect(await screen.findByText(RULES_NOT_CONFIRMED)).toBeInTheDocument();
+    await editOn(rules);
+    await saveRate(user, rules, "15");
+    expect(
+      await screen.findByText("You saved how inviters earn."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Saving the rules is not confirmed/)).toBeNull();
+  });
+
+  it("#5281 item 3: a resume line goes when the next resume is saved", async () => {
+    h.get.mockResolvedValue(programme({ referral_bonus_paused: true }));
+    h.save
+      .mockRejectedValueOnce(apiError(500, SERVER_ERROR))
+      .mockResolvedValueOnce(programme());
+    renderWithAppQueryClient(<ReferralProgramPage />);
+    const user = userEvent.setup();
+    const rules = await rulesCard();
+    await resumeFlow(user, rules);
+    expect(await screen.findByText(RESUME_NOT_CONFIRMED)).toBeInTheDocument();
+    await resumeFlow(user, rules);
+    expect(
+      await screen.findByText(
+        "You resumed referral payouts. Held bonuses are paid on the next nightly run.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Resuming payouts is not confirmed/)).toBeNull();
+  });
+
+  it("#5281 item 3: a bonus period line goes when the next bonus period save is refused", async () => {
+    h.save
+      .mockRejectedValueOnce(apiError(500, SERVER_ERROR))
+      .mockRejectedValueOnce(
+        apiError(400, "bonus_period_max_cap can have at most 2 decimal places"),
+      );
+    renderWithAppQueryClient(<ReferralProgramPage />);
+    const user = userEvent.setup();
+    await rulesCard();
+    await planSave(user);
+    expect(await screen.findByText(PERIOD_NOT_CONFIRMED)).toBeInTheDocument();
+    await planSave(user);
+    expect(
+      await screen.findByText(
+        "The bonus period was not saved: bonus_period_max_cap can have at most 2 decimal places",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText(/Saving the bonus period is not confirmed/),
+    ).toBeNull();
+  });
+
+  it("#5281 item 3: a pause line goes when the next pause is refused", async () => {
+    h.save
+      .mockRejectedValueOnce(apiError(500, SERVER_ERROR))
+      .mockRejectedValueOnce(apiError(403, FORBIDDEN));
+    renderWithAppQueryClient(<ReferralProgramPage />);
+    const user = userEvent.setup();
+    const rules = await rulesCard();
+    await pauseFlow(user, rules);
+    expect(await screen.findByText(PAUSE_NOT_CONFIRMED)).toBeInTheDocument();
+    await pauseFlow(user, rules);
+    expect(
+      await screen.findByText(`Payouts were not paused: ${FORBIDDEN}`),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Pausing payouts is not confirmed/)).toBeNull();
+  });
+
+  it("#5281 item 3: the lines sit under the outcome notice and above the frames, in the order rules, bonus period, pause, resume", async () => {
+    h.save
+      .mockRejectedValueOnce(apiError(403, FORBIDDEN))
+      .mockRejectedValueOnce(apiError(500, SERVER_ERROR))
+      .mockRejectedValueOnce(apiError(500, SERVER_ERROR))
+      .mockRejectedValueOnce(apiError(500, SERVER_ERROR))
+      .mockRejectedValueOnce(apiError(500, SERVER_ERROR));
+    renderWithAppQueryClient(<ReferralProgramPage />);
+    const user = userEvent.setup();
+    const rules = await rulesCard();
+    // A refused Pause draws the outcome notice. The lines then come in the order pause, resume, bonus period, rules.
+    await pauseFlow(user, rules);
+    const outcome = await screen.findByText(
+      `Payouts were not paused: ${FORBIDDEN}`,
+    );
+    h.get.mockResolvedValueOnce(programme({ referral_bonus_paused: true }));
+    await pauseFlow(user, rules);
+    expect(await screen.findByText(PAUSE_NOT_CONFIRMED)).toBeInTheDocument();
+    await resumeFlow(user, rules);
+    expect(await screen.findByText(RESUME_NOT_CONFIRMED)).toBeInTheDocument();
+    await planSave(user);
+    expect(await screen.findByText(PERIOD_NOT_CONFIRMED)).toBeInTheDocument();
+    await editOn(rules);
+    await saveRate(user, rules, "15");
+    expect(await screen.findByText(RULES_NOT_CONFIRMED)).toBeInTheDocument();
+
+    const drawn = [
+      outcome,
+      screen.getByText(RULES_NOT_CONFIRMED),
+      screen.getByText(PERIOD_NOT_CONFIRMED),
+      screen.getByText(PAUSE_NOT_CONFIRMED),
+      screen.getByText(RESUME_NOT_CONFIRMED),
+      screen.getByRole("region", { name: "Performance" }),
+    ];
+    for (let i = 1; i < drawn.length; i += 1) {
+      expect(
+        drawn[i - 1].compareDocumentPosition(drawn[i]) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    }
+  });
+
+  it("#5281 item 4: after Dismiss, focus goes to the next line's Dismiss", async () => {
+    h.save
+      .mockRejectedValueOnce(apiError(500, SERVER_ERROR))
+      .mockRejectedValueOnce(apiError(500, SERVER_ERROR));
+    renderWithAppQueryClient(<ReferralProgramPage />);
+    const user = userEvent.setup();
+    const rules = await rulesCard();
+    await pauseFlow(user, rules);
+    expect(await screen.findByText(PAUSE_NOT_CONFIRMED)).toBeInTheDocument();
+    await editOn(rules);
+    await saveRate(user, rules, "15");
+    expect(await screen.findByText(RULES_NOT_CONFIRMED)).toBeInTheDocument();
+
+    await user.click(
+      screen.getByRole("button", {
+        name: "Dismiss the note on saving the rules",
+      }),
+    );
+    expect(screen.queryByText(RULES_NOT_CONFIRMED)).toBeNull();
+    expect(
+      screen.getByRole("button", {
+        name: "Dismiss the note on pausing payouts",
+      }),
+    ).toHaveFocus();
+  });
+
+  it("#5281 item 4: after Dismiss with no line after it, focus goes to the outcome notice", async () => {
+    h.save
+      .mockRejectedValueOnce(apiError(403, FORBIDDEN))
+      .mockRejectedValueOnce(apiError(500, SERVER_ERROR));
+    renderWithAppQueryClient(<ReferralProgramPage />);
+    const user = userEvent.setup();
+    const rules = await rulesCard();
+    await pauseFlow(user, rules);
+    const outcome = await screen.findByText(
+      `Payouts were not paused: ${FORBIDDEN}`,
+    );
+    await saveRate(user, rules, "15");
+    expect(await screen.findByText(RULES_NOT_CONFIRMED)).toBeInTheDocument();
+
+    await user.click(
+      screen.getByRole("button", {
+        name: "Dismiss the note on saving the rules",
+      }),
+    );
+    expect(outcome).toHaveFocus();
+    // happy-dom focuses any element; a browser focuses the notice only with its tabindex.
+    expect(outcome).toHaveAttribute("tabindex", "-1");
+  });
+
+  it("#5281 item 4: after Dismiss with no other line and no outcome notice, focus goes to the How inviters earn heading, never the page body", async () => {
+    h.save.mockRejectedValueOnce(apiError(500, SERVER_ERROR));
+    renderWithAppQueryClient(<ReferralProgramPage />);
+    const user = userEvent.setup();
+    const rules = await rulesCard();
+    await pauseFlow(user, rules);
+    expect(await screen.findByText(PAUSE_NOT_CONFIRMED)).toBeInTheDocument();
+
+    await user.click(
+      screen.getByRole("button", {
+        name: "Dismiss the note on pausing payouts",
+      }),
+    );
+    const heading = within(rules).getByRole("heading", {
+      name: "How inviters earn",
+    });
+    expect(heading).toHaveFocus();
+    // happy-dom focuses a plain h2 too; a browser needs the tabindex, or focus falls to the body.
+    expect(heading).toHaveAttribute("tabindex", "-1");
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it("#5281 review M1: while a read runs with the editor open, Payouts and the start date show a dash until it answers", async () => {
+    let landRead: (value: unknown) => void = () => {};
+    const { client } = renderWithAppQueryClient(<ReferralProgramPage />);
+    const user = userEvent.setup();
+    const rules = await rulesCard();
+    await user.click(
+      await within(rules).findByRole("button", {
+        name: "Edit how inviters earn",
+      }),
+    );
+    expect(within(rules).getByText("Running")).toBeInTheDocument();
+    expect(within(rules).getByText(STARTED)).toBeInTheDocument();
+
+    h.get.mockReturnValueOnce(
+      new Promise((resolve) => {
+        landRead = resolve;
+      }),
+    );
+    act(() => {
+      void client.refetchQueries({ queryKey: PROGRAMME_KEY });
+    });
+    await waitFor(() =>
+      expect(within(rules).queryByText("Running")).toBeNull(),
+    );
+    expect(within(rules).queryByText(STARTED)).toBeNull();
+
+    landRead(programme({ referral_bonus_paused: true }));
+    expect(await within(rules).findByText("Paused")).toBeInTheDocument();
+    expect(within(rules).getByText(STARTED)).toBeInTheDocument();
   });
 });

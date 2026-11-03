@@ -2660,3 +2660,86 @@ describe("ProductAccessPage one question at a time", () => {
     expect(api.updateProductAccessMode).not.toHaveBeenCalled();
   });
 });
+
+/**
+ * #5342 (founder decision, 3 Nov 2026): the API refuses adding or removing a
+ * member outside the admin's countries, or a member ID nobody holds, with one
+ * answer: 404 USER_NOT_FOUND and these words. The page shows the words as
+ * written and never acts as if the write went through.
+ */
+describe("ProductAccessPage writes outside the admin's countries (#5342)", () => {
+  const NOT_ADDED =
+    "This member is not in your countries, or their account is gone. Nothing was added.";
+  const NOT_REMOVED =
+    "This member is not in your countries, or their account is gone. Nothing was removed.";
+
+  /** What `apiClient` throws for the API's refusal. */
+  function refusal(message: string) {
+    return Object.assign(new Error(message), {
+      status: 404,
+      code: "USER_NOT_FOUND",
+    });
+  }
+
+  it("a refused Add > the API's words under the Add box; no Added toast, and the box keeps the member", async () => {
+    perms.scope = "country";
+    api.addProductAccessGrant.mockRejectedValue(refusal(NOT_ADDED));
+    const user = userEvent.setup();
+    renderPage();
+    const spend = await screen.findByRole("region", { name: "GoGoSpend" });
+    await within(spend).findByRole("table", { name: "GoGoSpend list" });
+    const box = within(spend).getByLabelText("Add a member");
+    await user.type(box, "somchai@example.com");
+    const add = within(spend).getByRole("button", { name: "Add to GoGoSpend" });
+    await waitFor(() => expect(add).toBeEnabled(), { timeout: 2000 });
+    await user.click(add);
+
+    expect((await within(spend).findByRole("alert")).textContent).toBe(
+      NOT_ADDED,
+    );
+    expect(api.addProductAccessGrant).toHaveBeenCalledTimes(1);
+    expect(api.addProductAccessGrant).toHaveBeenCalledWith(
+      "spend",
+      "665f0c0ffee00000000000a1",
+    );
+    expect(screen.queryByText("Added to GoGoSpend")).toBeNull();
+    // A saved Add clears the box; a refused one leaves it as typed.
+    expect((box as HTMLInputElement).value).toBe("somchai@example.com");
+    // The heading still counts the members read before the Add.
+    expect(
+      within(spend).getByRole("heading", { name: "Members on the list 3" }),
+    ).toBeTruthy();
+  });
+
+  it("a refused Remove > the API's words in the question, which stays open; no Removed toast and the row stays; Cancel hands focus back", async () => {
+    perms.scope = "country";
+    api.removeProductAccessGrant.mockRejectedValue(refusal(NOT_REMOVED));
+    const user = userEvent.setup();
+    renderPage();
+    const spend = await screen.findByRole("region", { name: "GoGoSpend" });
+    const removeButton = await within(spend).findByRole("button", {
+      name: "Remove nattaya@example.com from GoGoSpend",
+    });
+    await user.click(removeButton);
+    const dialog = await screen.findByRole("dialog", {
+      name: "Remove nattaya@example.com from GoGoSpend?",
+    });
+    await user.click(within(dialog).getByRole("button", { name: "Remove" }));
+
+    expect((await within(dialog).findByRole("alert")).textContent).toBe(
+      NOT_REMOVED,
+    );
+    expect(api.removeProductAccessGrant).toHaveBeenCalledTimes(1);
+    expect(api.removeProductAccessGrant).toHaveBeenCalledWith(
+      "spend",
+      "64f2a1c9e3b07d5a1c2e9f40",
+    );
+    expect(screen.getByRole("dialog")).toBe(dialog);
+    expect(screen.queryByText("Removed from GoGoSpend")).toBeNull();
+    expect(within(spend).getByText("nattaya@example.com")).toBeTruthy();
+
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(document.activeElement).toBe(removeButton);
+  });
+});

@@ -721,3 +721,111 @@ describe('a reward list row puts pay_at in its key (#3504 S1)', () => {
     expect(h.adjustments).toHaveLength(1);
   });
 });
+
+/**
+ * #3504 S2 C0 (S1 review INFO-1): the caller may choose the new row's id, so
+ * it can tell its own row from one another request committed under the same
+ * key. A replay still returns the first row.
+ */
+describe('a caller-chosen row id (#3504 S2)', () => {
+  it('adjustmentId becomes the row _id; a replay returns that first row, never the new id', async () => {
+    const h = harness();
+    const first = new Types.ObjectId();
+    const second = new Types.ObjectId();
+    const write = (adjustmentId: Types.ObjectId) =>
+      commitWalletAdjustmentWithOutcome(h.deps as never, {
+        userId: h.userId,
+        effect: {
+          type: 'credit',
+          amount: 50,
+          currency: 'THB',
+          reason: 'Order not tracked',
+          reward_kind: 'prize',
+          pay_at: null,
+        },
+        actor: ACTOR,
+        idempotencyKey: 'key-own-id',
+        adjustmentId,
+        activity: (id) => ({
+          actor_type: 'admin',
+          actor_id: ACTOR.id,
+          actor_label: ACTOR.label,
+          action: 'conversion.reward_granted',
+          entity_type: 'wallet_adjustment',
+          entity_id: id,
+          summary: 'test',
+          metadata: {},
+        }),
+      });
+
+    const written = await write(first);
+    const replay = await write(second);
+
+    expect(written.created).toBe(true);
+    expect(String(written.adjustment._id)).toBe(String(first));
+    expect(replay.created).toBe(false);
+    expect(String(replay.adjustment._id)).toBe(String(first));
+    expect(h.adjustments).toHaveLength(1);
+  });
+});
+
+/**
+ * #3504 S2: the reward a later payout paid carries the payout's id, its
+ * pay_at and whether it paid late (the contract's stored fields). They are
+ * stored, never hashed: the key's effect already holds pay_at.
+ */
+describe('a reward a later payout paid (#3504 S2)', () => {
+  const hashOf = (canonical: string) =>
+    createHash('sha256').update(canonical).digest('hex');
+
+  it("scheduledPayout stores scheduled_id, pay_at and late on the row, and the hash stays the effect's", async () => {
+    const h = harness();
+    const scheduledId = new Types.ObjectId();
+    const payAt = new Date(1762138800000);
+
+    await commitWalletAdjustmentWithOutcome(h.deps as never, {
+      userId: h.userId,
+      effect: {
+        type: 'credit',
+        amount: 50,
+        currency: 'THB',
+        reason: 'Order not tracked',
+        reward_kind: 'prize',
+        pay_at: payAt.getTime(),
+      },
+      actor: ACTOR,
+      idempotencyKey: 'key-scheduled',
+      scheduledPayout: { scheduled_id: scheduledId, pay_at: payAt, late: true },
+      activity: (id) => ({
+        actor_type: 'system',
+        actor_id: 'system:reward-schedule',
+        action: 'conversion.reward_granted',
+        entity_type: 'wallet_adjustment',
+        entity_id: id,
+        summary: 'test',
+        metadata: {},
+      }),
+    });
+
+    expect(h.adjustments).toEqual([
+      expect.objectContaining({
+        scheduled_id: scheduledId,
+        pay_at: payAt,
+        late: true,
+        idempotency_effect_hash: hashOf(
+          '{"amount":50,"currency":"THB","pay_at":1762138800000,"reason":"Order not tracked","reference":null,"reward_kind":"prize","type":"credit"}',
+        ),
+      }),
+    ]);
+  });
+
+  it('control: a write without scheduledPayout stores none of the three', async () => {
+    const h = harness();
+
+    await adjust(h);
+
+    expect(h.adjustments[0]).not.toHaveProperty('scheduled_id');
+    expect(h.adjustments[0]).not.toHaveProperty('pay_at');
+    expect(h.adjustments[0]).not.toHaveProperty('late');
+  });
+});

@@ -38,6 +38,10 @@ import { ProductAccessService } from './product-access.service';
 /** #5302: the list and the member list refuse rather than read as head office. */
 const PRODUCT_ACCESS_UNAVAILABLE = 'Product access is unavailable right now.';
 
+/** #5342: a grant add or remove refuses rather than write as head office. */
+const PRODUCT_ACCESS_WRITE_UNAVAILABLE =
+  'The product access list cannot be changed right now. Nothing was saved.';
+
 const writePipe = new ValidationPipe({
   transform: true,
   whitelist: true,
@@ -159,18 +163,27 @@ export class AdminProductAccessController {
     return this.productAccess.setMode(product, body.mode, actor);
   }
 
+  /*
+   * #5342 (founder decision, 3 Nov 2026): adding and removing a member follow
+   * the admin's countries, the rule of the member list (#5302). A member
+   * outside them gets the answer for a member id nobody holds (404
+   * USER_NOT_FOUND), and nothing is written; head office is unchanged. With
+   * no admin identity the write is refused first (401); with no scope
+   * service, or a scope that cannot be read, it fails and nothing is written.
+   */
   @Post(':product/grants')
   @Roles('superadmin')
-  addGrant(
+  async addGrant(
     @Param('product') product: string,
     @Body(writePipe) body: AddProductAccessGrantDto,
     @Req() req: Request,
   ) {
-    return this.productAccess.addGrant(
-      product,
-      body.user_id,
-      requireAdminActor(req),
+    const actor = requireAdminActor(req);
+    const access = await this.requireAccess(
+      req,
+      PRODUCT_ACCESS_WRITE_UNAVAILABLE,
     );
+    return this.productAccess.addGrant(product, body.user_id, actor, access);
   }
 
   @Delete(':product/grants/:userId')
@@ -178,8 +191,13 @@ export class AdminProductAccessController {
   async removeGrant(
     @Param('product') product: string,
     @Param('userId') userId: string,
+    @Req() req: Request,
   ) {
-    await this.productAccess.removeGrant(product, userId);
+    const access = await this.requireAccess(
+      req,
+      PRODUCT_ACCESS_WRITE_UNAVAILABLE,
+    );
+    await this.productAccess.removeGrant(product, userId, access);
     return { ok: true };
   }
 }
