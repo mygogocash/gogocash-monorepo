@@ -732,9 +732,9 @@ export class PointController {
    * quoted to members as the terms of a payout, so the one thing that must not
    * be forgeable is who changed it.
    *
-   * #5301: the card and its rules are one offer for every country, so a
-   * country-scoped Super Admin is refused (403, nothing stored). Both reads
-   * are unchanged.
+   * #5301 and #5326: the card and its rules are one offer for every country,
+   * so they are head office's: a region lead or a country-scoped Super Admin
+   * is refused (403, nothing stored). Both reads are unchanged.
    */
   @UseGuards(AuthAdminGuard, RolesGuard)
   @ApiBearerAuth()

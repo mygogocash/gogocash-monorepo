@@ -128,6 +128,19 @@ describe("CreatedConversionsPage boards", () => {
     expect(screen.queryByRole("button", { name: /add/i })).toBeNull();
   });
 
+  it("1A Created conversions > the route sends no username, so each member is the user ID alone with Copy user ID (D3)", async () => {
+    renderPage();
+    expect(await screen.findByText("Banana IT TH - CPS")).toBeTruthy();
+    expect(screen.getAllByText("66f1c2a9e4b07d3a1c5e8f20")).toHaveLength(1);
+    expect(screen.getAllByText("66f1c2a9e4b07d3a1c5e8f21")).toHaveLength(1);
+    expect(
+      screen.getAllByRole("button", { name: "Copy user ID" }),
+    ).toHaveLength(2);
+    expect(
+      screen.queryByRole("button", { name: /^Copy user ID ./ }),
+    ).toBeNull();
+  });
+
   it("1B Nothing yet > empty title", async () => {
     api.getCreatedConversions.mockResolvedValue(EMPTY);
     renderPage();

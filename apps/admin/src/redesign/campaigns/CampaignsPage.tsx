@@ -140,7 +140,7 @@ export default function CampaignsPage() {
         />
       ) : null}
       {emailsOpen ? (
-        <MemberEmails market={market} />
+        <MemberEmails key={market} market={market} />
       ) : (
         <>
           {list && !list.sendingEnabled ? (

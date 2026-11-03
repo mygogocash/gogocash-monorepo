@@ -40,13 +40,8 @@ const shared = vi.hoisted(() => ({
 const perms = vi.hoisted(() => ({
   apiRole: "superadmin" as string | undefined,
   ready: true,
-  /** False: an admin assigned to countries (`canMutateGlobal` false). */
-  worldwide: true,
-  /**
-   * With `worldwide`: a region lead, not head office (#5302 review r1 L1).
-   * It chooses the mode for every country, and its count is its region's.
-   */
-  region: false,
+  /** The admin's scope: head office, a region lead, or one country. */
+  scope: "hq" as "hq" | "region" | "country",
 }));
 
 vi.mock("@/lib/api", () => ({ apiClient: api, default: api }));
@@ -56,18 +51,23 @@ vi.mock("@/hooks/usePermissions", () => ({
   usePermissions: () => ({
     apiRole: perms.apiRole,
     ready: perms.ready,
-    countrySet: perms.region ? ["VN", "LA"] : perms.worldwide ? "all" : ["TH"],
+    countrySet: { hq: "all", region: ["TH", "VN"], country: ["TH"] }[
+      perms.scope
+    ],
     can: () => true,
     canAny: () => true,
-    canMutateGlobal: perms.worldwide,
+    // The Fee structure rule (head office or a region lead), which this page
+    // no longer reads (#5326), and the head-office rule it does.
+    canMutateGlobal: perms.scope !== "country",
+    canChangeGlobalSetting: perms.scope === "hq",
     role: perms.apiRole === "superadmin" ? "super_admin" : "viewer",
     rolesLoaded: true,
-    isHq: perms.worldwide && !perms.region,
-    scope: perms.region
-      ? { kind: "region", regionIds: ["mekong"] }
-      : perms.worldwide
-        ? { kind: "hq" }
-        : { kind: "country", countryCodes: ["TH"] },
+    isHq: perms.scope === "hq",
+    scope: {
+      hq: { kind: "hq" },
+      region: { kind: "region", regionIds: ["sea"] },
+      country: { kind: "country", countryCodes: ["TH"] },
+    }[perms.scope],
   }),
 }));
 
@@ -234,8 +234,7 @@ beforeEach(() => {
   vi.stubEnv("TZ", "Asia/Bangkok");
   perms.apiRole = "superadmin";
   perms.ready = true;
-  perms.worldwide = true;
-  perms.region = false;
+  perms.scope = "hq";
   api.getProductAccess.mockReset().mockResolvedValue(view("allowlist", "off"));
   api.getAppChrome.mockReset().mockResolvedValue(chrome());
   api.getProductAccessGrants.mockReset().mockResolvedValue(GRANTS);
@@ -1398,6 +1397,8 @@ describe("ProductAccessPage permissions", () => {
         "Read only. Changing who can use GoGoSpend and GoGoCompare needs a Super Admin.",
       ),
     ).toBeTruthy();
+    // #5326 review r1 L1: the head-office note is for a Super Admin only.
+    expect(screen.queryByText(/set by head office/)).toBeNull();
     expect(screen.queryByRole("radiogroup")).toBeNull();
     expect(screen.queryByRole("radio")).toBeNull();
     expect(within(spend).getByText("Only members on the list")).toBeTruthy();
@@ -1419,6 +1420,8 @@ describe("ProductAccessPage permissions", () => {
     await screen.findByRole("region", { name: "GoGoSpend" });
     expect(screen.queryByRole("radio")).toBeNull();
     expect(screen.queryByLabelText("Add a member")).toBeNull();
+    expect(screen.getByText(/needs a Super Admin/)).toBeTruthy();
+    expect(screen.queryByText(/set by head office/)).toBeNull();
   });
 
   it("a Super Admin in the UI vocabulary (super_admin) > the controls show", async () => {
@@ -1430,49 +1433,57 @@ describe("ProductAccessPage permissions", () => {
     ).toBeTruthy();
     expect(within(spend).getByLabelText("Add a member")).toBeTruthy();
     expect(screen.queryByText(/Read only/)).toBeNull();
+    expect(screen.queryByText(/set by head office/)).toBeNull();
   });
 
-  // Review r5 M1. Founder decision, 2 Nov 2026 (#4215 item 1): who can use
-  // each product is set for every country, so it is head office's, and a
-  // country admin sees it read only. The server's own check is #5301; the
-  // list following the admin's countries is #5302.
-  it("a Super Admin assigned to countries > who can use it shows as text with the head-office note; Add and Remove stay", async () => {
-    perms.worldwide = false;
-    api.getProductAccess.mockResolvedValue(view("allowlist", "everyone"));
-    const user = userEvent.setup();
-    renderPage();
-    const spend = await screen.findByRole("region", { name: "GoGoSpend" });
+  // Review r5 M1. Founder decisions, 2 Nov 2026 (#4215 item 1, then #5326):
+  // who can use each product is set for every country, so it is head
+  // office's, and a region lead or a country admin sees it read only. The
+  // server's own check is #5301 and #5326; the list following the admin's
+  // countries is #5302.
+  it.each<[string, "region" | "country"]>([
+    ["a region lead", "region"],
+    ["a Super Admin assigned to countries", "country"],
+  ])(
+    "%s > who can use it shows as text with the head-office note; Add and Remove stay",
+    async (_label, scope) => {
+      perms.scope = scope;
+      api.getProductAccess.mockResolvedValue(view("allowlist", "everyone"));
+      const user = userEvent.setup();
+      renderPage();
+      const spend = await screen.findByRole("region", { name: "GoGoSpend" });
 
-    expect(
-      screen.getByText(
-        "Who can use each product is set by head office for every country, so it is read only here. You can still add and remove members on a product's list.",
-      ),
-    ).toBeTruthy();
-    expect(screen.queryByText(/needs a Super Admin/)).toBeNull();
-    expect(screen.queryByRole("radiogroup")).toBeNull();
-    expect(screen.queryByRole("radio")).toBeNull();
-    expect(within(spend).getByText("Only members on the list")).toBeTruthy();
-    expect(within(compareSection()).getByText("Everyone")).toBeTruthy();
+      expect(
+        screen.getByText(
+          "Who can use each product is set by head office for every country, so it is read only here. You can still add and remove members on a product's list.",
+        ),
+      ).toBeTruthy();
+      expect(screen.queryByText(/needs a Super Admin/)).toBeNull();
+      expect(screen.queryByRole("radiogroup")).toBeNull();
+      expect(screen.queryByRole("radio")).toBeNull();
+      expect(within(spend).getByText("Only members on the list")).toBeTruthy();
+      expect(within(compareSection()).getByText("Everyone")).toBeTruthy();
 
-    // The list stays theirs.
-    expect(within(spend).getByLabelText("Add a member")).toBeTruthy();
-    await user.click(
-      await within(spend).findByRole("button", {
-        name: "Remove nattaya@example.com from GoGoSpend",
-      }),
-    );
-    const dialog = await screen.findByRole("dialog", {
-      name: "Remove nattaya@example.com from GoGoSpend?",
-    });
-    await user.click(within(dialog).getByRole("button", { name: "Remove" }));
-    await waitFor(() =>
-      expect(api.removeProductAccessGrant).toHaveBeenCalledWith(
-        "spend",
-        "64f2a1c9e3b07d5a1c2e9f40",
-      ),
-    );
-    expect(api.updateProductAccessMode).not.toHaveBeenCalled();
-  });
+      // The list stays theirs.
+      expect(within(spend).getByLabelText("Add a member")).toBeTruthy();
+      await user.click(
+        await within(spend).findByRole("button", {
+          name: "Remove nattaya@example.com from GoGoSpend",
+        }),
+      );
+      const dialog = await screen.findByRole("dialog", {
+        name: "Remove nattaya@example.com from GoGoSpend?",
+      });
+      await user.click(within(dialog).getByRole("button", { name: "Remove" }));
+      await waitFor(() =>
+        expect(api.removeProductAccessGrant).toHaveBeenCalledWith(
+          "spend",
+          "64f2a1c9e3b07d5a1c2e9f40",
+        ),
+      );
+      expect(api.updateProductAccessMode).not.toHaveBeenCalled();
+    },
+  );
 
   it("a custom role > no edit or decision control even if a read were let through", async () => {
     // The API refuses a custom role's reads today (the 403 test under 1F);
@@ -1482,6 +1493,7 @@ describe("ProductAccessPage permissions", () => {
     await screen.findByRole("region", { name: "GoGoSpend" });
     expect(screen.queryByRole("radio")).toBeNull();
     expect(screen.getByText(/Read only/)).toBeTruthy();
+    expect(screen.queryByText(/set by head office/)).toBeNull();
   });
 
   it("a refused mode change > the server's words under the choice", async () => {
@@ -2174,28 +2186,21 @@ describe("ProductAccessPage Everyone to Off", () => {
     expect(api.updateProductAccessMode).not.toHaveBeenCalled();
   });
 
-  // #5302 review r1 L1: a region lead's count is its own countries' only, so
-  // a count of 0 does not mean the list is empty everywhere. The question
-  // still asks, and says only what is true for the admin's countries.
-  it("a region lead with nobody on the list in its countries > asks about its countries, not an empty list", async () => {
-    perms.region = true;
+  // #5302 review r1 L1 asked a region lead's question about its own
+  // countries, as its count is theirs only. Since #5326 a region lead does
+  // not choose the mode at all, so no question opens and the page never
+  // calls its countries' list empty. The countries-only words stay pinned
+  // in productAccessModel.test.ts, should a non-head-office admin ever
+  // choose the mode again.
+  it("a region lead with nobody on the list in its countries > no mode question opens, and the list is never called empty", async () => {
+    perms.scope = "region";
     api.getProductAccess.mockResolvedValue(view("everyone", "off", true, 0));
-    const user = userEvent.setup();
     renderPage();
     const spend = await screen.findByRole("region", { name: "GoGoSpend" });
-    await user.click(
-      within(spend).getByRole("radio", { name: "Only members on the list" }),
-    );
 
-    const dialog = await screen.findByRole("dialog", {
-      name: "Limit GoGoSpend to the list?",
-    });
-    const described = document.getElementById(
-      dialog.getAttribute("aria-describedby") ?? "",
-    );
-    expect(described?.textContent).toBe(
-      "No member in your countries is on the list. Every member in your countries loses access to GoGoSpend at once. Only members added to the list can use it.",
-    );
+    expect(within(spend).queryByRole("radio")).toBeNull();
+    expect(within(spend).getByText("Everyone")).toBeTruthy();
+    expect(screen.queryByRole("dialog")).toBeNull();
     expect(screen.queryByText(/The list is empty\./)).toBeNull();
     expect(api.updateProductAccessMode).not.toHaveBeenCalled();
   });

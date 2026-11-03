@@ -29,9 +29,11 @@ import {
   adminV2MemberMergeClosedLabel,
   adminV2MemberMergeFrozenMessage,
   adminV2MemberMergeGoGoPassOutcome,
+  type AdminV2MemberLookupResponse,
   type AdminV2MemberMergePreviewResponse,
   type AdminV2MemberMergeResponse,
 } from "@gogocash/contracts";
+import { mockUsers } from "@/app/api/mock/data";
 import { handleMockApiRequest } from "@/lib/mockApiCore";
 import {
   __resetMockAdminV2MemberMergeForTest,
@@ -103,18 +105,18 @@ afterEach(() => {
 });
 
 describe("member merge preview (#4379)", () => {
-  it("puts Alice and Ben side by side and marks the facts that match", () => {
+  it("puts u1 and u4 side by side and marks the facts that match", () => {
     const sheet = preview("u1", "u4");
     expect(sheet.readAction).toBe(ADMIN_V2_MEMBER_MERGE_PREVIEW_ACTION);
     expect(sheet.blocked).toBeNull();
-    expect(sheet.member.name).toBe("Alice Smith");
+    expect(sheet.member.name).toBe("alice_smith_1");
     expect(sheet.member.walletBalance).toBe(1375.5);
     expect(sheet.member.gogopass).toMatchObject({
       entitlementId: ADMIN_V2_MEMBER_MERGE_ENTITLEMENT_ID,
       renews: true,
       renewsAt: ALICE_RENEWS_AT,
     });
-    expect(sheet.other.name).toBe("Ben Lee");
+    expect(sheet.other.name).toBe("diana_kim_4");
     expect(sheet.other.walletBalance).toBe(10.23);
     expect(sheet.other.pendingWithdrawals).toBe(1);
     expect(sheet.other.gogopass).toBeNull();
@@ -128,7 +130,7 @@ describe("member merge preview (#4379)", () => {
     const sheet = preview("u1", "u2");
     expect(sheet.blocked).toEqual({
       code: "wallet_frozen",
-      message: adminV2MemberMergeFrozenMessage("Nok P."),
+      message: adminV2MemberMergeFrozenMessage("bob_johnson_2"),
       userId: "u2",
     });
     expect(sheet.other.walletFrozenBy).toBe("krit.n");
@@ -258,7 +260,7 @@ describe("member merge preview (#4379)", () => {
 });
 
 describe("member merge write (#4379)", () => {
-  it("adds the balances cut, not rounded, and moves Ben into Alice once", () => {
+  it("adds the balances cut, not rounded, and moves u4 into u1 once", () => {
     const first = merge(mergeBody("u1", "u4"));
     expect(first.status).toBe(201);
     const body = first.body as AdminV2MemberMergeResponse;
@@ -276,10 +278,12 @@ describe("member merge write (#4379)", () => {
       "line",
       "google",
     ]);
-    expect(body.closedLabel).toBe(adminV2MemberMergeClosedLabel("Alice Smith"));
+    expect(body.closedLabel).toBe(
+      adminV2MemberMergeClosedLabel("alice_smith_1"),
+    );
     expect(body.activityAction).toBe(ADMIN_V2_MEMBER_MERGE_ACTIVITY_ACTION);
     expect(body.mergedBy).toBe("Super Admin");
-    expect(body.keptName).toBe("Alice Smith");
+    expect(body.keptName).toBe("alice_smith_1");
 
     const again = merge(mergeBody("u1", "u4"));
     expect(again.status).toBe(201);
@@ -295,11 +299,11 @@ describe("member merge write (#4379)", () => {
     expect(after.other.walletBalance).toBe(0);
     expect(after.other.mergedInto).toEqual({
       userId: "u1",
-      name: "Alice Smith",
+      name: "alice_smith_1",
     });
     expect(after.blocked).toMatchObject({
       code: "already_merged",
-      message: adminV2MemberMergeAlreadyMessage("Alice Smith"),
+      message: adminV2MemberMergeAlreadyMessage("alice_smith_1"),
       userId: "u4",
     });
   });
@@ -349,7 +353,7 @@ describe("member merge write (#4379)", () => {
   it("refuses a frozen wallet, both passes, and a reused merge id at write time", () => {
     expect(merge(mergeBody("u1", "u2")).body).toMatchObject({
       statusCode: 409,
-      message: adminV2MemberMergeFrozenMessage("Nok P."),
+      message: adminV2MemberMergeFrozenMessage("bob_johnson_2"),
     });
     expect(preview("u1", "u2").member.walletBalance).toBe(1375.5);
 
@@ -501,7 +505,7 @@ describe("member merge fixture switch (#4379)", () => {
     expect(sheet.blocked).toBeNull();
     expect(sheet.member.walletBalance).toBe(0);
     expect(sheet.member.gogopass).toBeNull();
-    expect(sheet.member.name).toBe("Alice Smith");
+    expect(sheet.member.name).toBe("alice_smith_1");
 
     vi.stubEnv("NEXT_PUBLIC_ADMIN_V2_MOCK", "member-merge:error");
     const error = merge(mergeBody("u1", "u4"));
@@ -536,5 +540,44 @@ describe("member merge through the mock core (#4379)", () => {
       message: ADMIN_V2_MEMBER_MERGE_FORBIDDEN_MESSAGE,
     });
     expect(JSON.stringify(result.body)).not.toContain("adminUsers:manage");
+  });
+});
+
+describe("member merge names (D3, #3667)", () => {
+  it("names every seeded member as the API does: the username, else the user ID; an erased account 'Deleted member'; never a full name or the email", () => {
+    for (const user of mockUsers) {
+      const sheet = preview(user._id, user._id === "u1" ? "u4" : "u1");
+      const expected =
+        sheet.member.deletion === "erased"
+          ? "Deleted member"
+          : user.username.trim() || user._id;
+      expect(sheet.member.name, user._id).toBe(expected);
+      expect(sheet.member.name, user._id).not.toBe(sheet.member.email);
+    }
+    expect(preview("u82", "u1").member.name).toBe("Deleted member");
+  });
+
+  it("names the member-lookup fixture's accounts as the lookup does, and the one with no username by its user ID", async () => {
+    for (const id of [
+      "665f0c0ffee00000000000a1",
+      "665f0c0ffee00000000000a2",
+      "665f0c0ffee00000000000a3",
+    ]) {
+      const found = await handleMockApiRequest({
+        method: "GET",
+        path: ["admin", "members", "lookup"],
+        searchParams: new URLSearchParams({ q: id }),
+        body: undefined,
+        role: "super_admin",
+      });
+      const hit = (found.body as AdminV2MemberLookupResponse).member;
+      expect(hit?.userId, id).toBe(id);
+      expect(preview("u1", id).other.name, id).toBe(
+        hit?.name.displayName ?? id,
+      );
+    }
+    const nameless = preview("u1", "665f0c0ffee00000000000a3").other;
+    expect(nameless.name).toBe("665f0c0ffee00000000000a3");
+    expect(nameless.email).toBe("noname@example.com");
   });
 });

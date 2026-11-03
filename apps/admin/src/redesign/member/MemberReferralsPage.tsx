@@ -15,8 +15,9 @@ import { canDrawInviteQr, downloadInviteQrPng } from "@/lib/inviteQr";
 
 import { formatMoney } from "../format";
 import Button, { IconButton } from "../ui/Button";
-import DataTable, { TextCell, type DataTableColumn } from "../ui/DataTable";
+import DataTable, { type DataTableColumn } from "../ui/DataTable";
 import { CopyButton } from "../ui/IdCopy";
+import MemberCell from "../ui/MemberCell";
 import StatusPill from "../ui/StatusPill";
 
 import { DrillBlock, DrillHeader, LoadError } from "./MemberDrill";
@@ -47,14 +48,9 @@ function friendColumns(
       key: "friend",
       header: "Friend",
       width: "minmax(0, 1.3fr)",
-      cell: (row) => (
-        <TextCell
-          strong
-          id={{ value: row.friendId, copyLabel: "Copy friend user ID" }}
-        >
-          {row.name}
-        </TextCell>
-      ),
+      // D3: the friend's username over the ID; with none, the kit cell shows
+      // the ID alone with "Copy user ID", never a dash for the name.
+      cell: (row) => <MemberCell name={row.name} id={row.friendId} />,
     },
     {
       key: "joined",

@@ -36,6 +36,7 @@ const amount = (value: number) =>
 
 export type FriendLine = {
   id: string;
+  /** The friend's username (D3); empty when the account has none. */
   name: string;
   friendId: string;
   joined: string;
@@ -55,7 +56,7 @@ export function friendLines(
 ): FriendLine[] {
   return rows.map((row) => ({
     id: row.id,
-    name: row.friendName.trim() || EMPTY_VALUE,
+    name: row.friendName.trim(),
     friendId: row.friendId,
     joined: formatDateTimeParts(row.createdAt).date,
     conversions: String(row.conversions),
