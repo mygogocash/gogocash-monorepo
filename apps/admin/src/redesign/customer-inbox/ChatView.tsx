@@ -11,6 +11,7 @@ import { useMutation } from "@tanstack/react-query";
 import {
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
   type Dispatch,
@@ -87,6 +88,9 @@ const NOT_SENT = "Not sent. Use Try again on the message.";
 
 const NO_SEND_ANSWER =
   "No clear answer came back, so this reply may have been sent. The chat was read again.";
+
+/** Within this of the bottom, the admin is reading the newest message. */
+const NEWEST_SLACK_PX = 48;
 
 /** What a flag change says once the server has it. */
 function doneWords(action: ChatMenuAction, name: string): string {
@@ -299,7 +303,9 @@ function useOlderMessages(
   }
   const next = cursor === undefined ? firstBefore : cursor;
   async function load() {
-    if (!next) return;
+    // The button stays focusable while it reads, so a second press is
+    // ignored here (review r2, L5).
+    if (!next || loading) return;
     setLoading(true);
     setProblem(null);
     try {
@@ -515,6 +521,30 @@ export default function ChatView({
     view?.messages ?? NO_MESSAGES,
   );
 
+  // The messages scroll in their own box (review r2, M1). It opens on the
+  // newest message, and follows each new one while the admin is at the
+  // newest; an admin who scrolled up to read stays where they are.
+  const logRef = useRef<HTMLDivElement>(null);
+  const atNewest = useRef(true);
+  const newestId = older.messages.at(-1)?.id ?? null;
+  useLayoutEffect(() => {
+    const box = logRef.current;
+    if (!box || !newestId || !atNewest.current) return;
+    box.scrollTop = box.scrollHeight;
+  }, [newestId]);
+
+  // A reply the server still had in flight keeps its key until it shows as
+  // sent; then the same words again are a new reply (review r2, L1).
+  const heldId = attempt?.messageId;
+  const heldSent =
+    Boolean(heldId) &&
+    older.messages.some(
+      (message) => message.id === heldId && message.deliveryState === "sent",
+    );
+  useEffect(() => {
+    if (heldSent) onAttempt(null);
+  }, [heldSent, onAttempt]);
+
   if (!view) {
     if (threadQ.isError) {
       const words = getApiErrorMessage(threadQ.error);
@@ -544,6 +574,8 @@ export default function ChatView({
   const appOff = chatOn === false && thread.channel === "in_app";
   const paused = pausedUntil(thread, now);
 
+  // ChatMenu ignores a pick while any change runs (`busy`), a menu opened
+  // before the chat was marked read included (review r2, L2).
   async function pick(action: ChatMenuAction) {
     if (action === "block") {
       setBlockProblem(null);
@@ -590,13 +622,22 @@ export default function ChatView({
     const requestId = requestIdFor(words, attempt);
     onAttempt({ text: words, requestId });
     setSendProblem(null);
+    // The admin's own reply takes the log to the newest message.
+    atNewest.current = true;
     try {
       const result = await send.mutateAsync({ text: words, requestId });
       if (result.deliveryState === "failed") {
         setSendProblem(NOT_SENT);
         return false;
       }
-      onAttempt(null);
+      // "pending" is a duplicate of a claim still in flight: if that call
+      // fails, Try again must reuse this key, so it stays until the message
+      // shows as sent (review r2, L1).
+      onAttempt(
+        result.deliveryState === "sent"
+          ? null
+          : { text: words, requestId, messageId: result.messageId },
+      );
       onToast({
         title: result.deliveryState === "sent" ? "Reply sent" : "Reply sending",
       });
@@ -633,13 +674,31 @@ export default function ChatView({
     document.getElementById(draftId)?.focus();
   }
 
+  // With the last older page in, the button leaves: focus goes to the log
+  // rather than the page (review r2, L5).
+  async function showOlder() {
+    await older.load();
+    window.setTimeout(() => {
+      const active = document.activeElement;
+      if (active && active !== document.body && active.isConnected) return;
+      logRef.current?.focus();
+    }, 0);
+  }
+
+  function onLogScroll() {
+    const box = logRef.current;
+    if (!box) return;
+    atNewest.current =
+      box.scrollHeight - box.scrollTop - box.clientHeight <= NEWEST_SLACK_PX;
+  }
+
   const lines = older.messages.map((message) => messageLine(message, name));
 
   return (
     <>
       <section
         aria-label={`Chat with ${name}`}
-        className="border-ggc-line bg-ggc-surface flex min-w-0 flex-auto flex-col gap-5 border-r px-7 pt-5 pb-6"
+        className="border-ggc-line bg-ggc-surface flex min-h-0 min-w-0 flex-auto flex-col gap-5 border-r px-7 pt-5 pb-6"
       >
         <div className="flex flex-wrap items-center gap-3">
           <div className="flex min-w-0 flex-[1_1_240px] flex-col gap-0.5">
@@ -679,26 +738,37 @@ export default function ChatView({
             {problem}
           </p>
         ) : null}
-        <div className="bg-ggc-line h-px" />
-        {older.hasOlder ? (
-          <div className="flex flex-col items-center gap-1">
-            <Button
-              variant="text"
-              onClick={() => void older.load()}
-              disabled={older.loading}
-            >
-              {older.loading
-                ? "Loading older messages…"
-                : "Show older messages"}
-            </Button>
-            {older.problem ? (
-              <span role="alert" className="text-ggc-caption text-ggc-danger">
-                {older.problem}
-              </span>
-            ) : null}
-          </div>
-        ) : null}
-        <div role="log" aria-label="Messages">
+        <div className="bg-ggc-line h-px flex-none" />
+        {/* The one part that scrolls, so the reply box stays in view under
+            it however long the chat grows (review r2, M1). Focusable, so the
+            keyboard can scroll it too. */}
+        <div
+          ref={logRef}
+          role="log"
+          aria-label="Messages"
+          tabIndex={0}
+          onScroll={onLogScroll}
+          className="focus-visible:outline-ggc-focus -mx-2 flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-2 py-1 focus-visible:outline-2 focus-visible:outline-offset-[-2px]"
+        >
+          {older.hasOlder ? (
+            <div className="flex flex-col items-center gap-1">
+              <Button
+                variant="text"
+                onClick={() => void showOlder()}
+                // Not `disabled`: focus stays here while it reads (r2 L5).
+                aria-disabled={older.loading || undefined}
+              >
+                {older.loading
+                  ? "Loading older messages…"
+                  : "Show older messages"}
+              </Button>
+              {older.problem ? (
+                <span role="alert" className="text-ggc-caption text-ggc-danger">
+                  {older.problem}
+                </span>
+              ) : null}
+            </div>
+          ) : null}
           <ol className="m-0 flex list-none flex-col gap-4 p-0">
             {lines.length === 0 ? (
               <li className="text-ggc-body text-ggc-ink-muted">
@@ -727,7 +797,6 @@ export default function ChatView({
             )}
           </ol>
         </div>
-        <span className="flex-auto" />
         {thread.block ? (
           <Notice tone="rule">
             {`Blocked by ${thread.block.byLabel} · ${formatDateTimeLine(thread.block.at)}. ${name} can’t send us messages until an admin unblocks them. Reason: ${thread.block.reason}`}

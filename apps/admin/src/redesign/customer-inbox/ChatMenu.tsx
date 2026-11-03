@@ -25,7 +25,10 @@ type Props = {
   blocked: boolean;
   /** In-app chats only (THREAD_BLOCK_FORBIDDEN on LINE and Messenger). */
   canBlock: boolean;
-  /** A change is running: the button stays focusable, but it cannot open. */
+  /**
+   * A change is running: the button stays focusable but cannot open, and an
+   * open menu's items cannot be picked.
+   */
   busy: boolean;
   onPick: (action: ChatMenuAction) => void;
 };
@@ -172,14 +175,18 @@ export default function ChatMenu({
                   type="button"
                   role="menuitem"
                   disabled={item.off}
-                  aria-disabled={item.off || undefined}
+                  // A change that started while the menu was open (opening
+                  // the chat marks it read) holds every item until it is
+                  // answered; focus stays put (review r2, L2).
+                  aria-disabled={item.off || busy || undefined}
                   onClick={() => {
+                    if (busy) return;
                     setOpen(false);
                     buttonRef.current?.focus();
                     onPick(item.action);
                   }}
                   className={`${ITEM} ${
-                    item.off
+                    item.off || busy
                       ? "text-ggc-ink-disabled cursor-not-allowed"
                       : item.danger
                         ? "text-ggc-danger hover:bg-ggc-subtle font-medium"

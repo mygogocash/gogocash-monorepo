@@ -363,6 +363,12 @@ function LinkStep({
     },
   });
 
+  // Link is never `disabled`: a disabled button drops focus to the page, and
+  // after a refusal focus must still be here, by the server's words. A press
+  // while any change runs is ignored. The fields lock only while this link
+  // runs, so a chat marked read meanwhile never pulls focus out of them
+  // (review r2, L5).
+  const linking = link.isPending;
   async function onLink() {
     if (!target || writing) return;
     setProblem(null);
@@ -392,7 +398,7 @@ function LinkStep({
           value={text}
           onValueChange={setText}
           onMemberChange={setMember}
-          disabled={writing}
+          disabled={linking}
         />
       ) : (
         <FormField
@@ -400,7 +406,7 @@ function LinkStep({
           mono
           value={text}
           onChange={(event) => setText(event.target.value)}
-          disabled={writing}
+          disabled={linking}
           state={typed && !typedId ? "invalid" : "default"}
           help={typed && !typedId ? USER_ID_PROBLEM : USER_ID_HINT}
         />
@@ -410,10 +416,10 @@ function LinkStep({
           <Button
             variant="secondary"
             size="sm"
-            disabled={writing}
+            aria-disabled={writing || undefined}
             onClick={() => void onLink()}
           >
-            Link
+            {linking ? "Linking…" : "Link"}
           </Button>
         </span>
       ) : null}
@@ -445,7 +451,7 @@ export default function MemberColumn({
     return (
       <aside
         aria-label="Member"
-        className="bg-ggc-surface box-border flex w-[270px] flex-none flex-col gap-4 px-5 py-6"
+        className="bg-ggc-surface box-border flex w-[270px] flex-none flex-col gap-4 overflow-y-auto px-5 py-6"
       >
         <div className="border-ggc-line flex flex-col gap-0.5 border-b pb-4">
           <span className="text-ggc-card-title text-ggc-ink font-bold">
@@ -488,7 +494,9 @@ export default function MemberColumn({
   return (
     <aside
       aria-label="Member"
-      className="bg-ggc-surface box-border flex w-[270px] flex-none flex-col gap-[18px] px-5 py-6"
+      // The card and its notes scroll on their own in the page's fixed box
+      // (review r2, M1).
+      className="bg-ggc-surface box-border flex w-[270px] flex-none flex-col gap-[18px] overflow-y-auto px-5 py-6"
     >
       <div className="border-ggc-line flex flex-col items-center gap-1.5 border-b pb-[18px] text-center">
         <span

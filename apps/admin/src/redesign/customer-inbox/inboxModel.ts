@@ -214,17 +214,39 @@ function bangkokDaysAgo(at: number, now: number): number | null {
   return Math.round((today - day) / DAY_MS);
 }
 
+/** How many of the viewer's own days `at` is before `now`. */
+function localDaysAgo(at: number, now: number): number {
+  const dayOf = (ms: number) => {
+    const date = new Date(ms);
+    return Date.UTC(date.getFullYear(), date.getMonth(), date.getDate());
+  };
+  return Math.round((dayOf(now) - dayOf(at)) / DAY_MS);
+}
+
 /**
  * The time of a row or a message. "Today" and "Yesterday" are Bangkok days;
- * the clock time is the viewer's, as every kit timestamp.
+ * the clock time is the viewer's, as every kit timestamp. Each short form
+ * shows only where it holds in both: a bare time when the moment is today in
+ * Bangkok and for the viewer, "Yesterday" when it is yesterday in both, a
+ * bare date when both name the same day. Anywhere else (a viewer outside
+ * Bangkok, near midnight) the full date and time show, so "17:30" never reads
+ * as today when it was yesterday where the admin sits (review r2, L4).
  */
 function whenWords(at: number, now: number, withTime: boolean): string {
   const ago = bangkokDaysAgo(at, now);
-  if (ago === 0) return formatDateTimeParts(at).time;
-  if (ago === 1 && !withTime) return "Yesterday";
-  return withTime
-    ? formatDateTimeLine(at)
-    : (bangkokDayKey(at, { format: "DD/MM/YYYY" }) ?? "");
+  const local = localDaysAgo(at, now);
+  const { date, time } = formatDateTimeParts(at);
+  if (ago === 0 && local === 0) return time;
+  if (withTime) return formatDateTimeLine(at);
+  if (ago === 1 && local === 1) return "Yesterday";
+  if (
+    ago !== null &&
+    ago > 1 &&
+    date === bangkokDayKey(at, { format: "DD/MM/YYYY" })
+  ) {
+    return date;
+  }
+  return formatDateTimeLine(at);
 }
 
 /** When the chat last moved: its newest message, else the member's. */
@@ -497,8 +519,17 @@ function newRequestId(): string {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
-/** The last reply tried: its words and its key. */
-export type ReplyAttempt = { text: string; requestId: string };
+/**
+ * The last reply tried: its words and its key. `messageId` is set while the
+ * server still says "sending" (a duplicate of a claim in flight): the key is
+ * kept until that message shows as sent, so if it fails instead, Try again
+ * reuses the claim and its LINE retry key (review r2, L1).
+ */
+export type ReplyAttempt = {
+  text: string;
+  requestId: string;
+  messageId?: string;
+};
 
 /**
  * The key for sending `text`: the last attempt's key when the words are the

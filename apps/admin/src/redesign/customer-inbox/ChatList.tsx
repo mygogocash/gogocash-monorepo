@@ -1,7 +1,7 @@
 "use client";
 
 import type { AdminV2InboxThread } from "@gogocash/contracts";
-import type { ReactNode } from "react";
+import { useRef, type ReactNode } from "react";
 
 import Button from "../ui/Button";
 import FormField from "../ui/FormField";
@@ -23,6 +23,8 @@ type Props = {
   loading: boolean;
   /** What the list column says instead of rows: a search refusal or timeout. */
   problem: string | null;
+  /** The search box's id, so Clear filters can hand focus back to it. */
+  searchId: string;
   searchText: string;
   onSearchText: (text: string) => void;
   /** The search's own problem ("Search with 1 to 100 characters."). */
@@ -32,7 +34,8 @@ type Props = {
   onOpen: (threadId: string) => void;
   hasMore: boolean;
   loadingMore: boolean;
-  onMore: () => void;
+  /** Reads the next page; settles once it is in. */
+  onMore: () => Promise<unknown>;
   /**
    * More than one page is loaded, so the list no longer polls (an infinite
    * query re-reads every page it holds). The column says so and offers
@@ -140,6 +143,7 @@ export default function ChatList({
   rows,
   loading,
   problem,
+  searchId,
   searchText,
   onSearchText,
   searchProblem,
@@ -155,6 +159,25 @@ export default function ChatList({
   now,
 }: Props) {
   const title = viewLabel(view);
+  const listRef = useRef<HTMLUListElement>(null);
+
+  // Show more chats stays focusable while it reads (a disabled button drops
+  // focus to the page). With the last page in, the button leaves, so focus
+  // goes to the first new chat (review r2, L5).
+  async function showMore() {
+    if (loadingMore) return;
+    const before = rows.length;
+    await onMore();
+    window.setTimeout(() => {
+      const active = document.activeElement;
+      if (active && active !== document.body && active.isConnected) return;
+      const chats =
+        listRef.current?.querySelectorAll<HTMLButtonElement>("li > button");
+      if (!chats || chats.length === 0) return;
+      (chats[before] ?? chats[chats.length - 1])?.focus();
+    }, 0);
+  }
+
   let body: ReactNode;
   if (loading) {
     body = (
@@ -182,6 +205,7 @@ export default function ChatList({
   } else {
     body = (
       <ul
+        ref={listRef}
         aria-label={`${title} chats`}
         className="m-0 flex list-none flex-col gap-0.5 p-0"
       >
@@ -199,12 +223,13 @@ export default function ChatList({
     );
   }
   return (
-    <div className="bg-ggc-chat-list flex w-[300px] flex-none flex-col gap-0.5 pb-3">
+    <div className="bg-ggc-chat-list flex min-h-0 w-[300px] flex-none flex-col gap-0.5 pb-3">
       <h2 className="text-ggc-card-title text-ggc-ink m-0 px-6 pt-4 pb-2.5 font-bold">
         {title}
       </h2>
       <div className="px-4 pb-2">
         <FormField
+          id={searchId}
           label="Search chats"
           hideLabel
           type="search"
@@ -219,19 +244,34 @@ export default function ChatList({
       {paused && !loading && !problem ? (
         <div className="text-ggc-caption text-ggc-ink-muted flex flex-wrap items-center gap-x-2 px-6 pb-1">
           <span>This list stops updating while more chats are shown.</span>
-          <Button variant="text" onClick={onRefresh} disabled={refreshing}>
+          <Button
+            variant="text"
+            onClick={() => {
+              if (!refreshing) onRefresh();
+            }}
+            // Not `disabled`: focus stays here while it reads (r2 L5).
+            aria-disabled={refreshing || undefined}
+          >
             {refreshing ? "Refreshing…" : "Refresh list"}
           </Button>
         </div>
       ) : null}
-      {body}
-      {hasMore && !loading && !problem ? (
-        <div className="px-6 pt-2">
-          <Button variant="text" onClick={onMore} disabled={loadingMore}>
-            {loadingMore ? "Loading more chats…" : "Show more chats"}
-          </Button>
-        </div>
-      ) : null}
+      {/* The chats scroll on their own under the title and the search
+          (review r2, M1). */}
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        {body}
+        {hasMore && !loading && !problem ? (
+          <div className="px-6 pt-2">
+            <Button
+              variant="text"
+              onClick={() => void showMore()}
+              aria-disabled={loadingMore || undefined}
+            >
+              {loadingMore ? "Loading more chats…" : "Show more chats"}
+            </Button>
+          </div>
+        ) : null}
+      </div>
     </div>
   );
 }

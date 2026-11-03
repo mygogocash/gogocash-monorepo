@@ -17,6 +17,7 @@ import {
   lastConversionWords,
   listFilters,
   messageLine,
+  messageTime,
   notesReady,
   parseView,
   pausedUntil,
@@ -165,6 +166,8 @@ describe("time", () => {
   });
 
   it("elsewhere a row from an earlier Bangkok day shows Yesterday or the date", () => {
+    // Read in Bangkok; other zones are below ("time outside Bangkok").
+    vi.stubEnv("TZ", "Asia/Bangkok");
     const yesterday = thread({
       lastMessage: null,
       lastMessageAt: "2026-10-25T05:00:00.000Z",
@@ -175,6 +178,16 @@ describe("time", () => {
       lastMessageAt: "2026-10-20T05:00:00.000Z",
     });
     expect(rowTime(older, "all", NOW)).toBe("20/10/2026");
+  });
+
+  it("the wait runs from the member's last message, not the chat's last one", () => {
+    // An auto-reply moved the chat on 5 minutes ago; the member still waits.
+    const replied = thread({
+      lastInboundAt: new Date(NOW - (3 * HOUR + 12 * MINUTE)).toISOString(),
+      lastMessageAt: new Date(NOW - 5 * MINUTE).toISOString(),
+    });
+    expect(rowTime(replied, "waiting", NOW)).toBe("3 h 12 m");
+    expect(headerFacts(replied, NOW).waiting).toBe("waiting 3 h 12 m");
   });
 
   it("the header says waiting in its own part, and how long ago otherwise", () => {
@@ -398,6 +411,54 @@ describe("the reply box", () => {
     expect(make).not.toHaveBeenCalled();
     expect(requestIdFor("Hi Nattaya, sorry", last, make)).toBe("new-key");
     expect(requestIdFor("Hi", null, make)).toBe("new-key");
+  });
+});
+
+/**
+ * Today and Yesterday are Bangkok days and the clock is the viewer's (review
+ * r2, L4). NOW is 12:00 on 26/10 in Bangkok, 05:00 on 26/10 in UTC and 22:00
+ * on 25/10 in Los Angeles.
+ */
+describe("time outside Bangkok", () => {
+  // 00:30 on 26/10 in Bangkok; 17:30 on 25/10 in UTC; 10:30 on 25/10 in LA.
+  const pastMidnight = "2026-10-25T17:30:00.000Z";
+  // 23:30 on 25/10 in Bangkok; 16:30 on 25/10 in UTC; 09:30 on 25/10 in LA.
+  const lateEvening = "2026-10-25T16:30:00.000Z";
+  const at = (iso: string) =>
+    thread({ lastMessage: null, lastMessageAt: iso, lastInboundAt: iso });
+
+  it("in Bangkok, today is a bare time and yesterday is Yesterday", () => {
+    vi.stubEnv("TZ", "Asia/Bangkok");
+    expect(messageTime(pastMidnight, NOW)).toBe("00:30");
+    expect(rowTime(at(pastMidnight), "all", NOW)).toBe("00:30");
+    expect(rowTime(at(lateEvening), "all", NOW)).toBe("Yesterday");
+    expect(messageTime(lateEvening, NOW)).toBe("25/10/2026 · 23:30");
+  });
+
+  it("in UTC, a bare time is only ever today here too", () => {
+    vi.stubEnv("TZ", "UTC");
+    // Today in Bangkok, yesterday here: the full date and time, never "17:30".
+    expect(messageTime(pastMidnight, NOW)).toBe("25/10/2026 · 17:30");
+    expect(rowTime(at(pastMidnight), "all", NOW)).toBe("25/10/2026 · 17:30");
+    // Yesterday in both.
+    expect(rowTime(at(lateEvening), "all", NOW)).toBe("Yesterday");
+    // Today in both.
+    expect(messageTime("2026-10-26T04:00:00.000Z", NOW)).toBe("04:00");
+  });
+
+  it("in Los Angeles, a moment from today here never reads as Yesterday", () => {
+    vi.stubEnv("TZ", "America/Los_Angeles");
+    expect(rowTime(at(pastMidnight), "all", NOW)).toBe("10:30");
+    expect(rowTime(at(lateEvening), "all", NOW)).toBe("25/10/2026 · 09:30");
+    expect(messageTime(lateEvening, NOW)).toBe("25/10/2026 · 09:30");
+    // An older day shows its date where both zones name the same one...
+    expect(rowTime(at("2026-10-20T10:00:00.000Z"), "all", NOW)).toBe(
+      "20/10/2026",
+    );
+    // ...and its date and time where they do not (20/10 in Bangkok).
+    expect(rowTime(at("2026-10-20T05:00:00.000Z"), "all", NOW)).toBe(
+      "19/10/2026 · 22:00",
+    );
   });
 });
 

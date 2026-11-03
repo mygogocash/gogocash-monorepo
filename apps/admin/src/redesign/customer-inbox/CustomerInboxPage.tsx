@@ -1,7 +1,7 @@
 "use client";
 
 import { useSearchParams } from "next/navigation";
-import { useState } from "react";
+import { useId, useState } from "react";
 
 import { useNowMs } from "@/components/flash-sale/useNowMs";
 import { usePermissions } from "@/hooks/usePermissions";
@@ -68,6 +68,12 @@ export default function CustomerInboxPage() {
     const next = searchToSend(text);
     if (!next.problem) setValidSearch(next.search);
   }
+  const searchId = useId();
+  // Clear filters leaves with the empty state: focus goes back to the box.
+  function clearSearch() {
+    changeSearch("");
+    document.getElementById(searchId)?.focus();
+  }
   const summaryQ = useInboxSummary();
   const chatOn = useInAppChatOn();
   const [openId, setOpenId] = useState<string | null>(null);
@@ -115,16 +121,20 @@ export default function CustomerInboxPage() {
     // The open chat stays open when it leaves the list (a reply moves it out
     // of Waiting), so an answer never closes the chat under the admin.
     const open = openId;
+    // The boards' 820px, fixed: chats never close, so a chat, the list and
+    // the member card each scroll inside it, and the reply box stays in view
+    // (review r2, M1).
     body = (
       <div
         aria-busy={loading || undefined}
-        className="rounded-ggc-2xl border-ggc-line flex min-h-[820px] overflow-hidden border"
+        className="rounded-ggc-2xl border-ggc-line flex h-[820px] overflow-hidden border"
       >
         <ChatList
           view={view}
           rows={rows}
           loading={loading}
           problem={searchFailed ? getApiErrorMessage(listQ.error) : null}
+          searchId={searchId}
           searchText={searchText}
           onSearchText={changeSearch}
           searchProblem={wanted.problem}
@@ -133,7 +143,7 @@ export default function CustomerInboxPage() {
           onOpen={setOpenId}
           hasMore={Boolean(listQ.hasNextPage)}
           loadingMore={listQ.isFetchingNextPage}
-          onMore={() => void listQ.fetchNextPage()}
+          onMore={() => listQ.fetchNextPage()}
           paused={pages > 1}
           refreshing={listQ.isRefetching}
           onRefresh={() => void listQ.refetch()}
@@ -180,7 +190,7 @@ export default function CustomerInboxPage() {
                     ? "Check the spelling, or search by User ID."
                     : "New messages show up here."
                 }
-                onClearFilters={search ? () => changeSearch("") : undefined}
+                onClearFilters={search ? clearSearch : undefined}
               />
             ) : (
               <StateBlock

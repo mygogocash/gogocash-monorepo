@@ -12,13 +12,16 @@ import {
   ADMIN_V2_INBOX_SEARCH_TIMEOUT_MESSAGE,
   SUPPORT_UNANSWERED_STATUSES,
   type AdminV2InboxListQuery,
+  type AdminV2InboxMessage,
   type AdminV2InboxNote,
+  type AdminV2InboxSendResult,
   type AdminV2InboxThread,
   type AdminV2InboxThreadView,
 } from "@gogocash/contracts";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
   cleanup,
+  fireEvent,
   render,
   screen,
   waitFor,
@@ -130,6 +133,48 @@ function patchThread(id: string, patch: Partial<AdminV2InboxThread>) {
 
 function apiError(status: number, message: string) {
   return { status, data: { statusCode: status, message } };
+}
+
+/** The open chat's query, for a test that plays the 10 s re-read itself. */
+function threadKey(id: string) {
+  return ["admin-v2", "customer-inbox", "thread", id];
+}
+
+/** A new message lands at the end of a chat's newest page. */
+function addMessage(threadId: string, row: AdminV2InboxMessage) {
+  store.views[threadId] = {
+    ...store.views[threadId]!,
+    messages: [...store.views[threadId]!.messages, row],
+  };
+}
+
+/** The server marks a stored reply sent or failed. */
+function setDelivery(
+  threadId: string,
+  messageId: string,
+  deliveryState: AdminV2InboxMessage["deliveryState"],
+) {
+  store.views[threadId] = {
+    ...store.views[threadId]!,
+    messages: store.views[threadId]!.messages.map((row) =>
+      row.id === messageId ? { ...row, deliveryState } : row,
+    ),
+  };
+}
+
+function sendResult(
+  messageId: string,
+  deliveryState: AdminV2InboxSendResult["deliveryState"],
+  duplicate = false,
+): AdminV2InboxSendResult {
+  return {
+    ok: true,
+    providerMessageId: `p-${messageId}`,
+    messageId,
+    deliveryState,
+    duplicate,
+    deliveredVia: "in_app",
+  };
 }
 
 function listOf(query: Omit<AdminV2InboxListQuery, "paged">) {
@@ -259,7 +304,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
-  vi.clearAllMocks();
+  vi.resetAllMocks();
   vi.unstubAllEnvs();
 });
 
@@ -539,6 +584,31 @@ describe("1A Customer inbox, all chats", () => {
     const menu = await openMenu(user);
     expect(within(menu).queryByRole("menuitem", { name: /close/i })).toBeNull();
   });
+
+  it("marks the open chat's row as the current one", async () => {
+    renderPage();
+    await openChat("nattaya.s");
+    expect(await chatRow(/nattaya\.s/)).toHaveAttribute("aria-current", "true");
+    expect(await chatRow(/arthit\.k/)).not.toHaveAttribute("aria-current");
+  });
+
+  it("the open chat reads itself again every 10 s", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      renderPage();
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      await user.click(await chatRow(/nattaya\.s/));
+      await within(member()).findByText(NOTE.text);
+      const reads = api.getInboxThread.mock.calls.length;
+      // The list and the count poll every 15 s; only the chat polls by 11 s.
+      await vi.advanceTimersByTimeAsync(11_000);
+      await waitFor(() =>
+        expect(api.getInboxThread.mock.calls.length).toBeGreaterThan(reads),
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe("1B More menu: unread, following, mute alerts, block", () => {
@@ -670,6 +740,67 @@ describe("1B More menu: unread, following, mute alerts, block", () => {
     await screen.findByText("Marked as unread");
     expect(api.markInboxThreadUnread).toHaveBeenCalledTimes(1);
   });
+
+  it("a menu already open when the chat is marked read waits for it too (r2 L2)", async () => {
+    let finish: () => void = () => undefined;
+    api.markInboxThreadRead.mockImplementation(
+      (id: string) =>
+        new Promise<void>((resolve) => {
+          finish = () => {
+            patchThread(id, { unread: false });
+            resolve();
+          };
+        }),
+    );
+    const { client } = renderPage();
+    const user = await openChat("nattaya.s");
+    const menu = await openMenu(user);
+    // A member message lands while the menu is open: the re-read shows the
+    // chat unread, so the open chat marks it read.
+    patchThread(NATTAYA_ID, {
+      unread: true,
+      lastInboundAt: new Date(now).toISOString(),
+    });
+    await client.invalidateQueries({ queryKey: threadKey(NATTAYA_ID) });
+    await waitFor(() =>
+      expect(api.markInboxThreadRead).toHaveBeenCalledTimes(1),
+    );
+    const unread = within(menu).getByRole("menuitem", {
+      name: "Mark as unread",
+    });
+    await waitFor(() =>
+      expect(unread).toHaveAttribute("aria-disabled", "true"),
+    );
+    // A read landing after Mark as unread would undo it: the pick waits.
+    await user.click(unread);
+    expect(api.markInboxThreadUnread).not.toHaveBeenCalled();
+    expect(screen.getByRole("menu")).toBe(menu);
+    finish();
+    await waitFor(() => expect(unread).not.toHaveAttribute("aria-disabled"));
+    await user.click(unread);
+    expect(await screen.findByText("Marked as unread")).toBeInTheDocument();
+    expect(api.markInboxThreadUnread).toHaveBeenCalledTimes(1);
+  });
+
+  it("Up and Down move between the items, past one that cannot be picked", async () => {
+    renderPage();
+    // A LINE chat: Block is drawn off.
+    const user = await openChat("boss.t");
+    const menu = await openMenu(user);
+    const item = (name: string | RegExp) =>
+      within(menu).getByRole("menuitem", { name });
+    await waitFor(() =>
+      expect(document.activeElement).toBe(item("Mark as unread")),
+    );
+    await user.keyboard("{ArrowDown}");
+    expect(document.activeElement).toBe(item("Mark as following"));
+    await user.keyboard("{ArrowDown}");
+    expect(document.activeElement).toBe(item(/^Mute alerts for boss\.t/));
+    await user.keyboard("{ArrowDown}");
+    expect(document.activeElement).toBe(item("Mark as unread"));
+    await user.keyboard("{ArrowUp}");
+    expect(document.activeElement).toBe(item(/^Mute alerts for boss\.t/));
+  });
 });
 
 describe("1C A chat marked as following", () => {
@@ -688,9 +819,16 @@ describe("1C A chat marked as following", () => {
     await within(pane).findByText("Following");
     expect(await chatRow(/nattaya\.s/)).toHaveTextContent("Following");
     const again = await openMenu(user);
-    expect(
+    await user.click(
       within(again).getByRole("menuitem", { name: "Stop following" }),
-    ).toBeInTheDocument();
+    );
+    expect(api.setInboxThreadFollowing).toHaveBeenLastCalledWith(NATTAYA_ID, {
+      following: false,
+    });
+    expect(await screen.findByText("Stopped following")).toBeInTheDocument();
+    await waitFor(() =>
+      expect(within(pane).queryByText("Following")).toBeNull(),
+    );
   });
 });
 
@@ -759,6 +897,42 @@ describe("1E Block a member: give a reason", () => {
     expect(pane).toHaveTextContent("Blocked by ploy.k");
     expect(pane).toHaveTextContent("Reason: Swore at the team in 6 messages.");
     expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it("the dialog is busy while the block is sent", async () => {
+    let finish: () => void = () => undefined;
+    api.blockInboxThread.mockImplementation(
+      (id: string, body: { reason: string }) =>
+        new Promise((resolve) => {
+          finish = () => {
+            const block = {
+              reason: body.reason,
+              at: new Date(now).toISOString(),
+              byLabel: "ploy.k",
+            };
+            patchThread(id, { block });
+            resolve({ ok: true, block });
+          };
+        }),
+    );
+    renderPage();
+    const user = await openChat("nattaya.s");
+    await user.click(
+      within(await openMenu(user)).getByRole("menuitem", {
+        name: "Block nattaya.s…",
+      }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    await user.type(within(dialog).getByRole("textbox"), "Spam");
+    const confirm = within(dialog).getByRole("button", {
+      name: "Block nattaya.s",
+    });
+    await user.click(confirm);
+    await waitFor(() => expect(dialog).toHaveAttribute("aria-busy", "true"));
+    expect(confirm).toBeDisabled();
+    finish();
+    expect(await screen.findByText("Blocked nattaya.s")).toBeInTheDocument();
+    expect(api.blockInboxThread).toHaveBeenCalledTimes(1);
   });
 
   it("a refused block keeps the dialog open with the server's words", async () => {
@@ -954,6 +1128,38 @@ describe("1F Link a LINE chat: User ID or email, find, link", () => {
     expect(await within(member()).findByRole("alert")).toHaveTextContent(
       "User not found.",
     );
+  });
+
+  it("Link keeps focus while it runs and after a refusal (r2 L5)", async () => {
+    perms.apiRole = "inbox_team";
+    perms.granted = new Set(["inbox:view", "inbox:manage"]);
+    let refuse: () => void = () => undefined;
+    api.linkInboxThread.mockImplementation(
+      () =>
+        new Promise((_resolve, reject) => {
+          refuse = () => reject(apiError(404, "User not found."));
+        }),
+    );
+    renderPage();
+    const user = await openChat("LINE chat");
+    const box = within(member()).getByRole("textbox", { name: "User ID" });
+    await user.type(box, "66e91b07c2d4f8a1b3c5e7ff");
+    const link = within(member()).getByRole("button", { name: "Link" });
+    await user.click(link);
+    // A disabled button would drop focus to the page.
+    await waitFor(() => expect(link).toHaveAttribute("aria-disabled", "true"));
+    expect(link).not.toBeDisabled();
+    expect(link).toHaveTextContent("Linking…");
+    expect(document.activeElement).toBe(link);
+    await user.click(link);
+    expect(api.linkInboxThread).toHaveBeenCalledTimes(1);
+    refuse();
+    expect(await within(member()).findByRole("alert")).toHaveTextContent(
+      "User not found.",
+    );
+    expect(document.activeElement).toBe(link);
+    expect(link).not.toHaveAttribute("aria-disabled");
+    expect(box).toBeEnabled();
   });
 });
 
@@ -1292,6 +1498,204 @@ describe("1G A reply that did not send", () => {
     expect(retries).toHaveLength(1);
     expect(retries[0]!.closest("li")).toHaveTextContent("Hello again");
   });
+
+  it("a duplicate answered as still sending keeps its key, so a later failure gets Try again under it (r2 L1)", async () => {
+    const words = "Hi Nattaya, we sent your claim to Shopee today.";
+    api.sendInboxReply
+      .mockImplementationOnce(async () => {
+        // The server took the claim and is still calling LINE.
+        addMessage(
+          NATTAYA_ID,
+          message({
+            id: "m-x",
+            direction: "outbound",
+            body: words,
+            createdAt: new Date(now).toISOString(),
+            deliveryState: "pending",
+          }),
+        );
+        throw apiError(504, "Gateway Timeout");
+      })
+      .mockResolvedValueOnce(sendResult("m-x", "pending", true))
+      .mockResolvedValueOnce(sendResult("m-x", "sent"));
+    const { client } = renderPage();
+    const user = await openChat("nattaya.s");
+    const pane = chat("nattaya.s");
+    const box = within(pane).getByRole("textbox", { name: "Reply" });
+    await user.type(box, words);
+    await user.click(within(pane).getByRole("button", { name: "Send reply" }));
+    expect(await within(pane).findByRole("alert")).toHaveTextContent(
+      "No clear answer came back",
+    );
+    await user.click(within(pane).getByRole("button", { name: "Send reply" }));
+    expect(await screen.findByText("Reply sending")).toBeInTheDocument();
+    const firstKey = api.sendInboxReply.mock.calls[0]![1].client_request_id;
+    expect(api.sendInboxReply.mock.calls[1]![1].client_request_id).toBe(
+      firstKey,
+    );
+    // The first request's LINE call then fails on the server.
+    setDelivery(NATTAYA_ID, "m-x", "failed");
+    await client.invalidateQueries({ queryKey: threadKey(NATTAYA_ID) });
+    await user.click(
+      await within(pane).findByRole("button", {
+        name: "Try again: send this reply again",
+      }),
+    );
+    await waitFor(() => expect(api.sendInboxReply).toHaveBeenCalledTimes(3));
+    // The same claim and LINE retry key: LINE sends it at most once.
+    expect(api.sendInboxReply.mock.calls[2]).toEqual([
+      NATTAYA_ID,
+      { body: words, client_request_id: firstKey },
+    ]);
+  });
+
+  it("once the reply still sending shows as sent, the same words again are a new reply (r2 L1)", async () => {
+    api.sendInboxReply
+      .mockImplementationOnce(async () => {
+        addMessage(
+          NATTAYA_ID,
+          message({
+            id: "m-x",
+            direction: "outbound",
+            body: "Thanks!",
+            createdAt: new Date(now).toISOString(),
+            deliveryState: "pending",
+          }),
+        );
+        return sendResult("m-x", "pending", true);
+      })
+      .mockResolvedValueOnce(sendResult("m-y", "sent"));
+    const { client } = renderPage();
+    const user = await openChat("nattaya.s");
+    const pane = chat("nattaya.s");
+    const box = within(pane).getByRole("textbox", { name: "Reply" });
+    await user.type(box, "Thanks!");
+    await user.click(within(pane).getByRole("button", { name: "Send reply" }));
+    await screen.findByText("Reply sending");
+    await within(pane).findByText("Sending…");
+    setDelivery(NATTAYA_ID, "m-x", "sent");
+    await client.invalidateQueries({ queryKey: threadKey(NATTAYA_ID) });
+    await waitFor(() =>
+      expect(within(pane).queryByText("Sending…")).toBeNull(),
+    );
+    await user.type(box, "Thanks!");
+    await user.click(within(pane).getByRole("button", { name: "Send reply" }));
+    await waitFor(() => expect(api.sendInboxReply).toHaveBeenCalledTimes(2));
+    const [first, second] = api.sendInboxReply.mock.calls;
+    expect(second![1].client_request_id).not.toBe(first![1].client_request_id);
+  });
+
+  it("a reply the server answers as failed keeps its words and its key", async () => {
+    api.sendInboxReply
+      .mockImplementationOnce(async () => {
+        addMessage(
+          NATTAYA_ID,
+          message({
+            id: "m-f",
+            direction: "outbound",
+            body: "Hello",
+            createdAt: new Date(now).toISOString(),
+            deliveryState: "failed",
+          }),
+        );
+        return sendResult("m-f", "failed", true);
+      })
+      .mockImplementationOnce(async () => {
+        setDelivery(NATTAYA_ID, "m-f", "sent");
+        return sendResult("m-f", "sent");
+      });
+    renderPage();
+    const user = await openChat("nattaya.s");
+    const pane = chat("nattaya.s");
+    const box = within(pane).getByRole("textbox", { name: "Reply" });
+    await user.type(box, "Hello");
+    await user.click(within(pane).getByRole("button", { name: "Send reply" }));
+    expect(await within(pane).findByRole("alert")).toHaveTextContent(
+      "Not sent. Use Try again on the message.",
+    );
+    expect(box).toHaveValue("Hello");
+    expect(screen.queryByText("Reply sending")).toBeNull();
+    await user.click(
+      await within(pane).findByRole("button", {
+        name: "Try again: send this reply again",
+      }),
+    );
+    expect(await screen.findByText("Reply sent")).toBeInTheDocument();
+    const [first, second] = api.sendInboxReply.mock.calls;
+    expect(second![1].client_request_id).toBe(first![1].client_request_id);
+  });
+
+  it("no clear answer, with only an older failed reply on screen, says this one may have gone", async () => {
+    addMessage(
+      NATTAYA_ID,
+      message({
+        id: "m-old-failed",
+        direction: "outbound",
+        body: "Sent yesterday from another tab.",
+        createdAt: new Date(now - 60_000).toISOString(),
+        deliveryState: "failed",
+      }),
+    );
+    api.sendInboxReply.mockRejectedValueOnce(apiError(502, "Bad Gateway"));
+    renderPage();
+    const user = await openChat("nattaya.s");
+    const pane = chat("nattaya.s");
+    await user.type(within(pane).getByRole("textbox", { name: "Reply" }), "Hi");
+    await user.click(within(pane).getByRole("button", { name: "Send reply" }));
+    expect(await within(pane).findByRole("alert")).toHaveTextContent(
+      "No clear answer came back, so this reply may have been sent.",
+    );
+  });
+
+  it("Try again waits while another change runs", async () => {
+    api.sendInboxReply.mockImplementationOnce(async () => {
+      addMessage(
+        NATTAYA_ID,
+        message({
+          id: "m-failed",
+          direction: "outbound",
+          body: "Hello",
+          createdAt: new Date(now).toISOString(),
+          deliveryState: "failed",
+        }),
+      );
+      throw apiError(502, "Bad Gateway");
+    });
+    let finish: () => void = () => undefined;
+    api.setInboxThreadFollowing.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finish = () => resolve({ ok: true, following: true });
+        }),
+    );
+    renderPage();
+    const user = await openChat("nattaya.s");
+    const pane = chat("nattaya.s");
+    await user.type(
+      within(pane).getByRole("textbox", { name: "Reply" }),
+      "Hello",
+    );
+    await user.click(within(pane).getByRole("button", { name: "Send reply" }));
+    await within(pane).findByRole("button", {
+      name: "Try again: send this reply again",
+    });
+    await user.click(
+      within(await openMenu(user)).getByRole("menuitem", {
+        name: "Mark as following",
+      }),
+    );
+    await waitFor(() =>
+      expect(
+        within(pane).queryByRole("button", { name: /Try again/ }),
+      ).toBeNull(),
+    );
+    finish();
+    expect(
+      await within(pane).findByRole("button", {
+        name: "Try again: send this reply again",
+      }),
+    ).toBeInTheDocument();
+  });
 });
 
 describe("older messages", () => {
@@ -1411,6 +1815,152 @@ describe("older messages", () => {
     expect(within(log).getAllByRole("listitem").at(-1)).toHaveTextContent(
       "A reply",
     );
+  });
+
+  it("Show older messages keeps focus while it reads, then hands it to the messages (r2 L5)", async () => {
+    store.views[NATTAYA_ID] = {
+      ...store.views[NATTAYA_ID]!,
+      next_before: "cursor-1",
+    };
+    renderPage();
+    const user = await openChat("nattaya.s");
+    let answer: () => void = () => undefined;
+    api.getInboxThread.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          answer = () =>
+            resolve({
+              ...store.views[NATTAYA_ID]!,
+              messages: [
+                message({
+                  id: "m-older",
+                  body: "My first message, last week.",
+                  createdAt: new Date(now - 7 * 86_400_000).toISOString(),
+                }),
+              ],
+              next_before: null,
+            });
+        }),
+    );
+    const log = within(chat("nattaya.s")).getByRole("log", {
+      name: "Messages",
+    });
+    const older = within(log).getByRole("button", {
+      name: "Show older messages",
+    });
+    await user.click(older);
+    await waitFor(() => expect(older).toHaveAttribute("aria-disabled", "true"));
+    expect(older).not.toBeDisabled();
+    await user.click(older);
+    expect(
+      api.getInboxThread.mock.calls.filter(([, query]) => query?.before),
+    ).toHaveLength(1);
+    answer();
+    await within(log).findByText("My first message, last week.");
+    // The button is gone with the last older page: focus goes to the log.
+    await waitFor(() => expect(document.activeElement).toBe(log));
+  });
+});
+
+/**
+ * Chats never close, so a chat grows without end, and it opens with up to
+ * 50 messages (review r2, M1). The messages scroll in their own box, which
+ * opens on the newest, with the reply box pinned under it.
+ */
+describe("a long chat", () => {
+  it("scrolls the messages in their own box, which opens on the newest", async () => {
+    const tall = vi
+      .spyOn(Element.prototype, "scrollHeight", "get")
+      .mockReturnValue(4000);
+    try {
+      renderPage();
+      await openChat("nattaya.s");
+      const pane = chat("nattaya.s");
+      const log = within(pane).getByRole("log", { name: "Messages" });
+      expect(log).toHaveClass("min-h-0", "flex-1", "overflow-y-auto");
+      // A box that scrolls takes focus, so the keyboard can scroll it too.
+      expect(log).toHaveAttribute("tabindex", "0");
+      await waitFor(() => expect(log.scrollTop).toBe(4000));
+      expect(within(log).queryByRole("textbox", { name: "Reply" })).toBeNull();
+      // The chat list and the member card scroll on their own as well.
+      expect(
+        screen.getByRole("list", { name: "All chats" }).parentElement,
+      ).toHaveClass("overflow-y-auto");
+      expect(member()).toHaveClass("overflow-y-auto");
+    } finally {
+      tall.mockRestore();
+    }
+  });
+
+  it("follows new messages at the newest, and leaves an admin who scrolled up where they are", async () => {
+    let height = 4000;
+    const tall = vi
+      .spyOn(Element.prototype, "scrollHeight", "get")
+      .mockImplementation(() => height);
+    try {
+      const { client } = renderPage();
+      const user = await openChat("nattaya.s");
+      const pane = chat("nattaya.s");
+      const log = within(pane).getByRole("log", { name: "Messages" });
+      await waitFor(() => expect(log.scrollTop).toBe(4000));
+
+      height = 4100;
+      addMessage(
+        NATTAYA_ID,
+        message({
+          id: "m-new-1",
+          body: "Any news?",
+          createdAt: new Date(now).toISOString(),
+        }),
+      );
+      await client.invalidateQueries({ queryKey: threadKey(NATTAYA_ID) });
+      await within(log).findByText("Any news?");
+      await waitFor(() => expect(log.scrollTop).toBe(4100));
+
+      // The admin scrolls up to read: the next message leaves them there.
+      log.scrollTop = 200;
+      fireEvent.scroll(log);
+      height = 4200;
+      addMessage(
+        NATTAYA_ID,
+        message({
+          id: "m-new-2",
+          body: "Hello?",
+          createdAt: new Date(now).toISOString(),
+        }),
+      );
+      await client.invalidateQueries({ queryKey: threadKey(NATTAYA_ID) });
+      await within(log).findByText("Hello?");
+      expect(log.scrollTop).toBe(200);
+
+      // Their own reply takes them back to the newest.
+      api.sendInboxReply.mockImplementationOnce(
+        async (_id: string, body: { body: string }) => {
+          addMessage(
+            NATTAYA_ID,
+            message({
+              id: "m-new-3",
+              direction: "outbound",
+              body: body.body,
+              createdAt: new Date(now).toISOString(),
+            }),
+          );
+          return sendResult("m-new-3", "sent");
+        },
+      );
+      height = 4300;
+      await user.type(
+        within(pane).getByRole("textbox", { name: "Reply" }),
+        "On it.",
+      );
+      await user.click(
+        within(pane).getByRole("button", { name: "Send reply" }),
+      );
+      await within(log).findByText("On it.");
+      await waitFor(() => expect(log.scrollTop).toBe(4300));
+    } finally {
+      tall.mockRestore();
+    }
   });
 });
 
@@ -1610,6 +2160,56 @@ describe("more chats", () => {
       vi.useRealTimers();
     }
   });
+
+  it("Show more chats and Refresh list keep focus while they read (r2 L5)", async () => {
+    const pim = thread(now, {
+      id: "66e91b07c2d4f8a1b3c5e7b1",
+      gogocashUserId: "66e91b07c2d4f8a1b3c5e7b4",
+      memberName: { displayName: "pim.p", source: "username" },
+    });
+    let answer: () => void = () => undefined;
+    api.getInboxThreads.mockImplementation(
+      async (query: Omit<AdminV2InboxListQuery, "paged">) =>
+        query.cursor
+          ? new Promise((resolve) => {
+              answer = () => resolve({ items: [pim], next_cursor: null });
+            })
+          : { ...listOf(query), next_cursor: "cursor-2" },
+    );
+    renderPage();
+    await chatRow(/arthit\.k/);
+    const user = userEvent.setup();
+    const pageReads = (next: boolean) =>
+      api.getInboxThreads.mock.calls.filter(([query]) =>
+        next ? query.cursor : !query.cursor,
+      ).length;
+    const more = screen.getByRole("button", { name: "Show more chats" });
+    await user.click(more);
+    await waitFor(() => expect(more).toHaveAttribute("aria-disabled", "true"));
+    expect(more).not.toBeDisabled();
+    // A second press while it reads is ignored.
+    await user.click(more);
+    expect(pageReads(true)).toBe(1);
+    answer();
+    // The last page is in, so the button goes: focus moves to the first new
+    // chat, not to the page.
+    await waitFor(async () =>
+      expect(document.activeElement).toBe(await chatRow(/pim\.p/)),
+    );
+
+    const refresh = screen.getByRole("button", { name: "Refresh list" });
+    await user.click(refresh);
+    await waitFor(() =>
+      expect(refresh).toHaveAttribute("aria-disabled", "true"),
+    );
+    expect(refresh).not.toBeDisabled();
+    const firstPageReads = pageReads(false);
+    await user.click(refresh);
+    expect(pageReads(false)).toBe(firstPageReads);
+    answer();
+    await waitFor(() => expect(refresh).not.toHaveAttribute("aria-disabled"));
+    expect(document.activeElement).toBe(refresh);
+  });
 });
 
 describe("roles", () => {
@@ -1767,6 +2367,58 @@ describe("search", () => {
     expect(screen.getByRole("searchbox", { name: "Search chats" })).toHaveValue(
       "mew",
     );
+  });
+
+  it("a search past the time cap is not read again every 15 s", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      api.getInboxThreads.mockImplementation(async (query) => {
+        if (query.search) {
+          throw apiError(503, ADMIN_V2_INBOX_SEARCH_TIMEOUT_MESSAGE);
+        }
+        return listOf(query);
+      });
+      renderPage();
+      await chatRow(/arthit\.k/);
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      await user.type(
+        screen.getByRole("searchbox", { name: "Search chats" }),
+        "mew",
+      );
+      await screen.findByText(
+        ADMIN_V2_INBOX_SEARCH_TIMEOUT_MESSAGE,
+        {},
+        { timeout: 3000 },
+      );
+      const searched = () =>
+        api.getInboxThreads.mock.calls.filter(([query]) => query.search).length;
+      const before = searched();
+      // Each search is a logged read that ran 5 s on the server.
+      await vi.advanceTimersByTimeAsync(31_000);
+      expect(searched()).toBe(before);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("a search with no match offers Clear filters, which brings every chat back", async () => {
+    renderPage();
+    const user = userEvent.setup();
+    await chatRow(/arthit\.k/);
+    const box = screen.getByRole("searchbox", { name: "Search chats" });
+    await user.type(box, "nobody");
+    expect(
+      await screen.findByText(
+        "No chat matches this search",
+        {},
+        { timeout: 3000 },
+      ),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Clear filters" }));
+    expect(box).toHaveValue("");
+    expect(await chatRow(/arthit\.k/)).toBeInTheDocument();
+    // The empty state is gone: focus goes back to the search box.
+    expect(document.activeElement).toBe(box);
   });
 
   it("over 100 characters nothing is sent and the box says why", async () => {
