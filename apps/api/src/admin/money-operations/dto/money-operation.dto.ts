@@ -8,6 +8,7 @@ import {
   ArrayMaxSize,
   Equals,
   IsArray,
+  IsBoolean,
   IsIn,
   IsInt,
   IsOptional,
@@ -63,6 +64,14 @@ export class MoneyOperationConfirmDto {
   idempotency_key: string;
 }
 
+/**
+ * #5185: `include_review` (true in a body, `true` in a query) adds the Review
+ * panel's facts: the member in full, their username (D3) and the click proof.
+ * Any other value leaves them out.
+ */
+const includeReview = ({ value }: { value: unknown }) =>
+  value === true || value === 'true';
+
 export class HeldConversionPreviewDto {
   @ApiProperty({ description: 'The conversion_id of the held row.' })
   @Transform(trim)
@@ -71,6 +80,25 @@ export class HeldConversionPreviewDto {
   @MaxLength(120)
   @Matches(/^[A-Za-z0-9_.:-]+$/)
   conversion_id: string;
+
+  @ApiPropertyOptional({
+    description: "Add the row's member, username and click proof.",
+  })
+  @IsOptional()
+  @Transform(includeReview)
+  @IsBoolean()
+  include_review?: boolean;
+}
+
+/** #5185: the held list's one parameter (see HeldConversionPreviewDto). */
+export class HeldListQueryDto {
+  @ApiPropertyOptional({
+    description: "Add each row's member, username and click proof.",
+  })
+  @IsOptional()
+  @Transform(includeReview)
+  @IsBoolean()
+  include_review?: boolean;
 }
 
 export class HeldConversionDecisionDto extends MoneyOperationConfirmDto {

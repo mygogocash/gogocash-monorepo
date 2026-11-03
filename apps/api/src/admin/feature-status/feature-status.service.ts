@@ -1,5 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { isMyCashbackAdjudicationEnabled } from 'src/admin/money-operations/mycashback-adjudication-enabled';
+import { isRewardListEnabled } from 'src/admin/rewards/reward-list-switch';
+import { isRewardScheduleEnabled } from 'src/admin/rewards/reward-schedule-switch';
 import { isBrandAffiliateRoutingEnabled } from 'src/brand/brand.service';
 import { areRevenueCatEntitlementsEnabled } from 'src/customer-billing/revenuecat.options';
 import { isFloatingWidgetEnabled } from 'src/floating-widget/floating-widget-enabled';
@@ -22,7 +24,9 @@ export type AdminFeatureKey =
   | 'support_chat'
   | 'gogopass'
   | 'mycashback_adjudication'
-  | 'auto_brand_card_tags';
+  | 'auto_brand_card_tags'
+  | 'reward_list'
+  | 'reward_schedule';
 
 export type AdminFeatureStatus = {
   key: AdminFeatureKey;
@@ -86,9 +90,10 @@ const FEATURES: readonly FeatureDefinition[] = [
   },
   {
     key: 'partner_reread',
-    label: 'Nightly partner re-read',
+    // #5211: the switch also stops the admin re-reads on this service.
+    label: 'Partner re-read (nightly and admin)',
     when_off:
-      'Partner changes are not read again at night until it is back on.',
+      'Partner changes are not read again at night, and the admin pages refuse to read a conversion or a month again, until it is back on.',
     isEnabled: () => isInvolveReconciliationEnabled(),
   },
   {
@@ -122,6 +127,20 @@ const FEATURES: readonly FeatureDefinition[] = [
     when_off:
       'App brand cards still follow the hand-set Extra cashback and Grab Coupon switches. Brand info already shows live Upsize and Coupon rows. Engineering turns this on when the Brands redesign goes live.',
     isEnabled: () => isAutoBrandCardTagsEnabled(),
+  },
+  {
+    key: 'reward_list',
+    label: 'Give a list of rewards',
+    when_off:
+      'Rewards are given one at a time with Create Reward. Engineering turns the list on after a check on preview.',
+    isEnabled: () => isRewardListEnabled(),
+  },
+  {
+    key: 'reward_schedule',
+    label: 'Pay a reward later',
+    when_off:
+      'Every reward in a list pays when it is given; a row with a later time is refused. Engineering turns later payouts on after a check on preview.',
+    isEnabled: () => isRewardScheduleEnabled(),
   },
 ];
 

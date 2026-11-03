@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import React from "react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
 import {
   cleanup,
   fireEvent,
@@ -65,7 +66,7 @@ vi.mock("next/link", () => ({
 import ExecutiveOverview from "./ExecutiveOverview";
 
 function newClient() {
-  return new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return makeTestQueryClient();
 }
 
 function renderPage(client = newClient()) {
@@ -136,7 +137,10 @@ describe("ExecutiveOverview", () => {
       name: /^Sales through GoGoCash/,
     });
     expect(sales).toHaveAttribute("aria-pressed", "true");
-    expect(api.getDashboardInsights).toHaveBeenCalledWith({ range: "30d" });
+    expect(api.getDashboardInsights).toHaveBeenCalledWith({
+      range: "30d",
+      include: "share",
+    });
     expect(
       screen.getByRole("heading", { level: 1, name: "Executive overview" }),
     ).toBeTruthy();
@@ -150,6 +154,10 @@ describe("ExecutiveOverview", () => {
     );
     expect(cardText("Commission from partners")).toContain(
       "96,412.50THBUp 11.0%",
+    );
+    // #4366: the commission split into member cashback and GoGoCash's share.
+    expect(cardText("Commission from partners")).toContain(
+      "Cashback to members67,488.75 THBGoGoCash's share28,923.75 THB",
     );
     expect(cardText("Conversions")).toContain("1,284Up 16.5%");
     expect(cardText("Approved by partners")).toContain("62.4%");
@@ -300,6 +308,7 @@ describe("ExecutiveOverview", () => {
         range: expect.stringMatching(
           /^custom:\d{4}-\d{2}-01:\d{4}-\d{2}-\d{2}$/,
         ),
+        include: "share",
       }),
     );
 
@@ -334,6 +343,7 @@ describe("ExecutiveOverview", () => {
       await waitFor(() =>
         expect(api.getDashboardInsights).toHaveBeenLastCalledWith({
           range: "custom:2026-11-01:2026-11-01",
+          include: "share",
         }),
       );
 
@@ -341,6 +351,7 @@ describe("ExecutiveOverview", () => {
       await waitFor(() =>
         expect(api.getDashboardInsights).toHaveBeenLastCalledWith({
           range: "custom:2026-10-01:2026-10-31",
+          include: "share",
         }),
       );
       expect(rangesAsked()).toEqual([
@@ -578,14 +589,130 @@ describe("ExecutiveOverview", () => {
     expect(cardText("Approved by partners")).toBe(
       "Approved by partnersNot available yet",
     );
-    // Member cashback and GoGoCash's share wait on the server (#4366):
-    // drawn greyed with the kit's words, never hidden or faked.
-    expect(cardText("Commission from partners")).toContain(
-      "Cashback to membersWaiting on the server",
+  });
+
+  it("asks for GoGoCash's share on every period but All, and never for the month chart", async () => {
+    renderPage();
+    await screen.findByRole("button", { name: /^Sales through GoGoCash/ });
+    for (const name of ["7D", "90D", "This month", "Last month", "All"]) {
+      fireEvent.click(screen.getByRole("radio", { name }));
+      await waitFor(() =>
+        expect(screen.getByRole("radio", { name })).toHaveAttribute(
+          "aria-checked",
+          "true",
+        ),
+      );
+    }
+    await waitFor(() => expect(rangesAsked()).toContain("all"));
+    const asked = api.getDashboardInsights.mock.calls.map(
+      ([query]) => query as { range: string; include?: string },
     );
-    expect(cardText("Commission from partners")).toContain(
-      "GoGoCash's shareWaiting on the server",
+    for (const query of asked) {
+      // The share read runs out of its 3 s bound on All, and the month
+      // chart never draws it: neither asks for it.
+      const wanted =
+        query.range === "all" || isMonthsRead(query.range)
+          ? undefined
+          : "share";
+      expect([query.range, query.include]).toEqual([query.range, wanted]);
+    }
+    expect(asked.map((query) => query.range)).toEqual(
+      expect.arrayContaining(["30d", "7d", "90d", "all"]),
     );
+  });
+
+  it("draws member cashback and GoGoCash's share per currency, never added or converted", async () => {
+    api.getDashboardInsights.mockImplementation(
+      async (query: { range?: string }) =>
+        isMonthsRead(query.range)
+          ? monthsAnswer()
+          : executiveAnswer({ currencyBreakdown: [THB_NOW, USD_NOW] }),
+    );
+    renderPage();
+    await screen.findByRole("button", { name: /^Sales through GoGoCash/ });
+    const commission = cardFor("Commission from partners");
+    expect(commission.textContent).toContain(
+      "Cashback to members67,488.75 THB42.87 USD",
+    );
+    expect(commission.textContent).toContain(
+      "GoGoCash's share28,923.75 THB18.38 USD",
+    );
+    // A figure the server sent is in the card's ink, never greyed.
+    expect(within(commission).getByText("67,488.75 THB")).toHaveClass(
+      "text-ggc-ink",
+    );
+    expect(within(commission).getByText("18.38 USD")).not.toHaveClass(
+      "text-ggc-ink-faint",
+    );
+    // The figures sit on the card's right, one line per currency, also
+    // when a narrow card puts them under the part's name.
+    expect(
+      within(commission).getByText("67,488.75 THB").parentElement,
+    ).toHaveClass("ml-auto", "flex-col", "items-end");
+  });
+
+  it("1E: a share the server answers as unavailable reads Not available yet, never 0", async () => {
+    const { memberCashback: _c, gogocashShare: _s, ...thb } = THB_NOW;
+    const { memberCashback: _uc, gogocashShare: _us, ...usd } = USD_NOW;
+    api.getDashboardInsights.mockImplementation(
+      async (query: { range?: string }) =>
+        isMonthsRead(query.range)
+          ? monthsAnswer()
+          : executiveAnswer({ currencyBreakdown: [thb] }),
+    );
+    renderPage();
+    await screen.findByRole("button", { name: /^Sales through GoGoCash/ });
+    const commission = cardFor("Commission from partners");
+    expect(commission.textContent).toContain(
+      "Cashback to membersNot available yetGoGoCash's shareNot available yet",
+    );
+    expect(commission.textContent).not.toMatch(/Cashback to members0/);
+    for (const node of within(commission).getAllByText("Not available yet")) {
+      expect(node).toHaveClass("text-ggc-ink-muted");
+    }
+    cleanup();
+
+    // One currency's sums did not add up: that currency alone says so.
+    api.getDashboardInsights.mockImplementation(
+      async (query: { range?: string }) =>
+        isMonthsRead(query.range)
+          ? monthsAnswer()
+          : executiveAnswer({ currencyBreakdown: [THB_NOW, usd] }),
+    );
+    renderPage();
+    await screen.findByRole("button", { name: /^Sales through GoGoCash/ });
+    expect(cardText("Commission from partners")).toContain(
+      "Cashback to members67,488.75 THBNot available yet (USD)GoGoCash's share28,923.75 THBNot available yet (USD)",
+    );
+    // Said in the muted ink, never greyed as a part that waits.
+    const missing = within(cardFor("Commission from partners")).getAllByText(
+      "Not available yet (USD)",
+    );
+    expect(missing).toHaveLength(2);
+    for (const node of missing) {
+      expect(node).toHaveClass("text-ggc-ink-muted");
+      expect(node).not.toHaveClass("text-ggc-ink-faint");
+    }
+  });
+
+  it("on All the commission's parts wait on the server, greyed: the page does not ask for the share there", async () => {
+    api.getDashboardInsights.mockImplementation(
+      async (query: { range?: string }) =>
+        isMonthsRead(query.range)
+          ? monthsAnswer()
+          : executiveAnswer(query.range === "all" ? { range: "all" } : {}),
+    );
+    renderPage();
+    await screen.findByRole("button", { name: /^Sales through GoGoCash/ });
+    fireEvent.click(screen.getByRole("radio", { name: "All" }));
+    await screen.findByText(/^All time, to /);
+    const commission = cardFor("Commission from partners");
+    expect(commission.textContent).toContain(
+      "Cashback to membersWaiting on the serverGoGoCash's shareWaiting on the server",
+    );
+    const parts = within(commission).getAllByText("Waiting on the server");
+    expect(parts).toHaveLength(2);
+    for (const part of parts) expect(part).toHaveClass("text-ggc-ink-faint");
   });
 
   it("a time the server sends that is no date is left out of the subtitle, as page 7 does, never 'Updated —.'", async () => {
@@ -832,12 +959,10 @@ describe("ExecutiveOverview", () => {
     expect(placeholder).toHaveClass("stroke-ggc-line");
     expect(placeholder).not.toHaveClass("stroke-ggc-accent");
     expect(placeholder).toHaveAttribute("stroke-dasharray", "4 4");
-    // The commission's parts the server does not send yet are greyed too.
-    const parts = within(cardFor("Commission from partners")).getAllByText(
+    // The commission's parts come from the server on 30D: nothing waits.
+    expect(cardText("Commission from partners")).not.toContain(
       "Waiting on the server",
     );
-    expect(parts).toHaveLength(2);
-    for (const part of parts) expect(part).toHaveClass("text-ggc-ink-faint");
   });
 
   it("D22: a money card in another currency draws no THB trend line under it: the line waits on the server", async () => {
@@ -903,6 +1028,131 @@ describe("ExecutiveOverview", () => {
       ]).toEqual([label, true]);
       expect(cardText(label)).toContain("Trend line · Waiting on the server");
     }
+  });
+
+  it("draws a trend line oldest on the left: a rising series ends higher on the right", async () => {
+    const answer = executiveAnswer();
+    api.getDashboardInsights.mockImplementation(
+      async (query: { range?: string }) =>
+        isMonthsRead(query.range)
+          ? monthsAnswer()
+          : executiveAnswer({
+              statistics: {
+                ...answer.statistics,
+                day: {
+                  description: "",
+                  categories: ["2026-09-15", "2026-10-15"],
+                  series: [
+                    { name: "Conversions", data: [1, 9] },
+                    { name: "Sale Amount", data: [100, 900] },
+                    { name: "Estimated Earnings", data: [10, 90] },
+                  ],
+                },
+              } as typeof answer.statistics,
+            }),
+    );
+    renderPage();
+    const sales = await screen.findByRole("button", {
+      name: /^Sales through GoGoCash/,
+    });
+    const points = (
+      sales.querySelector("polyline")?.getAttribute("points") ?? ""
+    )
+      .split(" ")
+      .map((point) => point.split(",").map(Number));
+    expect(points).toHaveLength(31);
+    const [firstX, firstY] = points[0];
+    const [lastX, lastY] = points[points.length - 1];
+    // The window's first day on the left edge, its last on the right.
+    expect([firstX, lastX]).toEqual([0, 120]);
+    // On screen, higher is a smaller y. The window's first day (100, with
+    // the quiet days between at 0, the bottom) sits low on the left; its
+    // last day (900, the highest) at the top on the right.
+    expect([firstY, lastY]).toEqual([26.9, 2]);
+    expect(firstY).toBeGreaterThan(lastY);
+  });
+
+  it("draws No change in the faint ink with a level arrow, never as a rise or a fall", async () => {
+    const answer = executiveAnswer();
+    api.getDashboardInsights.mockImplementation(
+      async (query: { range?: string }) =>
+        isMonthsRead(query.range)
+          ? monthsAnswer()
+          : executiveAnswer({
+              kpis: {
+                ...answer.kpis,
+                prior: {
+                  ...(answer.kpis.prior as NonNullable<
+                    typeof answer.kpis.prior
+                  >),
+                  gogocashUsers: 18240,
+                },
+              },
+            }),
+    );
+    renderPage();
+    await screen.findByRole("button", { name: /^Sales through GoGoCash/ });
+    const flat = within(cardFor("Members")).getByText("No change");
+    expect(flat).toHaveClass("text-ggc-ink-faint");
+    expect(flat).not.toHaveClass("text-ggc-accent-strong");
+    expect(flat).not.toHaveClass("text-ggc-danger");
+  });
+
+  it("a window of one day draws no line and says it has one day so far, never that it waits on the server", async () => {
+    const answer = executiveAnswer();
+    const oneDay = executiveAnswer({
+      lastUpdated: "2026-11-01T03:00:00.000Z",
+      period: {
+        from: "2026-10-31T17:00:00.000Z",
+        to: "2026-11-01T16:59:59.999Z",
+      },
+      statistics: {
+        ...answer.statistics,
+        day: {
+          description: "",
+          categories: ["2026-11-01"],
+          series: [
+            { name: "Conversions", data: [3] },
+            { name: "Sale Amount", data: [500] },
+            { name: "Estimated Earnings", data: [20] },
+          ],
+        },
+      } as typeof answer.statistics,
+      growth: {
+        ...(answer.growth as NonNullable<typeof answer.growth>),
+        registrations: [{ date: "2026-11-01", users: 2 }],
+      },
+    });
+    api.getDashboardInsights.mockImplementation(
+      async (query: { range?: string }) =>
+        isMonthsRead(query.range)
+          ? monthsAnswer()
+          : query.range?.startsWith("custom:")
+            ? oneDay
+            : executiveAnswer(),
+    );
+    renderPage();
+    await screen.findByRole("button", { name: /^Sales through GoGoCash/ });
+    fireEvent.click(screen.getByRole("radio", { name: "This month" }));
+    await screen.findAllByText(/^01\/11\/2026/);
+    const words = "Trend line · One day so far";
+    for (const label of [
+      "Sales through GoGoCash",
+      "Commission from partners",
+      "Conversions",
+      "New members",
+    ]) {
+      const node = cardFor(label);
+      expect([label, node.querySelector("polyline")]).toEqual([label, null]);
+      // Neutral words in the muted ink: the server is missing nothing.
+      expect(within(node).getByText(words)).toHaveClass("text-ggc-ink-muted");
+      expect(cardText(label)).not.toContain(
+        "Trend line · Waiting on the server",
+      );
+    }
+    // A card with no series on the server still waits on it.
+    expect(cardText("Members")).toContain("Trend line · Waiting on the server");
+    expect(cardText("Members")).not.toContain(words);
   });
 
   it("a flat trend line is drawn level, never with points that are no number", async () => {
@@ -1482,6 +1732,86 @@ describe("ExecutiveOverview: accessibility", () => {
     const logo = brands.querySelector("img");
     expect(logo).toHaveAttribute("alt", "");
     expect(logo?.closest('[aria-hidden="true"]')).toBeTruthy();
+  });
+
+  it("on a 375px phone the six periods keep their size and scroll in their own box, never the page", async () => {
+    renderPage();
+    await screen.findByRole("button", { name: /^Sales through GoGoCash/ });
+    const toggle = screen.getByRole("radiogroup", { name: "Period" });
+    expect(within(toggle).getAllByRole("radio")).toHaveLength(6);
+    // Measured at 375px: the kit's toggle takes 389px for six options and
+    // the row gives it 327px, so they squeezed and "This month" spilled
+    // out of its 30px box. The box around it scrolls sideways inside the
+    // row, and the toggle never shrinks.
+    const box = toggle.parentElement;
+    expect(box).toHaveClass("max-w-full", "overflow-x-auto", "[&>*]:shrink-0");
+    // Room for the options' focus ring inside the scrolling box, which
+    // clips what runs outside it, with no shift of the row.
+    expect(box).toHaveClass("-m-0.5", "p-0.5");
+  });
+
+  it("brings the picked period into view by scrolling its own box sideways: never the page, and focus alone leaves it part hidden", async () => {
+    // The 375px layout, measured: the box shows 23 to 351px, and the
+    // toggle runs on to 413px while the box has not scrolled.
+    const rect = (left: number, right: number) =>
+      ({
+        left,
+        right,
+        top: 0,
+        bottom: 36,
+        width: right - left,
+        height: 36,
+        x: left,
+        y: 0,
+      }) as DOMRect;
+    const rects = vi
+      .spyOn(Element.prototype, "getBoundingClientRect")
+      .mockImplementation(function (this: Element) {
+        if (this.querySelector('[role="radiogroup"]')) return rect(23, 351);
+        const scrolled =
+          this.closest('[role="radiogroup"]')?.parentElement?.scrollLeft ?? 0;
+        if (this.textContent === "Last month") {
+          return rect(316 - scrolled, 413 - scrolled);
+        }
+        if (this.textContent === "7D")
+          return rect(28 - scrolled, 72 - scrolled);
+        if (this.textContent === "30D") {
+          return rect(74 - scrolled, 122 - scrolled);
+        }
+        return rect(0, 0);
+      });
+    const page = vi.spyOn(window, "scrollTo").mockImplementation(() => {});
+    const into = vi
+      .spyOn(Element.prototype, "scrollIntoView")
+      .mockImplementation(() => {});
+    try {
+      renderPage();
+      await screen.findByRole("button", { name: /^Sales through GoGoCash/ });
+      const toggle = screen.getByRole("radiogroup", { name: "Period" });
+      const box = toggle.parentElement as HTMLElement;
+      // 30D shows whole when the page opens: the box stays where it is.
+      expect(box.scrollLeft).toBe(0);
+      fireEvent.keyDown(toggle, { key: "End" });
+      await waitFor(() =>
+        expect(
+          screen.getByRole("radio", { name: "Last month" }),
+        ).toHaveAttribute("aria-checked", "true"),
+      );
+      // Its right edge and the focus ring's 4px inside the box:
+      // 413 + 4 - 351.
+      await waitFor(() => expect(box.scrollLeft).toBe(66));
+      // Back to the first: the box scrolls back only by what hides it and
+      // its ring, 66 - (23 - (28 - 66) + 4) = 1, never past its start.
+      fireEvent.keyDown(toggle, { key: "Home" });
+      await waitFor(() => expect(box.scrollLeft).toBe(1));
+      // The page itself never moves for it.
+      expect(page).not.toHaveBeenCalled();
+      expect(into).not.toHaveBeenCalled();
+    } finally {
+      rects.mockRestore();
+      page.mockRestore();
+      into.mockRestore();
+    }
   });
 
   it("a card picked from the keyboard shows the kit's focus ring", async () => {

@@ -115,7 +115,8 @@ function frameTypes(counts: AdminV2ConversionListCounts | null): SummaryType[] {
  * 1E Could not load. Support and ops find any order a partner reported and
  * check its status, commission and member. Read only: no admin sets a status
  * by hand; "Read again from the partner" re-pulls one row. The status counts
- * (#4361) and Export (#4364) wait on the server until their routes ship.
+ * (#4361) read the server; Export (#4364) waits on it on a real API until its
+ * gate is switched on.
  */
 export default function ConversionListsPage() {
   const queryClient = useQueryClient();

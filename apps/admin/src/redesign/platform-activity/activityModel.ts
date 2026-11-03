@@ -53,6 +53,7 @@ const ACTION_LABELS: Record<string, string> = {
   "brand.grouping.undone": "Brand group undone",
   "member.activity_viewed": "Viewed a member's activity",
   "member.billing_viewed": "Viewed a member's billing",
+  "member.sign_ins_viewed": "Viewed a member's sign-ins",
   "member.lookup_viewed": "Looked up a member",
   "gogopass.members_viewed": "Viewed GoGoPass members",
   "gogopass.member_viewed": "Viewed a member's GoGoPass",
@@ -261,6 +262,7 @@ function dayHeading(dayKey: string): string {
   const [y, m, d] = dayKey.split("-").map(Number);
   if (!y || !m || !d) return dayKey;
   const date = new Date(Date.UTC(y, m - 1, d));
+  // guard-ok: viewer-zone-date a label for a Bangkok day key, built at UTC midnight and read back in UTC.
   return new Intl.DateTimeFormat("en-GB", {
     weekday: "long",
     day: "numeric",

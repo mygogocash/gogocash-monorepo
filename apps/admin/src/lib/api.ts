@@ -2663,6 +2663,7 @@ class ApiClient {
       user: string;
       expected_amount: number;
       expected_currency: string;
+      reason: string;
     },
     idempotencyKey: string,
     expectedAdminId: string,

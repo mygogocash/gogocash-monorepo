@@ -88,12 +88,6 @@ export interface DataSumByCurrency {
   count: number;
 }
 
-export interface UserLogEntry {
-  action?: string;
-  at?: string;
-  ip?: string;
-}
-
 export interface User {
   _id?: string;
   /**
@@ -132,7 +126,6 @@ export interface User {
   wallet?: string;
   /** GoGoPass membership; when omitted, UI shows an em dash until the API supplies it */
   gogopassActive?: boolean;
-  userLog?: UserLogEntry[];
   totalCashback?: number;
   totalCashbackCurrency?: string;
   /** When the API exposes account lifecycle timestamps (ISO strings) */

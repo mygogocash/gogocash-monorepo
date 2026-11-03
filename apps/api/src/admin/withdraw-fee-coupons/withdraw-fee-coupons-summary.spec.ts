@@ -1,4 +1,4 @@
-import { ForbiddenException } from '@nestjs/common';
+import { ForbiddenException, Logger } from '@nestjs/common';
 import { ADMIN_V2_OUT_OF_SCOPE_MESSAGE } from '@gogocash/contracts';
 import { Types } from 'mongoose';
 
@@ -372,6 +372,19 @@ function makeService(
 const frames = async (service: WithdrawFeeCouponsService, search?: string) =>
   (await service.summary(search, NOW, HQ_ACCESS)).summary;
 
+// The one warning a summary logs when uses' withdrawals cannot be read: their
+// count, and no id or amount (#4744 review LOW-3).
+const UNREAD = (count: number) =>
+  `${count} fee coupon use(s) have no readable withdrawal; they count but add nothing to a THB total.`;
+
+// A summary of the stored list warns about U5: kept quiet here, and read by
+// the tests that pin the warning.
+let warn: jest.SpyInstance;
+beforeEach(() => {
+  warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => {});
+});
+afterEach(() => warn.mockRestore());
+
 describe('WithdrawFeeCouponsService.summary (#4361)', () => {
   it('answers one block: Live and Ended by the word each row shows, the uses this Bangkok month and the THB they waived, and one item per coupon', async () => {
     const { service } = makeService();
@@ -576,9 +589,11 @@ describe('WithdrawFeeCouponsService.summary (#4361)', () => {
       currency: 'THB',
     });
     expect(summary.items).toEqual({ [K(7)]: item(2, 0) });
+    // A USD withdrawal is read, so nothing is logged.
+    expect(warn).not.toHaveBeenCalled();
   });
 
-  it('counts a use whose withdrawal cannot be read, and adds nothing to a THB total', async () => {
+  it('counts a use whose withdrawal cannot be read, adds nothing to a THB total, and logs one warning with the count only', async () => {
     const { service } = makeService({
       coupons: [COUPONS[0]],
       uses: [USES[4]],
@@ -587,6 +602,26 @@ describe('WithdrawFeeCouponsService.summary (#4361)', () => {
     expect(summary.counts.used_this_month).toBe(1);
     expect(summary.totals.waived_this_month.amount).toBe(0);
     expect(summary.items).toEqual({ [K(1)]: item(1, 0) });
+    // The whole message: no coupon, use, withdrawal or member id, no amount.
+    expect(warn.mock.calls).toEqual([[UNREAD(1)]]);
+  });
+
+  it('logs one warning for all the uses whose withdrawal cannot be read, this month or before, with their count', async () => {
+    // U1's withdrawal is read. U5 and U17 (November) and U18 (October in
+    // Bangkok) name withdrawals that are not stored.
+    const { service } = makeService({
+      coupons: [COUPONS[0]],
+      uses: [
+        USES[0],
+        USES[4],
+        use(17, 1, 20, '2026-11-13T03:00:00.000Z'),
+        use(18, 1, 20, '2026-10-20T03:00:00.000Z'),
+      ],
+    });
+    const summary = await frames(service);
+    expect(summary.counts.used_this_month).toBe(3);
+    expect(summary.items).toEqual({ [K(1)]: item(3, 20) });
+    expect(warn.mock.calls).toEqual([[UNREAD(3)]]);
   });
 
   it.each<[string, string | undefined]>([

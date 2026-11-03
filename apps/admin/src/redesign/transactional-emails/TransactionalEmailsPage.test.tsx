@@ -4,7 +4,7 @@
  * 1B A message opened, 1C Could not load — plus the viewer gate.
  */
 import type { ComponentProps } from "react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -28,6 +28,8 @@ vi.mock("next/link", () => ({
 }));
 
 import TransactionalEmailsPage from "./TransactionalEmailsPage";
+
+import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
 
 function words(locale: "en" | "th", subject: string) {
   return {
@@ -170,9 +172,7 @@ const TWELVE: AdminV2EmailCatalogEvent[] = [
 ];
 
 function renderPage() {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
+  const client = makeTestQueryClient();
   return render(
     <QueryClientProvider client={client}>
       <TransactionalEmailsPage />

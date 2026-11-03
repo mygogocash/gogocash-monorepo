@@ -12,9 +12,10 @@ import {
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
 import type {
   AppChromeView,
   ProductAccessGrantRow,
@@ -198,11 +199,7 @@ function held<T>() {
   return { promise, settle };
 }
 
-function renderPage(
-  client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  }),
-) {
+function renderPage(client = makeTestQueryClient()) {
   return render(
     <QueryClientProvider client={client}>
       <ProductAccessPage />
@@ -1975,9 +1972,7 @@ describe("ProductAccessPage freshness", () => {
   // the reach is counted only while the question is open.
   it("a GoGoSpend write > reads the page and GoGoSpend's list again, not GoGoCompare's list or the reach", async () => {
     api.getProductAccess.mockResolvedValue(view("allowlist", "allowlist"));
-    const client = new QueryClient({
-      defaultOptions: { queries: { retry: false } },
-    });
+    const client = makeTestQueryClient();
     const user = userEvent.setup();
     renderPage(client);
     const spend = await screen.findByRole("region", { name: "GoGoSpend" });
@@ -2585,9 +2580,7 @@ describe("ProductAccessPage one question at a time", () => {
   // Review r5 L1: a part that goes away gives the page back.
   it("a Remove question whose list goes away > the page is free for the next question", async () => {
     api.getProductAccess.mockResolvedValue(view("allowlist", "allowlist"));
-    const client = new QueryClient({
-      defaultOptions: { queries: { retry: false } },
-    });
+    const client = makeTestQueryClient();
     const user = userEvent.setup();
     renderPage(client);
     const spend = await screen.findByRole("region", { name: "GoGoSpend" });
@@ -2665,5 +2658,88 @@ describe("ProductAccessPage one question at a time", () => {
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(screen.getAllByRole("dialog")).toHaveLength(1);
     expect(api.updateProductAccessMode).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * #5342 (founder decision, 3 Nov 2026): the API refuses adding or removing a
+ * member outside the admin's countries, or a member ID nobody holds, with one
+ * answer: 404 USER_NOT_FOUND and these words. The page shows the words as
+ * written and never acts as if the write went through.
+ */
+describe("ProductAccessPage writes outside the admin's countries (#5342)", () => {
+  const NOT_ADDED =
+    "This member is not in your countries, or their account is gone. Nothing was added.";
+  const NOT_REMOVED =
+    "This member is not in your countries, or their account is gone. Nothing was removed.";
+
+  /** What `apiClient` throws for the API's refusal. */
+  function refusal(message: string) {
+    return Object.assign(new Error(message), {
+      status: 404,
+      code: "USER_NOT_FOUND",
+    });
+  }
+
+  it("a refused Add > the API's words under the Add box; no Added toast, and the box keeps the member", async () => {
+    perms.scope = "country";
+    api.addProductAccessGrant.mockRejectedValue(refusal(NOT_ADDED));
+    const user = userEvent.setup();
+    renderPage();
+    const spend = await screen.findByRole("region", { name: "GoGoSpend" });
+    await within(spend).findByRole("table", { name: "GoGoSpend list" });
+    const box = within(spend).getByLabelText("Add a member");
+    await user.type(box, "somchai@example.com");
+    const add = within(spend).getByRole("button", { name: "Add to GoGoSpend" });
+    await waitFor(() => expect(add).toBeEnabled(), { timeout: 2000 });
+    await user.click(add);
+
+    expect((await within(spend).findByRole("alert")).textContent).toBe(
+      NOT_ADDED,
+    );
+    expect(api.addProductAccessGrant).toHaveBeenCalledTimes(1);
+    expect(api.addProductAccessGrant).toHaveBeenCalledWith(
+      "spend",
+      "665f0c0ffee00000000000a1",
+    );
+    expect(screen.queryByText("Added to GoGoSpend")).toBeNull();
+    // A saved Add clears the box; a refused one leaves it as typed.
+    expect((box as HTMLInputElement).value).toBe("somchai@example.com");
+    // The heading still counts the members read before the Add.
+    expect(
+      within(spend).getByRole("heading", { name: "Members on the list 3" }),
+    ).toBeTruthy();
+  });
+
+  it("a refused Remove > the API's words in the question, which stays open; no Removed toast and the row stays; Cancel hands focus back", async () => {
+    perms.scope = "country";
+    api.removeProductAccessGrant.mockRejectedValue(refusal(NOT_REMOVED));
+    const user = userEvent.setup();
+    renderPage();
+    const spend = await screen.findByRole("region", { name: "GoGoSpend" });
+    const removeButton = await within(spend).findByRole("button", {
+      name: "Remove nattaya@example.com from GoGoSpend",
+    });
+    await user.click(removeButton);
+    const dialog = await screen.findByRole("dialog", {
+      name: "Remove nattaya@example.com from GoGoSpend?",
+    });
+    await user.click(within(dialog).getByRole("button", { name: "Remove" }));
+
+    expect((await within(dialog).findByRole("alert")).textContent).toBe(
+      NOT_REMOVED,
+    );
+    expect(api.removeProductAccessGrant).toHaveBeenCalledTimes(1);
+    expect(api.removeProductAccessGrant).toHaveBeenCalledWith(
+      "spend",
+      "64f2a1c9e3b07d5a1c2e9f40",
+    );
+    expect(screen.getByRole("dialog")).toBe(dialog);
+    expect(screen.queryByText("Removed from GoGoSpend")).toBeNull();
+    expect(within(spend).getByText("nattaya@example.com")).toBeTruthy();
+
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(document.activeElement).toBe(removeButton);
   });
 });

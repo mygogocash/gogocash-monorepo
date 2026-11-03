@@ -44,16 +44,26 @@ export type WalletAdjustmentEffect = {
   reference?: string;
   /** #3114: the order a compensation pays for, resolved before the write. */
   compensation_order?: CompensationOrderRecord;
+  /**
+   * #3504 S1: set only by a reward list row, as the contract keeps it in the
+   * key's effect: the row's `pay_at` in UTC milliseconds, or null when the
+   * row sent none. Undefined for every other write, whose hash stays as it
+   * was. Hashed, never stored.
+   */
+  pay_at?: number | null;
 };
 
 /**
  * Hash binding an Idempotency-Key to one effect. A credit without reward
  * fields hashes exactly as before #3483, so retrying a command staged by an
  * older admin build still matches its first write. A compensation that names
- * its order hashes the order too (#3114). The admin computes the same string
+ * its order hashes the order too (#3114), and a reward list row hashes its
+ * `pay_at` too (#3504 S1). The admin computes the same string
  * (walletAdjustmentCommandStorage.ts); keep the key order.
  */
-function walletAdjustmentEffectHash(effect: WalletAdjustmentEffect): string {
+export function walletAdjustmentEffectHash(
+  effect: WalletAdjustmentEffect,
+): string {
   const order = effect.compensation_order;
   const canonical = order
     ? {
@@ -71,6 +81,9 @@ function walletAdjustmentEffectHash(effect: WalletAdjustmentEffect): string {
       ? {
           amount: effect.amount,
           currency: effect.currency,
+          // #3504 S1: only a list row sets pay_at, so every other hash keeps
+          // its exact JSON (keys stay in this order).
+          ...(effect.pay_at !== undefined ? { pay_at: effect.pay_at } : {}),
           reason: effect.reason,
           reference: effect.reference ?? null,
           reward_kind: effect.reward_kind,
@@ -84,6 +97,10 @@ function walletAdjustmentEffectHash(effect: WalletAdjustmentEffect): string {
         };
   return createHash('sha256').update(JSON.stringify(canonical)).digest('hex');
 }
+
+/** The 409 when a key already names another adjustment; the reward list reads it as `key_conflict`. */
+export const WALLET_ADJUSTMENT_KEY_CONFLICT_MESSAGE =
+  'This Idempotency-Key is already bound to a different wallet adjustment.';
 
 export type WalletAdjustmentWriteDeps = {
   userModel: Model<User>;
@@ -112,13 +129,35 @@ export type WalletAdjustmentWriteInput = {
    * refuses it.
    */
   refuseClosedAccount?: boolean;
+  /**
+   * #3504 S2: the new row's `_id`, chosen by the caller so it can tell its
+   * own row from one another request wrote under the same key (the reward
+   * list's read-again), and name the row inside `beforeWrite` (the reward
+   * schedule worker). Unset: Mongo picks one, as before.
+   */
+  adjustmentId?: Types.ObjectId;
+  /**
+   * #3504 S2: set only by the reward schedule worker. Stored on the reward
+   * record it pays, never hashed (the effect's pay_at is): the later
+   * payout's id, its pay_at, and whether it paid more than 5 minutes late.
+   */
+  scheduledPayout?: {
+    scheduled_id: Types.ObjectId;
+    pay_at: Date;
+    late: boolean;
+  };
   activity: (adjustmentId: string) => AppendActivityInput;
 };
 
-export async function commitWalletAdjustment(
+/**
+ * `commitWalletAdjustment` plus whether this call wrote the row (`created`) or
+ * found it already written under the same key and effect (a replay). The
+ * reward list (#3504 S1) answers `replayed` from it.
+ */
+export async function commitWalletAdjustmentWithOutcome(
   deps: WalletAdjustmentWriteDeps,
   input: WalletAdjustmentWriteInput,
-): Promise<Record<string, unknown>> {
+): Promise<{ adjustment: Record<string, unknown>; created: boolean }> {
   const { userId, effect, actor, idempotencyKey } = input;
   const effectHash = walletAdjustmentEffectHash(effect);
   // #3114 S2b: the payout record joins this transaction. The mode is decided
@@ -159,9 +198,7 @@ export async function commitWalletAdjustment(
         .exec();
       if (existing) {
         if (existing.idempotency_effect_hash !== effectHash) {
-          throw new ConflictException(
-            'This Idempotency-Key is already bound to a different wallet adjustment.',
-          );
+          throw new ConflictException(WALLET_ADJUSTMENT_KEY_CONFLICT_MESSAGE);
         }
         adjustment = existing;
         return;
@@ -194,6 +231,7 @@ export async function commitWalletAdjustment(
       const [created] = await deps.walletAdjustmentModel.create(
         [
           {
+            ...(input.adjustmentId ? { _id: input.adjustmentId } : {}),
             user_id: new Types.ObjectId(userId),
             type: effect.type,
             amount: effect.amount,
@@ -203,6 +241,13 @@ export async function commitWalletAdjustment(
             ...(effect.reference ? { reference: effect.reference } : {}),
             ...(effect.compensation_order
               ? { compensation_order: effect.compensation_order }
+              : {}),
+            ...(input.scheduledPayout
+              ? {
+                  scheduled_id: input.scheduledPayout.scheduled_id,
+                  pay_at: input.scheduledPayout.pay_at,
+                  late: input.scheduledPayout.late,
+                }
               : {}),
             admin_id: actor.id,
             admin_name: actor.label,
@@ -241,5 +286,15 @@ export async function commitWalletAdjustment(
       'dry-run',
     );
   }
-  return adjustment.toObject();
+  return {
+    adjustment: adjustment.toObject(),
+    created: createdId !== undefined,
+  };
+}
+
+export async function commitWalletAdjustment(
+  deps: WalletAdjustmentWriteDeps,
+  input: WalletAdjustmentWriteInput,
+): Promise<Record<string, unknown>> {
+  return (await commitWalletAdjustmentWithOutcome(deps, input)).adjustment;
 }
