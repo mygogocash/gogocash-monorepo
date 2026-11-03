@@ -1634,6 +1634,216 @@ describe('send — approval pinned to the approved content', () => {
   });
 });
 
+/**
+ * #5265: the sender pins the version on their screen (`expected_updated_at`),
+ * as the approver does. The send request reads the campaign itself, so
+ * without the pin a stale screen would send a version that was saved, and
+ * approved by a second admin, after that screen loaded.
+ */
+describe('send: pinned to the version the sender saw (#5265)', () => {
+  const VERSION = new Date('2026-10-30T00:00:00.000Z');
+  const SHOWN = VERSION.toISOString();
+  /** A push campaign its writer saved at VERSION. */
+  const PUSH_ONLY = {
+    channels: ['push'],
+    created_by: 'author-1',
+    updated_by: 'author-1',
+    updatedAt: VERSION,
+  };
+  /** The writer's later save: new copy at 00:05. */
+  const LATER = {
+    ...PUSH_ONLY,
+    copy: { en: { title: 'Earn 50% back', body: 'This week' } },
+    updatedAt: new Date('2026-10-30T00:05:00.000Z'),
+  };
+
+  const send = (h: ReturnType<typeof harness>, expectedUpdatedAt?: string) =>
+    h.service.send(
+      String(CAMPAIGN_ID),
+      expectedUpdatedAt === undefined
+        ? { expected_recipient_count: 3 }
+        : {
+            expected_recipient_count: 3,
+            expected_updated_at: expectedUpdatedAt,
+          },
+      undefined,
+      'TH',
+      'sender-1',
+    );
+
+  /** Nothing counted, set up, written or queued: no member is reached. */
+  function expectNothingStarted(h: ReturnType<typeof harness>) {
+    expect(h.userModel.countDocuments).not.toHaveBeenCalled();
+    expect(h.campaignModel.createIndexes).not.toHaveBeenCalled();
+    expect(h.campaignModel.findOneAndUpdate).not.toHaveBeenCalled();
+    expect(h.campaignModel.updateOne).not.toHaveBeenCalled();
+    expect(h.outboxModel.create).not.toHaveBeenCalled();
+    expect(h.enqueued).toHaveLength(0);
+  }
+
+  beforeEach(() => {
+    process.env[NOTIFICATION_CAMPAIGNS_ENABLED_ENV] = '1';
+  });
+
+  it('sends when the pinned version is the stored one, and starts against it', async () => {
+    const h = harness({
+      userCount: 3,
+      campaign: approvedBySecondAdmin(PUSH_ONLY),
+    });
+
+    await expect(send(h, SHOWN)).resolves.toMatchObject({ status: 'sending' });
+
+    const [filter] = h.campaignModel.findOneAndUpdate.mock.calls[0] as [
+      Record<string, unknown>,
+      unknown,
+    ];
+    expect((filter.updatedAt as Date).toISOString()).toBe(SHOWN);
+    expect(h.enqueued).toHaveLength(1);
+  });
+
+  it('409s CAMPAIGN_CHANGED for a stale pin, even when a second admin approved the newer save, and starts nothing', async () => {
+    // The writer saved new copy at 00:05 and a second admin approved it; the
+    // sender's screen still shows 00:00.
+    const h = harness({ userCount: 3, campaign: approvedBySecondAdmin(LATER) });
+
+    await expect(send(h, SHOWN)).rejects.toMatchObject({
+      status: 409,
+      response: expect.objectContaining({
+        statusCode: 409,
+        code: 'CAMPAIGN_CHANGED',
+        message:
+          'This campaign changed while you were reviewing it. Reload it and try again.',
+      }),
+    });
+    expectNothingStarted(h);
+  });
+
+  it('409s CAMPAIGN_CHANGED for a stale pin before the approval gate, when the newer save is not approved yet', async () => {
+    const h = harness({ userCount: 3, campaign: LATER });
+
+    await expectCode(send(h, SHOWN), 409, 'CAMPAIGN_CHANGED');
+    expectNothingStarted(h);
+  });
+
+  it('keeps the behaviour from before the pin when none is sent', async () => {
+    const h = harness({ userCount: 3, campaign: approvedBySecondAdmin(LATER) });
+
+    await expect(send(h)).resolves.toMatchObject({ status: 'sending' });
+
+    const [filter] = h.campaignModel.findOneAndUpdate.mock.calls[0] as [
+      Record<string, unknown>,
+      unknown,
+    ];
+    // Still pinned to the version this request loaded.
+    expect(filter.updatedAt).toBe(LATER.updatedAt);
+    expect(h.enqueued).toHaveLength(1);
+  });
+
+  it('409s when an edit lands between the load and the transition', async () => {
+    const h = harness({
+      userCount: 3,
+      campaign: approvedBySecondAdmin(PUSH_ONLY),
+    });
+    // The load saw 00:00 (matching the pin); the writer's save then moved the
+    // document to 00:05 before the transition ran.
+    h.campaignModel.findOneAndUpdate.mockImplementation(((
+      filter: Record<string, unknown>,
+    ) => ({
+      lean: () =>
+        Promise.resolve(
+          filter.updatedAt instanceof Date &&
+            filter.updatedAt.getTime() === LATER.updatedAt.getTime()
+            ? { ...LATER, _id: CAMPAIGN_ID, status: 'sending' }
+            : null,
+        ),
+    })) as never);
+
+    await expectCode(send(h, SHOWN), 409, 'CAMPAIGN_CHANGED');
+    const [filter] = h.campaignModel.findOneAndUpdate.mock.calls[0] as [
+      Record<string, unknown>,
+      unknown,
+    ];
+    expect((filter.updatedAt as Date).toISOString()).toBe(SHOWN);
+    expect(h.enqueued).toHaveLength(0);
+  });
+
+  it('fails closed when a pin is sent for a row that records no version', async () => {
+    const { updatedAt: _updatedAt, ...legacy } = PUSH_ONLY;
+    void _updatedAt;
+    const h = harness({
+      userCount: 3,
+      campaign: approvedBySecondAdmin(legacy),
+    });
+
+    await expectCode(send(h, SHOWN), 409, 'CAMPAIGN_CHANGED');
+    expectNothingStarted(h);
+  });
+
+  it('400s a pin that is not a timestamp, before any read', async () => {
+    const h = harness({
+      userCount: 3,
+      campaign: approvedBySecondAdmin(PUSH_ONLY),
+    });
+
+    await expect(send(h, 'not-a-date')).rejects.toBeInstanceOf(
+      BadRequestException,
+    );
+    expect(h.campaignModel.findOne).not.toHaveBeenCalled();
+    expectNothingStarted(h);
+  });
+
+  // Round 2 (the fresh review's L1): the compare is to the millisecond, by
+  // instant, and sits after the status check and before the payload check.
+  it('refuses a pin 1 ms older than the stored version', async () => {
+    const h = harness({
+      userCount: 3,
+      campaign: approvedBySecondAdmin({
+        ...PUSH_ONLY,
+        updatedAt: new Date('2026-10-30T00:00:00.001Z'),
+      }),
+    });
+
+    await expectCode(send(h, SHOWN), 409, 'CAMPAIGN_CHANGED');
+    expectNothingStarted(h);
+  });
+
+  it('takes the same instant written with a +07:00 offset or without milliseconds as the same version', async () => {
+    for (const pin of ['2026-10-30T07:00:00+07:00', '2026-10-30T00:00:00Z']) {
+      const h = harness({
+        userCount: 3,
+        campaign: approvedBySecondAdmin(PUSH_ONLY),
+      });
+      await expect(send(h, pin)).resolves.toMatchObject({ status: 'sending' });
+    }
+  });
+
+  it('answers a stale pin on a campaign already sending with "already sending": the status check comes first', async () => {
+    const h = harness({
+      userCount: 3,
+      campaign: approvedBySecondAdmin({ ...LATER, status: 'sending' }),
+    });
+
+    await expect(send(h, SHOWN)).rejects.toMatchObject({
+      status: 409,
+      message: 'This campaign is already sending.',
+    });
+    expectNothingStarted(h);
+  });
+
+  it('answers a stale pin on a campaign with no usable English copy with CAMPAIGN_CHANGED, before the payload check', async () => {
+    const h = harness({
+      userCount: 3,
+      campaign: approvedBySecondAdmin({
+        ...LATER,
+        copy: { th: { title: 'TH', body: 'TH body' } },
+      }),
+    });
+
+    await expectCode(send(h, SHOWN), 409, 'CAMPAIGN_CHANGED');
+    expectNothingStarted(h);
+  });
+});
+
 describe('approve', () => {
   it('refuses self-approval by the author or the last editor', async () => {
     for (const actor of ['author-1', 'editor-2']) {
