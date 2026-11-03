@@ -331,11 +331,13 @@ export const ADMIN_V2_TRANSACTION_FLAGGED_MESSAGE =
  * - `page`, `limit`: number strings; `page` below 1 reads as 1, `limit` is
  *   cut to 1..100 (20 when absent or 0).
  * - `search`: part of the text, case ignored: a conversion's shop name or
- *   `aff_sub1`, a withdrawal's account name or bank name. NEW (BE-31b): a
- *   whole User ID (24 hex characters once trimmed, case ignored) also finds
- *   that member's conversions and withdrawals, by an exact match only; part
- *   of an id finds no row by its member. Email and username are never
- *   searched.
+ *   an `aff_sub1` that names no member (one with no 24-hex id in it), a
+ *   withdrawal's account name or bank name. NEW (BE-31b): a whole User ID
+ *   (24 hex characters once trimmed, case ignored, bare or as the stored
+ *   `user_id:<id>`) also finds that member's conversions and withdrawals, by
+ *   the whole id only; part of an id finds no row by its member. #5303: a
+ *   whole User ID search writes a personal-data read entry. Email and
+ *   username are never searched.
  * - `type`: one kind only.
  * - `status`: the stored status, exactly; on conversions `approved` or
  *   `paid` finds both.

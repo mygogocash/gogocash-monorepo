@@ -45,6 +45,7 @@ YAML `description`. Prefer loading **one** matching skill, not the whole set.
 | `gogocash-ota-vs-native` | OTA vs EAS rebuild |
 | `gogocash-identity` | Session JWT vs Firebase; LINE mini-app vs store app |
 | `gogocash-verify` | Local proof artifacts on every PR (mirror of `.cursor/skills/verify-gogocash`) |
+| `gogocash-preview-check` | Merged admin redesign page on preview: read-only screenshots as the Viewer test admin, personal data masked, attached to the card; refuses production |
 
 ### Founder workflows
 

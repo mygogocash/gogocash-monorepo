@@ -597,3 +597,121 @@ describe('adminCreatePoint on a frozen wallet or a closed account (#5124)', () =
     expect(h.append).toHaveBeenCalledTimes(1);
   });
 });
+
+/**
+ * #5325: founder decision, 2 Nov 2026 (second batch, item 1): "Give points
+ * now" refuses a disabled account too. A disabled member cannot sign in
+ * (`auth.service.ts` refuses every sign-in on `disabled`), so points sent
+ * there are stranded. The flag is read from the same locked member row as
+ * #5124's checks, in the order missing, closed, disabled, frozen.
+ */
+describe('adminCreatePoint on a disabled account (#5325)', () => {
+  const DISABLED = {
+    code: 'MEMBER_ACCOUNT_DISABLED',
+    message:
+      "This member's account is disabled, so they cannot sign in. No points were given.",
+  };
+  const CLOSED_CODE = 'MEMBER_ACCOUNT_CLOSED';
+
+  function expectNothingWritten(h: ReturnType<typeof makeService>) {
+    expect(h.create).not.toHaveBeenCalled();
+    expect(h.append).not.toHaveBeenCalled();
+    expect(h.capture).not.toHaveBeenCalled();
+  }
+
+  it('given a disabled account > refused 403 with an allowlisted code and plain words, and nothing is written', async () => {
+    const h = makeService({ locked: { _id: MEMBER_ID, disabled: true } });
+
+    await expect(
+      h.service.adminCreatePoint(INPUT, ACTOR),
+    ).rejects.toMatchObject({ status: 403, response: DISABLED });
+    expectNothingWritten(h);
+  });
+
+  it('reads the disabled flag from the member row it locks inside the transaction, after the lookup', async () => {
+    // The lookup by id sees an enabled member; the lock sees it disabled.
+    const h = makeService({
+      byId: { _id: MEMBER_ID },
+      locked: { _id: MEMBER_ID, disabled: true },
+    });
+
+    await expect(
+      h.service.adminCreatePoint({ ...INPUT, user: MEMBER_ID }, ACTOR),
+    ).rejects.toMatchObject({ status: 403, response: DISABLED });
+    expectNothingWritten(h);
+    expect(h.findOneAndUpdate).toHaveBeenCalledTimes(1);
+    const [, update, options] = h.findOneAndUpdate.mock.calls[0];
+    expect(update).toEqual({ $inc: { withdraw_lock_seq: 1 } });
+    // The lock must project the flag, or a real row never carries it and the
+    // check passes every disabled member.
+    expect(options).toMatchObject({
+      session: h.session,
+      projection: expect.objectContaining({ disabled: 1 }),
+    });
+  });
+
+  it('given an anonymized account (anonymizing also sets disabled) > still refused as closed', async () => {
+    const h = makeService({
+      locked: {
+        _id: MEMBER_ID,
+        disabled: true,
+        anonymized_at: new Date('2026-10-01T00:00:00.000Z'),
+      },
+    });
+
+    await expect(
+      h.service.adminCreatePoint(INPUT, ACTOR),
+    ).rejects.toMatchObject({
+      status: 403,
+      response: { code: CLOSED_CODE },
+    });
+    expectNothingWritten(h);
+  });
+
+  it('given a disabled account with a frozen wallet > refused as disabled (disabled before frozen)', async () => {
+    const h = makeService({
+      locked: { _id: MEMBER_ID, disabled: true, wallet_frozen: true },
+    });
+
+    await expect(
+      h.service.adminCreatePoint(INPUT, ACTOR),
+    ).rejects.toMatchObject({ status: 403, response: DISABLED });
+    expectNothingWritten(h);
+  });
+
+  it('given a grant committed before the account was disabled > a retry with the same request key replays it', async () => {
+    const requestKey = 'grant-cmd-disabled';
+    const h = makeService({
+      locked: { _id: MEMBER_ID, disabled: true },
+      existingLedgerRow: ledgerRow({
+        idempotency_key: adminPointLedgerKey({
+          userId: MEMBER_ID,
+          action: GRANT_ACTION,
+          points: 500,
+          requestKey,
+        }),
+      }),
+    });
+
+    await expect(
+      h.service.adminCreatePoint(INPUT, ACTOR, requestKey),
+    ).resolves.toMatchObject({ point_id: 'point-1', duplicate: true });
+    expectNothingWritten(h);
+  });
+
+  it.each([
+    ['disabled: false', { disabled: false }],
+    ['disabled missing (an older row)', {}],
+  ])(
+    'control: given a member who was never disabled (%s) > the points are granted as before',
+    async (_label, flag) => {
+      const h = makeService({ locked: { _id: MEMBER_ID, ...flag } });
+
+      await expect(
+        h.service.adminCreatePoint(INPUT, ACTOR),
+      ).resolves.toMatchObject({ point: 500, duplicate: false });
+      expect(h.create).toHaveBeenCalledTimes(1);
+      expect(h.append).toHaveBeenCalledTimes(1);
+    },
+  );
+});

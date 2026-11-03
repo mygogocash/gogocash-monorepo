@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import {
+  ADMIN_V2_POINT_GRANT_DISABLED_MESSAGE,
   ADMIN_V2_POINT_GRANT_DUPLICATE_MESSAGE,
   ADMIN_V2_POINT_GRANT_NO_MEMBER_MESSAGE,
   type AdminV2MemberLookupHit,
@@ -102,6 +103,9 @@ const CLOSED =
   "This member's account is closed or is being deleted. No points were given.";
 const FROZEN =
   "This member's wallet is frozen. Unfreeze it before giving points. No points were given.";
+/** #5325: why the button stays off for a disabled account. */
+const DISABLED_RULE =
+  "Points cannot be given to a disabled account. The member cannot sign in to use them.";
 const FORBIDDEN =
   "Money approval is limited to the Accountant role. Ask an Accountant to approve this.";
 const NO_GIVER =
@@ -487,6 +491,48 @@ describe("GivePointsPage > board 1C, No account found", () => {
     expect(grant).not.toHaveBeenCalled();
   });
 
+  it("a disabled account (#5325, founder 2 Nov) > the kit says so, the rule says why, and the button stays off", async () => {
+    lookup.mockResolvedValue(found({ ...SOMCHAI, status: "disabled" }));
+    render(<GivePointsPage />);
+    await findMember("somchai@example.com");
+    fireEvent.change(nameBox(), { target: { value: "Quest bonus 2026-10" } });
+    fireEvent.change(pointsBox(), { target: { value: "200" } });
+    expect(
+      screen.getByText("Member found by email. This account is disabled."),
+    ).toBeTruthy();
+    expect(screen.getByText(DISABLED_RULE)).toBeTruthy();
+    expect(tick()).toHaveProperty("disabled", true);
+    const give = giveButton();
+    expect(give).toHaveProperty("disabled", true);
+    fireEvent.click(give);
+    await settled();
+    expect(grant).not.toHaveBeenCalled();
+  });
+
+  it("an active account > no disabled rule (#5325 control)", async () => {
+    await fillForm();
+    expect(screen.queryByText(DISABLED_RULE)).toBeNull();
+    expect(tick()).toHaveProperty("disabled", false);
+  });
+
+  it("a disabled account, then another member > the rule goes and the button can turn on (#5325)", async () => {
+    lookup.mockResolvedValueOnce(
+      found({
+        ...SOMCHAI,
+        userId: "665f0c0ffee00000000000a3",
+        status: "disabled",
+      }),
+    );
+    render(<GivePointsPage />);
+    await findMember("noname@example.com");
+    expect(screen.getByText(DISABLED_RULE)).toBeTruthy();
+    lookup.mockResolvedValueOnce(found(SOMCHAI));
+    await typeForm();
+    expect(screen.queryByText(DISABLED_RULE)).toBeNull();
+    fireEvent.click(tick());
+    expect(giveButton()).toHaveProperty("disabled", false);
+  });
+
   it("the text changes after a member was found > the member is dropped and the button goes off", async () => {
     await fillForm();
     fireEvent.click(tick());
@@ -529,22 +575,6 @@ describe("GivePointsPage > board 1D, Given", () => {
     await tickAndGive();
     expect(screen.getByText(`200 points given to ${MEMBER_ID}`)).toBeTruthy();
     expect(screen.queryByText(/somchai@example\.com/)).toBeNull();
-  });
-
-  it("a disabled account > the kit says so, and the points can still be given, as the API allows (L4)", async () => {
-    grant.mockImplementation(async (body) => answer(body));
-    lookup.mockResolvedValue(found({ ...SOMCHAI, status: "disabled" }));
-    render(<GivePointsPage />);
-    await findMember("somchai@example.com");
-    fireEvent.change(nameBox(), { target: { value: "Quest bonus 2026-10" } });
-    fireEvent.change(pointsBox(), { target: { value: "200" } });
-    expect(
-      screen.getByText("Member found by email. This account is disabled."),
-    ).toBeTruthy();
-    expect(tick()).toHaveProperty("disabled", false);
-    await tickAndGive();
-    expect(grant).toHaveBeenCalledTimes(1);
-    expect(screen.getByText("200 points given to somchai.k")).toBeTruthy();
   });
 
   it("a double click > the points are given once, and the button says Giving… until the answer (r2 L4)", async () => {
@@ -654,6 +684,27 @@ describe("GivePointsPage > board 1E, Could not give", () => {
       name: "The points were not given",
     });
     expect(within(dialog).getByRole("alert").textContent).toBe(FROZEN);
+  });
+
+  it("the account was disabled after the lookup (#5325) > the API's disabled words, nothing added", async () => {
+    grant.mockRejectedValue({
+      status: 403,
+      data: {
+        statusCode: 403,
+        code: "MEMBER_ACCOUNT_DISABLED",
+        message: ADMIN_V2_POINT_GRANT_DISABLED_MESSAGE,
+      },
+    });
+    await fillForm();
+    await tickAndGive();
+    const dialog = screen.getByRole("dialog", {
+      name: "The points were not given",
+    });
+    expect(within(dialog).getByText("Nothing was added.")).toBeTruthy();
+    expect(within(dialog).getByRole("alert").textContent).toBe(
+      ADMIN_V2_POINT_GRANT_DISABLED_MESSAGE,
+    );
+    expect(screen.queryByText(/points given to/)).toBeNull();
   });
 
   it("the member is gone > the contract's words as they came", async () => {

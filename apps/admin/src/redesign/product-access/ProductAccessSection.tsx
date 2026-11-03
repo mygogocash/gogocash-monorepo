@@ -49,6 +49,11 @@ type Props = {
   mode: ProductAccessMode;
   /** The server's count of members on the list. */
   listCount: number;
+  /**
+   * #5302: the count covers only the admin's countries (every admin but head
+   * office), so a count of 0 does not mean the list is empty everywhere.
+   */
+  countsYourCountries: boolean;
   countries: ProductCountries;
   /** GoGoCompare only: `COMPARE_ENABLED=1` on the API. */
   apiBrakeOn?: boolean;
@@ -88,10 +93,14 @@ type Question =
 /** A mode save, and whether it was sent from a question. */
 type Save = { next: ProductAccessMode; asked: boolean };
 
-/** The kit dialog's words for the question that is open. */
+/**
+ * The kit dialog's words for the question that is open. `countsYourCountries`:
+ * the list count is the admin's countries' only (#5302 review r1 L1).
+ */
 function questionWords(
   product: ProductAccessProduct,
   question: Question | null,
+  countsYourCountries: boolean,
 ) {
   const name = PRODUCT_NAME[product];
   if (question?.next === "off") {
@@ -104,8 +113,14 @@ function questionWords(
   }
   if (question?.next === "allowlist") {
     return {
-      title: `Limit ${name} to an empty list?`,
-      consequence: emptyListConsequence(product, question.countriesOn),
+      title: countsYourCountries
+        ? `Limit ${name} to the list?`
+        : `Limit ${name} to an empty list?`,
+      consequence: emptyListConsequence(
+        product,
+        question.countriesOn,
+        countsYourCountries,
+      ),
       confirmLabel: "Limit to the list",
       tone: "danger" as const,
     };
@@ -154,6 +169,7 @@ export default function ProductAccessSection({
   product,
   mode,
   listCount,
+  countsYourCountries,
   countries,
   apiBrakeOn,
   canEdit,
@@ -492,7 +508,7 @@ export default function ProductAccessSection({
 
       <ConfirmDialog
         open={asking}
-        {...questionWords(product, question)}
+        {...questionWords(product, question, countsYourCountries)}
         busy={modeMutation.isPending}
         error={questionError}
         onConfirm={() => {

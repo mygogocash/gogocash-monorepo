@@ -36,7 +36,7 @@ These are standing rules he set. Act, then report.
 - **Admin redesign v2 PRs** merge the same way (R143).
 - **Money, security and privacy PRs** open as Draft and stay Draft until their fresh review passes.
 - **Skills.** Create or patch `.claude/skills/*` when a task, review finding or recovery repeats, or a rule causes a deadlock or a mistake. Draft PR, then merge on a green `CI / CI gate` plus a fresh review with no Critical, High or Medium finding, then one line to him on what was added. Never plugins, user-settings hooks, permissions, new dependencies, recurring cost, credentials, a weaker safety gate, or a new or wider authority rule in this skill (R142).
-- **Three global settings** (the referral offer card, product access, the credit-score set-up) are head office only; region leads and country admins read them. The Fee structure page keeps its own rule, where a region lead counts as global. The region-lead refusal in the API is #5326, open on 2 Nov; until it merges, region leads can still write these settings through the API (R130, R138).
+- **Three global settings** (the referral offer card, product access, the credit-score set-up) are head office only; region leads and country admins read them. The Fee structure page keeps its own rule, where a region lead counts as global. The API refuses country admins since #5321 and region leads since #5326 (PR #5346), with the same 403 `GLOBAL_SETTING_COUNTRY_SCOPED`; the three redesign pages hide the write controls from both (R130, R138).
 - **Work order.** P0 before the admin redesign. Do not push redesign decisions (D1 to D10) while P0 work is open. The deadline is P0 and P1 by Sun 1 Nov 2026.
 - **Agents.**
   - At most 3 subagents of any kind on the 8 GB Mac.

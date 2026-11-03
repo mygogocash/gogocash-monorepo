@@ -9,6 +9,13 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 
 import type { AdminActor } from '../admin/activity/admin-activity.actor';
+import {
+  isEmptyCountryAssignment,
+  isHqCountrySet,
+  mergeMarketScope,
+  type AdminGeoAccess,
+} from '../admin/scope/admin-geo-scope';
+import { ADMIN_V2_SUMMARY_MAX_TIME_MS } from '../admin/summary/admin-v2-summary';
 import { isCompareEnabled } from '../compare/compare-enabled';
 import { parseSpendAllowlist } from '../spend/spend-allowlist';
 import { User } from '../user/schemas/user.schema';
@@ -32,6 +39,24 @@ import {
 
 const PRODUCT_ACCESS_SEED_ACTOR = 'seed:product-access';
 const PRODUCT_ACCESS_ENV_MIGRATION_ACTOR = 'seed:spend-env-allowlist';
+/** The most members the admin grants list returns, newest first (#4703). */
+const GRANT_LIST_LIMIT = 200;
+/**
+ * #5302 review r1 L2: each admin read of the list and of its members is
+ * bounded at 5 s, like the reach summary, so a slow read fails rather than
+ * hangs. The customer's own access check is not bounded here.
+ */
+const GRANT_READ_MAX_TIME_MS = ADMIN_V2_SUMMARY_MAX_TIME_MS;
+
+/**
+ * #5302: a users filter for the listed members (`ids`) whose market is in
+ * `countries`, the way the member lists scope members (`mergeMarketScope`:
+ * a member with no market is in the home market). A grant whose member
+ * record is gone has no market, so only head office sees it.
+ */
+function membersIn(ids: readonly unknown[], countries: readonly string[]) {
+  return mergeMarketScope({ _id: { $in: [...ids] } }, countries);
+}
 
 @Injectable()
 export class ProductAccessService implements OnApplicationBootstrap {
@@ -84,7 +109,13 @@ export class ProductAccessService implements OnApplicationBootstrap {
     );
   }
 
-  async getAdminView(): Promise<{
+  /**
+   * #5302 (founder decision, 2 Nov 2026): the modes, with each product's
+   * listed-member count inside the admin's countries, so the count matches
+   * the members `listGrants` shows this admin. Head office counts every grant.
+   * The counts reuse the grant ids the modes read (review r1 L2).
+   */
+  async getAdminView(access: AdminGeoAccess): Promise<{
     spend: { product: 'spend'; mode: ProductAccessMode; grant_count: number };
     compare: {
       product: 'compare';
@@ -93,11 +124,13 @@ export class ProductAccessService implements OnApplicationBootstrap {
       api_brake_on: boolean;
     };
   }> {
-    const [spend, compare, spendCount, compareCount] = await Promise.all([
+    const [spend, compare] = await Promise.all([
       this.snapshot('spend'),
       this.snapshot('compare'),
-      this.grantModel.countDocuments({ product: 'spend' }),
-      this.grantModel.countDocuments({ product: 'compare' }),
+    ]);
+    const [spendCount, compareCount] = await Promise.all([
+      this.countListed(spend.grantIds, access),
+      this.countListed(compare.grantIds, access),
     ]);
     return {
       spend: {
@@ -134,8 +167,15 @@ export class ProductAccessService implements OnApplicationBootstrap {
     return { product: named, mode };
   }
 
+  /**
+   * Up to 200 listed members, newest first. #5302: an admin with countries
+   * gets only the members in those countries (the newest 200 of them, not
+   * the newest 200 overall cut down); head office gets everyone. The search
+   * narrows inside that list.
+   */
   async listGrants(
     product: string,
+    access: AdminGeoAccess,
     query = '',
   ): Promise<{
     grants: Array<{
@@ -147,14 +187,12 @@ export class ProductAccessService implements OnApplicationBootstrap {
     }>;
   }> {
     const named = this.requireProduct(product);
-    const rows = await this.grantModel
-      .find({ product: named })
-      .sort({ createdAt: -1 })
-      .limit(200)
-      .lean();
+    const rows = await this.newestGrants(named, access);
+    if (rows.length === 0) return { grants: [] };
     const users = await this.userModel
       .find({ _id: { $in: rows.map((row) => row.user_id) } })
       .select({ email: 1, verified_phone_e164: 1 })
+      .maxTimeMS(GRANT_READ_MAX_TIME_MS)
       .lean();
     const byId = new Map(users.map((user) => [String(user._id), user]));
     const needle = query.trim().toLowerCase();
@@ -235,6 +273,71 @@ export class ProductAccessService implements OnApplicationBootstrap {
       this.canUse('compare', userId, { allowGuestWhenEveryone: true }),
     ]);
     return { spend, compare };
+  }
+
+  /**
+   * #5302: the newest grants of `product` the admin may see. Head office:
+   * every grant. An admin with countries: only grants to members in those
+   * countries, filtered before the limit. An assignment that resolved to no
+   * country, or a list with nobody on it, reads no member.
+   */
+  private async newestGrants(
+    product: ProductAccessProduct,
+    access: AdminGeoAccess,
+  ) {
+    const newest = (filter: Record<string, unknown>) =>
+      this.grantModel
+        .find(filter)
+        .sort({ createdAt: -1 })
+        .limit(GRANT_LIST_LIMIT)
+        .maxTimeMS(GRANT_READ_MAX_TIME_MS)
+        .lean();
+    if (isHqCountrySet(access.countrySet)) return newest({ product });
+    if (isEmptyCountryAssignment(access.countrySet)) return [];
+    const listed = await this.grantModel
+      .find({ product })
+      .select({ user_id: 1 })
+      .maxTimeMS(GRANT_READ_MAX_TIME_MS)
+      .lean();
+    if (listed.length === 0) return [];
+    const members = await this.userModel
+      .find(
+        membersIn(
+          listed.map((grant) => grant.user_id),
+          access.countrySet,
+        ),
+      )
+      .select({ _id: 1 })
+      .maxTimeMS(GRANT_READ_MAX_TIME_MS)
+      .lean();
+    if (members.length === 0) return [];
+    return newest({
+      product,
+      user_id: { $in: members.map((member) => member._id) },
+    });
+  }
+
+  /**
+   * #5302: how many members are listed for this admin: the members
+   * `newestGrants` reads, before its limit. It takes the grant ids the
+   * product's mode read already holds, so the grants are not read twice
+   * (review r1 L2). Head office counts every grant (the unique
+   * `(product, user_id)` index makes the ids one per grant).
+   */
+  private async countListed(
+    grantIds: ReadonlySet<string>,
+    access: AdminGeoAccess,
+  ): Promise<number> {
+    if (isHqCountrySet(access.countrySet)) return grantIds.size;
+    if (isEmptyCountryAssignment(access.countrySet)) return 0;
+    if (grantIds.size === 0) return 0;
+    return this.userModel.countDocuments(
+      membersIn(
+        [...grantIds].map((id) => new Types.ObjectId(id)),
+        access.countrySet,
+      ),
+      { maxTimeMS: GRANT_READ_MAX_TIME_MS },
+    );
   }
 
   private requireProduct(product: string): ProductAccessProduct {

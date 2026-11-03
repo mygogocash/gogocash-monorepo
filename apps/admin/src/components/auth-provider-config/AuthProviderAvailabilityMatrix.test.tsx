@@ -212,6 +212,19 @@ describe("AuthProviderAvailabilityMatrix", () => {
     );
   });
 
+  it("lets a Super Admin whose role reads super_admin (the mock sign-in) edit", async () => {
+    roleState.apiRole = "super_admin";
+    renderMatrix();
+
+    await waitFor(() =>
+      expect(screen.getByLabelText("Google on Website")).toBeTruthy(),
+    );
+    expect(screen.queryByText(/requires the superadmin role/i)).toBeNull();
+    expect(
+      screen.getByLabelText("Google on Website").getAttribute("disabled"),
+    ).toBeNull();
+  });
+
   it("is read-only below superadmin, since the API would refuse the write", async () => {
     roleState.apiRole = "approver";
     renderMatrix();
