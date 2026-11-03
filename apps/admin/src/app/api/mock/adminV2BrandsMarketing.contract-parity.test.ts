@@ -8,7 +8,12 @@ import {
   ADMIN_V2_BRAND_LIST_BAD_COUNTRY_MESSAGE,
   ADMIN_V2_BRAND_SWITCH_REASON_MAX_LENGTH,
   ADMIN_V2_BRAND_SWITCH_REASON_REQUIRED_MESSAGE,
+  ADMIN_V2_INVITE_CODE_BAD_MESSAGE,
+  ADMIN_V2_INVITE_CODE_JOURNEYS_MAX,
+  ADMIN_V2_INVITE_CODE_JOURNEYS_WINDOW_DAYS,
+  ADMIN_V2_INVITE_CODE_MAX_LENGTH,
   ADMIN_V2_PROGRAM_STATES,
+  ADMIN_V2_REFERRAL_JOURNEY_STEPS,
 } from "@gogocash/contracts";
 import { handleMockApiRequest } from "@/lib/mockApiCore";
 import { __resetMockAdminV2BrandsMarketingForTest } from "@/lib/mockAdminV2BrandsMarketing";
@@ -106,6 +111,7 @@ const ROUTES: [string, string, unknown?][] = [
     "admin/notification-campaigns/nc-send-back-1/send-back",
     { note: "Fix copy" },
   ],
+  ["GET", "admin/referral-funnel/journeys"],
 ];
 
 beforeEach(() => __resetMockAdminV2BrandsMarketingForTest());
@@ -458,5 +464,211 @@ describe("Admin v2 Brands and Marketing mock matches the contract (#4377)", () =
       { note: "Again" },
     );
     expect(again.status).toBe(409);
+  });
+});
+
+/**
+ * #4971 (BE-19, page 46 board 1B): one invite code's journeys, joined
+ * friends only. The step list is read from the API's own source, so a step
+ * the API adds, drops or moves fails here before the page draws it wrong.
+ */
+describe("Invite code journeys mock matches the contract (#4971)", () => {
+  const JOURNEYS = "admin/referral-funnel/journeys";
+  const FIXTURE_CODE = "GG7N2K";
+
+  // The mock draws its times back from the request time. Two searches compared
+  // field for field must read one clock, or a millisecond tick between them
+  // fails the comparison on a busy machine.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-11-03T05:00:00.000Z"));
+  });
+  afterEach(() => vi.useRealTimers());
+
+  type Journey = {
+    friend_id: string;
+    joined_at: string;
+    first_seen_at: string | null;
+    last_seen_at: string | null;
+    consent_granted: boolean;
+    steps: Array<{ step: string; reached: boolean; reached_at: string | null }>;
+    stopped_at: string | null;
+  };
+  type Answer = {
+    code: string;
+    window_days: number;
+    since: string;
+    total: number;
+    journeys: Journey[];
+  };
+
+  async function search(code?: string, role = "viewer") {
+    return call(
+      "GET",
+      JOURNEYS,
+      undefined,
+      code === undefined ? {} : { code },
+      role,
+    );
+  }
+
+  function apiSteps(): string[] {
+    const source = readFileSync(
+      resolve(REPO_ROOT, "apps/api/src/user/referral-visit.ts"),
+      "utf8",
+    );
+    const block = captureOnce(
+      source,
+      /export const REFERRAL_VISIT_STEPS = \[([\s\S]*?)\] as const;/,
+    );
+    return [...block[1]!.matchAll(/'([a-z_]+)'/g)].map((m) => m[1]!);
+  }
+
+  it("the step list is the API's REFERRAL_VISIT_STEPS, in its order", () => {
+    expect(apiSteps().length).toBeGreaterThanOrEqual(10);
+    expect([...ADMIN_V2_REFERRAL_JOURNEY_STEPS]).toEqual(apiSteps());
+  });
+
+  it("a viewer's search answers the contract's fields, for the answer, every journey and every step", async () => {
+    const { status, body } = await search(FIXTURE_CODE);
+    expect(status, JSON.stringify(body)).toBe(200);
+    expectShape(body, fields("AdminV2InviteCodeJourneysResponse"), "answer");
+    const answer = body as Answer;
+    expect(answer.code).toBe(FIXTURE_CODE);
+    expect(answer.window_days).toBe(ADMIN_V2_INVITE_CODE_JOURNEYS_WINDOW_DAYS);
+    expect(answer.journeys.length).toBeGreaterThan(1);
+    expect(answer.journeys.length).toBeLessThanOrEqual(
+      ADMIN_V2_INVITE_CODE_JOURNEYS_MAX,
+    );
+    expect(answer.total).toBe(answer.journeys.length);
+    for (const journey of answer.journeys) {
+      expectShape(journey, fields("AdminV2InviteCodeJourney"), "journey");
+      expect(journey.friend_id).toMatch(/^[0-9a-f]{24}$/);
+      expect(journey.steps.map((row) => row.step)).toEqual([
+        ...ADMIN_V2_REFERRAL_JOURNEY_STEPS,
+      ]);
+      for (const row of journey.steps) {
+        expectShape(row, fields("AdminV2InviteCodeJourneyStep"), "step");
+      }
+    }
+  });
+
+  it("joined inside the window, most recent join first, each stopped at its furthest step", async () => {
+    const answer = (await search(FIXTURE_CODE)).body as Answer;
+    const since = Date.parse(answer.since);
+    const windowMs = ADMIN_V2_INVITE_CODE_JOURNEYS_WINDOW_DAYS * 86_400_000;
+    expect(Math.abs(Date.now() - windowMs - since)).toBeLessThan(60_000);
+    const joined = answer.journeys.map((journey) =>
+      Date.parse(journey.joined_at),
+    );
+    for (const at of joined) expect(at).toBeGreaterThanOrEqual(since);
+    expect(joined).toEqual([...joined].sort((a, b) => b - a));
+    for (const journey of answer.journeys) {
+      const reached = journey.steps.filter((row) => row.reached);
+      expect(journey.stopped_at).toBe(reached.at(-1)?.step ?? null);
+      // A joined friend reached Created an account.
+      expect(
+        journey.steps.find((row) => row.step === "signup_completed")?.reached,
+      ).toBe(true);
+    }
+  });
+
+  it("only a friend who accepted cookies has times before the join; any other friend has none, and every join shows", async () => {
+    const answer = (await search(FIXTURE_CODE)).body as Answer;
+    const agreed = answer.journeys.filter((journey) => journey.consent_granted);
+    const refused = answer.journeys.filter(
+      (journey) => !journey.consent_granted,
+    );
+    expect(agreed.length).toBeGreaterThan(0);
+    expect(refused.length).toBeGreaterThan(0);
+    for (const journey of refused) {
+      expect(journey.steps.every((row) => row.reached_at === null)).toBe(true);
+      expect(journey.first_seen_at).toBeNull();
+      expect(journey.last_seen_at).toBeNull();
+      expect(Date.parse(journey.joined_at)).not.toBeNaN();
+    }
+    for (const journey of agreed) {
+      expect(journey.first_seen_at).not.toBeNull();
+      for (const row of journey.steps) {
+        expect(row.reached_at !== null, row.step).toBe(row.reached);
+      }
+    }
+  });
+
+  it("reads the code as sign-up reads it: case, dashes, spaces and look-alikes", async () => {
+    const typed = await search(" gg7-n2k ");
+    expect(typed.status).toBe(200);
+    expect((typed.body as Answer).code).toBe(FIXTURE_CODE);
+    expect((typed.body as Answer).journeys).toEqual(
+      ((await search(FIXTURE_CODE)).body as Answer).journeys,
+    );
+    // O reads as 0, I and L as 1, as normalizeReferralCode reads them.
+    const folded = await search("ab0lio");
+    expect(folded.status).toBe(200);
+    expect((folded.body as Answer).code).toBe("AB0110");
+  });
+
+  it("the inviter's member id (a referral_id link) reads as the same invite, in lower-case hex", async () => {
+    const byId = await search(" 665F0C0FFEE00000000C0001 ");
+    expect(byId.status).toBe(200);
+    expect((byId.body as Answer).code).toBe("665f0c0ffee00000000c0001");
+    expect((byId.body as Answer).journeys).toEqual(
+      ((await search(FIXTURE_CODE)).body as Answer).journeys,
+    );
+  });
+
+  it("a code nobody joined through answers no journeys, and does not say whether it exists", async () => {
+    const { status, body } = await search("ZZZZZZ");
+    expect(status).toBe(200);
+    expect(body).toMatchObject({ code: "ZZZZZZ", total: 0, journeys: [] });
+  });
+
+  it.each([
+    ["five characters", "GG7N2"],
+    ["seven characters", "GG7N2KX"],
+    ["only dashes", "---"],
+  ])(
+    "refuses %s with 400 and the contract's words, in the API's envelope",
+    async (_label, code) => {
+      const { status, body } = await search(code);
+      expect(status).toBe(400);
+      expect(body).toEqual({
+        statusCode: 400,
+        message: ADMIN_V2_INVITE_CODE_BAD_MESSAGE,
+        timestamp: expect.any(String),
+        path: `/${JOURNEYS}?code=[redacted]`,
+      });
+    },
+  );
+
+  it("refuses a missing code and a code past 64 characters with the pipe's words", async () => {
+    const missing = await search();
+    expect(missing.status).toBe(400);
+    expect((missing.body as { message: string }).message).toBe(
+      `code must be shorter than or equal to ${ADMIN_V2_INVITE_CODE_MAX_LENGTH} characters, code must be a string`,
+    );
+    const long = await search("A".repeat(ADMIN_V2_INVITE_CODE_MAX_LENGTH + 1));
+    expect(long.status).toBe(400);
+    expect((long.body as { message: string }).message).toBe(
+      `code must be shorter than or equal to ${ADMIN_V2_INVITE_CODE_MAX_LENGTH} characters`,
+    );
+  });
+
+  it("empty: the answer with no journeys; refused: the out-of-markets words", async () => {
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_V2_MOCK", "invite-code-journeys:empty");
+    const empty = await search(FIXTURE_CODE);
+    expect(empty.status).toBe(200);
+    expectShape(
+      empty.body,
+      fields("AdminV2InviteCodeJourneysResponse"),
+      "empty answer",
+    );
+    expect(empty.body).toMatchObject({ total: 0, journeys: [] });
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_V2_MOCK", "invite-code-journeys:refused");
+    const refused = await search(FIXTURE_CODE);
+    expect(refused.status).toBe(403);
+    expect((refused.body as { message: string }).message).toBe(
+      "This record is outside your assigned markets.",
+    );
   });
 });

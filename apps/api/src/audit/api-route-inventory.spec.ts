@@ -1001,12 +1001,18 @@ describe('API route inventory', () => {
       //   and country scope, access-logged as member.sign_ins_viewed (page
       //   numbers only, never the IP searched), not MCP-allowlisted. Read
       //   only: the member's sign-in log rows (MEMBER_SIGN_IN_LOG_ENABLED).
-      total: 701,
+      // +1 path / +1 total / +1 role_gated 2026-11-03 (#4971, BE-19): GET
+      //   /admin/referral-funnel/journeys on ReferralsController. `viewer`
+      //   and Thailand only like GET /admin/referral-funnel, rate limited and
+      //   access-logged like GET /admin/referrals (referral.invite_code_searched:
+      //   the count and the friends' ids, never the code), not MCP-allowlisted.
+      //   Read only: the journeys of the friends who joined through one code.
+      total: 702,
       controllers: 117,
-      paths: 608,
+      paths: 609,
       public: 97,
       authenticated: 149,
-      role_gated: 442,
+      role_gated: 443,
       partner_scoped: 1,
       internal: 12,
     });

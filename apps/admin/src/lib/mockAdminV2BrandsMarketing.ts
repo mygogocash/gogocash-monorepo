@@ -16,6 +16,7 @@
  *   PUT  /brand/:id/countries                 key brand-countries (#4365)
  *   GET  /brand/shop-slug-check               key shop-slug-check (#4365)
  *   POST /admin/notification-campaigns/:id/send-back  key send-back (#4232)
+ *   GET  /admin/referral-funnel/journeys      key invite-code-journeys (#4971)
  * The category routes read the categories mockApiCore.ts keeps
  * (`mockCategories` and `mockCreatedCategories` in `@/app/api/mock/data`), so
  * a category created in this session is listed and must be ordered. The
@@ -26,13 +27,20 @@
  * list of <key>:<state>, where state is
  *   empty    the success shape with nothing in it (no rows; zero counts and
  *            no countries; no categories; no clashes; slug free; send-back
- *            not waiting);
+ *            not waiting; no invite code journeys);
  *   error    500, the API's envelope with "Internal server error"
  *            (the drawn "Could not load" or "Could not save");
  *   refused  403, the API's envelope with the API's words: the list and its
  *            summary answer the out-of-market words, the category list the
  *            permission words, the category order the country-team words,
- *            send-back the permission words.
+ *            send-back the permission words, the invite code journeys the
+ *            out-of-market words (an admin whose markets leave out Thailand).
+ *
+ * Invite code journeys (#4971, joined friends only): GG7N2K, and its
+ * inviter's member id 665f0c0ffee00000000c0001 (a `referral_id` link), answer
+ * three friends who joined in the last days (one said no to cookies, so has
+ * no times); any other code that reads answers no journeys. Times are drawn
+ * back from the request time, so they always sit inside the 90-day window.
  * "*" applies to every key; an exact key wins over "*". Unknown keys and
  * states are ignored. Writes ignore "empty" except send-back (empty = not
  * waiting). Example:
@@ -82,7 +90,12 @@ import {
   ADMIN_V2_FIND_CAMPAIGN_NOT_FOUND_MESSAGE,
   ADMIN_V2_FIND_CAMPAIGN_NOT_SUPPORTED_MESSAGE,
   ADMIN_V2_FIND_CAMPAIGN_PARTNERS,
+  ADMIN_V2_INVITE_CODE_BAD_MESSAGE,
+  ADMIN_V2_INVITE_CODE_JOURNEYS_MAX,
+  ADMIN_V2_INVITE_CODE_JOURNEYS_WINDOW_DAYS,
+  ADMIN_V2_INVITE_CODE_MAX_LENGTH,
   ADMIN_V2_PROGRAM_STATES,
+  ADMIN_V2_REFERRAL_JOURNEY_STEPS,
   ADMIN_V2_SEARCH_RULE_KEYWORD_MAX_LENGTH,
   ADMIN_V2_SEARCH_RULE_KEYWORDS_MAX,
   ADMIN_V2_SEARCH_RULE_TREATMENTS,
@@ -106,7 +119,11 @@ import {
   type AdminV2FindCampaignFound,
   type AdminV2FindCampaignPartner,
   type AdminV2FindCampaignResponse,
+  type AdminV2InviteCodeJourney,
+  type AdminV2InviteCodeJourneysResponse,
   type AdminV2ProgramState,
+  type AdminV2ReferralJourneyStep,
+  type AdminV2ReferralLinkShape,
   type AdminV2SearchRuleClash,
   type AdminV2SearchRuleClashCheckResponse,
   type AdminV2SearchRuleClashPeer,
@@ -140,7 +157,8 @@ type RouteKey =
   | "countries-regions"
   | "brand-countries"
   | "shop-slug-check"
-  | "send-back";
+  | "send-back"
+  | "invite-code-journeys";
 type MockState = "empty" | "error" | "refused";
 const MOCK_STATES: readonly MockState[] = ["empty", "error", "refused"];
 
@@ -164,6 +182,7 @@ const REFUSED_MESSAGES: Record<RouteKey, string> = {
   "brand-countries": OUT_OF_MARKETS_MESSAGE,
   "shop-slug-check": FORBIDDEN_MESSAGE,
   "send-back": FORBIDDEN_MESSAGE,
+  "invite-code-journeys": OUT_OF_MARKETS_MESSAGE,
 };
 
 /** Fixture campaigns Find matches by partner + stored tracking link (#3890). */
@@ -1547,6 +1566,167 @@ function applySendBack(
   return ok(answer);
 }
 
+/* ---------- #4971 (BE-19): one invite code's journeys ---------- */
+
+/** The fixture code, and its inviter's member id (a `referral_id` link). */
+const INVITE_FIXTURE_CODE = "GG7N2K";
+const INVITE_FIXTURE_INVITER = "665f0c0ffee00000000c0001";
+/** The API's `REFERRAL_ID_PATTERN`: a member id reads as an invite too. */
+const REFERRAL_ID = /^[0-9a-f]{24}$/i;
+const MS_MINUTE = 60_000;
+const MS_DAY = 86_400_000;
+/** Minutes from the join (Created an account) to each step, for a drawn trail. */
+const STEP_OFFSET_MINUTES: Record<AdminV2ReferralJourneyStep, number> = {
+  link_opened: -12,
+  inviter_shown: -12,
+  consent_shown: -11,
+  consent_declined: -10,
+  consent_accepted: -10,
+  signup_started: -8,
+  signup_completed: 0,
+  phone_verified: 5,
+  first_activation: 20 * 60,
+  first_conversion_approved: 30 * 60,
+};
+
+type InviteJourneySeed = {
+  friend: string;
+  joinedDaysAgo: number;
+  device: string;
+  linkShape: AdminV2ReferralLinkShape | null;
+  consent: boolean;
+  reached: AdminV2ReferralJourneyStep[];
+};
+
+/** Most recent join first, as the API answers. */
+const INVITE_JOURNEY_SEEDS: readonly InviteJourneySeed[] = [
+  {
+    friend: "665f0c0ffee00000000c0101",
+    joinedDaysAgo: 2,
+    device: "iphone",
+    linkShape: "ref",
+    consent: true,
+    reached: [
+      "link_opened",
+      "inviter_shown",
+      "consent_shown",
+      "consent_accepted",
+      "signup_started",
+      "signup_completed",
+      "phone_verified",
+      "first_activation",
+      "first_conversion_approved",
+    ],
+  },
+  {
+    friend: "665f0c0ffee00000000c0102",
+    joinedDaysAgo: 9,
+    device: "android",
+    linkShape: "ref",
+    consent: false,
+    reached: [
+      "link_opened",
+      "inviter_shown",
+      "consent_shown",
+      "consent_declined",
+      "signup_started",
+      "signup_completed",
+    ],
+  },
+  {
+    friend: "665f0c0ffee00000000c0103",
+    joinedDaysAgo: 30,
+    device: "mac",
+    linkShape: "referral_id",
+    consent: true,
+    reached: [
+      "link_opened",
+      "inviter_shown",
+      "consent_shown",
+      "consent_accepted",
+      "signup_started",
+      "signup_completed",
+      "phone_verified",
+    ],
+  },
+];
+
+/** The API's `normalizeReferralLinkValue`: a member id, or a 6-character code; "" otherwise. */
+function readInviteCode(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return "";
+  if (REFERRAL_ID.test(trimmed)) return trimmed.toLowerCase();
+  if (trimmed.length > ADMIN_V2_INVITE_CODE_MAX_LENGTH) return "";
+  const code = trimmed
+    .toUpperCase()
+    .replace(/[^0-9A-Z]/g, "")
+    .replace(/O/g, "0")
+    .replace(/[IL]/g, "1");
+  return code.length === 6 ? code : "";
+}
+
+function inviteJourney(seed: InviteJourneySeed, now: number) {
+  const joined = now - seed.joinedDaysAgo * MS_DAY;
+  const at = (step: AdminV2ReferralJourneyStep) =>
+    new Date(joined + STEP_OFFSET_MINUTES[step] * MS_MINUTE).toISOString();
+  const reached = new Set<AdminV2ReferralJourneyStep>(seed.reached);
+  const furthest = ADMIN_V2_REFERRAL_JOURNEY_STEPS.filter((step) =>
+    reached.has(step),
+  ).at(-1);
+  // Times before the join only with the friend's agreement (founder rule,
+  // 15 Sep); the join always shows.
+  const journey: AdminV2InviteCodeJourney = {
+    friend_id: seed.friend,
+    joined_at: new Date(joined).toISOString(),
+    device: seed.device,
+    link_shape: seed.linkShape,
+    consent_granted: seed.consent,
+    first_seen_at: seed.consent ? at("link_opened") : null,
+    last_seen_at: seed.consent && furthest ? at(furthest) : null,
+    steps: ADMIN_V2_REFERRAL_JOURNEY_STEPS.map((step) => ({
+      step,
+      reached: reached.has(step),
+      reached_at: seed.consent && reached.has(step) ? at(step) : null,
+    })),
+    stopped_at: furthest ?? null,
+  };
+  return journey;
+}
+
+function inviteCodeJourneys(
+  query: URLSearchParams,
+  state: MockState | null,
+  path: string,
+): MockApiResult {
+  const raw = query.get("code");
+  const tooLong = `code must be shorter than or equal to ${ADMIN_V2_INVITE_CODE_MAX_LENGTH} characters`;
+  if (raw === null) {
+    return apiError(400, [tooLong, "code must be a string"], path);
+  }
+  if (validatorLength(raw) > ADMIN_V2_INVITE_CODE_MAX_LENGTH) {
+    return apiError(400, tooLong, path);
+  }
+  const code = readInviteCode(raw);
+  if (!code) return apiError(400, ADMIN_V2_INVITE_CODE_BAD_MESSAGE, path);
+  const now = Date.now();
+  const fixture =
+    state !== "empty" &&
+    (code === INVITE_FIXTURE_CODE || code === INVITE_FIXTURE_INVITER);
+  const journeys = fixture
+    ? INVITE_JOURNEY_SEEDS.map((seed) => inviteJourney(seed, now))
+    : [];
+  const answer: AdminV2InviteCodeJourneysResponse = {
+    code,
+    window_days: ADMIN_V2_INVITE_CODE_JOURNEYS_WINDOW_DAYS,
+    since: new Date(
+      now - ADMIN_V2_INVITE_CODE_JOURNEYS_WINDOW_DAYS * MS_DAY,
+    ).toISOString(),
+    total: journeys.length,
+    journeys: journeys.slice(0, ADMIN_V2_INVITE_CODE_JOURNEYS_MAX),
+  };
+  return ok(answer);
+}
+
 /**
  * Same match rule as the API Find service: same host and path, and every
  * stored query param appears on the pasted link (extra pasted params are OK).
@@ -1697,6 +1877,9 @@ function routeKey(method: string, path: string[]): RouteKey | null {
   ) {
     return "send-back";
   }
+  if (method === "GET" && joined === "admin/referral-funnel/journeys") {
+    return "invite-code-journeys";
+  }
   return null;
 }
 
@@ -1756,6 +1939,9 @@ export function tryMockAdminV2BrandsMarketingRequest(
   }
   if (key === "send-back") {
     return applySendBack(input.path[2] ?? "", input.body, path, state);
+  }
+  if (key === "invite-code-journeys") {
+    return inviteCodeJourneys(input.searchParams, state, path);
   }
   const query = input.searchParams;
   if (key === "brand-list") return listBrands(query, state, path);

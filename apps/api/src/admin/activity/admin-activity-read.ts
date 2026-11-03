@@ -68,6 +68,10 @@ export const ADMIN_READ_ACTIONS = [
   // app build when sent). The entry holds the page numbers, never the IP
   // searched.
   'member.sign_ins_viewed',
+  // #4971 BE-19: an invite code search on the Invite funnel (page 46), the
+  // friends who joined through it with their steps. The entry names the
+  // friends shown and the kind and length typed, never the code.
+  'referral.invite_code_searched',
 ] as const;
 
 export type AdminReadAction = (typeof ADMIN_READ_ACTIONS)[number];
