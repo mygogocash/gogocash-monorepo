@@ -1,5 +1,9 @@
 import 'reflect-metadata';
-import { ExecutionContext, ForbiddenException } from '@nestjs/common';
+import {
+  ExecutionContext,
+  ForbiddenException,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { AdminController } from './admin.controller';
 import { ROLES_KEY } from './roles.decorator';
@@ -32,6 +36,8 @@ import { AdminCatalogController } from 'src/catalog/catalog.controller';
 import { AdminGoGoPassController } from './gogopass/admin-gogopass.controller';
 import { MemberMergeController } from './member-merge/member-merge.controller';
 import { MemberMergeSwitchGuard } from './member-merge/member-merge-switch';
+import { RewardGiveController } from './rewards/reward-give.controller';
+import { MONEY_APPROVAL_KEY } from './money-approval';
 import { AdminEmailsController } from 'src/notification-campaign/admin-emails.controller';
 import { NotificationCampaignAdminController } from 'src/notification-campaign/notification-campaign-admin.controller';
 import { MemberActivityController } from './member-activity/member-activity.controller';
@@ -142,6 +148,12 @@ describe('#3113 accountant-only money approval', () => {
     ],
     ['POST /point/admin-create-point', PointController, 'adminCreatePoint'],
     ['POST /admin/wallets/:userId/adjust', WalletsController, 'adjust'],
+    ['POST /admin/rewards/give', RewardGiveController, 'give'],
+    [
+      'POST /admin/rewards/scheduled/:id/cancel',
+      RewardGiveController,
+      'cancel',
+    ],
   ];
 
   /** Routes where only some bodies move money; the handler makes the call. */
@@ -2160,5 +2172,229 @@ describe('Global settings are head office only (#5301, #5326)', () => {
         handlerOf(PointController, 'getReferralProgrammeForAdmin'),
       ),
     ).toEqual(['superadmin']);
+  });
+});
+
+/**
+ * #4971 (BE-19): the invite code search names members (each friend who joined
+ * through the code), so it takes GET /admin/referrals' bar: `viewer`, the same
+ * guards and its rate limit, and not MCP-readable. Checked with the REAL
+ * RolesGuard on the REAL route metadata.
+ */
+describe('BE-19 invite code search carries the referral list guards (#4971)', () => {
+  const search = 'getInviteCodeJourneys';
+  const list = 'findAll';
+  const guard = new RolesGuard(new Reflector());
+  const handlerOf = (method: string) =>
+    (ReferralsController.prototype as unknown as Record<string, object>)[
+      method
+    ];
+  const run = (method: string, user: Record<string, unknown>) =>
+    guard.canActivate({
+      switchToHttp: () => ({ getRequest: () => ({ user }) }),
+      getHandler: () => handlerOf(method),
+      getClass: () => ReferralsController,
+    } as unknown as ExecutionContext);
+
+  it('GET /admin/referral-funnel/journeys declares the same roles, permission, guards, MCP keys and rate limit as GET /admin/referrals', () => {
+    expect(handlerOf(search)).toBeDefined();
+    for (const key of [
+      ROLES_KEY,
+      PERMISSIONS_KEY,
+      GUARDS_METADATA,
+      ADMIN_MCP_READ_KEY,
+      ADMIN_MCP_WRITE_KEY,
+      RATE_LIMIT_KEY,
+    ]) {
+      expect(Reflect.getMetadata(key, handlerOf(search))).toEqual(
+        Reflect.getMetadata(key, handlerOf(list)),
+      );
+    }
+    expect(Reflect.getMetadata(ROLES_KEY, handlerOf(search))).toEqual([
+      'viewer',
+    ]);
+    expect(Reflect.getMetadata(GUARDS_METADATA, handlerOf(search))).toEqual([
+      RateLimitGuard,
+    ]);
+    expect(Reflect.getMetadata(RATE_LIMIT_KEY, handlerOf(search))).toEqual({
+      windowMs: 60_000,
+      max: 60,
+    });
+    expect(
+      Reflect.getMetadata(ADMIN_MCP_READ_KEY, handlerOf(search)),
+    ).toBeUndefined();
+    expect(Reflect.getMetadata(GUARDS_METADATA, ReferralsController)).toEqual([
+      AuthAdminGuard,
+      RolesGuard,
+    ]);
+  });
+
+  it('lets every built-in admin role search, like the referral list', () => {
+    for (const method of [search, list]) {
+      for (const role of [
+        'viewer',
+        'support',
+        'approver',
+        'superadmin',
+        'accountant',
+      ]) {
+        expect(run(method, { sub: `${role}-1`, role })).toBe(true);
+      }
+    }
+  });
+
+  it('refuses a custom role, whatever it holds, like the referral list', () => {
+    for (const method of [search, list]) {
+      expect(() =>
+        run(method, {
+          sub: 'custom-1',
+          role: 'ops_custom',
+          permissions: ['users:view', 'referrals:view'],
+        }),
+      ).toThrow(ForbiddenException);
+    }
+  });
+
+  function attempt(
+    user: Record<string, unknown> | undefined,
+    withScope = true,
+  ) {
+    const getInviteCodeJourneys = jest.fn().mockResolvedValue({
+      answer: {
+        code: 'GG7N2K',
+        window_days: 90,
+        since: '2026-08-05T05:00:00.000Z',
+        total: 0,
+        total_capped: false,
+        journeys: [],
+      },
+      inviterId: null,
+    });
+    const appendRead = jest.fn().mockResolvedValue(undefined);
+    const resolveFromRequest = jest.fn().mockResolvedValue(HQ_ACCESS);
+    const controller = new ReferralsController(
+      { getInviteCodeJourneys } as never,
+      { appendRead } as never,
+      withScope ? ({ resolveFromRequest } as never) : undefined,
+    );
+    const result = controller.getInviteCodeJourneys(
+      { code: 'GG7N2K' },
+      (user ? { user } : {}) as never,
+    );
+    return { result, getInviteCodeJourneys, appendRead, resolveFromRequest };
+  }
+
+  it('refuses a session with no admin identity before the scope, the read or the log', async () => {
+    const { result, getInviteCodeJourneys, appendRead, resolveFromRequest } =
+      attempt(undefined);
+    await expect(result).rejects.toBeInstanceOf(UnauthorizedException);
+    expect(resolveFromRequest).not.toHaveBeenCalled();
+    expect(getInviteCodeJourneys).not.toHaveBeenCalled();
+    expect(appendRead).not.toHaveBeenCalled();
+  });
+
+  it('refuses without the scope service rather than reading as head office', async () => {
+    const { result, getInviteCodeJourneys, appendRead } = attempt(
+      { sub: 'viewer-1', email: 'ops@gogocash.co', role: 'viewer' },
+      false,
+    );
+    await expect(result).rejects.toBeInstanceOf(ForbiddenException);
+    expect(getInviteCodeJourneys).not.toHaveBeenCalled();
+    expect(appendRead).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * #3504 S1 (BE-12): the reward list. Super Admin with money approval, as the
+ * single Create Reward; head office, the switch and the actor header are
+ * checked in the handler and the service. Not MCP-readable or writable.
+ */
+describe('BE-12 reward list give is Super Admin with money approval, not MCP (#3504)', () => {
+  const handler = (
+    RewardGiveController.prototype as unknown as Record<string, object>
+  ).give;
+  const guard = new RolesGuard(new Reflector());
+  const run = (user: Record<string, unknown>) =>
+    guard.canActivate({
+      switchToHttp: () => ({ getRequest: () => ({ user }) }),
+      getHandler: () => handler,
+      getClass: () => RewardGiveController,
+    } as unknown as ExecutionContext);
+  const FLAG = 'WITHDRAW_APPROVAL_ACCOUNTANT_ONLY';
+  const savedFlag = process.env[FLAG];
+  afterEach(() => {
+    if (savedFlag === undefined) delete process.env[FLAG];
+    else process.env[FLAG] = savedFlag;
+  });
+
+  it('declares the class guards, superadmin and money approval on the handler, and no permission or MCP key', () => {
+    expect(Reflect.getMetadata(GUARDS_METADATA, RewardGiveController)).toEqual([
+      AuthAdminGuard,
+      RolesGuard,
+    ]);
+    expect(Reflect.getMetadata(ROLES_KEY, handler)).toEqual(['superadmin']);
+    expect(Reflect.getMetadata(MONEY_APPROVAL_KEY, handler)).toBe('route');
+    expect(Reflect.getMetadata(PERMISSIONS_KEY, handler)).toBeUndefined();
+    for (const target of [RewardGiveController, handler]) {
+      expect(Reflect.getMetadata(ADMIN_MCP_READ_KEY, target)).toBeUndefined();
+      expect(Reflect.getMetadata(ADMIN_MCP_WRITE_KEY, target)).toBeUndefined();
+    }
+  });
+
+  it('with the accountant-only flag unset, lets a Super Admin and the Accountant through and refuses every other role', () => {
+    delete process.env[FLAG];
+    expect(run({ sub: 'owner-1', role: 'superadmin' })).toBe(true);
+    expect(run({ sub: 'acct-1', role: 'accountant' })).toBe(true);
+    for (const role of ['viewer', 'support', 'approver']) {
+      expect(() => run({ sub: `${role}-1`, role })).toThrow(ForbiddenException);
+    }
+    expect(() =>
+      run({ sub: 'custom-1', role: 'ops_custom', permissions: ['users:view'] }),
+    ).toThrow(ForbiddenException);
+  });
+});
+
+/**
+ * #3504 S2b (BE-12): cancelling a later payout. The give's guard: Super
+ * Admin with money approval; head office and the actor header are checked
+ * in the handler and the service. Not MCP-readable or writable.
+ */
+describe('BE-12 cancel of a later payout is Super Admin with money approval, not MCP (#3504)', () => {
+  const handler = (
+    RewardGiveController.prototype as unknown as Record<string, object>
+  ).cancel;
+  const guard = new RolesGuard(new Reflector());
+  const run = (user: Record<string, unknown>) =>
+    guard.canActivate({
+      switchToHttp: () => ({ getRequest: () => ({ user }) }),
+      getHandler: () => handler,
+      getClass: () => RewardGiveController,
+    } as unknown as ExecutionContext);
+  const FLAG = 'WITHDRAW_APPROVAL_ACCOUNTANT_ONLY';
+  const savedFlag = process.env[FLAG];
+  afterEach(() => {
+    if (savedFlag === undefined) delete process.env[FLAG];
+    else process.env[FLAG] = savedFlag;
+  });
+
+  it('declares superadmin and money approval on the handler, and no permission or MCP key', () => {
+    expect(handler).toBeDefined();
+    expect(Reflect.getMetadata(ROLES_KEY, handler)).toEqual(['superadmin']);
+    expect(Reflect.getMetadata(MONEY_APPROVAL_KEY, handler)).toBe('route');
+    expect(Reflect.getMetadata(PERMISSIONS_KEY, handler)).toBeUndefined();
+    expect(Reflect.getMetadata(ADMIN_MCP_READ_KEY, handler)).toBeUndefined();
+    expect(Reflect.getMetadata(ADMIN_MCP_WRITE_KEY, handler)).toBeUndefined();
+  });
+
+  it('with the accountant-only flag unset, lets a Super Admin and the Accountant through and refuses every other role', () => {
+    delete process.env[FLAG];
+    expect(run({ sub: 'owner-1', role: 'superadmin' })).toBe(true);
+    expect(run({ sub: 'acct-1', role: 'accountant' })).toBe(true);
+    for (const role of ['viewer', 'support', 'approver']) {
+      expect(() => run({ sub: `${role}-1`, role })).toThrow(ForbiddenException);
+    }
+    expect(() =>
+      run({ sub: 'custom-1', role: 'ops_custom', permissions: ['users:view'] }),
+    ).toThrow(ForbiddenException);
   });
 });

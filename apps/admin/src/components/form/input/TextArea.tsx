@@ -10,6 +10,7 @@ interface TextareaProps {
   disabled?: boolean; // Disabled state
   error?: boolean; // Error state
   hint?: string; // Hint text to display
+  maxLength?: number; // Most UTF-16 code units the box takes
 }
 
 const TextArea: React.FC<TextareaProps> = ({
@@ -22,6 +23,7 @@ const TextArea: React.FC<TextareaProps> = ({
   disabled = false, // Disabled state
   error = false, // Error state
   hint = "", // Default hint text
+  maxLength, // No limit unless given
 }) => {
   const handleChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
     if (onChange) {
@@ -48,6 +50,7 @@ const TextArea: React.FC<TextareaProps> = ({
         value={value}
         onChange={handleChange}
         disabled={disabled}
+        maxLength={maxLength}
         className={textareaClasses}
       />
       {hint && (

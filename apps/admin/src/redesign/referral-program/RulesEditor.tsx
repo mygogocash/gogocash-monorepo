@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ChangeEvent } from "react";
+import { useState, type ChangeEvent, type ReactNode } from "react";
 
 import { EMPTY_VALUE } from "../format";
 import Button from "../ui/Button";
@@ -28,6 +28,10 @@ const BONUS_OPTIONS: readonly FormFieldOption[] = [
 
 const RULES_CHECK =
   "I checked the new rules. They change what inviters earn from now on.";
+
+/** Under a failed read's words while the editor stays open (#5281 review M1). */
+const READ_PROBLEM_LINE =
+  "The boxes keep the rules as you opened them. Payouts and the start date show again when a read answers.";
 
 /**
  * The Payouts line: Running or Paused, and, only when the page passes the
@@ -64,14 +68,24 @@ type Props = {
   programme: Programme;
   /** The saved rules as boxes (the card only opens the editor when every one loaded). */
   initial: RulesDraft;
+  /**
+   * The card's words for a programme read that failed while the editor is
+   * open, drawn above the boxes; null once a read answers (#5281 review M1).
+   */
+  readProblem: ReactNode;
+  /**
+   * Payouts and the start date are not known: the last read failed or a read
+   * is running. They show a dash until a read answers (#5281 review M1).
+   */
+  unknown: boolean;
   onCancel: () => void;
   onSaved: () => void;
   /** No answer in time, no answer at all, or a 5xx: the rules may still have been saved (#5244). */
   onUnconfirmed: (error: unknown) => void;
   /** A refusal (4xx). Its words stay in the card; the page drops its standing line (#5244 review R1). */
   onRefused: () => void;
-  /** The rules save answered after its deadline (#5244 review R3). */
-  onLate: () => void;
+  /** The rules save answered after its deadline, with the save's number (#5244 review R3, #5281). */
+  onLate: (save: number) => void;
 };
 
 /**
@@ -82,13 +96,15 @@ type Props = {
 export default function RulesEditor({
   programme,
   initial,
+  readProblem,
+  unknown,
   onCancel,
   onSaved,
   onUnconfirmed,
   onRefused,
   onLate,
 }: Props) {
-  const save = useSaveProgramme(() => onLate());
+  const save = useSaveProgramme((_payload, id) => onLate(id));
   // The record the draft was made from. The live record can move while the editor is
   // open (a pause answer, another admin's save), and that must not look like an edit.
   const [base] = useState(programme);
@@ -118,6 +134,14 @@ export default function RulesEditor({
 
   return (
     <div className="flex flex-col gap-4">
+      {readProblem ? (
+        <div className="flex flex-col gap-2">
+          {readProblem}
+          <p className="text-ggc-body text-ggc-ink-muted m-0">
+            {READ_PROBLEM_LINE}
+          </p>
+        </div>
+      ) : null}
       <div className="grid grid-cols-[repeat(auto-fit,minmax(240px,1fr))] items-start gap-4">
         <FormField
           label="Share of the friend's cashback (%)"
@@ -182,10 +206,12 @@ export default function RulesEditor({
         parts={[
           {
             items: [
-              ...fixedLines(programme),
+              ...fixedLines(programme, !unknown),
               {
                 label: "Payouts",
-                value: <PayoutsValue paused={programme.paused} />,
+                value: (
+                  <PayoutsValue paused={unknown ? null : programme.paused} />
+                ),
               },
             ],
           },

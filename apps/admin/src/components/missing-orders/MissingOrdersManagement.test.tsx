@@ -7,6 +7,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -295,10 +296,12 @@ describe("MissingOrdersManagement real API states", () => {
     expect(screen.queryByTitle("Copy email")).not.toBeInTheDocument();
   });
 
-  it("#379 table > given phone-only customer > still shows username and user id without inventing email", async () => {
+  it("#379 table > given a phone-only claimant with no username (D3, #3667) > the user ID alone, an empty Username in User info, never a placeholder or the phone", async () => {
+    // The API names a claimant with no username by an empty string, never
+    // "Customer" (missionOrderCustomerDisplayName, D3 #3667).
     const phoneOnlyClaim = {
       ...claim,
-      userName: "Customer",
+      userName: "",
       email: null,
       phone: "+66812345678",
     };
@@ -313,10 +316,68 @@ describe("MissingOrdersManagement real API states", () => {
 
     renderManagement();
 
-    expect(await screen.findByText("Customer")).toBeInTheDocument();
-    expect(screen.getByText("user-1")).toBeInTheDocument();
-    expect(screen.getByTitle("Copy user ID")).toBeInTheDocument();
+    // The list's User cell: an empty name line over the user ID and its copy button.
+    const userCell = (await screen.findByText("user-1")).closest(
+      "td",
+    ) as HTMLElement;
+    expect(userCell.textContent).toBe("user-1");
+    expect(within(userCell).getByTitle("Copy user ID")).toBeInTheDocument();
+    expect(screen.queryByText("Customer")).not.toBeInTheDocument();
+
+    // The claim's User info: the Username row stays empty.
+    fireEvent.click(screen.getByRole("button", { name: /actions/i }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Open" }));
+    const userFrame = (
+      await screen.findByRole("heading", { name: "User info" })
+    ).parentElement as HTMLElement;
+    expect(
+      within(userFrame).getByText("Username").nextElementSibling?.textContent,
+    ).toBe("");
+    expect(userFrame).toHaveTextContent("user-1");
+    expect(userFrame).not.toHaveTextContent("Customer");
+  });
+
+  it("#379 table > given a claimant with an email and no username (D3, #3667) > the user ID alone in the list, and the email only in User info's Email row, never as the name", async () => {
+    const emailOnlyClaim = {
+      ...claim,
+      userName: "",
+      email: "nameless@example.com",
+      phone: null,
+    };
+    api.getMissingOrders.mockResolvedValue({
+      data: [emailOnlyClaim],
+      page: 1,
+      limit: 10,
+      total: 1,
+      totalPages: 1,
+    });
+    api.getMissingOrderDetail.mockResolvedValue(emailOnlyClaim);
+
+    renderManagement();
+
+    // The list: the User cell is the user ID alone, and the email is nowhere.
+    const userCell = (await screen.findByText("user-1")).closest(
+      "td",
+    ) as HTMLElement;
+    expect(userCell.textContent).toBe("user-1");
+    expect(screen.queryByText(/nameless@example\.com/)).not.toBeInTheDocument();
     expect(screen.queryByTitle("Copy email")).not.toBeInTheDocument();
+
+    // User info: an empty Username, and the email once, in its own row.
+    fireEvent.click(screen.getByRole("button", { name: /actions/i }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Open" }));
+    const userFrame = (
+      await screen.findByRole("heading", { name: "User info" })
+    ).parentElement as HTMLElement;
+    expect(
+      within(userFrame).getByText("Username").nextElementSibling?.textContent,
+    ).toBe("");
+    expect(
+      within(userFrame).getByText("Email").nextElementSibling?.textContent,
+    ).toBe("nameless@example.com");
+    expect(
+      within(userFrame).getAllByText(/nameless@example\.com/),
+    ).toHaveLength(1);
   });
 
   it("detail > groups fields into Partner tracking, User info, and the note box", async () => {

@@ -7,7 +7,7 @@
  * request, status words, 36px).
  */
 import React from "react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import {
   act,
   cleanup,
@@ -39,6 +39,7 @@ import {
   apiFailure,
   subscriptionsPage,
 } from "./subscriptionFixtures";
+import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
 import type { Subscription, SubscriptionPlan } from "@/types/adminModules";
 
 const api = vi.hoisted(() => ({
@@ -105,9 +106,7 @@ vi.mock("next/link", () => ({
 import SubscriptionPage from "./SubscriptionPage";
 
 function renderPage() {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
+  const client = makeTestQueryClient();
   return render(
     <QueryClientProvider client={client}>
       <SubscriptionPage />
@@ -859,12 +858,13 @@ describe("SubscriptionPage: filters", () => {
       subscriptionsPage(FIXTURE_SUBSCRIPTIONS, 1052),
     );
     await user.click(screen.getByRole("button", { name: "Clear filters" }));
-    await waitFor(() =>
-      expect(api.getSubscriptions).toHaveBeenLastCalledWith({
-        page: 1,
-        limit: 10,
-      }),
-    );
+    // On the app's query client the unfiltered first page, read moments ago,
+    // comes back from the cache with no new request, as in the browser. So pin
+    // what the admin sees: every row again, and no Status left pressed.
+    expect(await tableRows()).toHaveLength(5);
+    expect(
+      screen.queryByText("No subscriptions match these filters"),
+    ).toBeNull();
     expect((screen.getByLabelText("Status") as HTMLSelectElement).value).toBe(
       "",
     );
@@ -1742,14 +1742,13 @@ describe("SubscriptionPage: review round 4", () => {
       subscriptionsPage(FIXTURE_SUBSCRIPTIONS, 1052),
     );
     await user.click(screen.getByRole("button", { name: "Clear filters" }));
-    await waitFor(() =>
-      expect(api.getSubscriptions).toHaveBeenLastCalledWith({
-        page: 1,
-        limit: 10,
-      }),
-    );
-    expect((screen.getByLabelText("Plan") as HTMLSelectElement).value).toBe("");
+    // The unfiltered first page comes back from the app client's cache, with no
+    // new request, so pin the rows the admin sees and the Plan reset.
     expect(await tableRows()).toHaveLength(5);
+    expect(
+      screen.queryByText("No subscriptions match these filters"),
+    ).toBeNull();
+    expect((screen.getByLabelText("Plan") as HTMLSelectElement).value).toBe("");
   });
 
   it("Escape in the plan pop-up over an open subscriber closes only the pop-up (L1)", async () => {

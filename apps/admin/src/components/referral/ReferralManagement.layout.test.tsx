@@ -30,13 +30,14 @@ vi.mock("@/lib/api/adminModulesApi", () => api);
 /*
  * The Inviter reward section reads permissions, which reach next-auth's
  * useSession — and this harness mounts no SessionProvider. Stubbed to a
- * superadmin so the section renders; what it renders is covered by its own
- * test, not by this one, which is about the LIST.
+ * head-office superadmin so the section renders; what it renders is covered by
+ * its own test, not by this one, which is about the LIST.
  */
 vi.mock("@/hooks/usePermissions", () => ({
   usePermissions: () => ({
     can: () => true,
     canAny: () => true,
+    canChangeGlobalSetting: true,
     ready: true,
     role: "superadmin",
     rolesLoaded: true,

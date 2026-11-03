@@ -5,6 +5,7 @@ import type {
   Preview,
 } from "@/lib/api/moneyOperationsApi";
 import {
+  HELD_BOARD_REVIEW,
   HELD_BOARD_ROW_OVERRIDES,
   HELD_BOARD_SUMMARY,
   HELD_EMPTY_SUMMARY,
@@ -29,6 +30,15 @@ export function heldRow(
 /** The boards' ten rows in the server's order (oldest held first). */
 export const BOARD_ROWS: readonly HeldConversionRow[] =
   HELD_BOARD_ROW_OVERRIDES.map((row) => heldRow(row));
+
+/**
+ * #5185: the same rows as page 17's list sends them (`include_review`), with
+ * each row's member, D3 name and click proof.
+ */
+export const BOARD_REVIEW_ROWS: readonly HeldConversionRow[] =
+  HELD_BOARD_ROW_OVERRIDES.map((row) =>
+    heldRow({ ...row, ...HELD_BOARD_REVIEW[row.conversion_id] }),
+  );
 
 /** The list answer for BOARD_ROWS; mockHeldConversions.test.ts checks the totals. */
 export const boardList: HeldConversionList = {

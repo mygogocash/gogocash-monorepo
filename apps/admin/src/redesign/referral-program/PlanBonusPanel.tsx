@@ -194,8 +194,8 @@ type Props = {
   onRefused: (words: string, cleared: boolean) => void;
   /** No answer in time, no answer at all, or a 5xx: it may still have been saved. */
   onUnconfirmed: (error: unknown, cleared: boolean) => void;
-  /** A save (`cleared` false) or a Clear (`cleared` true) answered after its deadline (#5244 review R3). */
-  onLate: (cleared: boolean) => void;
+  /** A save (`cleared` false) or a Clear (`cleared` true) answered after its deadline, with the save's number (#5244 review R3, #5281). */
+  onLate: (cleared: boolean, save: number) => void;
 };
 
 /**
@@ -218,8 +218,8 @@ export default function PlanBonusPanel({
   onLate,
 }: Props) {
   // Clear sends this exact constant object, so the late answer can tell a Clear from a save.
-  const save = useSaveProgramme((payload) =>
-    onLate(payload === CLEAR_PERIOD_PAYLOAD),
+  const save = useSaveProgramme((payload, id) =>
+    onLate(payload === CLEAR_PERIOD_PAYLOAD, id),
   );
   const [attempt, setAttempt] = useState(0);
   const [clearOpen, setClearOpen] = useState(false);

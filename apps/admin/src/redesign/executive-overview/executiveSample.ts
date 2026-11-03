@@ -3,17 +3,27 @@
  * overview's tests, shaped like the API's (board 1A's numbers). Only the
  * blocks page 10 reads are filled in.
  */
-import type { AdminV2DashboardCurrencyMoney } from "@gogocash/contracts";
+import type {
+  AdminV2DashboardCurrencyMoney,
+  AdminV2DashboardPeriodMoney,
+} from "@gogocash/contracts";
 
 import type { AdminV2DashboardInsightsAnswer } from "@/lib/api/adminV2MoneyHomeApi";
 
 type Answer = AdminV2DashboardInsightsAnswer;
 
-export const THB_NOW: AdminV2DashboardCurrencyMoney = {
+/**
+ * The period's lines as the API answers `include=share` (#4366): each with
+ * its member cashback and GoGoCash's share, which add up to the commission
+ * to the satang (67,488.75 + 28,923.75 = 96,412.50 THB).
+ */
+export const THB_NOW: AdminV2DashboardPeriodMoney = {
   currency: "THB",
   conversions: 1284,
   gmv: 2480320,
   payout: 96412.5,
+  memberCashback: 67488.75,
+  gogocashShare: 28923.75,
 };
 export const THB_BEFORE: AdminV2DashboardCurrencyMoney = {
   currency: "THB",
@@ -21,11 +31,13 @@ export const THB_BEFORE: AdminV2DashboardCurrencyMoney = {
   gmv: 2292348,
   payout: 86858.1,
 };
-export const USD_NOW: AdminV2DashboardCurrencyMoney = {
+export const USD_NOW: AdminV2DashboardPeriodMoney = {
   currency: "USD",
   conversions: 57,
   gmv: 1520.4,
   payout: 61.25,
+  memberCashback: 42.87,
+  gogocashShare: 18.38,
 };
 export const USD_BEFORE: AdminV2DashboardCurrencyMoney = {
   currency: "USD",

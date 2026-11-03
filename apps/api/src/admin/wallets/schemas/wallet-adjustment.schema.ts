@@ -173,6 +173,21 @@ export class WalletAdjustment {
 
   @Prop({ required: true, trim: true, lowercase: true, maxlength: 64 })
   idempotency_effect_hash: string;
+
+  /**
+   * #3504 S2: on a reward a later payout paid, the payout
+   * (`scheduled_rewards`). Absent on every other row. No index.
+   */
+  @Prop({ type: MongooseSchema.Types.ObjectId, required: false })
+  scheduled_id?: Types.ObjectId;
+
+  /** #3504 S2: on a reward a later payout paid, when it was set to pay (UTC). */
+  @Prop({ type: Date, required: false })
+  pay_at?: Date;
+
+  /** #3504 S2: on a reward a later payout paid, true when paid more than 5 minutes after pay_at. */
+  @Prop({ type: Boolean, required: false })
+  late?: boolean;
 }
 
 export const WalletAdjustmentSchema =

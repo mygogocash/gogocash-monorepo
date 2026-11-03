@@ -13,12 +13,14 @@ import {
   ALL_TIME,
   CARD_LABELS,
   CHANGE_WAITING,
+  NOT_YET,
   WAITING,
   bangkokStamp,
   type BrandRow,
   type CardKey,
   type ChartKey,
   type ChartView,
+  type CommissionPart,
   type PartnerList,
   type RiskRow,
   type ScoreCard,
@@ -116,13 +118,17 @@ function Waiting({ text }: { text: string }) {
 }
 
 const TREND_WAITING = `Trend line · ${WAITING}`;
+/** A window of one day: the server sends the series, and a day is no line. */
+const TREND_ONE_DAY = "Trend line · One day so far";
 
 /**
- * Where board 1A draws a trend line the server sends no series for yet: a
- * flat grey line in its place, decorative like the trend line, and the
- * kit's "Waiting on the server" under it, never a made-up line.
+ * Where board 1A draws a trend line and there is none to draw: a flat grey
+ * line in its place, decorative like the trend line, and the reason under
+ * it, never a made-up line. A series the server does not send yet says the
+ * kit's greyed "Waiting on the server"; a window of one day, where the
+ * server is missing nothing, says so in the muted ink of a note.
  */
-function TrendWaiting() {
+function TrendGap({ oneDay }: { oneDay: boolean }) {
   return (
     <span className="flex flex-col gap-1 pt-1.5">
       <svg
@@ -143,7 +149,11 @@ function TrendWaiting() {
           vectorEffect="non-scaling-stroke"
         />
       </svg>
-      <Waiting text={TREND_WAITING} />
+      {oneDay ? (
+        <Note text={TREND_ONE_DAY} />
+      ) : (
+        <Waiting text={TREND_WAITING} />
+      )}
     </span>
   );
 }
@@ -194,22 +204,58 @@ function Figure({ card }: { card: ScoreCard }) {
 }
 
 /**
- * Member cashback and GoGoCash's share: parts of the commission whose server
- * is not live yet (#4366), drawn greyed with the kit's "Waiting on the
- * server". The kit's `StateBlock variant="waiting"` is a block, and a block
- * cannot sit inside the card's button, so its words and grey are used here.
+ * A part's figures, one line per currency (D22), or what is said in their
+ * place. On All the page does not ask for the share, so it waits on the
+ * server, greyed with the kit's words: the kit's `StateBlock
+ * variant="waiting"` is a block, and a block cannot sit inside the card's
+ * button. A share the server left out is Not available yet (1E) in the
+ * muted ink, never 0. On the right of the card, also when a narrow card
+ * puts them under the part's name.
  */
-function WaitingParts({ parts }: { parts: readonly string[] }) {
+function PartFigures({ part }: { part: CommissionPart }) {
+  if (part.note) {
+    return (
+      <span
+        className={`ml-auto text-right ${
+          part.note === WAITING ? "text-ggc-ink-faint" : "text-ggc-ink-muted"
+        }`}
+      >
+        {part.note}
+      </span>
+    );
+  }
+  return (
+    <span className="ml-auto flex flex-col items-end text-right tabular-nums">
+      {part.lines.map((line) =>
+        line.sent ? (
+          <span key={line.key} className="text-ggc-ink">
+            {`${line.value} ${line.unit}`}
+          </span>
+        ) : (
+          <span key={line.key} className="text-ggc-ink-muted">
+            {`${NOT_YET} (${line.unit})`}
+          </span>
+        ),
+      )}
+    </span>
+  );
+}
+
+/**
+ * The commission split into member cashback and GoGoCash's share (#4366),
+ * which add up to it in each currency.
+ */
+function CommissionParts({ parts }: { parts: readonly CommissionPart[] }) {
   if (parts.length === 0) return null;
   return (
     <span className="border-ggc-line mt-1 flex flex-col gap-0.5 border-t pt-2">
       {parts.map((part) => (
         <span
-          key={part}
+          key={part.label}
           className="text-ggc-caption flex flex-wrap justify-between gap-x-2"
         >
-          <span className="text-ggc-ink-muted">{part}</span>
-          <span className="text-ggc-ink-faint">{WAITING}</span>
+          <span className="text-ggc-ink-muted">{part.label}</span>
+          <PartFigures part={part} />
         </span>
       ))}
     </span>
@@ -237,9 +283,11 @@ function Card({
     <>
       <span className="text-ggc-body text-ggc-ink-muted">{card.label}</span>
       <Figure card={card} />
-      <WaitingParts parts={card.notYetParts} />
+      <CommissionParts parts={card.parts} />
       {card.trend ? <TrendLine values={card.trend} /> : null}
-      {!card.trend && card.trendWaiting ? <TrendWaiting /> : null}
+      {!card.trend && (card.trendWaiting || card.trendOneDay) ? (
+        <TrendGap oneDay={card.trendOneDay} />
+      ) : null}
     </>
   );
   const { chart } = card;

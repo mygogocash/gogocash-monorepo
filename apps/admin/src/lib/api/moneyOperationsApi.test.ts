@@ -11,6 +11,7 @@ import {
   describeRefreshResult,
   formatAmounts,
   listHeldConversions,
+  listHeldConversionsForReview,
   listUnclaimedConversions,
   newIdempotencyKey,
   previewClaimAttach,
@@ -122,6 +123,46 @@ describe("moneyOperationsApi (#2889)", () => {
         reason: "reconciliation_disabled",
       }),
     ).toBe("Not applied: reconciliation_disabled.");
+  });
+
+  it("page 17's held list asks for the Review panel's facts with include_review=true (#5185)", async () => {
+    mockClient.get.mockClear();
+    mockClient.get.mockResolvedValue({ data: { rows: [] } });
+
+    await listHeldConversionsForReview();
+    await listHeldConversions();
+
+    expect(mockClient.get.mock.calls).toEqual([
+      [
+        "/admin/money-operations/held-conversions",
+        { params: { include_review: true } },
+      ],
+      ["/admin/money-operations/held-conversions"],
+    ]);
+  });
+
+  it("the held preview sends include_review only when page 17 asks; the classic panel's body is unchanged (#5185)", async () => {
+    mockClient.post.mockClear();
+    mockClient.post.mockResolvedValue({ data: { summary: {} } });
+
+    await previewHeldConversion("4242", { includeReview: true });
+    await previewHeldConversion("4243");
+    await previewHeldConversion("4244", { includeReview: false });
+
+    expect(mockClient.post.mock.calls).toEqual([
+      [
+        "/admin/money-operations/held-conversions/preview",
+        { conversion_id: "4242", include_review: true },
+      ],
+      [
+        "/admin/money-operations/held-conversions/preview",
+        { conversion_id: "4243" },
+      ],
+      [
+        "/admin/money-operations/held-conversions/preview",
+        { conversion_id: "4244" },
+      ],
+    ]);
   });
 
   it("makes a distinct request id per attempt that passes the server's format", () => {

@@ -5,6 +5,7 @@ import {
   type AdminV2MarketsSummary,
   type AdminV2SummaryResponse,
   type BottomNav4Destination,
+  type CountryLocaleId,
   type CountryRecord,
   type MarketAvailabilityState,
 } from "@gogocash/contracts";
@@ -37,8 +38,15 @@ export type MarketRow = {
   state: MarketAvailabilityState | null;
   feeRule: MarketFeeRule | null;
   legalVariants: number | null;
-  /** "5 tabs · Quest"; null when the app menu has no entry for the country. */
+  /** "5 tabs · Quest" (1B); null when the app menu has no entry for the country. */
   menu: string | null;
+  /** "5 tabs", as board 1A's App menu column words it; null as `menu`. */
+  menuTabs: string | null;
+  /**
+   * "Thai, English", from the languages the server keeps for the country.
+   * null when it sent none: 1B then shows the line waiting on the server.
+   */
+  languages: string | null;
   setAt: string | null;
   setBy: string | null;
   holdReason: string | null;
@@ -56,9 +64,37 @@ export function feeRuleWords(rule: MarketFeeRule): string {
   return FEE_RULE_WORDS[rule];
 }
 
+/** Board 1A: "Shared documents", or how many documents the country has of its own. */
 export function legalWords(variants: number): string {
-  if (variants <= 0) return "Base documents";
-  return variants === 1 ? "1 country version" : `${variants} country versions`;
+  if (variants <= 0) return "Shared documents";
+  return variants === 1 ? "1 own document" : `${variants} own documents`;
+}
+
+/** The languages' names in English, as board 1B prints them. */
+const LANGUAGE_NAMES: Record<CountryLocaleId, string> = {
+  en: "English",
+  th: "Thai",
+  vi: "Vietnamese",
+  fil: "Filipino",
+  lo: "Lao",
+  id: "Indonesian",
+  ms: "Malay",
+};
+
+/**
+ * Board 1B's Languages line: the country's own languages first, then English
+ * ("Thai, English"). null when the server sent none, so the page never makes
+ * one up.
+ */
+export function languagesWords(
+  ids: readonly CountryLocaleId[] | undefined,
+): string | null {
+  if (!ids || ids.length === 0) return null;
+  const own = ids.filter((id) => id !== "en");
+  const ordered: readonly CountryLocaleId[] = ids.includes("en")
+    ? [...own, "en"]
+    : own;
+  return ordered.map((id) => LANGUAGE_NAMES[id] ?? id).join(", ");
 }
 
 const FOURTH_TAB_WORDS: Record<BottomNav4Destination, string> = {
@@ -72,6 +108,11 @@ export function appMenuWords(chrome: {
   mobile: { density: number };
 }): string {
   return `${chrome.mobile.density} tabs · ${FOURTH_TAB_WORDS[chrome.bottom_nav_4]}`;
+}
+
+/** Board 1A's App menu column: the number of tabs only. */
+function menuTabsWords(chrome: { mobile: { density: number } }): string {
+  return `${chrome.mobile.density} tabs`;
 }
 
 /** The home country's name for the close sentence ("placed in Thailand instead"). */
@@ -104,6 +145,8 @@ export function buildMarketRows(
       feeRule: readiness?.feeRule ?? null,
       legalVariants: readiness?.legalVariants ?? null,
       menu: menu ? appMenuWords(menu) : null,
+      menuTabs: menu ? menuTabsWords(menu) : null,
+      languages: languagesWords(country.locale_ids),
       setAt: record?.updated_at ?? null,
       setBy: record?.updated_by ?? null,
       holdReason: record?.hold_reason?.trim() || null,
@@ -241,9 +284,14 @@ function plural(count: number, one: string, many: string): string {
   return `${COUNT.format(count)} ${count === 1 ? one : many}`;
 }
 
-/** 1A: "4 countries · 2 open to new sign-ups". */
+/**
+ * 1A's count line, in the board's words. The board says "members already
+ * there stay"; closing also stops their withdrawals (the withdraw gate needs
+ * the country open), so the line says that too. The open count is kept from
+ * the first build: it covers every country, whatever the search shows.
+ */
 export function countLine(total: number, open: number): string {
-  return `${plural(total, "country", "countries")} · ${COUNT.format(open)} open to new sign-ups`;
+  return `${plural(total, "country", "countries")}, ${COUNT.format(open)} open to new sign-ups. Switches work right away, with no app update. Closing a country stops new sign-ups there; members already there keep their accounts, but cannot withdraw until it opens again.`;
 }
 
 /**
@@ -288,15 +336,28 @@ export function closeConsequence(name: string, counts: MarketCounts): string {
   return `${rule} ${plural(members, "member", "members")} can sign in there, and ${COUNT.format(signups_7d)} joined in the last 7 days. ${waitingForReview(name, withdrawals_in_review)}`;
 }
 
+/** Words that may end without a stop (the server's), as a sentence. */
+function asSentence(text: string): string {
+  return /[.!?…]$/.test(text) ? text : `${text}.`;
+}
+
+/**
+ * Board 1E's "Waiting to be asked for" amount. No server sends it yet, so it
+ * waits on the server: never a made-up amount, never 0, never left out.
+ */
+const AMOUNT_WAITING = "Amount waiting to be asked for: Waiting on the server.";
+
 /** 1E: what pausing withdrawals does, with the requests already waiting. */
 export function pauseConsequence(row: MarketRow, counts: MarketCounts): string {
   const name = row.name;
   const rule = closedToPayouts(row)
     ? `Withdrawals in ${name} are already off while it is closed. Paused, they stay off after it opens, until you resume them.`
     : `Members in ${name} cannot ask for a withdrawal until you resume it.`;
-  const missing = countsMissing(counts);
-  if (missing || counts.kind !== "ready") return `${rule} ${missing}`;
-  return `${rule} ${waitingForReview(name, counts.counts.withdrawals_in_review)}`;
+  const counted =
+    counts.kind === "ready"
+      ? waitingForReview(name, counts.counts.withdrawals_in_review)
+      : asSentence(countsMissing(counts) ?? "");
+  return `${rule} ${counted} ${AMOUNT_WAITING}`;
 }
 
 /** Resuming: withdrawals start now only where the country is open. */

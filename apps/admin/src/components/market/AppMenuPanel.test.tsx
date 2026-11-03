@@ -26,11 +26,42 @@ vi.mock("@/lib/api", () => ({
   },
 }));
 
-vi.mock("react-hot-toast", () => ({
-  default: { error: vi.fn(), success: vi.fn() },
+const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn() }));
+vi.mock("react-hot-toast", () => ({ default: toast }));
+
+const perms = vi.hoisted(() => ({
+  /** The admin's scope: head office, a region lead, or a country team. */
+  scope: "hq" as "hq" | "region" | "country",
+  /** False while the session and the role list are still loading. */
+  ready: true,
 }));
+vi.mock("@/hooks/usePermissions", async () => {
+  // The app's own head-office rule (#5326), so the panel reads what it reads.
+  const { canChangeGlobalSetting } = await vi.importActual<
+    typeof import("@/lib/rbac/geoScope")
+  >("@/lib/rbac/geoScope");
+  return {
+    usePermissions: () => ({
+      ready: perms.ready,
+      canChangeGlobalSetting: canChangeGlobalSetting(perms.scope),
+    }),
+  };
+});
 
 import AppMenuPanel from "./AppMenuPanel";
+
+/** The API's words for a refused global-setting write (#5326). */
+const HEAD_OFFICE_REFUSAL =
+  "This setting applies to every country, so only head office can change it. Nothing was saved.";
+
+/** #5367: why Who is off for an admin outside head office. */
+function whoNote(product: string) {
+  return `Who can use ${product} is set by head office for every country, so it is read only here.`;
+}
+
+function whoGroup(product: string) {
+  return screen.getByRole("radiogroup", { name: `${product} who can use it` });
+}
 
 const seededView = {
   chrome: resolveAppChromeMatrix([
@@ -70,6 +101,10 @@ afterEach(() => {
 });
 
 beforeEach(() => {
+  perms.scope = "hq";
+  perms.ready = true;
+  toast.error.mockReset();
+  toast.success.mockReset();
   getAppChrome.mockReset();
   updateAppChrome.mockReset();
   getProductAccess.mockReset();
@@ -421,5 +456,102 @@ describe("AppMenuPanel", () => {
       expect(updateProductAccessMode).toHaveBeenCalledWith("spend", "everyone");
     });
     expect(updateAppChrome).not.toHaveBeenCalled();
+  });
+});
+
+/*
+ * #5367 (founder decision, 3 Nov 2026): who can use GoGoSpend and GoGoCompare
+ * is one setting for every country, so only head office changes it (#5326),
+ * on the classic country page and on the Markets redesign page (#5289) alike.
+ * The country's own On and Off stay this market's.
+ */
+describe("AppMenuPanel who can use it is head office's (#5367)", () => {
+  it.each(["region", "country"] as const)(
+    "given a %s admin > then both Who choices are greyed with the reason, and nothing is sent",
+    async (scope) => {
+      perms.scope = scope;
+      const user = userEvent.setup();
+      render(<AppMenuPanel lockedMarket="VN" />);
+      await screen.findByRole("heading", { name: /Vietnam/ });
+
+      for (const product of ["GoGoSpend", "GoGoCompare"]) {
+        const group = whoGroup(product);
+        for (const radio of within(group).getAllByRole("radio")) {
+          expect(radio).toBeDisabled();
+        }
+        expect(group).toHaveAccessibleDescription(whoNote(product));
+        expect(screen.getByText(whoNote(product))).toBeInTheDocument();
+      }
+      expect(
+        within(whoGroup("GoGoSpend")).getByRole("radio", { name: /^Off/ }),
+      ).toBeChecked();
+
+      await user.click(
+        within(whoGroup("GoGoSpend")).getByRole("radio", {
+          name: /^Everyone/,
+        }),
+      );
+      expect(updateProductAccessMode).not.toHaveBeenCalled();
+      // The market's own switch is still this admin's to change.
+      expect(
+        within(screen.getByRole("radiogroup", { name: "GoGoSpend" })).getByRole(
+          "radio",
+          { name: /^On/ },
+        ),
+      ).toBeEnabled();
+    },
+  );
+
+  it.each(["hq", "region"] as const)(
+    "given a %s session whose access is still loading > then the Who choices stay greyed, with no reason yet",
+    async (scope) => {
+      perms.scope = scope;
+      perms.ready = false;
+      render(<AppMenuPanel />);
+      await screen.findByRole("heading", { name: /Thailand/ });
+
+      for (const product of ["GoGoSpend", "GoGoCompare"]) {
+        for (const radio of within(whoGroup(product)).getAllByRole("radio")) {
+          expect(radio).toBeDisabled();
+        }
+        expect(screen.queryByText(whoNote(product))).toBeNull();
+      }
+    },
+  );
+
+  it("given head office > then the Who choices are open, with no note", async () => {
+    render(<AppMenuPanel />);
+    await screen.findByRole("heading", { name: /Thailand/ });
+
+    for (const product of ["GoGoSpend", "GoGoCompare"]) {
+      for (const radio of within(whoGroup(product)).getAllByRole("radio")) {
+        expect(radio).toBeEnabled();
+      }
+      expect(screen.queryByText(whoNote(product))).toBeNull();
+    }
+  });
+
+  it("given head office and the server refuses the change > then its words show and the saved choice stays", async () => {
+    updateProductAccessMode.mockRejectedValue(
+      Object.assign(new Error(HEAD_OFFICE_REFUSAL), {
+        status: 403,
+        code: "GLOBAL_SETTING_COUNTRY_SCOPED",
+      }),
+    );
+    const user = userEvent.setup();
+    render(<AppMenuPanel />);
+    await screen.findByRole("heading", { name: /Thailand/ });
+
+    await user.click(
+      within(whoGroup("GoGoSpend")).getByRole("radio", { name: /^Everyone/ }),
+    );
+
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(HEAD_OFFICE_REFUSAL),
+    );
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(
+      within(whoGroup("GoGoSpend")).getByRole("radio", { name: /^Off/ }),
+    ).toBeChecked();
   });
 });

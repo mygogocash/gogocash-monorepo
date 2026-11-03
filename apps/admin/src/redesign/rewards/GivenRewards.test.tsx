@@ -3,7 +3,7 @@
  * Given rewards filters (#4178): Type, Given by, Date, and search.
  */
 import React from "react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import {
   cleanup,
   render,
@@ -26,6 +26,8 @@ vi.mock("@/lib/api/adminModulesApi", () => ({
 
 import GivenRewards from "./GivenRewards";
 
+import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
+
 const ADMIN_A = "aa".repeat(12);
 const ADMIN_B = "bb".repeat(12);
 const MEMBER = "507f1f77bcf86cd799439011";
@@ -45,9 +47,7 @@ const ROW = {
 };
 
 function renderList() {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
+  const client = makeTestQueryClient();
   return render(
     <QueryClientProvider client={client}>
       <GivenRewards />

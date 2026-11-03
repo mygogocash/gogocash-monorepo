@@ -11,8 +11,12 @@ export { cutMoney2, cutMoneyToMinor, sumMoneyLines } from '@gogocash/contracts';
 
 /**
  * MongoDB twin of `cutMoneyToMinor`: scale to satang, settle float noise at six
- * places (the JS `toFixed(6)` guard), cut toward zero. A `$sum` of these is a
+ * places (the JS six-place guard), cut toward zero. A `$sum` of these is a
  * whole number of satang, so a total of many lines carries no binary dust.
+ *
+ * Unlike the JS rule, which cuts on the amount's decimal digits (#5322), this
+ * still scales with a binary multiply, so the two agree only while one line is
+ * below about 68 million; a single order line is far below that.
  */
 export function cutMoneyToMinorExpression(
   amountExpr: unknown,

@@ -1,6 +1,7 @@
 import { Types } from 'mongoose';
 
 import {
+  ADMIN_V2_INVITE_CODE_JOURNEYS_READ_ACTION,
   ADMIN_V2_MEMBER_MERGE_PREVIEW_ACTION,
   ADMIN_V2_SIGN_INS_READ_ACTION,
 } from '@gogocash/contracts';
@@ -296,6 +297,17 @@ describe('admin-activity-read', () => {
   it('isAdminReadAction > registers the member sign-ins read under the contract name (#3478)', () => {
     expect(ADMIN_V2_SIGN_INS_READ_ACTION).toBe('member.sign_ins_viewed');
     expect(isAdminReadAction(ADMIN_V2_SIGN_INS_READ_ACTION)).toBe(true);
+  });
+
+  it('isAdminReadAction > registers the invite code search under the contract name (#4971)', () => {
+    expect(ADMIN_V2_INVITE_CODE_JOURNEYS_READ_ACTION).toBe(
+      'referral.invite_code_searched',
+    );
+    expect(isAdminReadAction(ADMIN_V2_INVITE_CODE_JOURNEYS_READ_ACTION)).toBe(
+      true,
+    );
+    // The funnel itself is counts only and is never logged.
+    expect(isAdminReadAction('referral.funnel_viewed')).toBe(false);
   });
 
   it('readExpireAt > stamps a deadline ADMIN_READ_EVENT_RETENTION_DAYS from now', () => {

@@ -123,6 +123,50 @@ describe('admin money operations HTTP boundary', () => {
     },
   );
 
+  it('asks the held list for the Review panel facts only when include_review=true (#5185)', async () => {
+    for (const [search, includeReview] of [
+      ['', false],
+      ['?include_review=true', true],
+      ['?include_review=1', false],
+      ['?include_review=false', false],
+    ] as const) {
+      service.listHeldConversions.mockClear();
+      await request(app.getHttpServer())
+        .get(`/admin/money-operations/held-conversions${search}`)
+        .expect(200);
+      expect(service.listHeldConversions).toHaveBeenCalledWith(HQ_ACCESS, {
+        includeReview,
+      });
+    }
+  });
+
+  it('refuses any other held list parameter before it reaches the service (#5185)', async () => {
+    await request(app.getHttpServer())
+      .get('/admin/money-operations/held-conversions?status=approved')
+      .expect(400);
+    expect(service.listHeldConversions).not.toHaveBeenCalled();
+  });
+
+  it('asks the held preview for the Review panel facts only when include_review is true (#5185)', async () => {
+    for (const [extra, includeReview] of [
+      [{}, false],
+      [{ include_review: true }, true],
+      [{ include_review: 'yes' }, false],
+    ] as const) {
+      service.previewHeldConversion.mockClear();
+      await request(app.getHttpServer())
+        .post('/admin/money-operations/held-conversions/preview')
+        .send({ conversion_id: '4242', ...extra })
+        .expect(201);
+      expect(service.previewHeldConversion).toHaveBeenCalledWith(
+        '4242',
+        expect.objectContaining({ id: 'admin-1' }),
+        HQ_ACCESS,
+        { includeReview },
+      );
+    }
+  });
+
   const attach = {
     conversion_id: '900003516',
     user_id: 'aaaaaaaaaaaaaaaaaaaa3516',

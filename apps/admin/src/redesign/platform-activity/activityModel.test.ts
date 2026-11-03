@@ -41,6 +41,10 @@ describe("activityModel", () => {
     expect(actionLabel("gogopass.member_viewed")).toBe(
       "Viewed a member's GoGoPass",
     );
+    // #3478: the member page's sign-in read, as the API logs it.
+    expect(actionLabel("member.sign_ins_viewed")).toBe(
+      "Viewed a member's sign-ins",
+    );
   });
 
   it("names the membership tier events and files them under Members (#4367)", () => {

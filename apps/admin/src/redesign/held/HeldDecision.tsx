@@ -49,15 +49,15 @@ function previewKey(id: string) {
 }
 
 /**
- * The decision's preview (POST .../held-conversions/preview). The panel's
- * facts and the cards read this one answer, so the click proof the tick
- * confirms is the proof the decision acts on (#5218). Kept only while the
- * panel shows the row.
+ * The decision's preview (POST .../held-conversions/preview), with the Review
+ * panel's facts (#5185, `include_review`). The panel's facts and the cards
+ * read this one answer, so the click proof the tick confirms is the proof the
+ * decision acts on (#5218). Kept only while the panel shows the row.
  */
 export function useHeldPreview(id: string) {
   return useQuery({
     queryKey: previewKey(id),
-    queryFn: () => previewHeldConversion(id),
+    queryFn: () => previewHeldConversion(id, { includeReview: true }),
     retry: false,
     staleTime: Infinity,
     gcTime: 0,
@@ -75,7 +75,10 @@ type Props = {
    * words once no open panel shows them; `inPanel` says this panel did (#5218).
    */
   onProblem?: (words: string, inPanel: boolean) => void;
-  /** The server answered a decide: the page re-reads the shared list key. */
+  /**
+   * The server answered a decide: the page re-reads its list and the classic
+   * panel's.
+   */
   onListChanged: () => void;
 };
 

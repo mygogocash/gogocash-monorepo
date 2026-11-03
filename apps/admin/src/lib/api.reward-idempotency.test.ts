@@ -92,4 +92,33 @@ describe("apiClient reward idempotency", () => {
     ).rejects.toThrow(/bound to the signed-in admin/i);
     expect(axiosMock.request).not.toHaveBeenCalled();
   });
+
+  it("sends the quest prize credit's whole body, its reason included, with both headers (#4368)", async () => {
+    const { apiClient } = await import("./api");
+    const key =
+      "legacy:quest:665f0c0ffee0000000000001:rank:1:user:665f0c0ffee0000000000002";
+    const body = {
+      quest_id: "665f0c0ffee0000000000001",
+      rank: 1,
+      user: "665f0c0ffee0000000000002",
+      expected_amount: 1200,
+      expected_currency: "THB",
+      reason: "Paid by hand after the board fix",
+    };
+
+    await apiClient.distributeQuestRank(body, key, "admin-1");
+
+    expect(axiosMock.request).toHaveBeenCalledTimes(1);
+    expect(axiosMock.request).toHaveBeenCalledWith(
+      expect.objectContaining({
+        url: "/api/backend/withdraw/distribute-quest-rank",
+        method: "POST",
+        data: body,
+        headers: expect.objectContaining({
+          "Idempotency-Key": key,
+          "X-Expected-Admin-Id": "admin-1",
+        }),
+      }),
+    );
+  });
 });

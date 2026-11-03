@@ -1312,6 +1312,44 @@ export class ConversionIngestService {
   }
 
   /**
+   * #5185: the ids of the member's links that SEC-9 accepts for an order's
+   * shop, read with the filter {@link hasIssuedMint} and
+   * {@link earliestIssuedMintAt} use (the network's link sources, the member,
+   * the order's offer and merchant), plus for an Involve order the relinked
+   * card's identity. The Held screen counts the clicks on these links as
+   * "this shop", so its count, its first link and the hold judge one shop.
+   * Empty when no link can be judged (a non-positive merchant or an unknown
+   * network). Read only.
+   */
+  async issuedMintIds(
+    userId: string,
+    offerId: number,
+    source: string,
+    merchantId: number,
+  ): Promise<string[]> {
+    if (!Number.isSafeInteger(merchantId) || merchantId <= 0) return [];
+    const sourceFilter = mintSourceFilter(source);
+    if (!sourceFilter) return [];
+    const identities = [{ offer_id: offerId, merchant_id: merchantId }];
+    if (source === 'involve') {
+      const relinked = await this.relinkedInvolveMintIdentity(
+        offerId,
+        merchantId,
+      );
+      if (relinked) identities.push(relinked);
+    }
+    const links = await this.deeplinkModel
+      .find({
+        ...sourceFilter,
+        user_id: new Types.ObjectId(userId),
+        $and: [{ $or: identities }],
+      })
+      .select('_id')
+      .lean<Array<{ _id: unknown }>>();
+    return links.map((link) => String(link._id));
+  }
+
+  /**
    * SEC-9 — postback-trust holds, applied to POSTBACKS only. The authoritative
    * pull reads the network's own API with our credentials and is never held
    * here; it is what releases an Involve first-seen approval (see

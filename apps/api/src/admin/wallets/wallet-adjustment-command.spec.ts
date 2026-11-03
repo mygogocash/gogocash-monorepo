@@ -1,9 +1,13 @@
 import { ConflictException, HttpException, Logger } from '@nestjs/common';
+import { createHash } from 'node:crypto';
 import { Types } from 'mongoose';
 
 import { fakePayoutRecordsDb } from '../../test-support/payout-records-fake-db';
 import { MERGED_ACCOUNT_REFUSED_MESSAGE } from 'src/user/merged-account-lock';
-import { commitWalletAdjustment } from './wallet-adjustment-command';
+import {
+  commitWalletAdjustment,
+  commitWalletAdjustmentWithOutcome,
+} from './wallet-adjustment-command';
 
 /**
  * #3114 S2b: a reward credit's payout record is written in the adjustment's own
@@ -615,4 +619,213 @@ describe('a closed account takes no Create Reward credit (#3504 S0)', () => {
       expect(h.adjustments).toHaveLength(1);
     },
   );
+});
+
+/**
+ * #3504 S1: a reward list row puts its pay_at (UTC ms, or null when the row
+ * sent none) in the key's effect, so the same key sent with another pay_at is
+ * a different reward. Every other write hashes exactly as before.
+ */
+describe('a reward list row puts pay_at in its key (#3504 S1)', () => {
+  const hashOf = (canonical: string) =>
+    createHash('sha256').update(canonical).digest('hex');
+
+  it('a credit without pay_at hashes exactly as before, so a single give and Add extra cashback replay as they did', async () => {
+    const h = harness();
+
+    await adjust(h);
+
+    expect(h.adjustments[0].idempotency_effect_hash).toBe(
+      hashOf(
+        '{"amount":50,"currency":"THB","reason":"Order not tracked","reference":null,"reward_kind":"prize","type":"credit"}',
+      ),
+    );
+  });
+
+  it('pay_at null, pay_at set and no pay_at are three different effects', async () => {
+    const h = harness();
+
+    await adjust(h, { pay_at: null }, 'key-null');
+    await adjust(h, { pay_at: 1762138800000 }, 'key-set');
+    await adjust(h, {}, 'key-none');
+
+    expect(h.adjustments[0].idempotency_effect_hash).toBe(
+      hashOf(
+        '{"amount":50,"currency":"THB","pay_at":null,"reason":"Order not tracked","reference":null,"reward_kind":"prize","type":"credit"}',
+      ),
+    );
+    expect(h.adjustments[1].idempotency_effect_hash).toBe(
+      hashOf(
+        '{"amount":50,"currency":"THB","pay_at":1762138800000,"reason":"Order not tracked","reference":null,"reward_kind":"prize","type":"credit"}',
+      ),
+    );
+    expect(
+      new Set(h.adjustments.map((row) => row.idempotency_effect_hash)).size,
+    ).toBe(3);
+  });
+
+  it('the same key sent again with another pay_at > 409, nothing written', async () => {
+    const h = harness();
+    await adjust(h, { pay_at: null }, 'key-pay-at');
+
+    const refusal = await refusalOf(
+      adjust(h, { pay_at: 1762138800000 }, 'key-pay-at'),
+    );
+
+    expect(refusal).toEqual(
+      new ConflictException(
+        'This Idempotency-Key is already bound to a different wallet adjustment.',
+      ),
+    );
+    expect(h.adjustments).toHaveLength(1);
+  });
+
+  it('commitWalletAdjustmentWithOutcome says created for the first write and not for its replay', async () => {
+    const h = harness();
+    const input = {
+      userId: h.userId,
+      effect: {
+        type: 'credit' as const,
+        amount: 50,
+        currency: 'THB' as const,
+        reason: 'Order not tracked',
+        reward_kind: 'prize' as const,
+        pay_at: null,
+      },
+      actor: ACTOR,
+      idempotencyKey: 'key-outcome',
+      activity: (adjustmentId: string) => ({
+        actor_type: 'admin' as const,
+        actor_id: ACTOR.id,
+        actor_label: ACTOR.label,
+        action: 'conversion.reward_granted',
+        entity_type: 'wallet_adjustment',
+        entity_id: adjustmentId,
+        summary: 'test',
+        metadata: {},
+      }),
+    };
+
+    const first = await commitWalletAdjustmentWithOutcome(
+      h.deps as never,
+      input,
+    );
+    const again = await commitWalletAdjustmentWithOutcome(
+      h.deps as never,
+      input,
+    );
+
+    expect(first.created).toBe(true);
+    expect(again.created).toBe(false);
+    expect(String(again.adjustment._id)).toBe(String(first.adjustment._id));
+    expect(h.adjustments).toHaveLength(1);
+  });
+});
+
+/**
+ * #3504 S2 C0 (S1 review INFO-1): the caller may choose the new row's id, so
+ * it can tell its own row from one another request committed under the same
+ * key. A replay still returns the first row.
+ */
+describe('a caller-chosen row id (#3504 S2)', () => {
+  it('adjustmentId becomes the row _id; a replay returns that first row, never the new id', async () => {
+    const h = harness();
+    const first = new Types.ObjectId();
+    const second = new Types.ObjectId();
+    const write = (adjustmentId: Types.ObjectId) =>
+      commitWalletAdjustmentWithOutcome(h.deps as never, {
+        userId: h.userId,
+        effect: {
+          type: 'credit',
+          amount: 50,
+          currency: 'THB',
+          reason: 'Order not tracked',
+          reward_kind: 'prize',
+          pay_at: null,
+        },
+        actor: ACTOR,
+        idempotencyKey: 'key-own-id',
+        adjustmentId,
+        activity: (id) => ({
+          actor_type: 'admin',
+          actor_id: ACTOR.id,
+          actor_label: ACTOR.label,
+          action: 'conversion.reward_granted',
+          entity_type: 'wallet_adjustment',
+          entity_id: id,
+          summary: 'test',
+          metadata: {},
+        }),
+      });
+
+    const written = await write(first);
+    const replay = await write(second);
+
+    expect(written.created).toBe(true);
+    expect(String(written.adjustment._id)).toBe(String(first));
+    expect(replay.created).toBe(false);
+    expect(String(replay.adjustment._id)).toBe(String(first));
+    expect(h.adjustments).toHaveLength(1);
+  });
+});
+
+/**
+ * #3504 S2: the reward a later payout paid carries the payout's id, its
+ * pay_at and whether it paid late (the contract's stored fields). They are
+ * stored, never hashed: the key's effect already holds pay_at.
+ */
+describe('a reward a later payout paid (#3504 S2)', () => {
+  const hashOf = (canonical: string) =>
+    createHash('sha256').update(canonical).digest('hex');
+
+  it("scheduledPayout stores scheduled_id, pay_at and late on the row, and the hash stays the effect's", async () => {
+    const h = harness();
+    const scheduledId = new Types.ObjectId();
+    const payAt = new Date(1762138800000);
+
+    await commitWalletAdjustmentWithOutcome(h.deps as never, {
+      userId: h.userId,
+      effect: {
+        type: 'credit',
+        amount: 50,
+        currency: 'THB',
+        reason: 'Order not tracked',
+        reward_kind: 'prize',
+        pay_at: payAt.getTime(),
+      },
+      actor: ACTOR,
+      idempotencyKey: 'key-scheduled',
+      scheduledPayout: { scheduled_id: scheduledId, pay_at: payAt, late: true },
+      activity: (id) => ({
+        actor_type: 'system',
+        actor_id: 'system:reward-schedule',
+        action: 'conversion.reward_granted',
+        entity_type: 'wallet_adjustment',
+        entity_id: id,
+        summary: 'test',
+        metadata: {},
+      }),
+    });
+
+    expect(h.adjustments).toEqual([
+      expect.objectContaining({
+        scheduled_id: scheduledId,
+        pay_at: payAt,
+        late: true,
+        idempotency_effect_hash: hashOf(
+          '{"amount":50,"currency":"THB","pay_at":1762138800000,"reason":"Order not tracked","reference":null,"reward_kind":"prize","type":"credit"}',
+        ),
+      }),
+    ]);
+  });
+
+  it('control: a write without scheduledPayout stores none of the three', async () => {
+    const h = harness();
+
+    await adjust(h);
+
+    expect(h.adjustments[0]).not.toHaveProperty('scheduled_id');
+    expect(h.adjustments[0]).not.toHaveProperty('pay_at');
+    expect(h.adjustments[0]).not.toHaveProperty('late');
+  });
 });

@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import {
   cleanup,
   render,
@@ -10,6 +10,7 @@ import {
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
 import type { HeldConversionRow } from "@/lib/api/moneyOperationsApi";
 
 const api = vi.hoisted(() => ({
@@ -45,9 +46,7 @@ function renderDecision(row: HeldConversionRow) {
   const onDecided = vi.fn();
   const onProblem = vi.fn();
   const onListChanged = vi.fn();
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-  });
+  const client = makeTestQueryClient();
   render(
     <QueryClientProvider client={client}>
       <HeldDecision
@@ -80,7 +79,10 @@ describe("Held conversions decision, boards 1B and 1C (#4202 slice 2)", () => {
     renderDecision(board("90401"));
     const release = await screen.findByRole("radio", { name: "Release" });
     const keep = screen.getByRole("radio", { name: "Keep on hold" });
-    expect(api.previewHeldConversion).toHaveBeenCalledWith("90401");
+    // #5185: page 17's preview asks for the Review panel's facts too.
+    expect(api.previewHeldConversion).toHaveBeenCalledWith("90401", {
+      includeReview: true,
+    });
     expect(release).toBeEnabled();
     expect(release).not.toBeChecked();
     expect(keep).toBeChecked();

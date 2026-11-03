@@ -100,9 +100,17 @@ function startLineFrom(res: ProgrammeResponse | undefined): Date | null {
   return parsed && !Number.isNaN(parsed.getTime()) ? parsed : null;
 }
 
+/** In place of Edit, for an admin who may manage fees but is not head office (#5367). */
+const HEAD_OFFICE_NOTE =
+  "The inviter reward is set by head office for every country, so it is read only here.";
+
 export default function InviterRewardSection() {
-  const { can } = usePermissions();
-  const canManage = can("fee:manage");
+  const { can, canChangeGlobalSetting } = usePermissions();
+  const roleCanManage = can("fee:manage");
+  // #5326 and #5367: the programme is one offer for every country, so only
+  // head office changes it, and the API refuses anyone else (403
+  // GLOBAL_SETTING_COUNTRY_SCOPED).
+  const canManage = roleCanManage && canChangeGlobalSetting;
 
   /*
    * When the programme first paid anybody, or null before it ever has.
@@ -315,6 +323,11 @@ export default function InviterRewardSection() {
             What a member earns when someone they invited shops. Paid out of
             GoGoCash&apos;s own fee, so the friend&apos;s cashback is untouched.
           </p>
+          {roleCanManage && !canChangeGlobalSetting ? (
+            <p className="text-head-sm mt-2 max-w-xl text-gray-600 dark:text-gray-400">
+              {HEAD_OFFICE_NOTE}
+            </p>
+          ) : null}
         </div>
         {!canManage ? null : !editing ? (
           <SecondaryButton

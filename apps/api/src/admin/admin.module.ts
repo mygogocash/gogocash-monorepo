@@ -54,6 +54,11 @@ import { WalletsController } from './wallets/wallets.controller';
 import { WalletsService } from './wallets/wallets.service';
 import { RewardsController } from './rewards/rewards.controller';
 import { RewardsService } from './rewards/rewards.service';
+import { RewardGiveController } from './rewards/reward-give.controller';
+import { RewardListService } from './rewards/reward-list.service';
+import { ScheduledRewardPayoutService } from './rewards/scheduled-reward-payout.service';
+import { ScheduledRewardPayoutCron } from './rewards/scheduled-reward-payout.cron';
+import { ScheduledRewardCancelService } from './rewards/scheduled-reward-cancel.service';
 
 // Phase 3A: Missing Orders
 import { MissingOrdersController } from './missing-orders/missing-orders.controller';
@@ -252,6 +257,10 @@ import {
   WalletAdjustmentSchema,
 } from './wallets/schemas/wallet-adjustment.schema';
 import {
+  ScheduledReward,
+  ScheduledRewardSchema,
+} from './rewards/schemas/scheduled-reward.schema';
+import {
   MissionOrder,
   MissionOrderSchema,
 } from 'src/offer/schemas/missing-order.schema';
@@ -401,6 +410,8 @@ import {
       { name: SocialReward.name, schema: SocialRewardSchema },
       // Phase 2B
       { name: WalletAdjustment.name, schema: WalletAdjustmentSchema },
+      // #3504 S2: later reward payouts (indexes built by createIndexes() at first use).
+      { name: ScheduledReward.name, schema: ScheduledRewardSchema },
       // Phase 3A
       { name: MissionOrder.name, schema: MissionOrderSchema },
       // Claim tracing reads the customer's GoGoTrack and manual-shop taps.
@@ -492,6 +503,9 @@ import {
     WalletsController,
     // #3483: the server-side Rewards and compensation history (read only).
     RewardsController,
+    // #3504 S1: give a list of rewards (Super Admin with money approval, head
+    // office only), behind REWARD_BATCH_ENABLED.
+    RewardGiveController,
     MissingOrdersController,
     ReferralsController,
     ReferralAttributionRepairController,
@@ -561,6 +575,12 @@ import {
     TransactionsService,
     WalletsService,
     RewardsService,
+    RewardListService,
+    // #3504 S2: pays later reward payouts on the stack that owns crons.
+    ScheduledRewardPayoutService,
+    ScheduledRewardPayoutCron,
+    // #3504 S2b: cancels a later payout before it pays (no switch).
+    ScheduledRewardCancelService,
     MissingOrdersService,
     MissingOrderPartnerTracer,
     MissingOrderPartnerRecordSync,

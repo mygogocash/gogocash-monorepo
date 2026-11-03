@@ -21,6 +21,7 @@ import { WITHDRAW_FAILURE_REASON } from 'src/withdraw/withdraw-analytics';
 import { withdrawalNotificationInput } from 'src/withdraw/withdraw-notification';
 import { assertWithdrawalSettlementsEnabled } from 'src/withdraw/withdraw-gate';
 import { ADMIN_STORED_MEDIA_READ_SCOPE } from './admin-stored-media-read-scope';
+import { assertInvolveReconciliationEnabled } from './involve-reconciliation-gate';
 import { CreateAdminDto } from './dto/create-admin.dto';
 import {
   ProductTypeDto,
@@ -250,7 +251,11 @@ import {
   SEA_ADMIN_REGION,
   type AdminGeoScope,
 } from './scope/admin-geo-scope';
-import { assertFeeRateUpdate, buildFeeRateUpdate } from './fee-rate-update';
+import {
+  assertFeeRateUpdate,
+  assertReferralBonusWrite,
+  buildFeeRateUpdate,
+} from './fee-rate-update';
 import {
   FEE_RATE_ENTITY_TYPE,
   FEE_RATE_HISTORY_DEFAULT_LIMIT,
@@ -2919,6 +2924,12 @@ export class AdminService {
           .session(session)
           .lean()
           .exec()) as unknown as Record<string, unknown> | null;
+        // #5366: only head office changes the referral bonus, or creates
+        // the fee record (a new record carries one). Checked here, against
+        // the record this transaction read, so a save that sends the
+        // stored number back is not a change and a newer head-office
+        // number is never missed.
+        assertReferralBonusWrite(update, before, access);
         // Refuse inside the transaction, before the write, so a rejected
         // change is never recorded and an untouched legacy field can be
         // compared with this request.
@@ -5351,6 +5362,9 @@ export class AdminService {
   }
 
   async updateConversionDataByConversionId(id: string) {
+    // #5211 (founder, 2 Nov 2026): one switch stops every partner re-read,
+    // this one too, so it is refused before Involve is called.
+    assertInvolveReconciliationEnabled();
     return this.jobService.syncConversionByConversionId(id);
   }
 

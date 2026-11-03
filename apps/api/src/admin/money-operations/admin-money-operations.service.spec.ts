@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { Types } from 'mongoose';
 
+import { ConversionIngestService } from 'src/involve/conversion-ingest.service';
 import { JobService } from 'src/withdraw/cronjob/job.service';
 
 import { HQ_ACCESS, type AdminGeoAccess } from '../scope/admin-geo-scope';
@@ -115,6 +116,126 @@ class FakeStore {
     });
 }
 
+/*
+ * #5185 r2: fake deeplinks and offers for the ingest's own shop rule. They
+ * answer the filter shapes that rule sends (equality, an ObjectId, `$in` with
+ * null, `$exists`, `$or`, `$and`) and an ascending sort on one field the way
+ * Mongo does: an ObjectId matches only an ObjectId, and a value that is not a
+ * date sorts first.
+ */
+function fieldMatches(value: unknown, condition: unknown): boolean {
+  if (condition instanceof Types.ObjectId) {
+    return value instanceof Types.ObjectId && value.equals(condition);
+  }
+  if (condition !== null && typeof condition === 'object') {
+    const c = condition as Record<string, unknown>;
+    if ('$exists' in c) return (value !== undefined) === c.$exists;
+    if ('$in' in c) {
+      return (c.$in as unknown[]).some((candidate) =>
+        candidate === null
+          ? value === null || value === undefined
+          : fieldMatches(value, candidate),
+      );
+    }
+  }
+  return value === condition;
+}
+
+function docMatches(
+  doc: Record<string, unknown>,
+  filter: Record<string, unknown>,
+): boolean {
+  return Object.entries(filter).every(([key, condition]) => {
+    const clauses = condition as Record<string, unknown>[];
+    if (key === '$or') return clauses.some((c) => docMatches(doc, c));
+    if (key === '$and') return clauses.every((c) => docMatches(doc, c));
+    return fieldMatches(doc[key], condition);
+  });
+}
+
+function fakeModel(docs: () => Record<string, unknown>[]) {
+  const answer = (filter: Record<string, unknown>, one: boolean) => {
+    let sortKey: string | null = null;
+    const run = () => {
+      const hits = docs().filter((doc) => docMatches(doc, filter));
+      if (sortKey !== null) {
+        const key = sortKey;
+        const time = (doc: Record<string, unknown>) =>
+          doc[key] instanceof Date ? (doc[key] as Date).getTime() : -Infinity;
+        hits.sort((a, b) => time(a) - time(b));
+      }
+      return one ? (hits[0] ?? null) : hits;
+    };
+    const q = {
+      sort: (spec: Record<string, number>) => {
+        sortKey = Object.keys(spec)[0];
+        return q;
+      },
+      select: () => q,
+      lean: () => q,
+      exec: async () => run(),
+      then: (
+        onFulfilled: (value: unknown) => unknown,
+        onRejected?: (error: unknown) => unknown,
+      ) => Promise.resolve().then(run).then(onFulfilled, onRejected),
+    };
+    return q;
+  };
+  return {
+    find: (filter: Record<string, unknown>) => answer(filter, false),
+    findOne: (filter: Record<string, unknown>) => answer(filter, true),
+  };
+}
+
+/**
+ * The ingest's issuedMintIds and earliestIssuedMintAt, run on the fakes. Each
+ * is looked up when called, so a build without one fails only the tests that
+ * reach it.
+ */
+function realShopRule(
+  deeplinks: () => Record<string, unknown>[],
+  offers: () => Record<string, unknown>[],
+) {
+  const ingest = ConversionIngestService.prototype as unknown as Record<
+    string,
+    (this: unknown, ...args: unknown[]) => Promise<unknown>
+  >;
+  const self: Record<string, unknown> = {
+    deeplinkModel: fakeModel(deeplinks),
+    offerModel: fakeModel(offers),
+    relinkedInvolveMintIdentity: (...args: unknown[]) =>
+      ingest.relinkedInvolveMintIdentity.apply(self, args),
+  };
+  return {
+    issuedMintIds: (
+      userId: string,
+      offerId: number,
+      source: string,
+      merchantId: number,
+    ) =>
+      ingest.issuedMintIds.call(
+        self,
+        userId,
+        offerId,
+        source,
+        merchantId,
+      ) as Promise<string[]>,
+    earliestIssuedMintAt: (
+      userId: string,
+      offerId: number,
+      source: string,
+      merchantId: number,
+    ) =>
+      ingest.earliestIssuedMintAt.call(
+        self,
+        userId,
+        offerId,
+        source,
+        merchantId,
+      ) as Promise<Date | null>,
+  };
+}
+
 const USER_A = 'aaaaaaaaaaaaaaaaaaaaaaa1';
 const USER_B = 'aaaaaaaaaaaaaaaaaaaaaaa2';
 const ACCOUNT = 'bbbbbbbbbbbbbbbbbbbbbbbb';
@@ -124,7 +245,8 @@ function heldRow(overrides: Record<string, unknown> = {}) {
     _id: new Types.ObjectId(),
     conversion_id: '4242',
     offer_id: 10,
-    user_id: USER_A,
+    // #5185 r2 (review L1): production stores the member as an ObjectId.
+    user_id: new Types.ObjectId(USER_A),
     payout: 12.3456,
     currency: 'THB',
     conversion_status: 'quarantined',
@@ -148,6 +270,13 @@ function build(
     partnerPages?: PartnerPage[] | ((page: number) => PartnerPage);
     /** Our stored status per Involve conversion_id. */
     storedStatuses?: Record<number, string>;
+    /**
+     * #5185: the member's tracking links. The click proof's read gets all of
+     * them; the ingest's own shop rule (below) filters them as Mongo would.
+     */
+    links?: Record<string, unknown>[];
+    /** #5185 r2: catalogue offers, for the relinked Involve card lookup. */
+    offers?: Record<string, unknown>[];
   } = {},
 ) {
   const operations = new FakeStore(
@@ -171,6 +300,13 @@ function build(
   const emptyCollection = {
     collection: { find: () => ({ toArray: async () => [] }) },
   };
+  // #5185: the links read is a spy, so a test can pin its filter and fields.
+  const deeplinkFind = jest.fn(
+    (_filter: Record<string, unknown>, _options?: Record<string, unknown>) => ({
+      toArray: async () => options.links ?? [],
+    }),
+  );
+  const deeplinkModel = { collection: { find: deeplinkFind } };
 
   const users = options.users ?? [
     { _id: new Types.ObjectId(USER_A), mycashback_linked_ids: [] },
@@ -234,7 +370,18 @@ function build(
       };
     }),
   };
-  const conversionIngest = { recordQuarantineKeep: jest.fn(async () => true) };
+  // #5185 r2: the ingest's own shop rule runs for real (issuedMintIds,
+  // earliestIssuedMintAt and the relinked card lookup) over fake deeplinks
+  // and offers that answer its filters as Mongo does.
+  const shopRule = realShopRule(
+    () => options.links ?? [],
+    () => options.offers ?? [],
+  );
+  const conversionIngest = {
+    recordQuarantineKeep: jest.fn(async () => true),
+    issuedMintIds: jest.fn(shopRule.issuedMintIds),
+    earliestIssuedMintAt: jest.fn(shopRule.earliestIssuedMintAt),
+  };
 
   // The real re-read, over a fake Involve API and a fake conversions model.
   const pageOf = (page: number): PartnerPage => {
@@ -290,7 +437,7 @@ function build(
     operations as never,
     previews as never,
     conversionModel as never,
-    emptyCollection as never,
+    deeplinkModel as never,
     emptyCollection as never,
     userModel as never,
     myCashbackModel as never,
@@ -316,6 +463,7 @@ function build(
     syncConversion,
     adminActivity,
     userModel,
+    deeplinkFind,
     setConversion: (next: Record<string, unknown> | null) => {
       conversion = next;
     },
@@ -1182,6 +1330,466 @@ describe('AdminMoneyOperationsService — held conversions', () => {
   });
 });
 
+describe('AdminMoneyOperationsService held rows: member, order date and click proof (#5185)', () => {
+  const ORDERED = new Date('2026-10-18T09:30:00.000Z');
+  const HELD = new Date('2026-10-19T01:00:00.000Z');
+  const NO_NAME = { displayName: null, source: null };
+  const REVIEW = { includeReview: true };
+  const MEMBER = new Types.ObjectId(USER_A);
+  const at = (day: number) => new Date(Date.UTC(2026, 9, day));
+  /** One of member A's links as the app mints it: offer 10 at merchant 77. */
+  const link = (overrides: Record<string, unknown> = {}) => ({
+    _id: new Types.ObjectId(),
+    user_id: MEMBER,
+    offer_id: 10,
+    merchant_id: 77,
+    source: 'involve',
+    createdAt: at(1),
+    click_date: [at(1)],
+    ...overrides,
+  });
+  /** Member A's held order at that shop, dated ORDERED. */
+  const order = (overrides: Record<string, unknown> = {}) =>
+    heldRow({ merchant_id: 77, datetime_conversion: ORDERED, ...overrides });
+
+  it('without include_review (the classic panel, the dashboard) sends no member, name or click proof, and reads nothing more', async () => {
+    const ctx = build({
+      conversion: order(),
+      users: [{ _id: MEMBER, username: 'nok.p' }],
+      links: [link()],
+    });
+    const list = await ctx.service.listHeldConversions(HQ_ACCESS);
+    for (const key of ['user_id', 'memberName', 'click_proof']) {
+      expect(list.rows[0]).not.toHaveProperty(key);
+    }
+    expect(list.rows[0]).toMatchObject({
+      member_ref: '...aaaaa1',
+      evidence: 'same_offer',
+    });
+    expect(ctx.userModel.find).not.toHaveBeenCalled();
+    expect(ctx.conversionIngest.issuedMintIds).not.toHaveBeenCalled();
+    expect(ctx.conversionIngest.earliestIssuedMintAt).not.toHaveBeenCalled();
+    expect(ctx.deeplinkFind.mock.calls[0][1]).toEqual({
+      projection: { offer_id: 1 },
+    });
+  });
+
+  it('without include_review the preview sends none of them either, and the stored preview holds no username', async () => {
+    const ctx = build({
+      conversion: order(),
+      users: [{ _id: MEMBER, username: 'nok.p' }],
+      links: [link()],
+    });
+    const preview = await ctx.service.previewHeldConversion(
+      '4242',
+      ADMIN,
+      HQ_ACCESS,
+    );
+    for (const key of ['user_id', 'memberName', 'click_proof']) {
+      expect(preview.summary).not.toHaveProperty(key);
+    }
+    expect(JSON.stringify(ctx.previews.docs)).not.toContain('nok.p');
+    expect(ctx.userModel.find).not.toHaveBeenCalled();
+    expect(ctx.conversionIngest.issuedMintIds).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['an ObjectId', MEMBER],
+    ['text', USER_A],
+  ])(
+    'with include_review sends the member in full and their username, trimmed (D3), when user_id is stored as %s, and keeps member_ref masked',
+    async (_label, stored) => {
+      const ctx = build({
+        conversion: heldRow({ user_id: stored }),
+        users: [{ _id: MEMBER, username: '  nok.p ' }],
+      });
+      const list = await ctx.service.listHeldConversions(HQ_ACCESS, REVIEW);
+      expect(list.rows[0]).toMatchObject({
+        member_ref: '...aaaaa1',
+        user_id: USER_A,
+        memberName: { displayName: 'nok.p', source: 'username' },
+      });
+    },
+  );
+
+  it('reads every username in one read that asks for the username only, never an email or phone', async () => {
+    const users = [
+      { _id: MEMBER, username: 'nok.p' },
+      { _id: new Types.ObjectId(USER_B), username: 'ploy.s' },
+    ];
+    const ctx = build({ users });
+    ctx.conversionModel.find.mockImplementationOnce(
+      () =>
+        query([
+          heldRow(),
+          heldRow({
+            conversion_id: '4243',
+            user_id: new Types.ObjectId(USER_B),
+          }),
+          heldRow({ conversion_id: '4244' }),
+        ]) as never,
+    );
+    const selected: unknown[] = [];
+    ctx.userModel.find.mockImplementation(() => {
+      const usersQuery = query(users) as unknown as Record<string, unknown>;
+      usersQuery.select = (fields: unknown) => {
+        selected.push(fields);
+        return usersQuery;
+      };
+      return usersQuery as never;
+    });
+
+    const list = await ctx.service.listHeldConversions(HQ_ACCESS, REVIEW);
+
+    expect(ctx.userModel.find).toHaveBeenCalledTimes(1);
+    expect(ctx.userModel.find).toHaveBeenCalledWith({
+      _id: { $in: [USER_A, USER_B] },
+    });
+    expect(selected).toEqual(['username']);
+    expect(list.rows.map((row) => row.memberName)).toEqual([
+      { displayName: 'nok.p', source: 'username' },
+      { displayName: 'ploy.s', source: 'username' },
+      { displayName: 'nok.p', source: 'username' },
+    ]);
+  });
+
+  it.each([
+    ['a blank username', [{ _id: MEMBER, username: '   ' }]],
+    ['no username', [{ _id: MEMBER }]],
+    ['no account', []],
+  ])(
+    'a member with %s gets a null name and keeps the user ID',
+    async (_label, users) => {
+      const ctx = build({ users });
+      const list = await ctx.service.listHeldConversions(HQ_ACCESS, REVIEW);
+      expect(list.rows[0]).toMatchObject({
+        user_id: USER_A,
+        memberName: NO_NAME,
+      });
+    },
+  );
+
+  it('a row that names no member sends no user ID, name or click proof, and reads no username or shop', async () => {
+    const ctx = build({ conversion: heldRow({ user_id: undefined }) });
+    const list = await ctx.service.listHeldConversions(HQ_ACCESS, REVIEW);
+    expect(list.rows[0]).toMatchObject({
+      evidence: 'no_user',
+      user_id: null,
+      memberName: NO_NAME,
+      click_proof: null,
+    });
+    expect(ctx.userModel.find).not.toHaveBeenCalled();
+    expect(ctx.conversionIngest.issuedMintIds).not.toHaveBeenCalled();
+    expect(ctx.conversionIngest.earliestIssuedMintAt).not.toHaveBeenCalled();
+  });
+
+  it('takes the member from the aff_sub1 tag, in lower case, when the row has no user_id, as the click proof does', async () => {
+    const ctx = build({
+      conversion: heldRow({
+        user_id: undefined,
+        aff_sub1: `user_id:${USER_B.toUpperCase()}`,
+      }),
+      users: [{ _id: new Types.ObjectId(USER_B), username: 'ploy.s' }],
+    });
+    const list = await ctx.service.listHeldConversions(HQ_ACCESS, REVIEW);
+    expect(ctx.userModel.find).toHaveBeenCalledWith({
+      _id: { $in: [USER_B] },
+    });
+    expect(list.rows[0]).toMatchObject({
+      user_id: USER_B,
+      memberName: { displayName: 'ploy.s', source: 'username' },
+    });
+  });
+
+  it("sends the order date the partner sent and the order's network, with or without include_review", async () => {
+    const ctx = build({
+      conversion: heldRow({
+        datetime_conversion: ORDERED,
+        createdAt: HELD,
+        source: 'optimise',
+      }),
+    });
+    for (const options of [{}, REVIEW]) {
+      const list = await ctx.service.listHeldConversions(HQ_ACCESS, options);
+      expect(list.rows[0]).toMatchObject({
+        ordered_at: ORDERED,
+        held_since: HELD,
+        source: 'optimise',
+      });
+    }
+
+    const bare = build();
+    const plain = await bare.service.listHeldConversions(HQ_ACCESS);
+    expect(plain.rows[0]).toMatchObject({ ordered_at: null, source: null });
+  });
+
+  it('asks the held list for the order date and the network and merchant the first link is judged by', async () => {
+    const ctx = build();
+    const selected: Record<string, unknown>[] = [];
+    ctx.conversionModel.find.mockImplementationOnce(() => {
+      const listQuery = query([]) as unknown as Record<string, unknown>;
+      listQuery.select = (projection: Record<string, unknown>) => {
+        selected.push(projection);
+        return listQuery;
+      };
+      return listQuery as never;
+    });
+
+    await ctx.service.listHeldConversions(HQ_ACCESS);
+
+    expect(selected[0]).toEqual(
+      expect.objectContaining({
+        user_id: 1,
+        aff_sub1: 1,
+        datetime_conversion: 1,
+        merchant_id: 1,
+        source: 1,
+      }),
+    );
+  });
+
+  it('with include_review the links read also asks when each link was clicked', async () => {
+    const ctx = build({ conversion: order(), links: [link()] });
+    await ctx.service.listHeldConversions(HQ_ACCESS, REVIEW);
+    expect(ctx.deeplinkFind).toHaveBeenCalledTimes(1);
+    expect(ctx.deeplinkFind.mock.calls[0][1]).toEqual({
+      projection: { offer_id: 1, click_date: 1, createdAt: 1 },
+    });
+  });
+
+  it("counts the clicks in the 30 days up to the order (board 1B), on this shop and on the member's other links", async () => {
+    const ctx = build({
+      conversion: order(),
+      links: [
+        link({ click_date: [at(17), at(18)] }),
+        link({ click_date: [new Date('2026-10-18T10:00:00.000Z')] }),
+        link({ click_date: [new Date('2026-09-18T09:00:00.000Z'), at(5)] }),
+        link({
+          offer_id: 20,
+          merchant_id: 88,
+          click_date: [at(3), at(4), at(9)],
+        }),
+        link({
+          offer_id: 21,
+          merchant_id: 88,
+          click_date: [],
+          createdAt: at(2),
+        }),
+        link({ offer_id: 22, click_date: [], createdAt: undefined }),
+      ],
+    });
+    const list = await ctx.service.listHeldConversions(HQ_ACCESS, REVIEW);
+    expect(list.rows[0]).toMatchObject({
+      evidence: 'same_offer',
+      click_proof: {
+        window_days: 30,
+        this_shop_clicks: 3,
+        other_clicks: 4,
+        first_link_at: at(1),
+      },
+    });
+  });
+
+  it("counts the relinked card's links as this shop, the shop the first link and the hold judge (review M1)", async () => {
+    const ctx = build({
+      conversion: order({
+        offer_id: 777,
+        merchant_id: 8001,
+        flag_reason: 'unconfirmed_first_approval',
+      }),
+      offers: [
+        {
+          offer_id: 501,
+          merchant_id: 9001,
+          source: 'involve',
+          provider_offer_id: 777,
+        },
+      ],
+      links: [
+        link({
+          offer_id: 501,
+          merchant_id: 9001,
+          createdAt: at(2),
+          click_date: [at(2), at(12)],
+        }),
+        link({ offer_id: 20, merchant_id: 88, click_date: [at(3)] }),
+      ],
+    });
+    const list = await ctx.service.listHeldConversions(HQ_ACCESS, REVIEW);
+    expect(list.rows[0]).toMatchObject({
+      click_proof: {
+        this_shop_clicks: 2,
+        other_clicks: 1,
+        first_link_at: at(2),
+      },
+    });
+  });
+
+  it("never counts another network's offer with the same numbers as this shop (review M1)", async () => {
+    const ctx = build({
+      conversion: order({
+        offer_id: 777,
+        merchant_id: 5005,
+        source: 'optimise',
+      }),
+      links: [
+        link({
+          offer_id: 777,
+          merchant_id: 5005,
+          click_date: [at(10), at(11), at(12)],
+        }),
+        link({
+          offer_id: 777,
+          merchant_id: 5005,
+          source: 'optimise',
+          createdAt: at(4),
+          click_date: [at(14)],
+        }),
+      ],
+    });
+    const list = await ctx.service.listHeldConversions(HQ_ACCESS, REVIEW);
+    expect(list.rows[0]).toMatchObject({
+      click_proof: {
+        this_shop_clicks: 1,
+        other_clicks: 3,
+        first_link_at: at(4),
+      },
+    });
+  });
+
+  it('sends no click counts when the order date cannot be read, since the 30 days cannot be placed, but still the first link', async () => {
+    const ctx = build({
+      conversion: heldRow({ merchant_id: 77 }),
+      links: [link()],
+    });
+    const list = await ctx.service.listHeldConversions(HQ_ACCESS, REVIEW);
+    expect(list.rows[0]).toMatchObject({
+      click_proof: {
+        window_days: 30,
+        this_shop_clicks: null,
+        other_clicks: null,
+        first_link_at: at(1),
+      },
+    });
+  });
+
+  it("asks the hold's own rule with the order's network and merchant, and sends its first link, the date predates_mint compares with", async () => {
+    const ctx = build({
+      conversion: order({ source: 'optimise' }),
+      links: [
+        link({ source: 'optimise', createdAt: at(6) }),
+        link({ source: 'optimise', createdAt: at(3) }),
+      ],
+    });
+    const list = await ctx.service.listHeldConversions(HQ_ACCESS, REVIEW);
+    expect(ctx.conversionIngest.issuedMintIds).toHaveBeenCalledWith(
+      USER_A,
+      10,
+      'optimise',
+      77,
+    );
+    expect(ctx.conversionIngest.earliestIssuedMintAt).toHaveBeenCalledWith(
+      USER_A,
+      10,
+      'optimise',
+      77,
+    );
+    expect(list.rows[0]).toMatchObject({
+      click_proof: { first_link_at: at(3) },
+    });
+  });
+
+  it('judges a row stored with no network as Involve, and sends no first link when there is none', async () => {
+    const ctx = build({ conversion: order() });
+    const list = await ctx.service.listHeldConversions(HQ_ACCESS, REVIEW);
+    expect(ctx.conversionIngest.earliestIssuedMintAt).toHaveBeenCalledWith(
+      USER_A,
+      10,
+      'involve',
+      77,
+    );
+    expect(list.rows[0]).toMatchObject({
+      click_proof: {
+        window_days: 30,
+        this_shop_clicks: 0,
+        other_clicks: 0,
+        first_link_at: null,
+      },
+    });
+  });
+
+  it("reads each member's links once, and each member and shop's links and first link once, in one list (review L2)", async () => {
+    const ctx = build({ links: [link()] });
+    ctx.conversionModel.find.mockImplementationOnce(
+      () =>
+        query([
+          order(),
+          order({ conversion_id: '4243' }),
+          order({ conversion_id: '4244', merchant_id: 78 }),
+          order({
+            conversion_id: '4245',
+            user_id: new Types.ObjectId(USER_B),
+          }),
+        ]) as never,
+    );
+    await ctx.service.listHeldConversions(HQ_ACCESS, REVIEW);
+    expect(ctx.userModel.find).toHaveBeenCalledTimes(1);
+    expect(ctx.deeplinkFind).toHaveBeenCalledTimes(2);
+    expect(ctx.conversionIngest.issuedMintIds).toHaveBeenCalledTimes(3);
+    expect(ctx.conversionIngest.earliestIssuedMintAt).toHaveBeenCalledTimes(3);
+  });
+
+  it('the preview with include_review sends the same member, order date, network and click proof as the list', async () => {
+    const ctx = build({
+      conversion: order({ createdAt: HELD }),
+      users: [{ _id: MEMBER, username: 'nok.p' }],
+      links: [link({ click_date: [at(10), at(12)] })],
+    });
+    const facts = {
+      user_id: USER_A,
+      memberName: { displayName: 'nok.p', source: 'username' },
+      ordered_at: ORDERED,
+      source: null,
+      click_proof: {
+        window_days: 30,
+        this_shop_clicks: 2,
+        other_clicks: 0,
+        first_link_at: at(1),
+      },
+    };
+    const list = await ctx.service.listHeldConversions(HQ_ACCESS, REVIEW);
+    const preview = await ctx.service.previewHeldConversion(
+      '4242',
+      ADMIN,
+      HQ_ACCESS,
+      REVIEW,
+    );
+    expect(list.rows[0]).toMatchObject(facts);
+    expect(preview.summary).toMatchObject(facts);
+  });
+
+  it('keeps the new facts out of what Release and Keep check: a preview made after only they changed has the same state', async () => {
+    const users = [{ _id: MEMBER, username: 'nok.p' }];
+    const options: NonNullable<Parameters<typeof build>[0]> = {
+      conversion: order(),
+      users,
+      links: [],
+    };
+    const ctx = build(options);
+    await ctx.service.previewHeldConversion('4242', ADMIN, HQ_ACCESS, REVIEW);
+    users[0].username = 'nok.p2';
+    options.links = [link({ click_date: [at(10)] })];
+    await ctx.service.previewHeldConversion('4242', ADMIN, HQ_ACCESS, REVIEW);
+
+    const [first, second] = ctx.previews.docs;
+    expect(second.summary).toMatchObject({
+      memberName: { displayName: 'nok.p2', source: 'username' },
+      click_proof: { this_shop_clicks: 1, first_link_at: at(1) },
+    });
+    expect(second.state_hash).toBe(first.state_hash);
+  });
+});
+
 describe('AdminMoneyOperationsService — MyCashback ownership', () => {
   const ORIGINAL = process.env.MYCASHBACK_ADJUDICATION_ENABLED;
   beforeEach(() => {
@@ -1786,6 +2394,79 @@ describe('AdminMoneyOperationsService — Involve refresh from partner', () => {
     await expect(run()).rejects.toBeInstanceOf(ForbiddenException);
     expect(ctx.reconcile).not.toHaveBeenCalled();
     expect(ctx.upsertFromAuthoritativePull).not.toHaveBeenCalled();
+  });
+
+  // #5211: the single-ID re-read (PATCH /admin/update-conversion/:id) refuses
+  // through the same gate, so both read the same while the switch is off.
+  it('with the switch off, refuses with 403 in the words the single-ID re-read shares, before anything is written (#5211)', async () => {
+    const ctx = build({ partnerPages, storedStatuses });
+    const run = await refresh(ctx);
+    process.env.INVOLVE_RECONCILIATION_ENABLED = 'false';
+
+    const refusal: unknown = await run().then(
+      () => 'not refused',
+      (error: unknown) => error,
+    );
+
+    expect(refusal).toBeInstanceOf(ForbiddenException);
+    expect((refusal as ForbiddenException).getStatus()).toBe(403);
+    expect((refusal as ForbiddenException).message).toBe(
+      'Involve reconciliation is switched off on this server (INVOLVE_RECONCILIATION_ENABLED=false).',
+    );
+    expect(ctx.reconcile).not.toHaveBeenCalled();
+    expect(ctx.operations.docs).toHaveLength(0);
+  });
+
+  // #5211 review L1: the switch is checked where the month Apply always had
+  // it, after the head-office check and before the month check.
+  it('with the switch off, a country-scoped admin still gets the head-office words first (#5211)', async () => {
+    const ctx = build({ partnerPages, storedStatuses });
+    process.env.INVOLVE_RECONCILIATION_ENABLED = 'false';
+
+    await expect(
+      ctx.service.applyInvolveRefresh(
+        {
+          cohort: '2026-08',
+          reason: REASON,
+          confirm: true,
+          preview_token: 'preview-token-000000000001',
+          idempotency_key: key(),
+        },
+        ADMIN,
+        COUNTRY_ACCESS,
+      ),
+    ).rejects.toThrow(new ForbiddenException(MONEY_OPERATIONS_HQ_ONLY));
+    expect(ctx.reconcile).not.toHaveBeenCalled();
+    expect(ctx.operations.docs).toHaveLength(0);
+  });
+
+  it('with the switch off, a month that is not a month gets the switch 403, not the month 400 (#5211)', async () => {
+    const ctx = build({ partnerPages, storedStatuses });
+    process.env.INVOLVE_RECONCILIATION_ENABLED = 'false';
+
+    const refusal: unknown = await ctx.service
+      .applyInvolveRefresh(
+        {
+          cohort: '2026-13',
+          reason: REASON,
+          confirm: true,
+          preview_token: 'preview-token-000000000001',
+          idempotency_key: key(),
+        },
+        ADMIN,
+        HQ_ACCESS,
+      )
+      .then(
+        () => 'not refused',
+        (error: unknown) => error,
+      );
+
+    expect(refusal).toBeInstanceOf(ForbiddenException);
+    expect((refusal as ForbiddenException).getStatus()).toBe(403);
+    expect((refusal as ForbiddenException).message).toBe(
+      'Involve reconciliation is switched off on this server (INVOLVE_RECONCILIATION_ENABLED=false).',
+    );
+    expect(ctx.reconcile).not.toHaveBeenCalled();
   });
 
   // The Partner refresh panel offers Apply only when the preview says the

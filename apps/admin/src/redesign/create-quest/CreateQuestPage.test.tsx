@@ -4,16 +4,13 @@
  * plus viewer permission and refused launch.
  */
 import React from "react";
-import {
-  QueryClient,
-  QueryClientProvider,
-  useQuery,
-} from "@tanstack/react-query";
+import { QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { questListQueryKey } from "@/lib/query/questQueries";
+import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
 
 const api = vi.hoisted(() => ({
   fetchQuestManagementCapabilities: vi.fn(),
@@ -111,11 +108,7 @@ import {
   fixtureDraftReadyToLaunch,
 } from "./createQuestFixtures";
 
-function renderPage(
-  client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  }),
-) {
+function renderPage(client = makeTestQueryClient()) {
   return render(
     <QueryClientProvider client={client}>
       <CreateQuestPage />
@@ -297,11 +290,7 @@ describe("CreateQuestPage: after Launch (#5128)", () => {
     nav.ready = true;
     const stale = [{ _id: "q-old" }];
     const fresh = [{ _id: "q-new" }, { _id: "q-old" }];
-    const client = new QueryClient({
-      defaultOptions: {
-        queries: { retry: false, staleTime: 120_000, refetchOnMount: false },
-      },
-    });
+    const client = makeTestQueryClient();
     client.setQueryData(questListQueryKey, stale);
     const fetchList = vi.fn().mockResolvedValue(fresh);
 
