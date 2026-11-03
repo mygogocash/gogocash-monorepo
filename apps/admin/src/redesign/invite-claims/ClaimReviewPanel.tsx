@@ -16,7 +16,10 @@ import {
 } from "react";
 
 import { decideReferralClaim } from "@/lib/api/adminModulesApi";
-import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
+import {
+  friendlyStatusMessage,
+  getApiErrorMessage,
+} from "@/lib/getApiErrorMessage";
 import type { ReferralClaim } from "@/types/adminModules";
 
 import { EMPTY_VALUE, formatDateTimeLine } from "../format";
@@ -33,15 +36,17 @@ import {
   APPROVE_EFFECT,
   APPROVE_FROZEN_NOTE,
   CLAIMS_QUERY_ROOT,
+  DECISION_UNKNOWN,
   REASON_MAX_LENGTH,
   REJECT_EFFECT,
   VIEWER_NOTE,
+  answerStatus,
   claimAge,
   decidedByWords,
   decisionBody,
   evidenceWords,
-  hasServerAnswer,
   inviterWord,
+  isRefusal,
   isWaiting,
   namedBy,
   refusalWords,
@@ -110,18 +115,16 @@ function ClaimPill({ claim }: { claim: ReferralClaim }) {
 /**
  * What came back for a decision: settled one way, refused in words (a 200
  * refusal or a 4xx, nothing saved), or no clear answer (a 5xx, an edge 502
- * or 504, or a network failure: it may have been saved).
+ * or 504, a network failure, or a 200 the page cannot read: it may have been
+ * saved).
  */
 export type ClaimAnswer =
   | { kind: "settled"; outcome: "approved" | "rejected" }
   | { kind: "words"; text: string }
   | { kind: "unknown" };
 
-/**
- * A refusal, a failure or no clear answer the open panel shows; a new object
- * for every answer. `unknown` keeps that panel's decision off for good.
- */
-export type ClaimWords = { text: string; unknown: boolean; n: number };
+/** The words of an answer the open panel shows; a new object for every answer, so focus moves to them. */
+export type ClaimWords = { text: string; n: number };
 
 type Props = {
   /** The claim open in the panel, as its row was when opened; null closes it. */
@@ -131,6 +134,12 @@ type Props = {
   nowMs: number;
   /** The last refusal or failure of the open claim, answered while its panel was open. */
   words: ClaimWords | null;
+  /**
+   * The claim's last decision got no clear answer: the panel says it may have
+   * been saved, and `locked` keeps the decision off until a list read that
+   * landed after that answer still lists the claim.
+   */
+  unsure: { locked: boolean } | null;
   onClose: () => void;
   /**
    * The server answered a decision, even one whose panel has closed since:
@@ -150,6 +159,7 @@ export default function ClaimReviewPanel({
   canDecide,
   nowMs,
   words,
+  unsure,
   onClose,
   onAnswered,
 }: Props) {
@@ -172,6 +182,7 @@ export default function ClaimReviewPanel({
           claim={claim}
           canDecide={canDecide}
           words={words}
+          unsure={unsure}
           onAnswered={onAnswered}
         />
       ) : null}
@@ -188,11 +199,13 @@ function ClaimBody({
   claim,
   canDecide,
   words,
+  unsure,
   onAnswered,
 }: {
   claim: ReferralClaim;
   canDecide: boolean;
   words: ClaimWords | null;
+  unsure: Props["unsure"];
   onAnswered: Props["onAnswered"];
 }) {
   const queryClient = useQueryClient();
@@ -205,7 +218,12 @@ function ClaimBody({
   // The words a step change or a new press has moved past.
   const [past, setPast] = useState<ClaimWords | null>(null);
   const wordsRef = useRef<HTMLParagraphElement>(null);
-  const shown = words !== null && words !== past ? words.text : null;
+  const shown =
+    unsure !== null
+      ? DECISION_UNKNOWN
+      : words !== null && words !== past
+        ? words.text
+        : null;
 
   // The key names the claim, so a panel reopened while its decision runs sees it.
   const decisionKey = [...CLAIMS_QUERY_ROOT, "decide", claim.id];
@@ -214,40 +232,44 @@ function ClaimBody({
     mutationFn: (sent: Sent) => decideReferralClaim(claim.id, sent.body),
     // The answer is handled here, not in mutate(): these run for every call,
     // even after the panel closed, so the page can still say what happened.
+    // A known refusal saved nothing; a 200 the page cannot read may have.
     onSuccess: (answer, sent) => {
       onAnswered(
         claim,
         answer.settled
           ? { kind: "settled", outcome: sent.approve ? "approved" : "rejected" }
-          : {
-              kind: "words",
-              text: refusalWords(answer.status, sent.foundByHand),
-            },
+          : isRefusal(answer.status)
+            ? {
+                kind: "words",
+                text: refusalWords(answer.status, sent.foundByHand),
+              }
+            : { kind: "unknown" },
       );
     },
     // Only a 4xx is the server's answer; a 5xx or no answer may have saved.
     onError: (error) => {
+      const status = answerStatus(error);
       onAnswered(
         claim,
-        hasServerAnswer(error)
-          ? {
+        status === null
+          ? { kind: "unknown" }
+          : {
               kind: "words",
-              text: `Not saved. ${getApiErrorMessage(error, "The server did not answer.")}`,
-            }
-          : { kind: "unknown" },
+              text: `Not saved. ${getApiErrorMessage(error, friendlyStatusMessage(status))}`,
+            },
       );
     },
     // Any answer can move a claim between tabs, a refusal too. Returning the
-    // read keeps this claim's decision running until the list has been read
-    // again: the decide call has no idempotency key, so no panel may decide
-    // the claim again from a row read before the answer.
+    // read keeps the claim's decision running until the list has been read
+    // again. The page draws the panel from that read, and after no clear
+    // answer keeps the claim off until a successful read still lists it, so
+    // no panel decides twice from a row read before the answer.
     onSettled: () =>
       queryClient.invalidateQueries({ queryKey: CLAIMS_QUERY_ROOT }),
   });
   const deciding = useIsMutating({ mutationKey: decisionKey }) > 0;
-  // No clear answer: this panel's row may be out of date, so it decides
-  // nothing more; the claim is opened again from the list.
-  const locked = decide.isPending || deciding || words?.unknown === true;
+  // After no clear answer, the page keeps the claim off until a later read.
+  const locked = decide.isPending || deciding || unsure?.locked === true;
 
   // The pressed button was off while the request ran, so focus may have left
   // the panel: a refusal or a failure moves it to the words, never the body.

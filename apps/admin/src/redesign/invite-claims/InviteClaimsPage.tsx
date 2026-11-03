@@ -48,6 +48,9 @@ const SUBTITLE =
 
 const PAGE_SIZE = 10;
 
+/** A decision with no clear answer: when it came back, and the inviter its line names. */
+type Unsure = { at: number; name: string };
+
 /** The page's line about a decision: settled (green) or refused or failed (red words). */
 type Said = {
   text: string;
@@ -86,8 +89,16 @@ export default function InviteClaimsPage() {
   }, [selected]);
   const [said, setSaid] = useState<Said | null>(null);
   const [words, setWords] = useState<ClaimWords | null>(null);
+  // Claims whose last decision got no clear answer. Opening or closing a
+  // claim never clears them; a later answer for the claim replaces them.
+  const [unsure, setUnsure] = useState<Record<string, Unsure>>({});
+  const [unsureFocus, setUnsureFocus] = useState<{
+    id: string;
+    n: number;
+  } | null>(null);
   const doneRef = useRef<HTMLDivElement>(null);
   const alertRef = useRef<HTMLParagraphElement>(null);
+  const unsureRef = useRef<HTMLParagraphElement>(null);
 
   // A settled decision closes the panel and its row may leave the list, so
   // focus goes to the message instead, which also reads it out. An answer
@@ -97,6 +108,11 @@ export default function InviteClaimsPage() {
     if (said.refused) alertRef.current?.focus();
     else doneRef.current?.focus();
   }, [said]);
+
+  // A no-clear-answer line takes focus as it appears, unless a panel is open.
+  useEffect(() => {
+    if (unsureFocus) unsureRef.current?.focus();
+  }, [unsureFocus]);
 
   const waitingCount = useClaimCount("pending");
   const approvedCount = useClaimCount("approved");
@@ -139,6 +155,27 @@ export default function InviteClaimsPage() {
     setPage(lastPage);
   }
 
+  // The open panel shows its claim as the list last read it (rule 3), and a
+  // read that no longer lists the claim closes the panel, so no panel
+  // decides from a row read before an answer.
+  const listed =
+    selected && listQ.data
+      ? listQ.data.items.find((row) => row.id === selected.id)
+      : undefined;
+  if (selected && listQ.data && !listQ.isPlaceholderData && !listed) {
+    setSelected(null);
+  }
+  // After no clear answer the claim decides nothing until a read that
+  // landed after that answer still lists it; a failed read keeps it off.
+  const openUnsure = selected ? unsure[selected.id] : undefined;
+  const unsureLocked =
+    openUnsure !== undefined &&
+    !(
+      listed &&
+      !listQ.isPlaceholderData &&
+      listQ.dataUpdatedAt > openUnsure.at
+    );
+
   function pickTab(next: ClaimTab) {
     if (next === tab) return;
     setTab(next);
@@ -159,6 +196,12 @@ export default function InviteClaimsPage() {
     // Away from its panel, the line names the claim's inviter.
     const named = (text: string) =>
       own ? text : `Claim from ${inviterWord(claim)}: ${text}`;
+    // A newer answer for the claim replaces its no-clear-answer line.
+    setUnsure((current) => {
+      if (!(claim.id in current)) return current;
+      const { [claim.id]: _replaced, ...rest } = current;
+      return rest;
+    });
     if (answer.kind === "settled") {
       setSelected((current) => (current?.id === claim.id ? null : current));
       setSaid((previous) => ({
@@ -169,17 +212,30 @@ export default function InviteClaimsPage() {
         focus,
         n: (previous?.n ?? 0) + 1,
       }));
+    } else if (answer.kind === "unknown") {
+      setUnsure((current) => ({
+        ...current,
+        [claim.id]: { at: Date.now(), name: inviterWord(claim) },
+      }));
+      if (own) {
+        setWords((previous) => ({
+          text: DECISION_UNKNOWN,
+          n: (previous?.n ?? 0) + 1,
+        }));
+      } else if (focus) {
+        setUnsureFocus((previous) => ({
+          id: claim.id,
+          n: (previous?.n ?? 0) + 1,
+        }));
+      }
     } else if (own) {
       setWords((previous) => ({
-        text: answer.kind === "unknown" ? DECISION_UNKNOWN : answer.text,
-        unknown: answer.kind === "unknown",
+        text: answer.text,
         n: (previous?.n ?? 0) + 1,
       }));
     } else {
       setSaid((previous) => ({
-        text: named(
-          answer.kind === "unknown" ? DECISION_UNKNOWN_AWAY : answer.text,
-        ),
+        text: named(answer.text),
         refused: true,
         focus,
         n: (previous?.n ?? 0) + 1,
@@ -260,6 +316,15 @@ export default function InviteClaimsPage() {
           {said.text}
         </Notice>
       ) : null}
+      {Object.entries(unsure)
+        .filter(([id]) => id !== selected?.id)
+        .map(([id, entry]) => (
+          <AlertLine
+            key={id}
+            ref={id === unsureFocus?.id ? unsureRef : undefined}
+            text={`Claim from ${entry.name}: ${DECISION_UNKNOWN_AWAY}`}
+          />
+        ))}
       <SummaryFrames
         totals={[]}
         types={claimFrames({
@@ -295,10 +360,11 @@ export default function InviteClaimsPage() {
       </section>
       <DetailPanelDock>
         <ClaimReviewPanel
-          claim={selected}
+          claim={listed ?? selected}
           canDecide={canDecide}
           nowMs={clock}
           words={words}
+          unsure={openUnsure ? { locked: unsureLocked } : null}
           onClose={() => setSelected(null)}
           onAnswered={answered}
         />

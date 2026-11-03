@@ -44,12 +44,12 @@ export const REJECTED_DONE =
   "Rejected. The inviter reads Not found in the app.";
 
 /**
- * No clear answer to a decision, in its own panel (#5226). The decide call
- * carries no idempotency key, so this panel never sends it again: the claim
- * is opened again from the list once the list has been read.
+ * No clear answer to a decision, in its claim's panel (#5226). The decide
+ * call carries no idempotency key, so the claim decides nothing more until a
+ * list read that landed after the answer still lists it.
  */
 export const DECISION_UNKNOWN =
-  "We could not confirm the result, so the decision may have been saved. Close this claim and open it again from the list to see where it stands.";
+  "We could not confirm the result, so the decision may have been saved. The list is read again before this claim can be decided again.";
 
 /** The same, on the page, for a claim whose panel is not showing it. */
 export const DECISION_UNKNOWN_AWAY =
@@ -179,23 +179,32 @@ export function refusalWords(status: string, foundByHand: boolean): string {
 }
 
 /**
- * True when the API itself answered a decision (#5226, as on page 17 in
- * #5218): a 4xx only, which saved nothing. Any 5xx is no answer, even one in
- * the API's own `{ statusCode, message }` shape, because it can come after
- * the decision was written; so is an edge 502 or 504, or a network failure.
- * Then the decision may have been saved (the page checklist's rule 9). The
- * admin axios client rejects with the response itself (`status`, `data`); a
- * raw AxiosError carries `response`.
+ * True for a status the server sends with `settled: false` when it saved
+ * nothing. Any other reply, a 200 the page cannot read included, is no clear
+ * answer, so the decision may have been saved (#5226).
  */
-export function hasServerAnswer(error: unknown): boolean {
-  if (!error || typeof error !== "object") return false;
+export function isRefusal(status: string): boolean {
+  return status === "already_referred" || REFUSALS.has(status);
+}
+
+/**
+ * The status of the API's own answer to a failed decision (#5226, the rule
+ * #5338 set on page 17): a 4xx, which saved nothing. Null for no answer: any
+ * 5xx, even one in the API's own `{ statusCode, message }` shape, because it
+ * can come after the decision was written; an edge 502 or 504; or a network
+ * failure. Then the decision may have been saved (the page checklist's rule
+ * 9). The admin axios client rejects with the response itself (`status`,
+ * `data`); a raw AxiosError carries `response`.
+ */
+export function answerStatus(error: unknown): number | null {
+  if (!error || typeof error !== "object") return null;
   const reply = (
     typeof (error as { status?: unknown }).status === "number"
       ? error
       : (error as { response?: unknown }).response
   ) as { status?: unknown } | null | undefined;
-  if (typeof reply?.status !== "number") return false;
-  return reply.status >= 400 && reply.status < 500;
+  if (typeof reply?.status !== "number") return null;
+  return reply.status >= 400 && reply.status < 500 ? reply.status : null;
 }
 
 const MEMBER_ID = /^[0-9a-f]{24}$/i;
