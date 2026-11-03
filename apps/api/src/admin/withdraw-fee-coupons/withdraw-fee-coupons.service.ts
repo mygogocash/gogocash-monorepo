@@ -3,6 +3,7 @@ import {
   ConflictException,
   ForbiddenException,
   Injectable,
+  Logger,
   NotFoundException,
   Optional,
 } from '@nestjs/common';
@@ -118,6 +119,8 @@ function couponListFilter(search?: string): Record<string, unknown> {
 
 @Injectable()
 export class WithdrawFeeCouponsService {
+  private readonly logger = new Logger(WithdrawFeeCouponsService.name);
+
   constructor(
     @InjectModel(WithdrawFeeCoupon.name)
     private readonly couponModel: Model<WithdrawFeeCoupon>,
@@ -169,7 +172,9 @@ export class WithdrawFeeCouponsService {
    * column counts. The month is the Bangkok calendar month of `now`. A THB
    * use is cut to whole satang before it is added; a use whose withdrawal
    * is in another currency, or cannot be read, counts but adds nothing to a
-   * THB total. Every read is bounded at 5 s, and a timeout fails the call.
+   * THB total. The uses whose withdrawal cannot be read are logged as one
+   * warning with their count only. Every read is bounded at 5 s, and a
+   * timeout fails the call.
    * Thailand only, like the list: an admin whose markets leave out TH is
    * refused before any read.
    */
@@ -240,8 +245,13 @@ export class WithdrawFeeCouponsService {
     );
     const { monthStart, nextMonthStart } = bangkokRewardPeriods(now);
     let monthSatang = 0;
+    // Each use is written in its withdrawal's transaction and no API code
+    // path deletes a withdrawal, so a use whose withdrawal the read did not
+    // return is a data fault or a read gone wrong (#4744 review LOW-3).
+    let unreadUses = 0;
     for (const use of uses) {
       const couponId = String(use.coupon_id);
+      if (!currencyOf.has(String(use.withdraw_id))) unreadUses += 1;
       const time = new Date(use.createdAt).getTime();
       const satang =
         currencyOf.get(String(use.withdraw_id)) === 'THB' &&
@@ -254,6 +264,12 @@ export class WithdrawFeeCouponsService {
         counts.used_this_month += 1;
         monthSatang += satang;
       }
+    }
+    if (unreadUses > 0) {
+      // A count only: no coupon, use, withdrawal or member id, and no amount.
+      this.logger.warn(
+        `${unreadUses} fee coupon use(s) have no readable withdrawal; they count but add nothing to a THB total.`,
+      );
     }
     const items: Record<string, AdminV2FeeCouponSummaryItem> = {};
     for (const [couponId, used] of usedThisMonth) {
