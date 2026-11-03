@@ -4,6 +4,7 @@ import type { ReferralClaim } from "@/types/adminModules";
 
 import {
   AMBER_AFTER_MS,
+  answerStatus,
   canDecideClaims,
   claimAge,
   claimFrames,
@@ -12,6 +13,8 @@ import {
   evidenceWords,
   inviterWord,
   isClaimTab,
+  isRefusal,
+  leftListWords,
   namedBy,
   refusalWords,
 } from "./inviteClaimsModel";
@@ -263,5 +266,51 @@ describe("inviteClaimsModel (#4236)", () => {
     expect(isClaimTab("rejected")).toBe(true);
     expect(isClaimTab("unmatched")).toBe(false);
     expect(isClaimTab("")).toBe(false);
+  });
+});
+
+describe("inviteClaimsModel: a decision's answer (#5226)", () => {
+  it("counts only the statuses the API refuses with as a refusal", () => {
+    for (const status of [
+      "no_account",
+      "self_referral",
+      "referral_cycle",
+      "not_found",
+      "not_pending",
+      "already_referred",
+    ]) {
+      expect(isRefusal(status)).toBe(true);
+    }
+    for (const status of ["", "approved", "settled", "pending", "NOT_FOUND"]) {
+      expect(isRefusal(status)).toBe(false);
+    }
+  });
+
+  it("reads a 4xx as the API's answer, and anything else as no answer", () => {
+    // The admin client rejects with the response itself.
+    expect(answerStatus({ status: 400, data: { message: "bad" } })).toBe(400);
+    expect(answerStatus({ status: 403, data: "<html>403</html>" })).toBe(403);
+    expect(answerStatus({ status: 499 })).toBe(499);
+    // A raw AxiosError carries the response.
+    expect(answerStatus({ response: { status: 409 } })).toBe(409);
+    // A 5xx, even in the API's own shape, an edge page or no status at all.
+    expect(
+      answerStatus({ status: 500, data: { statusCode: 500, message: "x" } }),
+    ).toBeNull();
+    expect(answerStatus({ response: { status: 500 } })).toBeNull();
+    expect(answerStatus({ status: 502, data: "<html>502</html>" })).toBeNull();
+    expect(answerStatus({ status: 504 })).toBeNull();
+    expect(answerStatus({ status: 399 })).toBeNull();
+    expect(answerStatus(new Error("Network Error"))).toBeNull();
+    expect(answerStatus({ response: null })).toBeNull();
+    expect(answerStatus({ status: "403" })).toBeNull();
+    expect(answerStatus(null)).toBeNull();
+    expect(answerStatus("403")).toBeNull();
+  });
+
+  it("says a list read closed the panel, naming the inviter", () => {
+    expect(leftListWords("somchai.j")).toBe(
+      "Claim from somchai.j is no longer on this page of the list, so its panel closed.",
+    );
   });
 });
