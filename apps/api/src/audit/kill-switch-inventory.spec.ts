@@ -224,6 +224,35 @@ describe('kill-switch inventory', () => {
     expect(row).toMatch(/roll back/i);
   });
 
+  it('registers REWARD_SCHEDULE_ENABLED as fail-closed, on both services, with what it needs and what it answers off (#3504)', () => {
+    // BE-12 S2: a later payout moves money when the worker pays it, so the
+    // switch fails CLOSED and only the literal `1` opens it. It needs the
+    // reward record switch; the worker also needs the idempotency index and
+    // the cron owner, so it is set on the API and on the worker.
+    expect(flags).toContain('REWARD_SCHEDULE_ENABLED');
+    const switchSource = readFileSync(
+      path.join(API_SRC, 'admin/rewards/reward-schedule-switch.ts'),
+      'utf8',
+    );
+    expect(switchSource).toContain("env[REWARD_SCHEDULE_ENABLED_ENV] === '1'");
+    const row = runbook
+      .split('\n')
+      .find((line) => line.startsWith('| `REWARD_SCHEDULE_ENABLED`'));
+    expect(row).toBeDefined();
+    expect(row).toMatch(/fail-closed/i);
+    expect(row).toMatch(/literal `1`/);
+    expect(row).toContain('REWARD_GRANT_WALLET_ADJUSTMENT_ENABLED=1');
+    expect(row).toContain('REWARD_CONVERSION_IDEMPOTENCY_INDEX_READY=true');
+    expect(row).toContain('REWARD_SCHEDULE_DISABLED');
+    expect(row).toContain(
+      'Paying a reward later is switched off. Nothing in the list was given.',
+    );
+    expect(row).toContain('`gogocash-api`');
+    expect(row).toContain('`gogocash-worker`');
+    expect(row).toContain('CRON_ENABLED');
+    expect(row).toMatch(/roll back/i);
+  });
+
   it('keeps the mock-auth flag documented as never-on-in-production', () => {
     // TELEGRAM_MOCK_AUTH_ENABLED mints a JWT_SECRET-signed token from an
     // unvalidated, attacker-controlled sessionId, accepted platform-wide by

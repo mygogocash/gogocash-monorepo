@@ -129,6 +129,23 @@ export type WalletAdjustmentWriteInput = {
    * refuses it.
    */
   refuseClosedAccount?: boolean;
+  /**
+   * #3504 S2: the new row's `_id`, chosen by the caller so it can tell its
+   * own row from one another request wrote under the same key (the reward
+   * list's read-again), and name the row inside `beforeWrite` (the reward
+   * schedule worker). Unset: Mongo picks one, as before.
+   */
+  adjustmentId?: Types.ObjectId;
+  /**
+   * #3504 S2: set only by the reward schedule worker. Stored on the reward
+   * record it pays, never hashed (the effect's pay_at is): the later
+   * payout's id, its pay_at, and whether it paid more than 5 minutes late.
+   */
+  scheduledPayout?: {
+    scheduled_id: Types.ObjectId;
+    pay_at: Date;
+    late: boolean;
+  };
   activity: (adjustmentId: string) => AppendActivityInput;
 };
 
@@ -214,6 +231,7 @@ export async function commitWalletAdjustmentWithOutcome(
       const [created] = await deps.walletAdjustmentModel.create(
         [
           {
+            ...(input.adjustmentId ? { _id: input.adjustmentId } : {}),
             user_id: new Types.ObjectId(userId),
             type: effect.type,
             amount: effect.amount,
@@ -223,6 +241,13 @@ export async function commitWalletAdjustmentWithOutcome(
             ...(effect.reference ? { reference: effect.reference } : {}),
             ...(effect.compensation_order
               ? { compensation_order: effect.compensation_order }
+              : {}),
+            ...(input.scheduledPayout
+              ? {
+                  scheduled_id: input.scheduledPayout.scheduled_id,
+                  pay_at: input.scheduledPayout.pay_at,
+                  late: input.scheduledPayout.late,
+                }
               : {}),
             admin_id: actor.id,
             admin_name: actor.label,
