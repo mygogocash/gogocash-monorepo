@@ -2,7 +2,6 @@
 
 import { useMemo, useState } from "react";
 
-import { countryCodeToFlagEmoji } from "@/data/feeCountrySelectOptions";
 import { usePermissions } from "@/hooks/usePermissions";
 import { isAdminApiConfigured } from "@/lib/adminApiMode";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
@@ -51,17 +50,16 @@ import { useMarketsOverview } from "./useMarketsOverview";
 
 const PAGE_SIZE = 25;
 
-const SUBTITLE =
-  "Decide where GoGoCash runs: who can sign up, who can withdraw, and which fee rule applies.";
+/** Board 1F's reason when the server sent no words of its own. */
+const LOAD_FAILED = "The server did not answer. Try again in a moment.";
 
-function countryLine(row: MarketRow): string {
-  return [
-    row.code,
-    row.isHome ? "Home country" : null,
-    row.setAt ? `Set ${formatDateTimeLine(row.setAt)}` : null,
-  ]
-    .filter(Boolean)
-    .join(" · ");
+const SUBTITLE =
+  "Each country GoGoCash runs in: can people sign up, can they withdraw, which fees apply. Open a country for its app menu, home layout and sign-in options.";
+
+/** Board 1A's line under the country: the home country, or when it was last set. */
+function countryLine(row: MarketRow): string | undefined {
+  if (row.isHome) return "Home country, always open";
+  return row.setAt ? `Set ${formatDateTimeLine(row.setAt)}` : undefined;
 }
 
 function sameOrder(
@@ -85,7 +83,7 @@ function columns(
       width: "minmax(0, 1.5fr)",
       cell: (row) => (
         <TextCell strong sub={countryLine(row)}>
-          {`${countryCodeToFlagEmoji(row.code)} ${row.name}`}
+          {`${row.name} (${row.code})`}
         </TextCell>
       ),
     },
@@ -94,7 +92,13 @@ function columns(
       header: "New sign-ups",
       width: "150px",
       cell: (row) => (
-        <SignupsControl row={row} canEdit={canEdit(row.code)} onAsk={onAsk} />
+        // The country cell already says the home country is always open.
+        <SignupsControl
+          row={row}
+          canEdit={canEdit(row.code)}
+          onAsk={onAsk}
+          homeNote={false}
+        />
       ),
     },
     {
@@ -117,8 +121,8 @@ function columns(
     },
     {
       key: "legal",
-      header: "Legal documents",
-      width: "130px",
+      header: "Legal",
+      width: "150px",
       cell: (row) => (
         <TextCell>
           {row.legalVariants === null ? "—" : legalWords(row.legalVariants)}
@@ -127,9 +131,9 @@ function columns(
     },
     {
       key: "menu",
-      header: "App menu tabs",
-      width: "130px",
-      cell: (row) => <TextCell>{row.menu ?? "—"}</TextCell>,
+      header: "App menu",
+      width: "110px",
+      cell: (row) => <TextCell>{row.menuTabs ?? "—"}</TextCell>,
     },
     {
       key: "open",
@@ -224,30 +228,22 @@ export default function MarketsPage() {
     // 1F: the switches are hidden. A load error never reads as closed.
     body = (
       <>
-        <Notice tone="rule">
-          The switches are hidden because their state is unknown. Do not read
-          this as closed or paused.
-        </Notice>
         <StateBlock
           variant="error"
-          what="markets"
-          reason={getApiErrorMessage(
-            overview.error,
-            "the server did not answer.",
-          )}
+          what="the countries"
+          reason={getApiErrorMessage(overview.error, LOAD_FAILED)}
           onRetry={() => void overview.refetch()}
         />
+        <Notice tone="rule">
+          The switches stay hidden until the list loads, so no country looks
+          closed by mistake.
+        </Notice>
       </>
     );
   } else {
     const first = (page - 1) * pageSize;
     body = (
       <>
-        <Notice tone="rule">
-          Switches take effect right away. Closing a country stops new sign-ups
-          there, and stops withdrawals for members already placed without moving
-          them. Thailand is the home country and is always open.
-        </Notice>
         {!superAdmin ? (
           <Notice tone="rule">
             Read only. Changing markets needs a Super Admin.
@@ -255,6 +251,14 @@ export default function MarketsPage() {
         ) : !isHqCountrySet(countrySet) ? (
           <Notice tone="rule">{coverageNotice(countrySet, rows)}</Notice>
         ) : null}
+        <section className="flex flex-col gap-1">
+          <h2 className="text-ggc-card-title text-ggc-ink m-0 font-bold">
+            Countries
+          </h2>
+          <p className="text-ggc-body text-ggc-ink-muted m-0 tabular-nums">
+            {countLine(rows.length, openCount)}
+          </p>
+        </section>
         <FilterBar
           searchLabel="Search countries"
           searchPlaceholder="Country name or code"
@@ -275,9 +279,6 @@ export default function MarketsPage() {
             },
           ]}
         />
-        <p className="text-ggc-body text-ggc-ink-muted m-0 tabular-nums">
-          {countLine(rows.length, openCount)}
-        </p>
         {rows.length === 0 ? (
           <StateBlock
             variant="empty"
