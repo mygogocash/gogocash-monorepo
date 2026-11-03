@@ -90,7 +90,10 @@ export interface DataSumByCurrency {
 
 export interface User {
   _id?: string;
-  /** Login handle / display username (read-only; not editable from admin). */
+  /**
+   * The member's username, the name the admin shows (D3). The profile edit
+   * form's Username box changes it, sent as `fullName` (#5314).
+   */
   username?: string;
   /** Legacy primary email; mirrors first entry of `emails` when present */
   email?: string;

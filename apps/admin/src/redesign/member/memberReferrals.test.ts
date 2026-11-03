@@ -76,6 +76,9 @@ describe("referrals (board 8A, owner, 25 Oct 2026)", () => {
       earnMuted: false,
     });
     expect(none).toMatchObject({ earn: "0.00", earnMuted: true });
+    // D3: a friend with no username has no name, never a dash; the kit cell
+    // shows the user ID alone.
+    expect(friendLines([friend({ friendName: "  " })], 5)[0]?.name).toBe("");
     expect(friendLines([friend({ conversions: 5 })], 5)[0]?.atCap).toBe(true);
     expect(friendLines([friend({})], 0)[0]?.of).toBe("no limit");
   });

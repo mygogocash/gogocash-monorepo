@@ -299,7 +299,15 @@ export function conversionStatusPill(row: ConversionRow): ConversionStatusPill {
       tone: OVERRIDE_TONE[override.tone],
     };
   }
-  const status = canonicalConversionStatus(row.conversion_status);
+  return storedStatusPill(row.conversion_status);
+}
+
+/**
+ * A stored status in this page's words, with no API mark read. Find linked
+ * records words its partner records with it too (#5214).
+ */
+export function storedStatusPill(stored: unknown): ConversionStatusPill {
+  const status = canonicalConversionStatus(stored);
   switch (status) {
     case "approved":
       return { kind: "named", status: "Approved" };

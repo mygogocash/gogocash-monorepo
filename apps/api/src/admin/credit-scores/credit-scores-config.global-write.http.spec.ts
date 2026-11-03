@@ -20,10 +20,11 @@ import { CreditScoresController } from './credit-scores.controller';
 import { CreditScoresService } from './credit-scores.service';
 
 /*
- * #5301: PUT /admin/credit-scores/config (page 25, the weights and tiers)
- * changes the scoring for every country. A country-scoped Super Admin is
- * refused with 403 and an allowlisted code, and nothing is stored. Head
- * office and a region lead still save. The read is unchanged.
+ * #5301 / #5326: PUT /admin/credit-scores/config (page 25, the weights and
+ * tiers) changes the scoring for every country, so it is head office's
+ * (founder decision, 2 Nov 2026). A region lead and a country-scoped Super
+ * Admin are refused with 403 and an allowlisted code, and nothing is stored.
+ * Head office still saves. The read is unchanged.
  *
  * The real route table, the real global ValidationPipe and the real
  * SanitisedExceptionFilter, behind stand-in guards (who may reach the route
@@ -49,7 +50,7 @@ const CONFIG = {
   weights: { conversion_count: 30 },
 };
 
-describe('PUT /admin/credit-scores/config refuses a country team (#5301)', () => {
+describe('PUT /admin/credit-scores/config is head office only (#5301, #5326)', () => {
   let app: INestApplication;
   const service = {
     getConfig: jest.fn(async () => ({ max_score: 1000 })),
@@ -111,47 +112,57 @@ describe('PUT /admin/credit-scores/config refuses a country team (#5301)', () =>
       .set('x-test-admin', admin)
       .send(body);
 
-  it.each(['hq-admin', 'sea-admin'])(
-    'given a worldwide Super Admin (%s) > then the set-up is saved',
-    async (admin) => {
-      const response = await put(admin);
+  it('given a head-office Super Admin > then the set-up is saved', async () => {
+    const response = await put('hq-admin');
 
-      expect(response.status).toBe(200);
-      expect(response.body).toEqual({ saved: true });
-      expect(service.updateConfig).toHaveBeenCalledTimes(1);
-      expect(service.updateConfig).toHaveBeenCalledWith(
-        expect.objectContaining(CONFIG),
-        expect.objectContaining({ id: admin }),
-      );
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({ saved: true });
+    expect(service.updateConfig).toHaveBeenCalledTimes(1);
+    expect(service.updateConfig).toHaveBeenCalledWith(
+      expect.objectContaining(CONFIG),
+      expect.objectContaining({ id: 'hq-admin' }),
+    );
+  });
+
+  it.each<[string, string, Record<string, unknown>]>([
+    ['a region lead (sea-admin)', 'sea-admin', CONFIG],
+    [
+      'a Thailand-scoped Super Admin (th-admin)',
+      'th-admin',
+      {
+        tiers: [
+          { name: 'Gold', min_score: 0, max_score: 1000, color: '#F5B400' },
+        ],
+      },
+    ],
+  ])(
+    'given %s > then 403 with the allowlisted code, and nothing is stored',
+    async (_label, admin, body) => {
+      const response = await put(admin, body);
+
+      expect(response.status).toBe(403);
+      expect(response.body).toMatchObject({
+        statusCode: 403,
+        code: 'GLOBAL_SETTING_COUNTRY_SCOPED',
+        message:
+          'This setting applies to every country, so only head office can change it. Nothing was saved.',
+      });
+      expect(service.updateConfig).not.toHaveBeenCalled();
     },
   );
 
-  it('given a Thailand-scoped Super Admin > then 403 with the allowlisted code, and nothing is stored', async () => {
-    const response = await put('th-admin', {
-      tiers: [
-        { name: 'Gold', min_score: 0, max_score: 1000, color: '#F5B400' },
-      ],
-    });
+  it.each(['sea-admin', 'th-admin'])(
+    'given a Super Admin who is not head office (%s) > then the set-up still reads',
+    async (admin) => {
+      const response = await request(app.getHttpServer())
+        .get('/admin/credit-scores/config')
+        .set('x-test-admin', admin);
 
-    expect(response.status).toBe(403);
-    expect(response.body).toMatchObject({
-      statusCode: 403,
-      code: 'GLOBAL_SETTING_COUNTRY_SCOPED',
-      message:
-        'This setting applies to every country, so a country team cannot change it. Nothing was saved.',
-    });
-    expect(service.updateConfig).not.toHaveBeenCalled();
-  });
-
-  it('given a Thailand-scoped Super Admin > then the set-up still reads', async () => {
-    const response = await request(app.getHttpServer())
-      .get('/admin/credit-scores/config')
-      .set('x-test-admin', 'th-admin');
-
-    expect(response.status).toBe(200);
-    expect(response.body).toEqual({ max_score: 1000 });
-    expect(service.getConfig).toHaveBeenCalledTimes(1);
-  });
+      expect(response.status).toBe(200);
+      expect(response.body).toEqual({ max_score: 1000 });
+      expect(service.getConfig).toHaveBeenCalledTimes(1);
+    },
+  );
 
   it('given a session with no admin identity > then 401 before any scope read', async () => {
     const response = await put('');

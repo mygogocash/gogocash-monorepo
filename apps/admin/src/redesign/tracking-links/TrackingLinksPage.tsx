@@ -9,9 +9,10 @@ import { usePermissions } from "@/hooks/usePermissions";
 
 import PageHeader from "../PageHeader";
 import Button from "../ui/Button";
-import DataTable, { TextCell, type DataTableColumn } from "../ui/DataTable";
+import DataTable, { type DataTableColumn } from "../ui/DataTable";
 import DetailPanelDock from "../ui/DetailPanelDock";
 import FilterBar from "../ui/FilterBar";
+import MemberCell from "../ui/MemberCell";
 import StateBlock from "../ui/StateBlock";
 import TrackingLinkPanel from "./TrackingLinkPanel";
 import {
@@ -64,11 +65,10 @@ export default function TrackingLinksPage() {
       key: "member",
       header: "Member",
       width: "minmax(0, 1.4fr)",
-      cell: (row) => (
-        <TextCell strong sub={row.userId}>
-          {row.email}
-        </TextCell>
-      ),
+      // D3 (#3667): a member is the username, never the email. The route
+      // sends no username, so the kit cell's user ID alone with "Copy user
+      // ID"; the email stays a contact field in the panel.
+      cell: (row) => <MemberCell name={null} id={row.userId} />,
     },
     {
       key: "shop",

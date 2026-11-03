@@ -1,4 +1,6 @@
 import {
+  ADMIN_V2_CAMPAIGN_SEND_BACK_NOTE_MAX_LENGTH,
+  ADMIN_V2_CAMPAIGN_SEND_BACK_NOTE_REQUIRED_MESSAGE,
   CAMPAIGN_CATEGORIES,
   CAMPAIGN_CTA_LABEL_MAX,
   CAMPAIGN_RETRACT_REASON_MAX,
@@ -7,9 +9,10 @@ import {
   MAX_NOTIFICATION_CAMPAIGN_NAME_LENGTH,
   MAX_NOTIFICATION_CAMPAIGN_TITLE_LENGTH,
   NOTIFICATION_CAMPAIGN_CHANNELS,
+  type AdminV2CampaignSendBackRequest,
 } from '@gogocash/contracts';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import {
   ArrayMaxSize,
   IsArray,
@@ -18,6 +21,7 @@ import {
   IsIn,
   IsISO8601,
   IsInt,
+  IsNotEmpty,
   IsOptional,
   IsString,
   Matches,
@@ -290,6 +294,38 @@ export class ApproveNotificationCampaignDto {
     description:
       'The updated_at of the campaign version the approver reviewed. The approval is refused (409 CAMPAIGN_CHANGED) if the campaign has changed since.',
     example: '2026-09-27T02:00:00.000Z',
+  })
+  @IsOptional()
+  @IsISO8601({ strict: true })
+  expected_updated_at?: string;
+}
+
+/**
+ * Body of `POST /admin/notification-campaigns/:id/send-back` (#4232 BE-18).
+ *
+ * The note is trimmed first. A missing, blank or non-string note answers the
+ * contract's one sentence (the `''` default keeps a missing key from also
+ * failing the length check); a longer one, the pipe's 200-character words.
+ * `expected_updated_at` pins the version the reviewer saw, as on approve.
+ */
+export class SendBackNotificationCampaignDto implements AdminV2CampaignSendBackRequest {
+  @ApiProperty({
+    description:
+      'Why the campaign goes back to its writer. Staff only; the writer reads it on the draft.',
+    example: 'Say which shops the offer covers.',
+    maxLength: ADMIN_V2_CAMPAIGN_SEND_BACK_NOTE_MAX_LENGTH,
+  })
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' ? value.trim() : '',
+  )
+  @IsNotEmpty({ message: ADMIN_V2_CAMPAIGN_SEND_BACK_NOTE_REQUIRED_MESSAGE })
+  @MaxLength(ADMIN_V2_CAMPAIGN_SEND_BACK_NOTE_MAX_LENGTH)
+  note: string = '';
+
+  @ApiPropertyOptional({
+    description:
+      'The updated_at of the campaign version the reviewer saw. Refused (409 CAMPAIGN_CHANGED) if the campaign changed since.',
+    example: '2026-10-30T09:00:00.000Z',
   })
   @IsOptional()
   @IsISO8601({ strict: true })

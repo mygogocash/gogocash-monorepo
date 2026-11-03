@@ -431,6 +431,15 @@ export function rangeParam(range: FiledRange): string {
   return range.toLowerCase();
 }
 
+/**
+ * A member's username line (D3, #3667). None when the account has no
+ * username: the user ID line under it then stands alone, never a placeholder.
+ */
+function nameItems(label: string, name: string): KeyValueItem[] {
+  const shown = name.trim();
+  return shown ? [{ label, value: shown }] : [];
+}
+
 function idItem(label: string, id: string, copyLabel: string): KeyValueItem {
   return id
     ? { label, value: id, mono: true, copy: { text: id, label: copyLabel } }
@@ -450,9 +459,9 @@ function bonusWords(line: ReferralReceiptLine): string {
 /** Board 1E's facts. Every figure is the server's own; none is worked out here. */
 export function referralFacts(r: ReferralReceipt): KeyValueItem[] {
   return [
-    { label: "Friend", value: r.friend.name.trim() || "No username" },
+    ...nameItems("Friend", r.friend.name),
     idItem("Friend user ID", r.friend.id, "Copy friend user ID"),
-    { label: "Inviter", value: r.inviter.name.trim() || "No username" },
+    ...nameItems("Inviter", r.inviter.name),
     idItem("Inviter user ID", r.inviter.id, "Copy inviter user ID"),
     { label: "Friend joined", value: formatDateTimeLine(r.friend.createdAt) },
     { label: "Conversions", value: `${r.totals.slots} of ${r.maxConversions}` },

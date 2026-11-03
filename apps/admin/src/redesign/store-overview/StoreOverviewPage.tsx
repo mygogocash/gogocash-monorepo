@@ -12,6 +12,7 @@ import PageHeader from "../PageHeader";
 import Button, { ButtonLink } from "../ui/Button";
 import DataTable, { TextCell, type DataTableColumn } from "../ui/DataTable";
 import IdCopy from "../ui/IdCopy";
+import MemberCell from "../ui/MemberCell";
 import Notice from "../ui/Notice";
 import StateBlock from "../ui/StateBlock";
 import StatusPill from "../ui/StatusPill";
@@ -150,7 +151,8 @@ export default function StoreOverviewPage() {
               Member name
             </span>
           </StateBlock>
-          <IdCopy id={row.user_id} copyLabel={`Copy user ID ${row.user_id}`} />
+          {/* D3: no username yet, so the kit cell's ID line, "Copy user ID". */}
+          <MemberCell name={null} id={row.user_id} />
         </span>
       ),
     },

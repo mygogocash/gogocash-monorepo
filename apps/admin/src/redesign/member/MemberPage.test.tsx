@@ -420,6 +420,19 @@ describe("MemberRoute", () => {
     expect(screen.getByText("Sample data")).toBeTruthy();
   });
 
+  it("given a member with no name or username > then the heading and breadcrumb are the user ID, never 'Member' (D3)", () => {
+    h.record = {
+      phase: "ready",
+      source: { ...ready, user: { email: "somchai@example.com" } },
+    };
+    const publish = renderRoute();
+    expect(publish).toHaveBeenLastCalledWith(["user-1"]);
+    expect(
+      screen.getByRole("heading", { level: 1, name: "user-1" }),
+    ).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "Member" })).toBeNull();
+  });
+
   it("given Profile details > then the breadcrumb ends Somchai Jaidee › Profile details", () => {
     h.record = { phase: "ready", source: ready };
     h.search = "section=profile";

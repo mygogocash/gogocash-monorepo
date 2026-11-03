@@ -38,17 +38,18 @@ const LOAD_FALLBACK = "The server did not answer. Try again in a moment.";
  * Today the edge gates /product-access to `adminUsers:manage` (Super Admin,
  * or a custom role that holds it, whose reads the API refuses with 403).
  * Who can use each product is one setting for every country, so it is head
- * office's (founder decision, 2 Nov 2026, #4215 item 1): a Super Admin
- * assigned to countries sees it read only, and keeps Add and Remove. The
- * server's own check is #5301, and the list following their countries #5302.
+ * office's (founder decisions, 2 Nov 2026: #4215 item 1, then #5326): a
+ * Super Admin who is a region lead or assigned to countries sees it read
+ * only, and keeps Add and Remove. The server's own check is #5301 and #5326,
+ * and the list following their countries #5302.
  */
 export default function ProductAccessPage() {
-  const { apiRole, canMutateGlobal, ready } = usePermissions();
+  const { apiRole, canChangeGlobalSetting, isHq, ready } = usePermissions();
   // The API's `@Roles('superadmin')` with no permission: either vocabulary
   // of Super Admin passes, and a custom role is refused.
   const canEdit = meetsApiRoleFloor(apiRole, "superadmin");
-  // Review r5 M1: a worldwide (head office or region) Super Admin only.
-  const canChooseMode = canEdit && canMutateGlobal;
+  // Review r5 M1, then #5326: a head-office Super Admin only.
+  const canChooseMode = canEdit && canChangeGlobalSetting;
   const [toast, setToast] = useState<ToastMessage | null>(null);
   // Both products' questions and the Remove questions take turns.
   const questionGate = useQuestionGate();
@@ -128,6 +129,7 @@ export default function ProductAccessPage() {
             product={product}
             mode={access[product].mode}
             listCount={access[product].grant_count}
+            countsYourCountries={!isHq}
             countries={productCountries(chrome, product)}
             apiBrakeOn={apiBrakeFor(access, product)}
             canEdit={canEdit}

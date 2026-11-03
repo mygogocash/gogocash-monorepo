@@ -4,12 +4,14 @@ import { WITHDRAW_MARKETS } from "@gogocash/contracts";
 
 import PageBreadcrumb from "@/components/common/PageBreadCrumb";
 import MarketCountryWorkspace from "@/components/market/MarketCountryWorkspace";
+import { isAdminDesignMixOn } from "@/config/adminDesignMix";
 import { marketDisplayName } from "@/lib/marketFilter";
 import { parseMarketCockpitIso2 } from "@/lib/marketsCockpit";
 import {
   awaitPageDynamicProps,
   type DefaultAppPageProps,
 } from "@/lib/nextAppPageProps";
+import MarketCountryRedesignPage from "@/redesign/markets/MarketCountryPage";
 
 export const metadata: Metadata = {
   title: "Market | GoGoCash Admin",
@@ -29,6 +31,9 @@ export default async function MarketCountryPage(props: DefaultAppPageProps) {
   if (!iso2) {
     redirect("/markets");
   }
+  // Redesign tab 71, board 1B (#4263), behind NEXT_PUBLIC_ADMIN_DESIGN_MIX=markets.
+  if (isAdminDesignMixOn("markets"))
+    return <MarketCountryRedesignPage market={iso2} />;
   const title = marketDisplayName(iso2);
 
   return (

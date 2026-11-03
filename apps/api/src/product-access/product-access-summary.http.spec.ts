@@ -191,7 +191,7 @@ describe('GET /admin/product-access/summary over HTTP (#4361)', () => {
   let app: INestApplication;
   let errorLog: jest.SpyInstance;
   const productAccess = {
-    getAdminView: jest.fn(async () => VIEW),
+    getAdminView: jest.fn(async (..._args: unknown[]) => VIEW),
     listGrants: jest.fn(async (..._args: unknown[]) => GRANTS),
   };
   const service = { summary: jest.fn(async (..._args: unknown[]) => ANSWER) };
@@ -251,20 +251,27 @@ describe('GET /admin/product-access/summary over HTTP (#4361)', () => {
     );
   });
 
-  it('still routes the list to the list, which reads no scope (PIN)', async () => {
+  // #5302: the list's counts follow the admin's countries, so it now reads
+  // the scope of its own request too.
+  it('still routes the list to the list, in the scope of its own request (PIN)', async () => {
     const res = await request(app.getHttpServer()).get(LIST).expect(200);
     expect(res.body).toEqual(VIEW);
-    expect(productAccess.getAdminView).toHaveBeenCalledTimes(1);
+    expect(productAccess.getAdminView.mock.calls).toEqual([[HQ_ACCESS]]);
     expect(service.summary).not.toHaveBeenCalled();
-    expect(scope.resolveFromRequest).not.toHaveBeenCalled();
+    expect(scope.resolveFromRequest).toHaveBeenCalledTimes(1);
+    expect(scope.resolveFromRequest).toHaveBeenCalledWith(
+      expect.objectContaining({ user: HQ_ADMIN }),
+    );
   });
 
-  it("still routes a product's grants to the grants list (PIN)", async () => {
+  it("still routes a product's grants to the grants list, in the scope of its own request (PIN)", async () => {
     const res = await request(app.getHttpServer())
       .get(`${LIST}/spend/grants`)
       .expect(200);
     expect(res.body).toEqual(GRANTS);
-    expect(productAccess.listGrants.mock.calls).toEqual([['spend', '']]);
+    expect(productAccess.listGrants.mock.calls).toEqual([
+      ['spend', HQ_ACCESS, ''],
+    ]);
     // #4703: the grants list writes its read row, so the log stub is live.
     expect(activity.appendRead).toHaveBeenCalledTimes(1);
     expect(service.summary).not.toHaveBeenCalled();

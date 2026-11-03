@@ -102,7 +102,14 @@ describe("filters and money", () => {
 
   it("member display and payment provider", () => {
     expect(memberDisplayName(FIXTURE_TO_PACK)).toBe("somchai.k");
-    expect(memberDisplayName(FIXTURE_PAYMENT_FAILED)).toBe("—");
+    // D3: no username is no name, never a dash; the kit cell shows the ID.
+    expect(memberDisplayName(FIXTURE_PAYMENT_FAILED)).toBeNull();
+    expect(
+      memberDisplayName({
+        ...FIXTURE_TO_PACK,
+        memberName: { displayName: "  ", source: null },
+      }),
+    ).toBeNull();
     expect(paymentProviderLabel("stripe")).toBe("Paid by card");
   });
 });

@@ -81,6 +81,7 @@ import {
   createContactRow,
   ensureUserContactRows,
   emptyWithdrawUserEditDraft,
+  usernameForSave,
   type WithdrawUserEditDraft,
 } from "@/lib/withdrawUserContactState";
 import type { WithdrawRequestForm } from "./types";
@@ -1223,7 +1224,8 @@ const WithdrawDetail = () => {
     const loadedDraft: WithdrawUserEditDraft = {
       emailRows,
       mobileRows,
-      fullName: u.fullName ?? "",
+      // The Username box (#5314): the API sends no full name.
+      fullName: u.username ?? "",
       gender: u.gender ?? "",
       birthdate: birthIso,
     };
@@ -1273,11 +1275,15 @@ const WithdrawDetail = () => {
     editInitialMobiles,
   );
   const currentUserEditSnapshot = buildUserEditSnapshot(userDraft);
+  const usernameToSave = userEditSnapshot
+    ? usernameForSave(userEditSnapshot.fullName, userDraft.fullName)
+    : undefined;
   const saveableUserEditSnapshot = userEditSnapshot
     ? {
         ...currentUserEditSnapshot,
         emails: userContactSavePlan.emails ?? userEditSnapshot.emails,
         mobiles: userContactSavePlan.mobiles ?? userEditSnapshot.mobiles,
+        fullName: usernameToSave ?? userEditSnapshot.fullName,
       }
     : currentUserEditSnapshot;
   const userEditDirty = userEditSnapshot
@@ -1300,7 +1306,7 @@ const WithdrawDetail = () => {
         ...(userContactSavePlan.mobiles !== undefined
           ? { mobiles: userContactSavePlan.mobiles }
           : {}),
-        fullName: userDraft.fullName,
+        ...(usernameToSave !== undefined ? { fullName: usernameToSave } : {}),
         gender: userDraft.gender,
         birthdate: userDraft.birthdate,
       });
@@ -1620,9 +1626,11 @@ const WithdrawDetail = () => {
                     />
 
                     <div>
-                      <Label htmlFor="wd-user-fullname">Full name</Label>
+                      <Label htmlFor="wd-user-username">Username</Label>
                       <Input
-                        id="wd-user-fullname"
+                        id="wd-user-username"
+                        autoComplete="off"
+                        maxLength={200}
                         value={userDraft.fullName}
                         onChange={(e) =>
                           setUserDraft((d) => ({

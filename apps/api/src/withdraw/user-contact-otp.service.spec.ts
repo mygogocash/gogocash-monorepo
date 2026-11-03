@@ -469,6 +469,43 @@ describe('UserContactOtpService (#424)', () => {
     expect(setArg.email_verified).toBeUndefined();
   });
 
+  // #5314: both admin forms sent an empty `fullName` on every save, and it was
+  // stored as the username, so a gender-only edit erased the member's name.
+  it('updateWithdrawUser > given a blank or whitespace-only fullName > then the username is left as it is (#5314)', async () => {
+    for (const fullName of ['', '   ']) {
+      userModel.findOneAndUpdate.mockClear();
+      const result = await service.updateWithdrawUser({
+        userId,
+        emails: ['old@example.com'],
+        mobiles: ['0811111111'],
+        fullName,
+        gender: 'female',
+      });
+
+      expect(result.success).toBe(true);
+      const setArg = userModel.findOneAndUpdate.mock.calls[0][1].$set;
+      expect(setArg).not.toHaveProperty('username');
+      expect(setArg.gender).toBe('female');
+    }
+  });
+
+  it('updateWithdrawUser > given only a blank fullName > then nothing is written (#5314)', async () => {
+    const result = await service.updateWithdrawUser({ userId, fullName: ' ' });
+
+    expect(result.success).toBe(true);
+    expect(userModel.findOneAndUpdate).not.toHaveBeenCalled();
+  });
+
+  it('updateWithdrawUser > given a padded username > then it is stored trimmed (#5314)', async () => {
+    await service.updateWithdrawUser({ userId, fullName: '  ada.l  ' });
+
+    expect(userModel.findOneAndUpdate).toHaveBeenCalledWith(
+      expect.anything(),
+      { $set: { username: 'ada.l' } },
+      { returnDocument: 'after' },
+    );
+  });
+
   it('updateWithdrawUser > given new email without OTP proof > then 400', async () => {
     otpModel.findOne.mockReturnValue({
       exec: jest.fn().mockResolvedValue(null),
