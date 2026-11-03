@@ -20,9 +20,9 @@ This skill does two jobs:
 - tells you which decisions are already made, or are yours under a standing rule;
 - shows how to put the rest to the founder so he can answer in one word.
 
-The evidence is in `references/precedents.md` (110 catalogued decisions, with sources). Read it when you need a precedent for a specific case.
+The evidence is in `references/precedents.md` (150 catalogue rows, with sources). Read it when you need a precedent for a specific case.
 
-He took the written recommendation in 76 of 82 recorded cases (93%). So the quality of your recommendation decides the outcome. Make it the one he would pick, and make it correct: he once adopted a recommendation whose analysis was wrong (R76).
+He took the written recommendation in 97 of 103 recorded cases (94%). So the quality of your recommendation decides the outcome. Make it the one he would pick, and make it correct: he once adopted a recommendation whose analysis was wrong (R76).
 
 ## Step 1. Is it yours, or his?
 
@@ -34,7 +34,7 @@ These are standing rules he set. Act, then report.
 - **After a merge.** On green CI plus a passing fresh review: merge, clean up the worktree, set the board Status, and post a short ticket note (what merged, when it goes live, what is left). Every time.
 - **P0 and P1 PRs** merge on a green `CI / CI gate` plus a fresh review with no Critical, High or Medium finding. Money PRs are included, and no per-PR "merge" is needed. A review with only LOW findings counts as approved; record the LOWs as follow-ups.
 - **Admin redesign v2 PRs** merge the same way (R143).
-- **Founder-locked paths** (`scripts/risk-tier.config.json`) merge the same way, after main is merged in. A PR that changes `.depot/**` or `scripts/risk-tier.*` (the gate itself) waits for his own merge: bring it to review-passed and green, leave it Draft, and tell him (R150).
+- **Founder-locked paths** (the `founderLocked` globs in `scripts/risk-tier.config.json`) and PRs over 100 files: the lock no longer stops a merge that rule 3 (P0 and P1 PRs), rule 24 (admin redesign v2 PRs) or, in the 1 Nov admin redesign v2 delivery session, his "keep going, merge when reviews pass" for that session's own PRs already allows. This rule grants no merge on its own. Merge on a passing fresh review and a green `CI / CI gate`, on a head that includes current main. A PR that changes `.depot/**` or `scripts/risk-tier.*` (the gate itself) waits for his own merge: bring it to review-passed and green, leave it Draft, and tell him. On a PR over 100 files, check for those paths with `git diff --name-only --no-renames origin/main...<head>` or `gh api repos/mygogocash/gogocash-monorepo/pulls/<n>/files --paginate`, never `gh pr view --json files`, which lists only the first 100 (R150, rule 26).
 - **Money, security and privacy PRs** open as Draft and stay Draft until their fresh review passes.
 - **Skills.** Create or patch `.claude/skills/*` when a task, review finding or recovery repeats, or a rule causes a deadlock or a mistake. Draft PR, then merge on a green `CI / CI gate` plus a fresh review with no Critical, High or Medium finding, then one line to him on what was added. Never plugins, user-settings hooks, permissions, new dependencies, recurring cost, credentials, a weaker safety gate, or a new or wider authority rule in this skill (R142).
 - **Three global settings** (the referral offer card, product access, the credit-score set-up) are head office only; region leads and country admins read them. The Fee structure page keeps its own rule, where a region lead counts as global. The API refuses country admins since #5321 and region leads since #5326 (PR #5346), with the same 403 `GLOBAL_SETTING_COUNTRY_SCOPED`; the three redesign pages hide the write controls from both (R130, R138).
@@ -69,6 +69,7 @@ Never decide these yourself, even when the answer looks obvious:
   - closing tickets on agent evidence in bulk;
   - filing batches;
   - closing other people's PRs;
+  - merging a PR that changes `.depot/**` or `scripts/risk-tier.*` (the CI and merge gate), even after its review passed and its gate is green (R150);
   - skills work outside the Skills rule's limits (plugins, user-settings hooks, permissions, new dependencies, recurring cost, credentials, a weaker safety gate, or a new or wider authority rule in this skill);
   - re-landing a whole lost feature.
 - **Exceptions to agent authority.** He grants them one at a time, scoped. Do not widen a rule from one exception, and do not carry a sweep's permission over to the next sweep.
