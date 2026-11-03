@@ -1402,13 +1402,14 @@ describe('WithdrawController', () => {
       },
     );
 
-    it('distributeQuestRank > forwards the reviewed rank, command key, and actor', async () => {
+    it('distributeQuestRank > forwards the reviewed rank, reason, command key, and actor', async () => {
       const body = {
         quest_id: '507f1f77bcf86cd799439011',
         rank: 1,
         user: '507f1f77bcf86cd799439012',
         expected_amount: 1200,
         expected_currency: 'THB',
+        reason: 'Paid by hand after the board fix',
       };
       const req = {
         user: {

@@ -5,9 +5,10 @@
 import React from "react";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
 import type {
   CatalogBanner,
   CatalogProduct,
@@ -127,9 +128,7 @@ const orders: CommerceOrder[] = [
 ];
 
 function renderPage() {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-  });
+  const client = makeTestQueryClient();
   return render(
     <QueryClientProvider client={client}>
       <StoreOverviewPage />
@@ -169,6 +168,19 @@ describe("StoreOverviewPage boards", () => {
     expect(screen.getByText("Cable")).toBeTruthy();
     expect(screen.getAllByText("Waiting on the server").length).toBe(2);
     expect(screen.queryByText(/The store is not open/)).toBeNull();
+  });
+
+  it("1A Store overview > the member's ID line is the kit cell's: the ID once with Copy user ID (D3)", async () => {
+    renderPage();
+    expect(await screen.findByText("GGC-1001")).toBeTruthy();
+    expect(screen.getAllByText("66f1c2a9e4b07d3a1c5e8f20")).toHaveLength(1);
+    expect(screen.getAllByText("66f1c2a9e4b07d3a1c5e8f21")).toHaveLength(1);
+    expect(
+      screen.getAllByRole("button", { name: "Copy user ID" }),
+    ).toHaveLength(2);
+    expect(
+      screen.queryByRole("button", { name: /^Copy user ID ./ }),
+    ).toBeNull();
   });
 
   it("1B The store has nothing yet > not-open line and first steps", async () => {

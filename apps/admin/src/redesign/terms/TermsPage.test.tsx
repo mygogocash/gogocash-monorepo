@@ -5,7 +5,7 @@
  * 50,000-character limit counted the server's way.
  */
 import React from "react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import {
   cleanup,
   fireEvent,
@@ -17,6 +17,7 @@ import {
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
 import type { ResCategoryList } from "@/types/category";
 
 import type { CategoryPolicyEntry } from "./termsModel";
@@ -105,9 +106,7 @@ const POLICIES: CategoryPolicyEntry[] = [
 ];
 
 function renderPage() {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
+  const client = makeTestQueryClient();
   return render(
     <QueryClientProvider client={client}>
       <TermsPage />

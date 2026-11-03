@@ -4,7 +4,7 @@
  * plus the viewer permission gate.
  */
 import React from "react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import {
   act,
   cleanup,
@@ -91,6 +91,8 @@ import {
   FIXTURE_WITHDRAW_ROW,
 } from "./activityFixtures";
 
+import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
+
 function reply(
   data: AdminV2ActivityListResponse["data"],
 ): AdminV2ActivityListResponse {
@@ -98,9 +100,7 @@ function reply(
 }
 
 function renderPage() {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
+  const client = makeTestQueryClient();
   return render(
     <QueryClientProvider client={client}>
       <PlatformActivityPage />

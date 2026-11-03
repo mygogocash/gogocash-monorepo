@@ -10,6 +10,7 @@ import {
   decidedByWords,
   decisionBody,
   evidenceWords,
+  inviterWord,
   isClaimTab,
   namedBy,
   refusalWords,
@@ -136,6 +137,18 @@ describe("inviteClaimsModel (#4236)", () => {
     );
     expect(refusalWords("constructor", false)).toBe(
       "The claim was not settled. Nothing was changed.",
+    );
+  });
+
+  it("names the inviter in a sentence by username, else the user ID, else 'the member' (D3, #3667)", () => {
+    expect(inviterWord(claim({ inviterName: " somchai.j " }))).toBe(
+      "somchai.j",
+    );
+    expect(inviterWord(claim({ inviterName: "" }))).toBe(
+      "66f1c2a9e4b07d3a1c5e8f20",
+    );
+    expect(inviterWord(claim({ inviterName: "  ", inviterId: " " }))).toBe(
+      "the member",
     );
   });
 

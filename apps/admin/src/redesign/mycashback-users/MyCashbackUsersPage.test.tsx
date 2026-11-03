@@ -858,10 +858,9 @@ describe("1B One account opened", () => {
     expect(member.getAttribute("href")).toBe(href);
     expect(within(card).getByText("Opens the member profile.")).toBeTruthy();
     expect(valueOf(card, "User ID")).toBe("64b0c0ffee0000000000a001");
+    // D3 (#3667): the kit's words, which name the username.
     expect(
-      within(card).getByRole("button", {
-        name: "Copy user ID 64b0c0ffee0000000000a001",
-      }),
+      within(card).getByRole("button", { name: "Copy user ID of somsak88" }),
     ).toBeTruthy();
     expect(within(card).queryByText("Waiting on the server")).toBeNull();
     expect(api.fetcherPost).toHaveBeenCalledWith(
@@ -962,11 +961,12 @@ describe("1B One account opened", () => {
     ).toBeTruthy();
   });
 
-  it("a member with no username is a link that says what it opens, never 'Member'", async () => {
+  it("D3 (#3667): a linked member with no username is the user ID alone with Copy user ID; no Member line, no placeholder, never the email", async () => {
     const user = userEvent.setup();
+    const memberId = "64b0c0ffee0000000000a001";
     api.fetcherPost.mockReset().mockResolvedValue({
       ...SOMSAK_MEMBER,
-      user: { _id: "64b0c0ffee0000000000a001", email: "x@gmail.com" },
+      user: { _id: memberId, username: "  ", email: "x@gmail.com" },
     });
     renderPage();
     const list = await table();
@@ -979,13 +979,59 @@ describe("1B One account opened", () => {
       name: "Somsak Thongdee",
     });
     const card = within(panel).getByRole("group", { name: "Linked member" });
-    const link = await within(card).findByRole("link", {
-      name: "Open member profile",
+    await within(card).findByText("User ID", { selector: "dt" });
+    // The ID once, with the kit's own words on its copy button.
+    expect(within(card).getAllByText(memberId)).toHaveLength(1);
+    expect(within(card).getAllByRole("button")).toHaveLength(1);
+    expect(
+      within(card).getByRole("button", { name: "Copy user ID" }),
+    ).toBeTruthy();
+    // No name line, so nothing stands in for the username.
+    expect(within(card).queryByText("Member", { selector: "dt" })).toBeNull();
+    expect(within(card).queryByRole("link")).toBeNull();
+    expect(within(card).queryByText("Opens the member profile.")).toBeNull();
+    expect(card.textContent).not.toContain("x@gmail.com");
+    expect(card.textContent).not.toMatch(
+      /open member profile|username|unknown member/i,
+    );
+    // The footer still opens the member profile.
+    expect(
+      within(panel)
+        .getByRole("link", { name: "Open member" })
+        .getAttribute("href"),
+    ).toBe(`/withdraw/${SOMSAK._id}?from=mycashback`);
+  });
+
+  it("D3 (#3667): the linked member is named by the username, never the first and last name the admin mock's read carries", async () => {
+    const user = userEvent.setup();
+    api.fetcherPost.mockReset().mockResolvedValue({
+      ...SOMSAK_MEMBER,
+      user: {
+        ...SOMSAK_MEMBER.user,
+        fullName: "Alice Smith",
+        firstName: "Alice",
+        lastName: "Smith",
+      },
     });
+    renderPage();
+    const list = await table();
+    await user.click(
+      within(list).getByRole("button", {
+        name: "View MyCashback account of Somsak Thongdee",
+      }),
+    );
+    const panel = await screen.findByRole("dialog", {
+      name: "Somsak Thongdee",
+    });
+    const card = within(panel).getByRole("group", { name: "Linked member" });
+    const link = await within(card).findByRole("link", { name: "somsak88" });
     expect(link.getAttribute("href")).toBe(
       `/withdraw/${SOMSAK._id}?from=mycashback`,
     );
-    expect(within(card).queryByRole("link", { name: "Member" })).toBeNull();
+    expect(card.textContent).not.toMatch(/Alice|Smith/);
+    expect(
+      within(card).getByRole("button", { name: "Copy user ID of somsak88" }),
+    ).toBeTruthy();
   });
 
   it("reuses the member another page read under the shared key, and a reopen reads nothing", async () => {

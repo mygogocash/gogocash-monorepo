@@ -211,6 +211,7 @@ describe('Create Reward and its payout record (#3114 S2b)', () => {
         questId: new Types.ObjectId().toHexString(),
         rank: 1,
         payoutKey: 'legacy:quest:q1:rank:1:user:u1',
+        reason: 'Rank 1 prize, paid by hand',
       },
     );
     expect(h.fake.records[0]).toMatchObject({

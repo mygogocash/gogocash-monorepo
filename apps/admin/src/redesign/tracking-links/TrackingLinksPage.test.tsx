@@ -4,8 +4,14 @@
  * plus viewer permission (no edit) and refused load words.
  */
 import React from "react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { QueryClientProvider } from "@tanstack/react-query";
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -45,10 +51,10 @@ import {
   FIXTURE_TRACKING_LINKS,
 } from "./trackingLinksFixtures";
 
+import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
+
 function renderPage() {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
+  const client = makeTestQueryClient();
   return render(
     <QueryClientProvider client={client}>
       <TrackingLinksPage />
@@ -76,7 +82,7 @@ describe("TrackingLinksPage: drawn states", () => {
   it("1A User tracking links", async () => {
     renderPage();
     await waitFor(() => {
-      expect(screen.getByText("alice@example.com")).toBeTruthy();
+      expect(screen.getByText("Banana IT TH - CPS")).toBeTruthy();
     });
     expect(
       screen.getByRole("heading", { level: 1, name: "User tracking links" }),
@@ -92,7 +98,7 @@ describe("TrackingLinksPage: drawn states", () => {
     const user = userEvent.setup();
     renderPage();
     await waitFor(() => {
-      expect(screen.getByText("alice@example.com")).toBeTruthy();
+      expect(screen.getByText("Banana IT TH - CPS")).toBeTruthy();
     });
     await user.click(screen.getAllByRole("button", { name: "View" })[0]!);
     expect(screen.getByText("Full link")).toBeTruthy();
@@ -143,13 +149,43 @@ describe("TrackingLinksPage: drawn states", () => {
   });
 });
 
+describe("TrackingLinksPage: a member is shown by username, never by email (D3, #3667)", () => {
+  it("the Member column shows the user ID alone with Copy user ID, never the email", async () => {
+    renderPage();
+    const table = await screen.findByRole("table", {
+      name: "User tracking links",
+    });
+    const first = within(table).getAllByRole("row")[1]!;
+    expect(within(first).getAllByText("68bf99fed9667685c1637608")).toHaveLength(
+      1,
+    );
+    expect(
+      within(first).getByRole("button", { name: "Copy user ID" }),
+    ).toBeTruthy();
+    expect(within(table).queryByText(/@example\.com/)).toBeNull();
+  });
+
+  it("the panel keeps the email as a contact field, apart from the name", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const table = await screen.findByRole("table", {
+      name: "User tracking links",
+    });
+    await user.click(
+      within(table).getAllByRole("button", { name: "View" })[0]!,
+    );
+    expect(screen.getByText("alice@example.com")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Copy email" })).toBeTruthy();
+  });
+});
+
 describe("TrackingLinksPage: permissions", () => {
   it("viewer analyst@gogocash.co sees View but no edit or decision control", async () => {
     perms.role = "viewer";
     perms.denied.add("brands:manage");
     renderPage();
     await waitFor(() => {
-      expect(screen.getByText("alice@example.com")).toBeTruthy();
+      expect(screen.getByText("Banana IT TH - CPS")).toBeTruthy();
     });
     expect(
       screen.getAllByRole("button", { name: "View" }).length,

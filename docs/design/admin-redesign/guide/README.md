@@ -22,7 +22,7 @@ The GoGoCash admin is a work tool. Admins scan it, compare rows and act on money
 | A member | username (D3) in `body-strong`, user ID below in `id` with a copy button; ID alone when there is no username | see MemberCell |
 | Counts with short labels | label on the same line as the number | 32 claims · 7 to send |
 
-**Sample data.** Drafts and mocks use sample data only: example.com emails, documentation IP ranges (203.0.113.x, 198.51.100.x) and the sample members (Somchai Jaidee, Mali Thongdee and the others). A real document used as a mock is anonymised first. The approved transfer slip shows the sample recipient "นายสมชาย ใจดี". Every mocked page carries the dashed "Sample data" chip next to its title.
+**Sample data.** Drafts and mocks use sample data only: example.com emails, documentation IP ranges (203.0.113.x, 198.51.100.x) and the sample members, shown by username (somchai.p, mali.t and the others; D3). A real document used as a mock is anonymised first. The approved transfer slip shows the sample recipient "นายสมชาย ใจดี". Every mocked page carries the dashed "Sample data" chip next to its title.
 
 ## Visual foundations
 

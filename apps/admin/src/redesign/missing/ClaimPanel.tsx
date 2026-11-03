@@ -263,8 +263,11 @@ function ClaimBody({
 
   const email = claim.email?.trim();
   const phone = claim.phone?.trim();
+  // D3 (#3667): the Name line is the username. With none (the API's empty
+  // name), the User ID line stands alone, as the list's member cell does.
+  const name = typeof claim.userName === "string" ? claim.userName.trim() : "";
   const memberItems: KeyValueItem[] = [
-    { label: "Name", value: claim.userName },
+    ...(name ? [{ label: "Name", value: name }] : []),
     {
       label: "User ID",
       value: claim.userId,

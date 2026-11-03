@@ -1,7 +1,6 @@
 // @vitest-environment happy-dom
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen } from "@testing-library/react";
-import type { ReactNode } from "react";
+import { cleanup, screen } from "@testing-library/react";
+import type { ReactElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const api = vi.hoisted(() => ({
@@ -26,6 +25,9 @@ import {
   type StrandedSearch,
 } from "./useContestedData";
 
+import { makeQueryClient } from "@/lib/query/queryClient";
+import { renderWithAppQueryClient } from "@/redesign/testing/appQueryClient";
+
 function ListProbe() {
   const query = useStrandedAccounts();
   if (query.isSuccess) return <p>{`accounts ${query.data.total}`}</p>;
@@ -46,15 +48,11 @@ function SearchProbe({ search }: { search: StrandedSearch | null }) {
   return <p>no search</p>;
 }
 
-function renderWith(node: ReactNode) {
-  // No retry default on this client, so each hook's own setting is what runs.
-  const client = new QueryClient();
-  return {
-    client,
-    ...render(
-      <QueryClientProvider client={client}>{node}</QueryClientProvider>,
-    ),
-  };
+function renderWith(node: ReactElement) {
+  // The app's own client, its retry policy included, so only each hook's own
+  // `retry: false` keeps a failed read to one call. The provider is the
+  // render's wrapper, so `rerender` keeps it.
+  return renderWithAppQueryClient(node, makeQueryClient());
 }
 
 afterEach(() => {
@@ -94,24 +92,16 @@ describe("useContestedData (#4197)", () => {
   it("searches once per press with the text it is given, asks nothing without a search, and never retries", async () => {
     api.getStranded.mockRejectedValueOnce(new Error("down"));
     api.getStranded.mockResolvedValue({ ...BOARD_LIST, q: "0812345678" });
-    const { client, rerender } = renderWith(<SearchProbe search={null} />);
+    const { rerender } = renderWith(<SearchProbe search={null} />);
     expect(screen.getByText("no search")).toBeInTheDocument();
     expect(api.getStranded).not.toHaveBeenCalled();
-    rerender(
-      <QueryClientProvider client={client}>
-        <SearchProbe search={{ q: "0812345678", press: 1 }} />
-      </QueryClientProvider>,
-    );
+    rerender(<SearchProbe search={{ q: "0812345678", press: 1 }} />);
     expect(
       await screen.findByText("search failed", {}, { timeout: 3000 }),
     ).toBeInTheDocument();
     expect(api.getStranded).toHaveBeenCalledTimes(1);
     expect(api.getStranded).toHaveBeenCalledWith({ q: "0812345678" });
-    rerender(
-      <QueryClientProvider client={client}>
-        <SearchProbe search={{ q: "0812345678", press: 2 }} />
-      </QueryClientProvider>,
-    );
+    rerender(<SearchProbe search={{ q: "0812345678", press: 2 }} />);
     expect(await screen.findByText("found 5")).toBeInTheDocument();
     expect(api.getStranded).toHaveBeenCalledTimes(2);
   });

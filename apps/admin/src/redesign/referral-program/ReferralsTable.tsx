@@ -10,8 +10,8 @@ import Button from "../ui/Button";
 import DataTable, { TextCell, type DataTableColumn } from "../ui/DataTable";
 import DateTimeCell from "../ui/DateTimeCell";
 import FilterBar from "../ui/FilterBar";
-import IdCopy from "../ui/IdCopy";
 import MemberCell from "../ui/MemberCell";
+import { memberWords } from "../ui/memberWords";
 import StateBlock from "../ui/StateBlock";
 import {
   CURRENCY,
@@ -30,26 +30,13 @@ type Props = {
   onOpen: (row: Referral) => void;
 };
 
-/** D3 (#4348): a member by username, with the user ID and its Copy. */
-function MemberName({
-  name,
-  id,
-  who,
-}: {
-  name: string;
-  id: string;
-  who: "inviter" | "friend";
-}) {
-  const shown = name.trim();
-  if (shown && id) return <MemberCell name={shown} id={id} />;
-  if (id) {
-    return (
-      <span className="flex min-w-0 flex-col items-start gap-0.5">
-        <span className="text-ggc-body text-ggc-ink-muted">No username</span>
-        <IdCopy id={id} copyLabel={`Copy ${who} user ID`} />
-      </span>
-    );
-  }
+/**
+ * D3 (#3667): the kit's MemberCell, the username over the user ID; with no
+ * username, the user ID alone with "Copy user ID". A row with no user ID shows
+ * the dash.
+ */
+function MemberName({ name, id }: { name: string; id: string }) {
+  if (id) return <MemberCell name={name} id={id} />;
   return (
     <span className="text-ggc-body text-ggc-ink-muted">{EMPTY_VALUE}</span>
   );
@@ -64,17 +51,13 @@ function referralColumns(
       key: "inviter",
       header: "Inviter",
       width: "204px",
-      cell: (row) => (
-        <MemberName name={row.inviterName} id={row.inviterId} who="inviter" />
-      ),
+      cell: (row) => <MemberName name={row.inviterName} id={row.inviterId} />,
     },
     {
       key: "friend",
       header: "Friend",
       width: "204px",
-      cell: (row) => (
-        <MemberName name={row.friendName} id={row.friendId} who="friend" />
-      ),
+      cell: (row) => <MemberName name={row.friendName} id={row.friendId} />,
     },
     {
       key: "joined",
@@ -117,7 +100,7 @@ function referralColumns(
         <Button
           size="sm"
           variant="secondary"
-          aria-label={`View referral of ${row.friendName.trim() || "this friend"}`}
+          aria-label={`View referral of ${memberWords(row.friendName, row.friendId)}`}
           onClick={() => onOpen(row)}
         >
           View

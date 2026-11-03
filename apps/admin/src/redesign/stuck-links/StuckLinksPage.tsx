@@ -18,7 +18,7 @@ import PageHeader from "../PageHeader";
 import Button from "../ui/Button";
 import ConfirmDialog from "../ui/ConfirmDialog";
 import DataTable, { TextCell, type DataTableColumn } from "../ui/DataTable";
-import IdCopy from "../ui/IdCopy";
+import MemberCell from "../ui/MemberCell";
 import Notice from "../ui/Notice";
 import StateBlock from "../ui/StateBlock";
 import SummaryFrames, {
@@ -326,9 +326,9 @@ function buildColumns(input: {
       key: "member",
       header: "Member",
       width: "220px",
-      cell: (row) => (
-        <IdCopy id={row.user_id} copyLabel={`Copy user ID ${row.user_id}`} />
-      ),
+      // D3: the row sends no username, so the kit cell shows the user ID
+      // alone with "Copy user ID".
+      cell: (row) => <MemberCell name={null} id={row.user_id} />,
     },
     {
       key: "clearable",

@@ -14,7 +14,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {
-  QueryClient,
+  type QueryClient,
   QueryClientProvider,
   notifyManager,
   onlineManager,
@@ -22,6 +22,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { makeQueryClient } from "@/lib/query/queryClient";
+import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
 
 import { formatDateTimeLine } from "../format";
 import { STATUS_TONE_CLASSES } from "../ui/statusTones";
@@ -166,9 +167,7 @@ function countText(total: number, open: number): string {
 let client: QueryClient;
 
 function renderPage() {
-  client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
+  client = makeTestQueryClient();
   return render(
     <QueryClientProvider client={client}>
       <MarketsPage />

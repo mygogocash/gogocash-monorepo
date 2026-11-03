@@ -769,10 +769,12 @@ function fillMonths(
   return months;
 }
 
+// guard-ok: viewer-zone-date keys are Bangkok months at UTC midnight (monthDate), so UTC names that month
 const MONTH_SHORT = new Intl.DateTimeFormat("en-US", {
   month: "short",
   timeZone: "UTC",
 });
+// guard-ok: viewer-zone-date keys are Bangkok months at UTC midnight (monthDate), so UTC names that month
 const MONTH_LONG = new Intl.DateTimeFormat("en-US", {
   month: "long",
   timeZone: "UTC",
@@ -801,6 +803,7 @@ function partialMonth(
   return running || cut ? end.slice(0, 7) : null;
 }
 
+// guard-ok: money-fraction-digits bar labels are whole units, and wholeMoney cuts with Math.trunc before formatting
 const WHOLE = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
 
 /** Money over a bar in whole units, cut, never rounded up. */

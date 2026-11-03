@@ -4,7 +4,7 @@
  * what members get and the most, plus test and live keys.
  */
 import type { ComponentProps } from "react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -35,6 +35,8 @@ vi.mock("next/link", () => ({
 }));
 
 import PartnerAppPage from "./PartnerAppPage";
+
+import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
 
 const PARTNER = {
   partner_key: "minipay",
@@ -74,9 +76,7 @@ const PARTNER = {
 };
 
 function renderPage() {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-  });
+  const client = makeTestQueryClient();
   return render(
     <QueryClientProvider client={client}>
       <PartnerAppPage partnerKey="minipay" />

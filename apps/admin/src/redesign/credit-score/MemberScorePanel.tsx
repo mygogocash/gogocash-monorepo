@@ -27,6 +27,7 @@ import DetailPanel from "../ui/DetailPanel";
 import FormField from "../ui/FormField";
 import IdCopy from "../ui/IdCopy";
 import KeyValueList from "../ui/KeyValueList";
+import { memberWords } from "../ui/memberWords";
 import Notice from "../ui/Notice";
 import StateBlock from "../ui/StateBlock";
 import { getScoreDetail, type ScoreDetail } from "./creditScoreApi";
@@ -69,9 +70,12 @@ const REASON_OPTIONS = [
   ...SCORE_REASONS.map((reason) => ({ value: reason, label: reason })),
 ];
 
-/** The member's name in the panel and on its View button (D3: the username, or the user ID). */
+/**
+ * The member's name in the panel and on its View button (D3, #3667): the
+ * username, else the user ID, else "the member". Never the email.
+ */
 export function memberTitle(member: CreditRow): string {
-  return member.username ?? member.userId;
+  return memberWords(member.username, member.userId);
 }
 
 const SET_UP_WAIT = "Turns on once the scoring set-up loads.";
@@ -104,6 +108,7 @@ export default function MemberScorePanel({
 }: Props) {
   const maxScore = config?.maxScore ?? null;
   const userId = member?.userId ?? "";
+  const username = member?.username?.trim() ?? "";
   const detailQ = useQuery({
     queryKey: [...CREDIT_QUERY_ROOT, "member", userId],
     queryFn: () => getScoreDetail(userId),
@@ -132,9 +137,12 @@ export default function MemberScorePanel({
       meta={
         member ? (
           <span className="flex min-w-0 flex-col items-start gap-1">
+            {/* D3 (#3667): the kit's words; with no username, "Copy user ID". */}
             <IdCopy
               id={member.userId}
-              copyLabel={`Copy user ID of ${memberTitle(member)}`}
+              copyLabel={
+                username ? `Copy user ID of ${username}` : "Copy user ID"
+              }
             />
             <span className="text-ggc-body text-ggc-ink-muted tabular-nums">
               {line}
