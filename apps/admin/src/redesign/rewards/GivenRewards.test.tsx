@@ -5,7 +5,9 @@
 import React from "react";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
+  act,
   cleanup,
+  fireEvent,
   render,
   screen,
   waitFor,
@@ -22,6 +24,33 @@ const api = vi.hoisted(() => ({
 vi.mock("@/lib/api/adminModulesApi", () => ({
   getRewardHistory: api.getRewardHistory,
   getRewardGivers: api.getRewardGivers,
+}));
+
+const writes = vi.hoisted(() => ({ cancelScheduledReward: vi.fn() }));
+
+const perms = vi.hoisted(() => ({
+  role: "super_admin" as string,
+  apiRole: "superadmin" as string | undefined,
+  isHq: true,
+}));
+
+vi.mock("@/lib/api/adminV2RewardCancelApi", () => ({
+  cancelScheduledReward: writes.cancelScheduledReward,
+}));
+
+vi.mock("next-auth/react", () => ({
+  useSession: () => ({
+    status: "authenticated",
+    data: { user: { id: "admin-1", name: "admin.ad" } },
+  }),
+}));
+
+vi.mock("@/hooks/usePermissions", () => ({
+  usePermissions: () => ({
+    role: perms.role,
+    apiRole: perms.apiRole,
+    isHq: perms.isHq,
+  }),
 }));
 
 import GivenRewards from "./GivenRewards";
@@ -56,6 +85,10 @@ function renderList() {
 }
 
 beforeEach(() => {
+  perms.role = "super_admin";
+  perms.apiRole = "superadmin";
+  perms.isHq = true;
+  writes.cancelScheduledReward.mockReset();
   api.getRewardGivers.mockResolvedValue([
     { id: ADMIN_A, name: "arun.w" },
     { id: ADMIN_B, name: "ploy.k" },
@@ -173,5 +206,359 @@ describe("GivenRewards: a member is shown by username (D3, #3667)", () => {
     expect(
       within(table).queryByRole("button", { name: /^Copy (member|user) ID ./ }),
     ).toBeNull();
+  });
+});
+
+type User = ReturnType<typeof userEvent.setup>;
+
+const SCHEDULED_ID = "665f0c0ffee0e00000000001";
+const LATER_ID = "665f0c0ffee0e00000000002";
+
+/** A later payout waiting to be paid, as `GET /admin/rewards?status=scheduled` sends it. */
+const PAYOUT = {
+  given_at: null,
+  user_id: "665f0c0ffee00000000000a1",
+  username: "somchai.k",
+  reward_kind: "giveaway" as const,
+  amount: 30,
+  currency: "THB",
+  reason: "Quiz winner",
+  reference: "Campaign LINE-1014",
+  given_by: "nok.s",
+  source: "scheduled_reward" as const,
+  source_id: SCHEDULED_ID,
+  status: "scheduled" as const,
+  scheduled_id: SCHEDULED_ID,
+  pay_at: "2026-11-20T12:00:00.000Z",
+};
+
+/** [who, role, apiRole, head office, sees Cancel] */
+const CANCEL_ROLES: ReadonlyArray<[string, string, string, boolean, boolean]> =
+  [
+    ["a viewer", "viewer", "viewer", true, false],
+    ["an Admin (approver)", "admin", "approver", true, false],
+    ["a country-scoped Super Admin", "super_admin", "superadmin", false, false],
+    ["a head-office Super Admin", "super_admin", "superadmin", true, true],
+    ["a head-office Accountant", "accountant", "accountant", true, true],
+  ];
+
+function listOf(rows: readonly object[]) {
+  return {
+    data: rows,
+    meta: { total: rows.length, page: 1, limit: 20, totalPages: 1 },
+  };
+}
+
+/** A refusal as the axios client rejects it: the response. */
+function refusedCancel(words: string, status: number, code?: string) {
+  return {
+    status,
+    data: { statusCode: status, message: words, ...(code ? { code } : {}) },
+  };
+}
+
+/** Opens the cancel dialog on somchai.k's payout and types the reason. */
+async function cancelDialog(user: User, reason = "Wrong member") {
+  const table = await screen.findByRole("table", { name: "Given rewards" });
+  await user.click(
+    await within(table).findByRole("button", {
+      name: "Cancel the payout to somchai.k",
+    }),
+  );
+  const dialog = screen.getByRole("dialog", {
+    name: "Cancel this scheduled reward?",
+  });
+  if (reason) {
+    await user.type(
+      within(dialog).getByLabelText(/Why it is cancelled/),
+      reason,
+    );
+  }
+  return dialog;
+}
+
+describe("GivenRewards: later payouts by status, and cancel (#4373 slice 2b)", () => {
+  it("the Status filter starts at Given and sends no status; Scheduled sends status=scheduled and nothing else new", async () => {
+    renderList();
+    await screen.findByText("mina.k");
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "More filters" }));
+    expect(screen.getByLabelText("Status")).toHaveValue("given");
+    expect(api.getRewardHistory.mock.calls.at(-1)?.[0]).toEqual({
+      page: 1,
+      limit: 20,
+    });
+    await user.selectOptions(screen.getByLabelText("Status"), "scheduled");
+    await waitFor(() =>
+      expect(api.getRewardHistory.mock.calls.at(-1)?.[0]).toEqual({
+        page: 1,
+        limit: 20,
+        status: "scheduled",
+      }),
+    );
+    expect(screen.getByText(/the next payout first/)).toBeInTheDocument();
+  });
+
+  it("keeps the server's order for scheduled payouts, never sorting them, with the payout's time as its Paid date and Scheduled under the amount", async () => {
+    // Deliberately not in pay_at order, so a sort in the page would show.
+    api.getRewardHistory.mockImplementation(
+      async (params?: { status?: string }) =>
+        params?.status === "scheduled"
+          ? listOf([
+              {
+                ...PAYOUT,
+                source_id: LATER_ID,
+                scheduled_id: LATER_ID,
+                username: "twin.a",
+                pay_at: "2026-11-25T12:00:00.000Z",
+              },
+              PAYOUT,
+            ])
+          : listOf([ROW]),
+    );
+    renderList();
+    await screen.findByText("mina.k");
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "More filters" }));
+    await user.selectOptions(screen.getByLabelText("Status"), "scheduled");
+    const table = await screen.findByRole("table", { name: "Given rewards" });
+    await within(table).findByText("twin.a");
+    expect(
+      within(table)
+        .getAllByText(/^(twin\.a|somchai\.k)$/)
+        .map((node) => node.textContent),
+    ).toEqual(["twin.a", "somchai.k"]);
+    expect(within(table).getByText("25/11/2026")).toBeInTheDocument();
+    expect(within(table).getByText("20/11/2026")).toBeInTheDocument();
+    expect(within(table).getAllByText("Scheduled")).toHaveLength(2);
+  });
+
+  it("Status sits behind More filters: the row keeps Type, Given by and Date, the button opens Status, and a status other than given keeps it open", async () => {
+    renderList();
+    await screen.findByText("mina.k");
+    const search = screen.getByRole("search", {
+      name: "Search given rewards",
+    });
+    expect(within(search).getByLabelText("Type")).toBeInTheDocument();
+    expect(within(search).getByLabelText("Given by")).toBeInTheDocument();
+    expect(within(search).getByLabelText("Date")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Status")).toBeNull();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "More filters" }));
+    const group = screen.getByRole("group", { name: "More filters" });
+    expect(within(group).getByRole("combobox", { name: "Status" })).toHaveValue(
+      "given",
+    );
+    await user.selectOptions(
+      within(group).getByRole("combobox", { name: "Status" }),
+      "scheduled",
+    );
+    await user.click(screen.getByRole("button", { name: "More filters" }));
+    expect(
+      within(screen.getByRole("group", { name: "More filters" })).getByRole(
+        "combobox",
+        { name: "Status" },
+      ),
+    ).toHaveValue("scheduled");
+  });
+
+  it("shows a cancelled, a not given and a failed payout with its state and why, and offers no Cancel on them", async () => {
+    api.getRewardHistory.mockImplementation(async () =>
+      listOf([
+        {
+          ...PAYOUT,
+          source_id: "665f0c0ffee00000000003",
+          scheduled_id: "665f0c0ffee00000000003",
+          status: "cancelled",
+          cancelled_at: "2026-11-05T12:00:00.000Z",
+          cancelled_by: "krit.n",
+          cancel_reason: "Wrong member",
+        },
+        {
+          ...PAYOUT,
+          source_id: "665f0c0ffee00000000004",
+          scheduled_id: "665f0c0ffee00000000004",
+          status: "not_given",
+          not_given_code: "wallet_frozen",
+        },
+        {
+          ...PAYOUT,
+          source_id: "665f0c0ffee00000000005",
+          scheduled_id: "665f0c0ffee00000000005",
+          status: "failed",
+        },
+      ]),
+    );
+    renderList();
+    const table = await screen.findByRole("table", { name: "Given rewards" });
+    expect(await within(table).findByText("Cancelled")).toBeInTheDocument();
+    expect(
+      within(table).getByText(/^Cancelled by krit\.n on .+: Wrong member$/),
+    ).toBeInTheDocument();
+    expect(within(table).getByText("Not given")).toBeInTheDocument();
+    expect(
+      within(table).getByText(
+        "Not paid at its time: the member's wallet was frozen.",
+      ),
+    ).toBeInTheDocument();
+    expect(within(table).getByText("Failed")).toBeInTheDocument();
+    expect(
+      within(table).getByText(
+        "Not paid after 5 tries. It does not pay by itself.",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      within(table).queryByRole("button", { name: /^Cancel the payout/ }),
+    ).toBeNull();
+  });
+
+  it("a head-office Super Admin cancels a scheduled payout with a reason: one cancel with the actor, done in words that take focus, and the list read again", async () => {
+    api.getRewardHistory.mockImplementation(async () => listOf([PAYOUT]));
+    writes.cancelScheduledReward.mockResolvedValue({
+      ...PAYOUT,
+      status: "cancelled",
+      cancelled_at: "2026-11-05T12:00:00.000Z",
+      cancelled_by: "admin.ad",
+      cancel_reason: "Wrong member",
+    });
+    renderList();
+    const user = userEvent.setup();
+    const dialog = await cancelDialog(user);
+    expect(
+      within(dialog).getByText(
+        /^This stops the payout of 30\.00 THB to somchai\.k on .+\. No money moves, and it can't be undone here\.$/,
+      ),
+    ).toBeInTheDocument();
+    const reads = api.getRewardHistory.mock.calls.length;
+    await user.click(
+      within(dialog).getByRole("button", { name: "Cancel the payout" }),
+    );
+    const done = await screen.findByText(
+      /^Cancelled by you: the payout of 30\.00 THB to somchai\.k on .+ will not be paid\. No money moved\.$/,
+    );
+    expect(document.activeElement).toBe(done);
+    expect(writes.cancelScheduledReward).toHaveBeenCalledTimes(1);
+    expect(writes.cancelScheduledReward).toHaveBeenCalledWith(
+      SCHEDULED_ID,
+      "Wrong member",
+      "admin-1",
+    );
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await waitFor(() =>
+      expect(api.getRewardHistory.mock.calls.length).toBeGreaterThan(reads),
+    );
+  });
+
+  it("two presses of Cancel the payout before a re-render send one cancel", async () => {
+    api.getRewardHistory.mockImplementation(async () => listOf([PAYOUT]));
+    writes.cancelScheduledReward.mockResolvedValue({
+      ...PAYOUT,
+      status: "cancelled",
+    });
+    renderList();
+    const user = userEvent.setup();
+    const dialog = await cancelDialog(user);
+    const confirm = within(dialog).getByRole("button", {
+      name: "Cancel the payout",
+    });
+    // One act: both clicks land before React re-renders the button as busy,
+    // so only the ref set in the handler can stop the second cancel.
+    act(() => {
+      fireEvent.click(confirm);
+      fireEvent.click(confirm);
+    });
+    expect(await screen.findByText(/^Cancelled by you:/)).toBeInTheDocument();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(writes.cancelScheduledReward).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    [
+      "REWARD_ALREADY_PAID",
+      "This reward was already paid, so it cannot be cancelled.",
+    ],
+    [
+      "REWARD_NOT_SCHEDULED",
+      "This reward is no longer waiting to be paid, so it cannot be cancelled.",
+    ],
+  ])(
+    "a 409 %s closes the dialog, shows the server's words in an alert that takes focus, and reads the list again",
+    async (code, words) => {
+      api.getRewardHistory.mockImplementation(async () => listOf([PAYOUT]));
+      writes.cancelScheduledReward.mockRejectedValue(
+        refusedCancel(words, 409, code),
+      );
+      renderList();
+      const user = userEvent.setup();
+      const dialog = await cancelDialog(user);
+      const reads = api.getRewardHistory.mock.calls.length;
+      await user.click(
+        within(dialog).getByRole("button", { name: "Cancel the payout" }),
+      );
+      const alert = await screen.findByRole("alert");
+      expect(alert).toHaveTextContent(words);
+      expect(document.activeElement).toBe(alert);
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(screen.queryByText(/^Cancelled by you:/)).toBeNull();
+      await waitFor(() =>
+        expect(api.getRewardHistory.mock.calls.length).toBeGreaterThan(reads),
+      );
+    },
+  );
+
+  it.each(CANCEL_ROLES)(
+    "%s (%s, %s, head office %s) sees Cancel on a scheduled payout: %s",
+    async (_name, role, apiRole, isHq, sees) => {
+      perms.role = role;
+      perms.apiRole = apiRole;
+      perms.isHq = isHq;
+      api.getRewardHistory.mockImplementation(async () => listOf([PAYOUT]));
+      renderList();
+      const table = await screen.findByRole("table", { name: "Given rewards" });
+      expect(await within(table).findByText("Scheduled")).toBeInTheDocument();
+      expect(
+        within(table).queryByRole("button", { name: /^Cancel the payout/ }) !==
+          null,
+      ).toBe(sees);
+    },
+  );
+
+  it("a reason over 200 characters is refused in words before anything is sent", async () => {
+    api.getRewardHistory.mockImplementation(async () => listOf([PAYOUT]));
+    renderList();
+    const user = userEvent.setup();
+    const dialog = await cancelDialog(user, "");
+    fireEvent.change(within(dialog).getByLabelText(/Why it is cancelled/), {
+      target: { value: "x".repeat(201) },
+    });
+    await user.click(
+      within(dialog).getByRole("button", { name: "Cancel the payout" }),
+    );
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "A reason is 1 to 200 characters.",
+    );
+    expect(writes.cancelScheduledReward).not.toHaveBeenCalled();
+  });
+
+  it("a 200 that does not show this payout cancelled is never shown as done: the words say so, and the list is read again", async () => {
+    api.getRewardHistory.mockImplementation(async () => listOf([PAYOUT]));
+    writes.cancelScheduledReward.mockResolvedValue({
+      ...PAYOUT,
+      status: "scheduled",
+    });
+    renderList();
+    const user = userEvent.setup();
+    const dialog = await cancelDialog(user);
+    const reads = api.getRewardHistory.mock.calls.length;
+    await user.click(
+      within(dialog).getByRole("button", { name: "Cancel the payout" }),
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "The server's answer did not confirm the cancel.",
+    );
+    expect(screen.queryByText(/^Cancelled by you:/)).toBeNull();
+    await waitFor(() =>
+      expect(api.getRewardHistory.mock.calls.length).toBeGreaterThan(reads),
+    );
   });
 });
