@@ -9,6 +9,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   statSync,
   symlinkSync,
@@ -33,6 +34,7 @@ import {
   findMongoSpecs,
   isMongodEntry,
   parsePublishedSha256,
+  pickSpecs,
   runMongoTests,
   sha256OfFile,
   startReplicaSet,
@@ -1029,8 +1031,10 @@ test("stopReplicaSet > a mongod that ignores SIGTERM > is killed with SIGKILL af
 });
 
 const TESTS_PID = 4242;
+const MONGOD_PID = 4141;
 const RUN_SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP", "exit"];
 const FIXTURE_SPEC = "src/fixture/fixture.mongo.spec.ts";
+const FIXTURE_E2E_SPEC = "test/fixture.e2e-spec.ts";
 const RUNNER_URI = "mongodb://127.0.0.1:27999/?replicaSet=rs0";
 
 /** A jest `--json` report with one spec file per entry: `[file, [status, name]...]`. */
@@ -1043,23 +1047,32 @@ function jestReport(...files) {
   };
 }
 
-/** One spec file, one test that passed. */
-const PASSED_REPORT = jestReport([
-  `/repo/apps/api/${FIXTURE_SPEC}`,
-  ["passed", "fixture > passes"],
-]);
+/** The spec paths a stand-in was given after `--runTestsByPath`. */
+function specsOf(args) {
+  const at = args.indexOf("--runTestsByPath");
+  return at === -1 ? [] : args.slice(at + 1);
+}
+
+/** What jest reports when each spec it was given ran one test that passed. */
+function passedReportFor(args, cwd) {
+  return jestReport(
+    ...specsOf(args).map((spec) => [path.join(cwd, spec), ["passed", `${spec} > passes`]]),
+  );
+}
 
 /**
- * `runMongoTests` with every outside effect faked. `testsExit` is how the
- * `npm test` stand-in ends on its own ({ code, signal }), or null when it
- * runs until it is signalled. Before it ends, it writes `report` (null: none)
- * where `--outputFile=` points, as jest does. `killImpl` records each signal
- * and delivers one sent to the tests' group (-pid) to the stand-in. The spec
- * search finds FIXTURE_SPEC.
+ * `runMongoTests` with every outside effect faked. `testsExit` is how each
+ * `npm` stand-in ends on its own ({ code, signal }; an array gives one per
+ * run, in order), or null when it runs until it is signalled. Before it ends,
+ * it writes its report where `--outputFile=` points, as jest does: `report`
+ * (null: none; a function: called with the run's args and its index), or by
+ * default one passed test in each spec it was given. `killImpl` records each
+ * signal and delivers one sent to a run's group (-pid) to its stand-in. The
+ * spec search finds FIXTURE_SPEC under src and no e2e spec.
  */
 function runHarness(
   t,
-  { testsExit = { code: 0, signal: null }, spawnError, report = PASSED_REPORT } = {},
+  { testsExit = { code: 0, signal: null }, spawnError, report } = {},
 ) {
   const events = new EventEmitter();
   const tmpRoot = tempDir(t);
@@ -1078,7 +1091,7 @@ function runHarness(
     mongodPin: "2".repeat(64),
     findSpecs: (apiDir) => {
       record.searched.push(apiDir);
-      return { run: [FIXTURE_SPEC], others: [] };
+      return { unit: [FIXTURE_SPEC], e2e: [], others: [] };
     },
     ensure: async (buildPath, options) => {
       record.ensure.push({ buildPath, options });
@@ -1087,25 +1100,34 @@ function runHarness(
     start: async (mongodPath, dataDir, options) => {
       record.start.push({ mongodPath, dataDir, options });
       const child = new FakeChild();
+      child.pid = MONGOD_PID;
       const server = { child, exited: waitForExit(child), port: 27999, version: "8.3.7-fake" };
       record.servers.push(server);
       return server;
     },
     spawnImpl: (command, args, options) => {
+      const index = record.spawned.length;
       const child = new FakeChild();
-      child.pid = TESTS_PID;
+      child.pid = TESTS_PID + index;
       record.spawned.push({ command, args, options, child });
+      const exit = Array.isArray(testsExit) ? testsExit[index] : testsExit;
       setImmediate(() => {
         if (spawnError) {
           child.emit("error", spawnError);
-        } else if (testsExit) {
+        } else if (exit) {
           const outputFile = args
             .find((arg) => arg.startsWith("--outputFile="))
             ?.slice("--outputFile=".length);
-          if (outputFile && report) writeFileSync(outputFile, JSON.stringify(report));
-          child.exitCode = testsExit.code;
-          child.signalCode = testsExit.signal;
-          child.emit("exit", testsExit.code, testsExit.signal);
+          const written =
+            report === undefined
+              ? passedReportFor(args, options.cwd)
+              : typeof report === "function"
+                ? report(args, index)
+                : report;
+          if (outputFile && written) writeFileSync(outputFile, JSON.stringify(written));
+          child.exitCode = exit.code;
+          child.signalCode = exit.signal;
+          child.emit("exit", exit.code, exit.signal);
         }
       });
       return child;
@@ -1139,7 +1161,27 @@ function reportFileOf(spawned) {
     ?.slice("--outputFile=".length);
 }
 
-test("runMongoTests > the tests pass > runs npm test in apps/api in its own process group with both URI variables, then stops mongod and removes its data", async (t) => {
+/**
+ * Settles once the runner has started a test run. Fails instead of waiting
+ * for ever when the runner ends (or throws) before it starts one.
+ */
+async function untilTestsStart(run, running) {
+  let ended = false;
+  running.then(
+    () => {
+      ended = true;
+    },
+    () => {
+      ended = true;
+    },
+  );
+  while (run.record.spawned.length === 0) {
+    if (ended) throw new Error("the runner ended before it started the tests");
+    await new Promise(setImmediate);
+  }
+}
+
+test("runMongoTests > the tests pass > runs npm test in apps/api in its own process group with the URI variables, then stops mongod and removes its data", async (t) => {
   const run = runHarness(t);
   assert.equal(await runMongoTests([], run.deps), 0);
   assert.equal(run.record.ensure[0].buildPath, BUILD);
@@ -1166,16 +1208,22 @@ test("runMongoTests > the tests pass > runs npm test in apps/api in its own proc
     FIXTURE_SPEC,
   ]);
   assert.equal(options.cwd, "/repo/apps/api");
-  // Both families: *.mongo.integration.spec.ts read MONGO_TEST_URI and
-  // *.mongo.spec.ts read QA_LOCAL_MONGO_URI. The server is a replica set.
+  // Every family: *.mongo.integration.spec.ts read MONGO_TEST_URI,
+  // *.mongo.spec.ts read QA_LOCAL_MONGO_URI, and the e2e specs MONGO_URI or
+  // QA_LOCAL_MONGO_URI. The server is a replica set.
   assert.equal(options.env.MONGO_TEST_URI, RUNNER_URI);
   assert.equal(options.env.QA_LOCAL_MONGO_URI, RUNNER_URI);
+  assert.equal(options.env.MONGO_URI, RUNNER_URI);
   assert.equal(options.env.MONGO_REPLICA_SET, "1");
   // Its own group, so one signal reaches npm, jest and every jest worker.
   assert.equal(options.detached, true);
+  // A SIGKILL to this runner alone reaches neither the tests nor mongod, so
+  // the line names how to stop both.
   assert.ok(
-    run.record.reports.some((line) => line.includes(`kill -- -${TESTS_PID}`)),
-    "says how to stop the tests' group if this runner is killed",
+    run.record.reports.some(
+      (line) => line.includes(`kill -- -${TESTS_PID}`) && line.includes(`kill ${MONGOD_PID}`),
+    ),
+    "says how to stop the tests' group and mongod if this runner is killed",
   );
   assert.deepEqual(run.record.servers[0].child.kills, ["SIGTERM"]);
   assert.deepEqual(run.record.kills, []);
@@ -1183,34 +1231,194 @@ test("runMongoTests > the tests pass > runs npm test in apps/api in its own proc
   assertCleanedUp(run);
 });
 
-test("runMongoTests > spec paths given > are passed to npm test as they are, and nothing is searched", async (t) => {
-  const run = runHarness(t);
+test("runMongoTests > spec paths given > are passed to npm test by path, and nothing is searched", async (t) => {
   const spec = "src/admin/member-merge/member-merge-write.mongo.integration.spec.ts";
+  const run = runHarness(t);
+  run.deps.apiDir = writeTree(t, { [spec]: "process.env.MONGO_TEST_URI;\n" });
   assert.equal(await runMongoTests([spec], run.deps), 0);
   const [spawned] = run.record.spawned;
+  // By path: jest drops a pattern that matches nothing without a word.
   assert.deepEqual(spawned.args, [
     "test",
     "--",
     "--no-watchman",
     "--json",
     `--outputFile=${reportFileOf(spawned)}`,
+    "--runTestsByPath",
     spec,
   ]);
   assert.deepEqual(run.record.searched, []);
+  assertCleanedUp(run);
 });
 
-test("testEnv > sets both URI variables and MONGO_REPLICA_SET over the caller's, and keeps the rest", () => {
-  assert.deepEqual(URI_VARIABLES, ["MONGO_TEST_URI", "QA_LOCAL_MONGO_URI"]);
+test("runMongoTests > a path that is not a spec file (a typo) > returns 1 before anything is downloaded or started", async (t) => {
+  const run = runHarness(t);
+  run.deps.apiDir = writeTree(t, {
+    "src/withdraw/cut-money.mongo.spec.ts": "process.env.QA_LOCAL_MONGO_URI;\n",
+  });
+  const typo = "src/admin/rewards/reward-lists.mongo.spec.ts";
+  assert.equal(
+    await runMongoTests(["src/withdraw/cut-money.mongo.spec.ts", typo], run.deps),
+    1,
+  );
+  assert.deepEqual(run.record.ensure, []);
+  assert.deepEqual(run.record.start, []);
+  assert.deepEqual(run.record.spawned, []);
+  assert.match(run.record.warnings.join("\n"), new RegExp(`${typo.replaceAll(".", "\\.")}.*no such file`));
+  assertCleanedUp(run);
+});
+
+test("runMongoTests > an e2e spec given next to a src spec > runs each through its own jest set-up, both judged", async (t) => {
+  const run = runHarness(t);
+  run.deps.apiDir = writeTree(t, {
+    "src/withdraw/cut-money.mongo.spec.ts": "process.env.QA_LOCAL_MONGO_URI;\n",
+    "test/withdraw-balance.e2e-spec.ts": "process.env.QA_LOCAL_MONGO_URI;\n",
+  });
+  assert.equal(
+    await runMongoTests(
+      ["src/withdraw/cut-money.mongo.spec.ts", "test/withdraw-balance.e2e-spec.ts"],
+      run.deps,
+    ),
+    0,
+  );
+  const [unit, e2e] = run.record.spawned;
+  assert.equal(run.record.spawned.length, 2);
+  assert.deepEqual(unit.args, [
+    "test",
+    "--",
+    "--no-watchman",
+    "--json",
+    `--outputFile=${reportFileOf(unit)}`,
+    "--runTestsByPath",
+    "src/withdraw/cut-money.mongo.spec.ts",
+  ]);
+  // test/jest-e2e.json through its own script; bounded like `npm test`.
+  assert.deepEqual(e2e.args, [
+    "run",
+    "test:e2e",
+    "--",
+    "--no-watchman",
+    "--json",
+    `--outputFile=${reportFileOf(e2e)}`,
+    "--maxWorkers=2",
+    "--runTestsByPath",
+    "test/withdraw-balance.e2e-spec.ts",
+  ]);
+  assert.notEqual(reportFileOf(unit), reportFileOf(e2e));
+  for (const { options } of [unit, e2e]) {
+    assert.equal(options.cwd, run.deps.apiDir);
+    assert.equal(options.detached, true);
+    assert.equal(options.env.MONGO_URI, RUNNER_URI);
+    assert.equal(options.env.QA_LOCAL_MONGO_URI, RUNNER_URI);
+    assert.equal(options.env.MONGO_REPLICA_SET, "1");
+  }
+  // One server for both runs, stopped once.
+  assert.equal(run.record.start.length, 1);
+  assert.deepEqual(run.record.servers[0].child.kills, ["SIGTERM"]);
+  assertCleanedUp(run);
+});
+
+test("runMongoTests > no paths > runs the e2e specs that read a URI variable after the src ones", async (t) => {
+  const run = runHarness(t);
+  run.deps.findSpecs = () => ({
+    unit: [FIXTURE_SPEC],
+    e2e: [FIXTURE_E2E_SPEC],
+    others: ["test/app.e2e-spec.ts"],
+  });
+  assert.equal(await runMongoTests([], run.deps), 0);
+  assert.deepEqual(
+    run.record.spawned.map(({ args }) => [args.slice(0, 2), specsOf(args)]),
+    [
+      [["test", "--"], [FIXTURE_SPEC]],
+      [["run", "test:e2e"], [FIXTURE_E2E_SPEC]],
+    ],
+  );
+  assert.match(run.record.reports.join("\n"), /not run.*test\/app\.e2e-spec\.ts/s);
+  assertCleanedUp(run);
+});
+
+test("runMongoTests > the first of two runs fails > the second still runs, and the first failure is the exit code", async (t) => {
+  const run = runHarness(t, {
+    testsExit: [
+      { code: 1, signal: null },
+      { code: 0, signal: null },
+    ],
+  });
+  run.deps.findSpecs = () => ({ unit: [FIXTURE_SPEC], e2e: [FIXTURE_E2E_SPEC], others: [] });
+  assert.equal(await runMongoTests([], run.deps), 1);
+  assert.equal(run.record.spawned.length, 2);
+  assertCleanedUp(run);
+});
+
+test("runMongoTests > a signal during the first of two runs > never starts the second, and returns 130", async (t) => {
+  const run = runHarness(t, { testsExit: null });
+  run.deps.findSpecs = () => ({ unit: [FIXTURE_SPEC], e2e: [FIXTURE_E2E_SPEC], others: [] });
+  const running = runMongoTests([], run.deps);
+  await untilTestsStart(run, running);
+  run.events.emit("SIGINT", "SIGINT");
+  assert.equal(await running, 130);
+  assert.equal(run.record.spawned.length, 1);
+  assert.deepEqual(run.record.kills[0], { pid: -TESTS_PID, signal: "SIGINT" });
+  assertCleanedUp(run);
+});
+
+test("runMongoTests > apps/api reached through a link > a spec jest reports by its real path counts as run", async (t) => {
+  const spec = "src/withdraw/cut-money.mongo.spec.ts";
+  const real = writeTree(t, { [spec]: "process.env.QA_LOCAL_MONGO_URI;\n" });
+  const linked = path.join(tempDir(t), "api-link");
+  symlinkSync(real, linked);
+  // jest resolves its rootDir and cwd to real paths, and names files so.
+  const run = runHarness(t, {
+    report: jestReport([
+      path.join(realpathSync(real), spec),
+      ["passed", "cut-money > passes"],
+    ]),
+  });
+  run.deps.apiDir = linked;
+  run.deps.findSpecs = () => ({ unit: [spec], e2e: [], others: [] });
+  for (const argv of [[spec], []]) {
+    run.record.warnings.length = 0;
+    assert.equal(await runMongoTests(argv, run.deps), 0, JSON.stringify(argv));
+    assert.deepEqual(run.record.warnings, []);
+  }
+  assertCleanedUp(run);
+});
+
+test("runMongoTests > a spec it asked for is missing from jest's report > fails with 1 and names it", async (t) => {
+  for (const argv of [[], [FIXTURE_SPEC]]) {
+    const run = runHarness(t, {
+      // jest ran another file, and never the one it was given.
+      report: jestReport([`/repo/apps/api/src/other/other.mongo.spec.ts`, ["passed", "other > passes"]]),
+    });
+    if (argv.length > 0) {
+      run.deps.apiDir = writeTree(t, { [FIXTURE_SPEC]: "process.env.QA_LOCAL_MONGO_URI;\n" });
+    }
+    assert.equal(await runMongoTests(argv, run.deps), 1, JSON.stringify(argv));
+    assert.match(
+      run.record.warnings.join("\n"),
+      /FAIL: src\/fixture\/fixture\.mongo\.spec\.ts did not run/,
+      JSON.stringify(argv),
+    );
+    assertCleanedUp(run);
+  }
+});
+
+test("testEnv > sets the three URI variables and MONGO_REPLICA_SET over the caller's, and keeps the rest", () => {
+  assert.deepEqual(URI_VARIABLES, ["MONGO_TEST_URI", "QA_LOCAL_MONGO_URI", "MONGO_URI"]);
   const env = testEnv(RUNNER_URI, {
     PATH: "/usr/bin",
     QA_LOCAL_MONGO_URI: "mongodb://127.0.0.1:27017/mine",
     MONGO_TEST_URI: "mongodb://127.0.0.1:27018/mine",
+    // The API's own database variable, which the e2e specs read: a value
+    // from the caller's shell never reaches a spec.
+    MONGO_URI: "mongodb+srv://someone.example.net/production",
     MONGO_REPLICA_SET: "0",
   });
   assert.deepEqual(env, {
     PATH: "/usr/bin",
     QA_LOCAL_MONGO_URI: RUNNER_URI,
     MONGO_TEST_URI: RUNNER_URI,
+    MONGO_URI: RUNNER_URI,
     MONGO_REPLICA_SET: "1",
   });
 });
@@ -1225,7 +1433,7 @@ function writeTree(t, files) {
   return root;
 }
 
-test("findMongoSpecs > takes the specs of both families that read a URI variable, by path, and lists the rest", (t) => {
+test("findMongoSpecs > takes the specs of the three families that read a URI variable, by path, and lists the rest", (t) => {
   const apiDir = writeTree(t, {
     "src/merge/write.mongo.integration.spec.ts":
       "const uri = process.env.MONGO_TEST_URI;\n",
@@ -1233,6 +1441,8 @@ test("findMongoSpecs > takes the specs of both families that read a URI variable
       "const base = optionalLocalMongoUri(process.env.QA_LOCAL_MONGO_URI);\n",
     // Walked after src/rewards/, sorted before it ("." < "/").
     "src/rewards.mongo.spec.ts": "process.env['QA_LOCAL_MONGO_URI'];\n",
+    // MONGO_URI is set too, so a spec that reads only it runs.
+    "src/brand/switch.mongo.spec.ts": "const uri = process.env.MONGO_URI;\n",
     "src/orders/native.mongo.spec.ts":
       "const uri = process.env.MISSING_ORDERS_NATIVE_MONGO_URI;\n",
     "src/orders/look-alike.mongo.spec.ts":
@@ -1241,21 +1451,110 @@ test("findMongoSpecs > takes the specs of both families that read a URI variable
     "src/orders/list.mongo.spec.tsx": "process.env.QA_LOCAL_MONGO_URI;\n",
     "src/node_modules/pkg/vendored.mongo.spec.ts":
       "process.env.QA_LOCAL_MONGO_URI;\n",
+    // The e2e family: apps/api/test, `npm run test:e2e`.
+    "test/withdraw-balance.e2e-spec.ts":
+      "const uri = optionalLocalMongoUri(process.env.QA_LOCAL_MONGO_URI);\n",
+    "test/payout-parity.e2e-spec.ts": "const MONGO_URI = process.env.MONGO_URI;\n",
+    "test/app.e2e-spec.ts": "import { AppModule } from './../src/app.module';\n",
     "test/e2e.mongo.spec.ts": "process.env.QA_LOCAL_MONGO_URI;\n",
+    "test/jest-e2e.json": '{ "testRegex": ".e2e-spec.ts$" }\n',
   });
   assert.deepEqual(findMongoSpecs(apiDir), {
-    run: [
+    unit: [
+      "src/brand/switch.mongo.spec.ts",
       "src/merge/write.mongo.integration.spec.ts",
       "src/rewards.mongo.spec.ts",
       "src/rewards/list.mongo.spec.ts",
     ],
-    others: ["src/orders/look-alike.mongo.spec.ts", "src/orders/native.mongo.spec.ts"],
+    e2e: ["test/payout-parity.e2e-spec.ts", "test/withdraw-balance.e2e-spec.ts"],
+    others: [
+      "src/orders/look-alike.mongo.spec.ts",
+      "src/orders/native.mongo.spec.ts",
+      "test/app.e2e-spec.ts",
+    ],
   });
+});
+
+test("findMongoSpecs > an apps/api with no test folder > finds the src families only", (t) => {
+  const apiDir = writeTree(t, {
+    "src/rewards/list.mongo.spec.ts": "process.env.QA_LOCAL_MONGO_URI;\n",
+  });
+  assert.deepEqual(findMongoSpecs(apiDir), {
+    unit: ["src/rewards/list.mongo.spec.ts"],
+    e2e: [],
+    others: [],
+  });
+});
+
+test("pickSpecs > each path given must be an existing spec file of one jest set-up in apps/api", (t) => {
+  const apiDir = writeTree(t, {
+    "src/withdraw/cut-money.mongo.spec.ts": "process.env.QA_LOCAL_MONGO_URI;\n",
+    "src/withdraw/cut-money.ts": "export {};\n",
+    "src/admin/rewards/reward-list.mongo.spec.ts": "process.env.QA_LOCAL_MONGO_URI;\n",
+    "test/withdraw-balance.e2e-spec.ts": "process.env.QA_LOCAL_MONGO_URI;\n",
+    "test/jest-e2e.json": "{}\n",
+    "package.json": "{}\n",
+  });
+  // A src spec goes to `npm test`, a test/ e2e spec to `npm run test:e2e`;
+  // an absolute path is made relative, and a repeat is dropped.
+  assert.deepEqual(
+    pickSpecs(
+      [
+        "src/withdraw/cut-money.mongo.spec.ts",
+        "test/withdraw-balance.e2e-spec.ts",
+        path.join(apiDir, "src/admin/rewards/reward-list.mongo.spec.ts"),
+        "./src/withdraw/cut-money.mongo.spec.ts",
+      ],
+      apiDir,
+    ),
+    {
+      unit: [
+        "src/withdraw/cut-money.mongo.spec.ts",
+        "src/admin/rewards/reward-list.mongo.spec.ts",
+      ],
+      e2e: ["test/withdraw-balance.e2e-spec.ts"],
+    },
+  );
+  // One letter wrong: refused, never left for jest to drop without a word.
+  assert.throws(
+    () =>
+      pickSpecs(
+        ["src/withdraw/cut-money.mongo.spec.ts", "src/admin/rewards/reward-lists.mongo.spec.ts"],
+        apiDir,
+      ),
+    /src\/admin\/rewards\/reward-lists\.mongo\.spec\.ts.*no such file/,
+  );
+  // Another checkout's spec, given by path or through a link in src: jest
+  // here would not run it, or would run it from the other checkout.
+  const elsewhere = writeTree(t, {
+    "src/withdraw/cut-money.mongo.spec.ts": "process.env.QA_LOCAL_MONGO_URI;\n",
+  });
+  const otherSpec = path.join(elsewhere, "src/withdraw/cut-money.mongo.spec.ts");
+  symlinkSync(otherSpec, path.join(apiDir, "src/linked.mongo.spec.ts"));
+  // A folder whose name ends like a spec file.
+  mkdirSync(path.join(apiDir, "src/folder.mongo.spec.ts"));
+  for (const refused of [
+    "src/withdraw/cut-money.ts",
+    "src/withdraw",
+    "src/folder.mongo.spec.ts",
+    "test/jest-e2e.json",
+    "package.json",
+    otherSpec,
+    path.relative(apiDir, otherSpec),
+    "src/linked.mongo.spec.ts",
+  ]) {
+    assert.throws(() => pickSpecs([refused], apiDir), /^Error: refused: /, refused);
+  }
+  // jest options are not passed on: the runner takes spec paths only.
+  assert.throws(
+    () => pickSpecs(["-t", "cuts", "src/withdraw/cut-money.mongo.spec.ts"], apiDir),
+    /-t.*spec file paths only/,
+  );
 });
 
 test("runMongoTests > no spec reads a URI variable > returns 1 before anything is downloaded or started", async (t) => {
   const run = runHarness(t);
-  run.deps.findSpecs = () => ({ run: [], others: ["src/orders/native.mongo.spec.ts"] });
+  run.deps.findSpecs = () => ({ unit: [], e2e: [], others: ["src/orders/native.mongo.spec.ts"] });
   assert.equal(await runMongoTests([], run.deps), 1);
   // `--runTestsByPath` with no path would run every spec in apps/api.
   assert.deepEqual(run.record.ensure, []);
@@ -1265,14 +1564,26 @@ test("runMongoTests > no spec reads a URI variable > returns 1 before anything i
   assertCleanedUp(run);
 });
 
-test("runMongoTests > specs that read neither variable > are named as not run", async (t) => {
+test("runMongoTests > specs that read no URI variable > are named as not run", async (t) => {
   const run = runHarness(t);
   run.deps.findSpecs = () => ({
-    run: [FIXTURE_SPEC],
+    unit: [FIXTURE_SPEC],
+    e2e: [],
     others: ["src/orders/native.mongo.spec.ts"],
   });
   assert.equal(await runMongoTests([], run.deps), 0);
   assert.match(run.record.reports.join("\n"), /not run.*src\/orders\/native\.mongo\.spec\.ts/s);
+});
+
+test("runMongoTests > only e2e specs read a URI variable > runs npm run test:e2e alone", async (t) => {
+  const run = runHarness(t);
+  run.deps.findSpecs = () => ({ unit: [], e2e: [FIXTURE_E2E_SPEC], others: [] });
+  assert.equal(await runMongoTests([], run.deps), 0);
+  assert.deepEqual(
+    run.record.spawned.map(({ args }) => args.slice(0, 2)),
+    [["run", "test:e2e"]],
+  );
+  assertCleanedUp(run);
 });
 
 test("runMongoTests > a spec that ran no test > fails with 1 and names it and the variable it reads", async (t) => {
@@ -1282,6 +1593,7 @@ test("runMongoTests > a spec that ran no test > fails with 1 and names it and th
       "const ok = optionalLocalMongoUri(process.env.QA_LOCAL_MONGO_URI);\n",
     [FIXTURE_SPEC]: "process.env.QA_LOCAL_MONGO_URI;\n",
   });
+  // One spec file ran and one ran none: only the skipped file fails the run.
   const run = runHarness(t, {
     report: jestReport(
       [path.join(apiDir, FIXTURE_SPEC), ["passed", "fixture > passes"]],
@@ -1298,8 +1610,30 @@ test("runMongoTests > a spec that ran no test > fails with 1 and names it and th
   assert.match(warnings, /src\/orders\/native\.mongo\.spec\.ts ran no test/);
   // The hint names what the spec reads that this runner does not set.
   assert.match(warnings, /MISSING_ORDERS_NATIVE_MONGO_URI/);
-  assert.doesNotMatch(warnings, /reads[^\n]*QA_LOCAL_MONGO_URI/);
+  assert.doesNotMatch(warnings, /reads[^\n]*QA_LOCAL_MONGO_URI\b/);
   assert.deepEqual(run.record.servers[0].child.kills, ["SIGTERM"]);
+  assertCleanedUp(run);
+});
+
+test("runMongoTests > the hint > names a variable read in the bracket form, and never one the runner sets", async (t) => {
+  const spec = "src/legacy/standalone.mongo.spec.ts";
+  const apiDir = writeTree(t, {
+    // Either quote, and spaces inside the brackets.
+    [spec]:
+      "const uri = process.env['QA_LOCAL_MONGO_STANDALONE_URI'];\n" +
+      'const also = process.env[ "MONGO_URI" ];\n',
+  });
+  const run = runHarness(t, {
+    report: jestReport([path.join(apiDir, spec), ["pending", "standalone > one"]]),
+  });
+  run.deps.apiDir = apiDir;
+  run.deps.findSpecs = () => ({ unit: [spec], e2e: [], others: [] });
+  assert.equal(await runMongoTests([], run.deps), 1);
+  const warnings = run.record.warnings.join("\n");
+  assert.match(
+    warnings,
+    /standalone\.mongo\.spec\.ts ran no test \(it reads QA_LOCAL_MONGO_STANDALONE_URI, which this runner does not set\)/,
+  );
   assertCleanedUp(run);
 });
 
@@ -1348,6 +1682,7 @@ test("summarizeJestReport > counts what ran, and a file with no test run is skip
     ),
     {
       ran: 2,
+      files: ["/a.mongo.spec.ts", "/b.mongo.spec.ts", "/c.mongo.spec.ts"],
       skippedFiles: ["/b.mongo.spec.ts", "/c.mongo.spec.ts"],
       skippedTests: [{ file: "/a.mongo.spec.ts", name: "a > three" }],
     },
@@ -1446,7 +1781,7 @@ test("runMongoTests > npm is killed by a signal the runner did not send > return
 test("runMongoTests > a signal while the tests run > goes to their whole process group, then returns 130", async (t) => {
   const run = runHarness(t, { testsExit: null });
   const running = runMongoTests([], run.deps);
-  while (run.record.spawned.length === 0) await new Promise(setImmediate);
+  await untilTestsStart(run, running);
   run.events.emit("SIGTERM", "SIGTERM");
   assert.equal(await running, 130);
   assert.deepEqual(run.record.kills[0], { pid: -TESTS_PID, signal: "SIGTERM" });
@@ -1506,7 +1841,7 @@ test("runMongoTests > mongod cannot be started > the error reaches the caller an
 test("runMongoTests > the runner exits before its cleanup runs > kills the tests' group and mongod, and removes the data folder", async (t) => {
   const run = runHarness(t, { testsExit: null });
   const running = runMongoTests([], run.deps);
-  while (run.record.spawned.length === 0) await new Promise(setImmediate);
+  await untilTestsStart(run, running);
   // What `process.on("exit")` sees when the runner dies before `finally`.
   run.events.emit("exit", 1);
   assert.deepEqual(run.record.kills[0], { pid: -TESTS_PID, signal: "SIGKILL" });

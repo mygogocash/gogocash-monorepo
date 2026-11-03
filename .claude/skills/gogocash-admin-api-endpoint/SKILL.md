@@ -78,7 +78,19 @@ helpers in `admin/scope/admin-geo-scope.ts`:
      `countrySetInClause(access.countrySet)`, which returns null for
      head office and also for an assignment with no country, so check
      `isEmptyCountryAssignment` first. That clause owns an `$or`: put it and
-     any search `$or` under `$and`, never one over the other.
+     any search `$or` under `$and`, never one over the other. For a
+     member's rows that carry no market field (`walletadjustments`,
+     `points`, `scheduled_rewards`: wallet adjustments, point grants, later
+     payouts), scope through the member. Never put `mergeMarketScope` on
+     that collection: it counts a row with no market as the home market's
+     (`TH`), so a Thai admin sees every country's rows and a Vietnamese
+     admin none. `$lookup` the member
+     by `user_id`, then `$match` `member.market` against
+     `marketScopeFilter(access.countrySet).market` (the filter is null for
+     head office), as `rewardsSummaryPipeline` (`rewards-summary.ts`) and
+     `RewardsService.listHistory` do. That `$lookup` filters, so it comes
+     before the page cut: keep the `$match` before it indexed and bounded
+     (section 10).
   `{ kind: 'unrestricted' }` only means no market was asked for. For a
   country admin it never means "no filter": a list that skips step 2 shows a
   Thai Super Admin every country's members. Model: the body of
@@ -100,7 +112,8 @@ helpers in `admin/scope/admin-geo-scope.ts`:
   new routes.
 - Specs: with no `?market`, a Thai admin does not find a Vietnamese member;
   an assignment with no country reads nothing; a market outside the set reads
-  nothing.
+  nothing. On a list of rows with no market field, a Thai admin does not see
+  a Vietnamese member's row, and a Vietnamese admin does.
 
 ## 3. Settings that apply to every country
 
@@ -121,24 +134,48 @@ holds.
   stored. No scope service, or a scope read that throws, refuses too.
 - **A new setting that applies to every country** uses
   `requireGlobalSettingWrite`, not `assertCanMutateGlobal`: it carries an
-  allowlisted code and fails closed. If the founder has not said who may
-  change it, ask (`gogocash-founder-decisions`) before you pick a rule.
+  allowlisted code and fails closed. A route that already holds `access`
+  calls the check it shares, `assertGlobalSettingWrite(access)` (same file).
+  If the founder has not said who may change it, ask
+  (`gogocash-founder-decisions`) before you pick a rule.
 - **The Fee structure page and brand-wide settings** keep
   `assertCanMutateGlobal(access)` (the fee rate, categories, banners, catalog,
   legal documents and the other sites a grep finds), built on
   `canMutateGlobalBrand`. There a region lead counts as global, which rule 25
-  keeps for Fee structure. Its 403 has no code ("Country teams cannot change
-  worldwide brand settings."), so a client cannot branch on it. Do not change
-  it or `canMutateGlobalBrand` in a feature PR.
+  keeps for Fee structure except its referral bonus (next point). Its 403
+  has no code ("Country teams cannot change worldwide brand settings."), so
+  a client cannot branch on it. Do not change it or `canMutateGlobalBrand`
+  in a feature PR.
+- **The Fee structure's referral bonus** (`referral_bonus_percent`, which
+  the referral bonus reads through `resolveReferralBonusPercent`) is head
+  office only (founder decision, 3 Nov 2026, #5366). `updateFeeRate` calls
+  `assertReferralBonusWrite` (`admin/fee-rate-update.ts`) inside its
+  transaction, against the stored record, before anything is written. It
+  refuses anyone but head office with `assertGlobalSettingWrite`'s 403
+  `GLOBAL_SETTING_COUNTRY_SCOPED` when the save changes the bonus or
+  creates the fee record. A save that leaves the bonus out, or sends back
+  the stored number, goes ahead on the other fields. A head-office-only
+  field inside a wider save follows that model: the field's change is
+  refused, not the route.
 - **The membership tier writes** (`admin/membership/membership.controller.ts`)
   have no global check of their own; #5287 tracks it, with its founder
   question about Thailand-scoped admins and the THB tiers. Grep them before
   you claim they are guarded.
-- Admin, for a global setting: hide the control with
+- Admin, for a global setting: read
   `usePermissions().canChangeGlobalSetting` (head office only,
-  `lib/rbac/geoScope.ts`), as the three redesign pages do. Keep
-  `usePermissions().canMutateGlobal` (head office or region) for Fee
-  structure and brand-wide pages only. The page is never the only guard.
+  `lib/rbac/geoScope.ts`); the classic Fee structure page reads it for its
+  referral bonus box. Do what the pages of the three settings do (#5408):
+  - outside head office, grey the write control (it points at the note
+    with `aria-describedby`) or leave it out, as the page does for a
+    missing role;
+  - say in one plain sentence that head office sets it for every country,
+    so it is read only here;
+  - where no role gate hides the control, keep it off until
+    `usePermissions().ready`;
+  - a write that is still refused shows the server's own words.
+- Keep `usePermissions().canMutateGlobal` (head office or region) for the
+  rest of Fee structure and the brand-wide pages. The page is never the
+  only guard.
 - Minting quests, rewards or points: `assertMintingIsHq(access)`.
 - One HTTP spec per write, through the real filter, modelled on the
   `*.global-write.http.spec.ts` files: head office passes; a region lead and

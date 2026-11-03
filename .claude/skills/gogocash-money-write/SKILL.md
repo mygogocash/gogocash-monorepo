@@ -7,7 +7,8 @@ description: >
   member's money or points; an idempotency key or effect hash; a per-member
   lock (withdraw_lock_seq, quest_task_award_lock_seq, NOT_MERGED); a merged,
   closed, disabled or frozen refusal; a Mongo transaction on a money path;
-  or a real-Mongo spec (*.mongo.spec.ts or *.mongo.integration.spec.ts).
+  or a real-Mongo spec (*.mongo.spec.ts, *.mongo.integration.spec.ts, or an
+  apps/api/test/*.e2e-spec.ts that reads MONGO_URI or QA_LOCAL_MONGO_URI).
   Also how to run those specs on a real replica set with
   `npm run test:mongo -w gogocash-api`.
 ---
@@ -81,16 +82,31 @@ await session.withTransaction(async () => {
 2. The lock matched nothing. Merged: 409 `MEMBER_ACCOUNT_MERGED`, thrown by
    `mergedAccountRefusal()`. Otherwise missing: the site's existing 400 or 404.
 3. Closed (`isAccountClosed`: anonymized or deletion scheduled): 403
-   `MEMBER_ACCOUNT_CLOSED`, for credits only. Withdrawals never call
-   `isAccountClosed`, and a debit (a take-back) is not refused as closed. The
-   reward contract's `adminV2RewardAccountClosed` also counts the merge
-   pointer.
+   `MEMBER_ACCOUNT_CLOSED`, on admin credits only. Withdrawals never call
+   `isAccountClosed`, and an admin take-back (a debit through
+   `commitWalletAdjustment`) is not refused as closed. The reward contract's
+   `adminV2RewardAccountClosed` also counts the merge pointer.
 4. Disabled (`isAccountDisabled`: `disabled === true`): 403
    `MEMBER_ACCOUNT_DISABLED`. It comes after closed, because anonymizing also
    sets `disabled`. The points grant has it (#5325, founder R136): a member
    who cannot sign in would have stranded points.
-5. Frozen (`isWalletFrozen`): 403 `MEMBER_WALLET_FROZEN`, for credits only. A
-   debit (a take-back) still goes through.
+5. Frozen: refused on money paid out and on admin credits. An admin
+   take-back still goes through.
+   - Money out: every withdrawal path locks the member through
+     `WithdrawService.runSerializedWithdraw` (`withdraw/withdraw.service.ts`):
+     the member's withdrawal requests (`create`, the MiniPay manual request,
+     the bank transfer), the signature reservation and its
+     expired-reservation reconcile, and the admin's payout approval and
+     mark-paid. Its lock filter is
+     `{ _id, wallet_frozen: { $ne: true }, ...NOT_MERGED }`, so a frozen
+     wallet gets 403 "Your wallet is frozen. Contact support before
+     withdrawing." (no code) and nothing is reserved or paid. Find the sites
+     with `rg -n 'runSerializedWithdraw\(' apps/api/src -g '!*.spec.ts'`. A
+     new writer that pays money out takes that lock, frozen refusal
+     included; never build one beside it.
+   - Admin credits (`isWalletFrozen`, `frozen-wallet-refusal.ts`): 403
+     `MEMBER_WALLET_FROZEN`. An admin take-back (a debit through
+     `commitWalletAdjustment`) still goes through on a frozen wallet.
 
 Which credits refuse closed, disabled and frozen is the founder's, and it is
 decided:
@@ -105,8 +121,10 @@ decided:
   today (the frozen check waits on founder batch question 5): refusing one
   would drop a prize the member earned. Holding or refusing them is a
   separate founder call: ask (`gogocash-founder-decisions`).
-- Any other writer (a withdrawal, a debit, a new kind of credit): ask before
-  you add a refusal.
+- Any other writer (a debit, a new kind of credit): ask before you add a
+  refusal. A new path that pays money out is not that case: it takes
+  `runSerializedWithdraw`'s lock (item 5), which already refuses a merged
+  account and a frozen wallet.
 
 - All four codes are in `FEATURE_ERROR_CODES`. The closed, disabled and
   frozen checks and refusals live in `frozen-wallet-refusal.ts` (project
@@ -253,41 +271,61 @@ at once, a write against a held lock, a refusal that leaves nothing.
 
 ## 10. Real-Mongo specs
 
-Two families in apps/api, each gated on its own variable:
+Three families in apps/api, in two jest set-ups, each gated on a variable:
 
 ```ts
-// *.mongo.spec.ts (most of the money proof: the reward list, later payouts,
-// frozen wallets, the money cut, the rewards summary, the dashboard share)
+// src/**/*.mongo.spec.ts, run by `npm test` (the reward list, later
+// payouts, frozen wallets, the money cut, the rewards summary, the
+// dashboard share)
 const baseMongoUri = optionalLocalMongoUri(process.env.QA_LOCAL_MONGO_URI);
 const describeLocalMongo = baseMongoUri ? describe : describe.skip;
 
-// *.mongo.integration.spec.ts
+// src/**/*.mongo.integration.spec.ts, run by `npm test`
 const mongoTestUri = process.env.MONGO_TEST_URI;
 const describeWithMongo = mongoTestUri ? describe : describe.skip;
+
+// test/*.e2e-spec.ts, run by `npm run test:e2e` (test/jest-e2e.json):
+// withdraw-balance (the checkWithdraw aggregation, and the race of two
+// bank transfers) reads QA_LOCAL_MONGO_URI; conversion-payout-parity,
+// referral-cap-overpayment-audit and stuck-reservation-clear read MONGO_URI
+const MONGO_URI = process.env.MONGO_URI;
+const suite = MONGO_URI ? describe : describe.skip;
 ```
 
 - `optionalLocalMongoUri` (`src/test-support/local-mongo-uri.ts`) accepts a
   loopback `mongodb://` URI only; `docs/E2E_QA_PLAN.md` §7.10 has the
-  convention.
+  convention. Most e2e specs gate on a bare `MONGO_URI`, the API's own
+  database variable, and take any server it names. Never run them by hand
+  while your shell's `MONGO_URI` names a real database: use the runner,
+  which sets it to its own server.
+- `npm test` never runs a spec under `test/`, so a green `npm test` says
+  nothing about the e2e family.
 - A random database name per run, `dropDatabase()` in `afterAll`, real
   schemas and services. After `createCollection`, `await
   Promise.all(models.map((m) => m.init()))`, or background index builds flake
   as WriteConflict 112 "catalog changes" (#5199 L3).
-- CI sets neither variable, so both families skip there. Run the specs your
-  change touches with the runner, and paste its output into the PR body.
+- CI sets none of the three variables, so every family skips there. Run the
+  specs your change touches with the runner, and paste its output into the
+  PR body.
 
 ```bash
-npm run test:mongo -w gogocash-api        # every spec of both families it can run
-npm run test:mongo -w gogocash-api -- src/admin/rewards/reward-list.mongo.spec.ts
+npm run test:mongo -w gogocash-api        # every spec of the three families it can run
+npm run test:mongo -w gogocash-api -- src/admin/rewards/reward-list.mongo.spec.ts test/withdraw-balance.e2e-spec.ts
 ```
 
-- It sets `MONGO_TEST_URI` and `QA_LOCAL_MONGO_URI` to its replica set, and
-  `MONGO_REPLICA_SET=1`. With no paths, it runs every spec of both families
-  under `apps/api/src` that reads one of the two URI variables, and names the
-  ones it leaves out.
-- A skipped spec is not a pass. When a spec file runs no test, or no test
-  runs at all, the runner exits 1 even though jest exits 0, and it names the
-  variable the spec reads that it does not set. The runner leaves out the
+- It sets `MONGO_TEST_URI`, `QA_LOCAL_MONGO_URI` and `MONGO_URI` to its
+  replica set (over your shell's), and `MONGO_REPLICA_SET=1`.
+- It takes spec paths only, relative to apps/api. A `.spec.ts` file under
+  `src` runs with `npm test`, and a `.e2e-spec.ts` file under `test` with
+  `npm run test:e2e`, each by path, against the same server. A path that is
+  not such a file (a typo, a folder, another checkout's spec) is refused
+  before anything starts.
+- With no paths, it runs every spec of the three families that reads one of
+  the three variables, and names the ones it leaves out.
+- A skipped spec is not a pass. The runner exits 1, even though jest exits
+  0, when a spec it gave jest is missing from jest's report, when a spec file
+  runs no test, or when no test runs at all. It names the variable that spec
+  file reads but the runner does not set. The runner leaves out the
   missing-orders specs (`MISSING_ORDERS_NATIVE_MONGO_URI`; the CLI spec also
   expects MongoDB 8.2.6). `legacy-reward-manifest-resolution.standalone`
   reads `QA_LOCAL_MONGO_STANDALONE_URI` first, then falls back to the replica
@@ -296,8 +334,12 @@ npm run test:mongo -w gogocash-api -- src/admin/rewards/reward-list.mongo.spec.t
   It needs a variable the runner does not set: the mint reservation's TTL
   test needs `QA_LOCAL_MONGO_TTL_FAST=1` and `mongod --setParameter
   ttlMonitorSleepSecs=1`.
-- A spec can fail on main too. Before you blame your change for a red spec it
-  does not touch, run that spec on `origin/main`.
+- A spec can fail on main too. On 3 Nov 2026 two failed on main for
+  everyone, so the run with no paths exited 1 on every branch:
+  `src/tasks/legacy-reward-schedulers.mongo.spec.ts` (#5418) and
+  `test/quest-task-progress.e2e-spec.ts` (#5419). Before you blame
+  your change for a red spec it does not touch, run that spec on
+  `origin/main`.
 
 `scripts/mongo-test-replset.mjs` fetches MongoDB 8.3.7 (the restore drill's
 version) only from fastdl.mongodb.org, checks the archive's SHA-256 against
@@ -312,14 +354,24 @@ private data folder, checks the copy's hash, and starts that copy as a
 single-node replica set on a free 127.0.0.1 port (no auth, no unix socket),
 so a cache path through a symlink or a shared folder cannot swap the binary
 before it starts. The private folder is in the system temporary folder: on a
-host that mounts it noexec, set `TMPDIR` to one where programs may run. It
-runs `npm test -- --no-watchman --json --outputFile=<report> <args>` in
-apps/api, in its own process group, reads jest's report from its data
+host that mounts it noexec, set `TMPDIR` to one where programs may run.
+
+It runs `npm test -- --no-watchman --json --outputFile=<report>
+--runTestsByPath <src specs>` in apps/api, then `npm run test:e2e --` with
+the same flags, `--maxWorkers=2` and the e2e specs. Each runs in its own
+process group. A failed first run does not skip the second, and the first
+failure's code is the exit code. It reads each jest report from its data
 folder, and always stops mongod and deletes its data. A signal sent to the
-runner alone (exit 130) reaches npm, jest and every jest worker. A SIGKILL
-cannot be passed on: after `kill -KILL` to the runner or its group, mongod
-stops, but the tests run on for about a minute, until they fail on the lost
-server. Stop them with `kill -- -<npm pid>` (the runner prints the command
-when the tests start). The next run removes the data folder (about 160 MB)
-that a killed run left. Hosts: macOS, Ubuntu 24.04. Its unit test runs in
-CI's `test:delivery-scripts`.
+runner alone (exit 130) reaches npm, jest and every jest worker.
+
+A SIGKILL cannot be passed on:
+- after `kill -KILL` to the runner's group, mongod stops, but the tests run
+  on for about a minute, until they fail on the lost server;
+- after `kill -KILL` to the runner alone, mongod keeps running too, and the
+  tests can finish against it.
+
+Stop what is left with the two commands the runner prints when the tests
+start: `kill -- -<npm pid>` and `kill <mongod pid>`. The next run removes a
+data folder (about 160 MB) whose runner and mongod have both ended. It keeps
+one whose mongod still runs, and prints the command that stops it. Hosts:
+macOS, Ubuntu 24.04. Its unit test runs in CI's `test:delivery-scripts`.
