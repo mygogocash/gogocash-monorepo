@@ -38,6 +38,10 @@ import { MAX_LANDING_RAILS } from 'src/offer/landing-rail.contract';
 import { IsNotPartnerTrackingUrl } from 'src/affiliate/partner-tracking-url';
 import { NotNegativeMaxCap } from 'src/offer/negative-max-cap';
 import {
+  ADMIN_V2_UPSIZE_MAX_CAP_CURRENCY_MAX_LENGTH,
+  ADMIN_V2_UPSIZE_MAX_CAP_CURRENCY_MESSAGE,
+} from '@gogocash/contracts';
+import {
   MAX_CUSTOM_TERMS_LENGTH,
   MAX_NOTE_TO_USER_LENGTH,
 } from 'src/offer/offer-text-limits';
@@ -535,6 +539,24 @@ export class UpdateOfferAdminDto {
   @IsOptional()
   @NotNegativeMaxCap()
   upsize_max_cap?: number | string;
+
+  /**
+   * #4365: ISO-4217 currency of `upsize_max_cap`, e.g. THB. Trimmed, then
+   * checked by the service and never stored: required with a positive cap
+   * (absent is 400 UPSIZE_MAX_CAP_CURRENCY_REQUIRED, empty is refused), and
+   * it must be the currency the payout counts the cap in (THB on a THB
+   * program, USD on any other).
+   */
+  @ApiProperty({ required: false, example: 'THB', nullable: true })
+  @IsOptional()
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' ? value.trim() : value,
+  )
+  @IsString()
+  @MaxLength(ADMIN_V2_UPSIZE_MAX_CAP_CURRENCY_MAX_LENGTH, {
+    message: ADMIN_V2_UPSIZE_MAX_CAP_CURRENCY_MESSAGE,
+  })
+  upsize_max_cap_currency?: string | null;
 
   @ApiProperty({ required: false })
   @IsOptional()

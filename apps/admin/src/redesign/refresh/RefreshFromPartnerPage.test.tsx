@@ -5,7 +5,8 @@
  * guard and "Refresh these conversion IDs".
  *
  * The preview, the apply and the switch read are mocked per test, so each
- * board's state really renders.
+ * board's state really renders. The IDs box's two routes (#5211) are answered
+ * at the axios client, so their real URLs and bodies are pinned.
  */
 import React from "react";
 import { QueryClientProvider } from "@tanstack/react-query";
@@ -135,6 +136,87 @@ function applyKeys(): string[] {
   );
 }
 
+/** The IDs box's two routes (#5211). */
+const IDS_PREVIEW = "/admin/money-operations/involve-reread-ids/preview";
+const IDS_APPLY = "/admin/money-operations/involve-reread-ids/apply";
+
+const SWITCH_WORDS =
+  "Involve reconciliation is switched off on this server (INVOLVE_RECONCILIATION_ENABLED=false).";
+
+const NO_ANSWER_IDS =
+  "We did not hear back from the server. These IDs may already have been read again; check Platform activity before you send them again. Sending them again here is the same request, so nothing is read twice.";
+
+/** The bodies the IDs box sent to one of its two routes, in order. */
+function idsBodies(url: string): Record<string, unknown>[] {
+  return http.post.mock.calls
+    .filter(([called]) => called === url)
+    .map(([, body]) => body as Record<string, unknown>);
+}
+
+/**
+ * The server's answer to a batch, in its real shape (#5211 review L3): every
+ * ID moved from Pending to Approved, but `notFound`.
+ */
+function idsAnswer(
+  ids: readonly string[],
+  notFound: readonly string[] = [],
+  replayed = false,
+) {
+  const results = ids.map((id) =>
+    notFound.includes(id)
+      ? {
+          conversion_id: id,
+          ok: false,
+          outcome: "not_found",
+          before: null,
+          after: null,
+        }
+      : {
+          conversion_id: id,
+          ok: true,
+          outcome: "changed",
+          before: "pending",
+          after: "approved",
+        },
+  );
+  return {
+    data: {
+      results,
+      read: results.filter((row) => row.ok).length,
+      operation_status: "completed",
+      replayed,
+    },
+  };
+}
+
+/**
+ * The IDs box's server: each preview answers with a fresh token, and `apply`
+ * answers the batch (every ID read again unless a test says otherwise).
+ */
+function idsServer(
+  apply: (body: Record<string, unknown>) => Promise<unknown> = async (body) =>
+    idsAnswer(body.conversion_ids as string[]),
+) {
+  let previews = 0;
+  http.post.mockImplementation(
+    async (url: string, body: Record<string, unknown>) => {
+      if (url === IDS_PREVIEW) {
+        previews += 1;
+        const ids = body.conversion_ids as string[];
+        return {
+          data: {
+            preview_token: `ids-preview-token-${String(previews).padStart(4, "0")}`,
+            expires_at: "2026-11-01T05:15:00.000Z",
+            summary: { conversion_ids: ids, count: ids.length, note: "" },
+          },
+        };
+      }
+      if (url === IDS_APPLY) return apply(body);
+      throw new Error(`Unexpected POST ${url}`);
+    },
+  );
+}
+
 function renderPage() {
   const client = makeTestQueryClient();
   return render(
@@ -142,6 +224,55 @@ function renderPage() {
       <RefreshFromPartnerPage />
     </QueryClientProvider>,
   );
+}
+
+/** The page, and a way to draw it again once the switch read changes. */
+function renderLivePage() {
+  const client = makeTestQueryClient();
+  const tree = () => (
+    <QueryClientProvider client={client}>
+      <RefreshFromPartnerPage />
+    </QueryClientProvider>
+  );
+  const view = render(tree());
+  return { redraw: () => view.rerender(tree()) };
+}
+
+/** The IDs box, its field and its button. */
+function idsBox() {
+  const section = screen.getByRole("region", {
+    name: "Refresh these conversion IDs",
+  });
+  return {
+    section,
+    field: within(section).getByRole("textbox", {
+      name: "Conversion IDs, one or many",
+    }) as HTMLInputElement,
+    button: within(section).getByRole("button", {
+      name: "Read these again",
+    }) as HTMLButtonElement,
+  };
+}
+
+/** Types the IDs, presses Read these again, and waits for the reason. */
+async function askToRead(
+  user: ReturnType<typeof userEvent.setup>,
+  ids: string,
+) {
+  const { field, button } = idsBox();
+  await user.type(field, ids);
+  await user.click(button);
+  return screen.findByRole("dialog");
+}
+
+/** Gives the reason and presses Read again in the IDs box's dialog. */
+async function readWithReason(
+  user: ReturnType<typeof userEvent.setup>,
+  dialog: HTMLElement,
+  reason = REASON,
+) {
+  await user.type(within(dialog).getByRole("textbox"), reason);
+  await user.click(within(dialog).getByRole("button", { name: "Read again" }));
 }
 
 /** Step 1 with October 2026 picked, then Preview changes. */
@@ -195,7 +326,7 @@ beforeEach(() => {
   ];
   api.previewPartnerRefresh.mockResolvedValue(FIXTURE_PREVIEW);
   api.applyPartnerRefresh.mockResolvedValue(FIXTURE_APPLY_DONE);
-  http.patch.mockResolvedValue({ data: { fetched: 1 } });
+  idsServer();
 });
 
 afterEach(() => {
@@ -921,22 +1052,6 @@ describe("RefreshFromPartnerPage: Involve reconciliation off (#4207)", () => {
 });
 
 describe("RefreshFromPartnerPage: one switch stops every partner re-read (founder, 2 Nov)", () => {
-  /** The IDs box, its field and its button. */
-  function idsBox() {
-    const section = screen.getByRole("region", {
-      name: "Refresh these conversion IDs",
-    });
-    return {
-      section,
-      field: within(section).getByRole("textbox", {
-        name: "Conversion IDs, one or many",
-      }) as HTMLInputElement,
-      button: within(section).getByRole("button", {
-        name: "Read these again",
-      }) as HTMLButtonElement,
-    };
-  }
-
   it("given the switch read says off > then the IDs box is greyed with the reason Apply shows, and reads nothing", async () => {
     feature.data = [
       {
@@ -961,7 +1076,7 @@ describe("RefreshFromPartnerPage: one switch stops every partner re-read (founde
       ),
     ).toBeTruthy();
     await user.click(button);
-    expect(http.patch).not.toHaveBeenCalled();
+    expect(http.post).not.toHaveBeenCalled();
   });
 
   it("given the switch read says off with no words > then the page's own reason, as Apply says it", () => {
@@ -1014,36 +1129,44 @@ describe("RefreshFromPartnerPage: one switch stops every partner re-read (founde
     expect(within(section).queryByText(/Switched off/)).toBeNull();
   });
 
-  it("given the switch goes off while IDs are being read > then the batch stops before the next ID", async () => {
-    feature.data = undefined;
-    let release: (value: unknown) => void = () => {};
-    http.patch.mockImplementationOnce(
+  it("given the switch goes off while a batch is being read > then the box greys, and the batch's own answer still lands on its rows (#5211)", async () => {
+    let release: (answer: unknown) => void = () => {};
+    idsServer(
       () =>
         new Promise((resolve) => {
           release = resolve;
         }),
     );
-    api.previewPartnerRefresh.mockResolvedValue({
-      ...FIXTURE_PREVIEW,
-      summary: { ...FIXTURE_SUMMARY, enabled: false },
-    });
     const user = userEvent.setup();
-    renderPage();
-    const { field, button } = idsBox();
-    await user.type(field, "670041412 | 671101377 | 672000001");
-    await user.click(button);
-    await previewOctober(user);
+    const page = renderLivePage();
+    const dialog = await askToRead(user, "670041412 | 671101377");
+    await readWithReason(user, dialog);
+    feature.data = [
+      {
+        key: "partner_reread",
+        label: "Nightly partner re-read",
+        enabled: false,
+        whenOff:
+          "Partner changes are not read again at night until it is back on.",
+      },
+    ];
+    page.redraw();
     await waitFor(() => expect(idsBox().field.disabled).toBe(true));
-    release({ data: { fetched: 1 } });
+    release(idsAnswer(["670041412", "671101377"], ["670041412"]));
     const { section } = idsBox();
+    const table = await within(section).findByRole("table", {
+      name: "Read again",
+    });
+    const rows = within(table).getAllByRole("row").slice(1);
+    expect(rows).toHaveLength(2);
+    expect(within(rows[0]).getByText("Not read")).toBeTruthy();
+    expect(within(rows[1]).getByText("Changed")).toBeTruthy();
     expect(
-      await within(section).findByText(
-        "Stopped: Involve reconciliation is switched off. 1 of 3 IDs read again; the rest were not read.",
+      within(section).getByText(
+        "Finished: 1 of 2 IDs read again. Not read: 670041412. Saved in Platform activity.",
       ),
     ).toBeTruthy();
-    expect(http.patch.mock.calls.map(([url]) => url)).toEqual([
-      "/admin/update-conversion/670041412",
-    ]);
+    expect(idsBodies(IDS_APPLY)).toHaveLength(1);
   });
 });
 
@@ -1115,48 +1238,48 @@ describe("RefreshFromPartnerPage: guards (#4207)", () => {
 });
 
 describe("RefreshFromPartnerPage: Refresh these conversion IDs (#4207)", () => {
-  it("reads each ID again, one at a time, and says why for one it cannot read", async () => {
-    // The first ID fails as the route really fails it (an unknown ID is a
-    // plain server error, sanitised to 500): the second is still read.
-    http.patch
-      .mockRejectedValueOnce(apiFailure("Internal server error", 500))
-      .mockResolvedValueOnce({ data: { fetched: 1 } });
+  it("asks for a reason, then reads the IDs again in one batch, and says why for one it cannot read (#5211)", async () => {
+    // The first ID is one Involve does not hold: the server reports it on
+    // its own row, and the second is still read.
+    idsServer(async (body) =>
+      idsAnswer(body.conversion_ids as string[], ["670041412"]),
+    );
     const user = userEvent.setup();
     renderPage();
-    const section = screen.getByRole("region", {
-      name: "Refresh these conversion IDs",
-    });
-    await user.type(
-      within(section).getByRole("textbox", {
-        name: "Conversion IDs, one or many",
+    const dialog = await askToRead(user, "670041412 | 671101377");
+    expect(
+      within(dialog).getByRole("heading", {
+        name: "Read 2 conversions again from Involve Asia?",
       }),
-      "670041412 | 671101377",
+    ).toBeTruthy();
+    expect(dialog).toHaveAccessibleDescription(
+      "Involve Asia is asked again for each of them, one at a time, and our checks decide what is stored. Statuses move forward only, and members see the change at once.",
     );
-    await user.click(
-      within(section).getByRole("button", { name: "Read these again" }),
-    );
+    expect(idsBodies(IDS_PREVIEW)).toEqual([
+      { conversion_ids: ["670041412", "671101377"] },
+    ]);
+    expect(idsBodies(IDS_APPLY)).toEqual([]);
+    await readWithReason(user, dialog);
 
+    const section = idsBox().section;
     const results = await within(section).findByRole("table", {
       name: "Read again",
     });
-    await waitFor(() => {
-      expect(within(results).getAllByRole("row")).toHaveLength(3);
-    });
-    expect(http.patch.mock.calls.map(([url]) => url)).toEqual([
-      "/admin/update-conversion/670041412",
-      "/admin/update-conversion/671101377",
-    ]);
+    expect(idsBodies(IDS_APPLY)).toHaveLength(1);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(http.patch).not.toHaveBeenCalled();
     const rows = within(results).getAllByRole("row").slice(1);
+    expect(rows).toHaveLength(2);
     expect(within(rows[0]).getByText("670041412")).toBeTruthy();
     expect(within(rows[0]).getByText("Not read")).toBeTruthy();
     expect(
       within(rows[0]).getByText(
-        "Involve Asia has no such conversion, or could not read it.",
+        "Involve Asia has no conversion with this ID, or more than one.",
       ),
     ).toBeTruthy();
     expect(rows[0].textContent).not.toMatch(/Internal server error/);
     expect(within(rows[1]).getByText("671101377")).toBeTruthy();
-    expect(within(rows[1]).getByText("Read again")).toBeTruthy();
+    expect(within(rows[1]).getByText("Changed")).toBeTruthy();
     expect(
       within(rows[0]).getByRole("button", {
         name: "Copy conversion ID 670041412",
@@ -1182,7 +1305,7 @@ describe("RefreshFromPartnerPage: Refresh these conversion IDs (#4207)", () => {
     expect(
       within(section).getByText("Not a conversion ID: 67/00"),
     ).toBeTruthy();
-    expect(http.patch).not.toHaveBeenCalled();
+    expect(http.post).not.toHaveBeenCalled();
   });
 
   it("a viewer > then no way to read IDs again", () => {
@@ -1198,89 +1321,54 @@ describe("RefreshFromPartnerPage: Refresh these conversion IDs (#4207)", () => {
     ).toBeNull();
   });
 
-  it("given IDs being read when Preview changes is pressed > then every ID is still read and its result kept", async () => {
-    let release: (value: unknown) => void = () => {};
-    http.patch
-      .mockImplementationOnce(
-        () =>
-          new Promise((resolve) => {
-            release = resolve;
-          }),
-      )
-      .mockResolvedValueOnce({ data: { fetched: 1 } });
+  it("while the server checks the IDs > then Read these again cannot start a second batch; and a month preview afterwards keeps the results and the typed IDs", async () => {
+    let release: (answer: unknown) => void = () => {};
+    http.post.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          release = resolve;
+        }),
+    );
     const user = userEvent.setup();
     renderPage();
-    const section = screen.getByRole("region", {
-      name: "Refresh these conversion IDs",
-    });
-    await user.type(
-      within(section).getByRole("textbox", {
-        name: "Conversion IDs, one or many",
-      }),
-      "670041412 | 671101377",
-    );
-    await user.click(
-      within(section).getByRole("button", { name: "Read these again" }),
-    );
-    // While the IDs run, the button cannot start a second batch.
-    expect(
-      (
-        within(section).getByRole("button", {
-          name: "Read these again",
-        }) as HTMLButtonElement
-      ).disabled,
-    ).toBe(true);
+    const { section, field, button } = idsBox();
+    await user.type(field, "670041412 | 671101377");
+    await user.click(button);
+    expect(button.disabled).toBe(true);
+    expect(within(section).getByText("Checking 2 IDs…")).toBeTruthy();
+    release({ data: { preview_token: "ids-preview-token-held" } });
+    await readWithReason(user, await screen.findByRole("dialog"));
+    await within(section).findByRole("table", { name: "Read again" });
     await previewOctober(user);
     await screen.findByRole("button", {
       name: "Apply refresh for October 2026",
     });
-    release({ data: { fetched: 1 } });
-    await waitFor(() => expect(http.patch).toHaveBeenCalledTimes(2));
-    const box = screen.getByRole("region", {
-      name: "Refresh these conversion IDs",
-    });
-    const table = await within(box).findByRole("table", {
+    const table = within(idsBox().section).getByRole("table", {
       name: "Read again",
     });
-    await waitFor(() => {
-      expect(within(table).getAllByRole("row")).toHaveLength(3);
-    });
-    expect(
-      (
-        within(box).getByRole("textbox", {
-          name: "Conversion IDs, one or many",
-        }) as HTMLInputElement
-      ).value,
-    ).toBe("670041412 | 671101377");
+    expect(within(table).getAllByRole("row")).toHaveLength(3);
+    expect(idsBox().field.value).toBe("670041412 | 671101377");
+    expect(idsBodies(IDS_PREVIEW)).toHaveLength(1);
+    expect(idsBodies(IDS_APPLY)).toEqual([
+      expect.objectContaining({ preview_token: "ids-preview-token-held" }),
+    ]);
   });
 
   it("given a second batch > then the first batch's results go as soon as it starts, never mixed with the new IDs", async () => {
     const user = userEvent.setup();
     renderPage();
-    const section = screen.getByRole("region", {
-      name: "Refresh these conversion IDs",
-    });
-    const box = within(section).getByRole("textbox", {
-      name: "Conversion IDs, one or many",
-    });
-    await user.type(box, "670041412 | 671101377");
-    await user.click(
-      within(section).getByRole("button", { name: "Read these again" }),
-    );
+    await readWithReason(user, await askToRead(user, "670041412 | 671101377"));
+    const { section, field, button } = idsBox();
     const first = await within(section).findByRole("table", {
       name: "Read again",
     });
-    await waitFor(() => {
-      expect(within(first).getAllByRole("row")).toHaveLength(3);
-    });
+    expect(within(first).getAllByRole("row")).toHaveLength(3);
 
-    http.patch.mockReturnValueOnce(new Promise(() => {}));
-    await user.clear(box);
-    await user.type(box, "680000001");
-    await user.click(
-      within(section).getByRole("button", { name: "Read these again" }),
-    );
-    expect(await within(section).findByText("Reading 0 of 1…")).toBeTruthy();
+    http.post.mockReturnValueOnce(new Promise(() => {}));
+    await user.clear(field);
+    await user.type(field, "680000001");
+    await user.click(button);
+    expect(await within(section).findByText("Checking 1 ID…")).toBeTruthy();
     expect(
       within(section).queryByRole("table", { name: "Read again" }),
     ).toBeNull();
@@ -1295,6 +1383,295 @@ describe("RefreshFromPartnerPage: Refresh these conversion IDs (#4207)", () => {
     await screen.findByText("Nothing would change");
     expect(
       screen.getByRole("region", { name: "Refresh these conversion IDs" }),
+    ).toBeTruthy();
+  });
+});
+
+describe("RefreshFromPartnerPage: the IDs box's reason and request id (#5211)", () => {
+  it("given a reason under 10 characters > then the dialog says so and nothing is read", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const dialog = await askToRead(user, "670041412");
+    await readWithReason(user, dialog, "checked");
+    expect(within(dialog).getByRole("alert").textContent).toBe(
+      "Write at least 10 characters, so Platform activity says what you checked.",
+    );
+    expect(idsBodies(IDS_APPLY)).toEqual([]);
+  });
+
+  it("sends the reason, the preview it names and one request id; a press after no answer sends the same id", async () => {
+    let calls = 0;
+    idsServer(async (body) => {
+      calls += 1;
+      if (calls === 1) throw noAnswer();
+      return idsAnswer(body.conversion_ids as string[], [], true);
+    });
+    const user = userEvent.setup();
+    renderPage();
+    const dialog = await askToRead(user, "670041412 | 671101377");
+    await readWithReason(user, dialog, `  ${REASON}  `);
+    expect(await within(dialog).findByText(NO_ANSWER_IDS)).toBeTruthy();
+    await user.click(
+      within(dialog).getByRole("button", { name: "Read again" }),
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    const [first, second] = idsBodies(IDS_APPLY);
+    expect(first).toEqual({
+      conversion_ids: ["670041412", "671101377"],
+      reason: REASON,
+      confirm: true,
+      preview_token: "ids-preview-token-0001",
+      idempotency_key: expect.stringMatching(/\S{16,}/),
+    });
+    expect(second).toEqual(first);
+    expect(
+      within(idsBox().section).getByText(
+        "This request ran before, so nothing ran twice. Finished: 2 of 2 IDs read again. Saved in Platform activity.",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("given no answer, then Cancel and the same IDs again > then a new preview but the same request id", async () => {
+    let calls = 0;
+    idsServer(async (body) => {
+      calls += 1;
+      if (calls === 1) throw serverAnswer(504, "<html></html>");
+      return idsAnswer(body.conversion_ids as string[]);
+    });
+    const user = userEvent.setup();
+    renderPage();
+    const first = await askToRead(user, "670041412 | 671101377");
+    await readWithReason(user, first);
+    await within(first).findByText(NO_ANSWER_IDS);
+    await user.click(within(first).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await user.click(idsBox().button);
+    await readWithReason(user, await screen.findByRole("dialog"));
+    await within(idsBox().section).findByRole("table", { name: "Read again" });
+    const sent = idsBodies(IDS_APPLY);
+    expect(sent.map((body) => body.preview_token)).toEqual([
+      "ids-preview-token-0001",
+      "ids-preview-token-0002",
+    ]);
+    expect(sent[1]?.idempotency_key).toBe(sent[0]?.idempotency_key);
+  });
+
+  it("given a refusal > then the server's words in the dialog with no Try again, and the same IDs sent again get a new request id", async () => {
+    let calls = 0;
+    idsServer(async (body) => {
+      calls += 1;
+      if (calls === 1) throw apiFailure(SWITCH_WORDS, 403);
+      return idsAnswer(body.conversion_ids as string[]);
+    });
+    const user = userEvent.setup();
+    renderPage();
+    const first = await askToRead(user, "670041412");
+    await readWithReason(user, first);
+    expect(await within(first).findByText(SWITCH_WORDS)).toBeTruthy();
+    expect(
+      within(first).queryByRole("button", { name: /try again/i }),
+    ).toBeNull();
+    await user.click(within(first).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await user.click(idsBox().button);
+    await readWithReason(user, await screen.findByRole("dialog"));
+    await within(idsBox().section).findByRole("table", { name: "Read again" });
+    const [refused, sent] = idsBodies(IDS_APPLY).map(
+      (body) => body.idempotency_key,
+    );
+    expect(sent).toEqual(expect.any(String));
+    expect(sent).not.toBe(refused);
+  });
+
+  it("a double press of Read again sends one request", async () => {
+    let release: (answer: unknown) => void = () => {};
+    idsServer(
+      () =>
+        new Promise((resolve) => {
+          release = resolve;
+        }),
+    );
+    const user = userEvent.setup();
+    renderPage();
+    const dialog = await askToRead(user, "670041412");
+    await user.type(within(dialog).getByRole("textbox"), REASON);
+    await user.dblClick(
+      within(dialog).getByRole("button", { name: "Read again" }),
+    );
+    expect(idsBodies(IDS_APPLY)).toHaveLength(1);
+    release(idsAnswer(["670041412"]));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(idsBodies(IDS_APPLY)).toHaveLength(1);
+  });
+
+  it("given a 500 > then it says some IDs may already have been read, never that nothing was written", async () => {
+    idsServer(async () => {
+      throw apiFailure("Internal server error", 500);
+    });
+    const user = userEvent.setup();
+    renderPage();
+    const dialog = await askToRead(user, "670041412");
+    await readWithReason(user, dialog);
+    const words = await within(dialog).findByText(
+      /may already have been read again/,
+    );
+    expect(words.textContent).toBe(
+      "Internal server error. Some of these IDs may already have been read again; check Platform activity before you send them again.",
+    );
+  });
+
+  it("a finished batch ends the kept request id, so the same IDs sent later get a new one (#5211 review L1)", async () => {
+    let calls = 0;
+    idsServer(async (body) => {
+      calls += 1;
+      if (calls === 1) throw noAnswer();
+      return idsAnswer(body.conversion_ids as string[], [], calls === 2);
+    });
+    const user = userEvent.setup();
+    renderPage();
+    const dialog = await askToRead(user, "670041412 | 671101377");
+    await readWithReason(user, dialog);
+    await within(dialog).findByText(NO_ANSWER_IDS);
+    await user.click(
+      within(dialog).getByRole("button", { name: "Read again" }),
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await user.click(idsBox().button);
+    await readWithReason(user, await screen.findByRole("dialog"));
+    await waitFor(() => expect(idsBodies(IDS_APPLY)).toHaveLength(3));
+    const [sent, retried, later] = idsBodies(IDS_APPLY).map(
+      (body) => body.idempotency_key,
+    );
+    expect(retried).toBe(sent);
+    expect(later).toEqual(expect.any(String));
+    expect(later).not.toBe(sent);
+  });
+
+  it("after no answer, other IDs get a new request id (#5211 review L1)", async () => {
+    let calls = 0;
+    idsServer(async (body) => {
+      calls += 1;
+      if (calls === 1) throw noAnswer();
+      return idsAnswer(body.conversion_ids as string[]);
+    });
+    const user = userEvent.setup();
+    renderPage();
+    const first = await askToRead(user, "670041412");
+    await readWithReason(user, first);
+    await within(first).findByText(NO_ANSWER_IDS);
+    await user.click(within(first).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    const { field, button } = idsBox();
+    await user.clear(field);
+    await user.type(field, "671101377");
+    await user.click(button);
+    await readWithReason(user, await screen.findByRole("dialog"));
+    await waitFor(() => expect(idsBodies(IDS_APPLY)).toHaveLength(2));
+    const [kept, other] = idsBodies(IDS_APPLY).map(
+      (body) => body.idempotency_key,
+    );
+    expect(other).toEqual(expect.any(String));
+    expect(other).not.toBe(kept);
+  });
+
+  it("given a batch that stopped part-way (failed earlier) > then the dialog says so, and the same IDs sent again get a new request id (#5211 review M1)", async () => {
+    let calls = 0;
+    idsServer(async (body) => {
+      calls += 1;
+      if (calls === 1) {
+        throw apiFailure(
+          "This attempt failed earlier. Check the record, then preview it again.",
+          409,
+        );
+      }
+      return idsAnswer(body.conversion_ids as string[]);
+    });
+    const user = userEvent.setup();
+    renderPage();
+    const first = await askToRead(user, "670041412");
+    await readWithReason(user, first);
+    expect(
+      await within(first).findByText(
+        "This batch stopped before it finished, so some of these IDs may have been read again; check Platform activity. Cancel, then press Read these again: every ID is read again, and reading one twice is safe.",
+      ),
+    ).toBeTruthy();
+    await user.click(within(first).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await user.click(idsBox().button);
+    await readWithReason(user, await screen.findByRole("dialog"));
+    await within(idsBox().section).findByRole("table", { name: "Read again" });
+    const [stopped, fresh] = idsBodies(IDS_APPLY).map(
+      (body) => body.idempotency_key,
+    );
+    expect(fresh).toEqual(expect.any(String));
+    expect(fresh).not.toBe(stopped);
+  });
+});
+
+describe("RefreshFromPartnerPage: each ID's row says what happened (#5211 review L3)", () => {
+  it("draws the move, no change, not stored and not read, each with its words", async () => {
+    idsServer(async () => ({
+      data: {
+        results: [
+          {
+            conversion_id: "670041412",
+            ok: true,
+            outcome: "changed",
+            before: "pending",
+            after: "approved",
+          },
+          {
+            conversion_id: "671101377",
+            ok: true,
+            outcome: "unchanged",
+            before: "approved",
+            after: "approved",
+          },
+          {
+            conversion_id: "672000001",
+            ok: true,
+            outcome: "not_stored",
+            before: null,
+            after: null,
+          },
+          {
+            conversion_id: "672000002",
+            ok: false,
+            outcome: "read_failed",
+            before: null,
+            after: null,
+          },
+        ],
+        read: 3,
+        operation_status: "completed",
+        replayed: false,
+      },
+    }));
+    const user = userEvent.setup();
+    renderPage();
+    await readWithReason(
+      user,
+      await askToRead(user, "670041412 | 671101377 | 672000001 | 672000002"),
+    );
+    const table = await within(idsBox().section).findByRole("table", {
+      name: "Read again",
+    });
+    const rows = within(table).getAllByRole("row").slice(1);
+    expect(rows.map((row) => row.textContent)).toEqual([
+      expect.stringContaining("ChangedPending to Approved"),
+      expect.stringContaining("No status changeApproved"),
+      expect.stringContaining(
+        "Not storedInvolve Asia sent it, but our checks did not store it.",
+      ),
+      expect.stringContaining(
+        "Not readInvolve Asia could not be read for this conversion, or it could not be stored. Try it again later.",
+      ),
+    ]);
+    expect(rows[2].textContent).not.toMatch(/Read again/);
+    expect(
+      within(idsBox().section).getByText(
+        "Finished: 3 of 4 IDs read again. Not read: 672000002. Saved in Platform activity.",
+      ),
     ).toBeTruthy();
   });
 });
@@ -1778,45 +2155,37 @@ describe("RefreshFromPartnerPage: review round 3 (#4207)", () => {
     expect(currentStep()).toBeNull();
   });
 
-  it("Refresh these conversion IDs > when the batch ends > then it says how many were read again and which were not, and focus never drops to the page body (L2)", async () => {
-    let release: (value: unknown) => void = () => {};
-    http.patch
-      .mockRejectedValueOnce(apiFailure("Internal server error", 500))
-      .mockImplementationOnce(
-        () =>
-          new Promise((resolve) => {
-            release = resolve;
-          }),
-      );
+  it("Refresh these conversion IDs > when the batch ends > then it says how many were read again and which were not, and focus lands on that line, never the page body (L2)", async () => {
+    idsServer(async (body) =>
+      idsAnswer(body.conversion_ids as string[], ["670041412"]),
+    );
+    let release: (answer: unknown) => void = () => {};
+    http.post.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          release = resolve;
+        }),
+    );
     const user = userEvent.setup();
     renderPage();
-    const section = screen.getByRole("region", {
-      name: "Refresh these conversion IDs",
-    });
-    await user.type(
-      within(section).getByRole("textbox", {
-        name: "Conversion IDs, one or many",
-      }),
-      "670041412 | 671101377",
-    );
-    const button = within(section).getByRole("button", {
-      name: "Read these again",
-    });
+    const { section, field, button } = idsBox();
+    await user.type(field, "670041412 | 671101377");
     await user.click(button);
-    const status = (
-      await within(section).findByText("Reading 1 of 2…")
-    ).closest('[role="status"]');
+    // The pressed button is disabled while the server checks the IDs, so
+    // focus moves to the line that says so.
+    const status = within(section)
+      .getByText("Checking 2 IDs…")
+      .closest('[role="status"]');
     expect(status).not.toBeNull();
-    // The pressed button is disabled while the batch runs, so focus moves to
-    // the line that says how far the batch has got.
-    await waitFor(() => expect(document.activeElement).toBe(status));
-
-    release({ data: { fetched: 1 } });
+    expect(document.activeElement).toBe(status);
+    release({ data: { preview_token: "ids-preview-token-held" } });
+    await readWithReason(user, await screen.findByRole("dialog"));
     // The same live region says the batch ended, so it is announced.
     const done = await within(section).findByText(
-      "Finished: 1 of 2 IDs read again. Not read: 670041412.",
+      "Finished: 1 of 2 IDs read again. Not read: 670041412. Saved in Platform activity.",
     );
     expect(done.closest('[role="status"]')).toBe(status);
+    await waitFor(() => expect(document.activeElement).toBe(status));
     expect(document.activeElement).not.toBe(document.body);
   });
 });

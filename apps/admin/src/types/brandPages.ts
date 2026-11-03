@@ -80,6 +80,10 @@ export type BrandProgramme = {
   highest_rate: number | null;
   /** #3980 — program max cap; null means no max cap. */
   max_cap?: number | null;
+  /**
+   * The program's own currency. Its cap is in `maxCapCurrency` of it (USD on
+   * a non-THB program, #2849, #4365).
+   */
   currency?: string;
   total_approval_days: number;
   approval_is_default: boolean;
@@ -185,6 +189,10 @@ export type BrandPageView = {
   fee_percent?: number;
   /** #3980 — main link max cap. */
   max_cap?: number | null;
+  /**
+   * The main program's own currency. The cap is in `maxCapCurrency` of it
+   * (USD on a non-THB program, #2849, #4365).
+   */
   max_cap_currency?: string | null;
   /**
    * #4537: this country tab's order; null on the All tab, absent on an older

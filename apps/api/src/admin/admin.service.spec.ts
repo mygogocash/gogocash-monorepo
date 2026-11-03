@@ -12,7 +12,12 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { createConnection, Types } from 'mongoose';
-import { SEEDED_COUNTRY_CODES } from '@gogocash/contracts';
+import {
+  ADMIN_V2_UPSIZE_MAX_CAP_CURRENCY_MESSAGE,
+  ADMIN_V2_UPSIZE_MAX_CAP_CURRENCY_REQUIRED_CODE,
+  ADMIN_V2_UPSIZE_MAX_CAP_CURRENCY_REQUIRED_MESSAGE,
+  SEEDED_COUNTRY_CODES,
+} from '@gogocash/contracts';
 import { HQ_ACCESS } from 'src/admin/scope/admin-geo-scope';
 import {
   conversionCapTimeExpression,
@@ -9928,6 +9933,314 @@ describe('AdminService', () => {
       const persisted = offerModel.findByIdAndUpdate.mock.calls[0][1].$set;
       expect(persisted.commission_store).toBe(3);
       expect(persisted.max_cap).toBe(-5);
+    });
+
+    // #4365 (BE-26): the upsize Max cap's currency is checked, never stored.
+    // The payout counts a THB purchase in THB and converts any other to USD
+    // at ingest, so the cap is THB on a THB program and USD on any other.
+    describe('upsize Max cap currency (#4365)', () => {
+      const persistedSet = () =>
+        offerModel.findByIdAndUpdate.mock.calls[0][1].$set as Record<
+          string,
+          unknown
+        >;
+
+      beforeEach(() => {
+        offerModel.findByIdAndUpdate.mockReturnValue(
+          makeQuery({ _id: offerId }),
+        );
+      });
+
+      it('updateOffer > given a positive cap and THB on a THB program > then saves the cap and stores no currency', async () => {
+        offerModel.findById.mockReturnValue(
+          makeQuery({ _id: offerId, currency: 'THB' }),
+        );
+
+        await service.updateOffer(offerId, {
+          upsize_max_cap: 500,
+          upsize_max_cap_currency: 'thb',
+          product_type: [],
+        });
+
+        expect(persistedSet()).toMatchObject({ upsize_max_cap: 500 });
+        expect(persistedSet()).not.toHaveProperty('upsize_max_cap_currency');
+      });
+
+      // Review round 2, finding 1: a VND purchase is paid out in USD, so a
+      // cap of 100000 on a VND program is 100000 USD. USD is taken; VND,
+      // which the payout never counts in, is refused.
+      it('updateOffer > given USD on a VND program > then saves the cap, the currency its purchases are paid out in', async () => {
+        offerModel.findById.mockReturnValue(
+          makeQuery({ _id: offerId, currency: 'VND' }),
+        );
+
+        await service.updateOffer(offerId, {
+          upsize_max_cap: 100000,
+          upsize_max_cap_currency: 'USD',
+          product_type: [],
+        });
+
+        expect(persistedSet()).toMatchObject({ upsize_max_cap: 100000 });
+        expect(persistedSet()).not.toHaveProperty('upsize_max_cap_currency');
+      });
+
+      it('updateOffer > given VND on a VND program > then refuses with USD before any write', async () => {
+        offerModel.findById.mockReturnValue(
+          makeQuery({ _id: offerId, currency: 'VND' }),
+        );
+
+        const failure = await service
+          .updateOffer(offerId, {
+            upsize_max_cap: 100000,
+            upsize_max_cap_currency: 'VND',
+            product_type: [],
+          })
+          .catch((error: unknown) => error);
+
+        expect(failure).toBeInstanceOf(BadRequestException);
+        expect(failure).toMatchObject({
+          message:
+            "Use USD for this program's upsize Max cap: its purchases are paid out in USD.",
+        });
+        expect(offerModel.findByIdAndUpdate).not.toHaveBeenCalled();
+        expect(categoryIntegrity.withNormalWrite).not.toHaveBeenCalled();
+      });
+
+      // Review round 1, finding 1: a 10 USD cap on a THB program would pay
+      // out as a 10 THB cap.
+      it('updateOffer > given USD on a THB program > then refuses with THB before any write', async () => {
+        offerModel.findById.mockReturnValue(
+          makeQuery({ _id: offerId, currency: 'THB' }),
+        );
+
+        const failure = await service
+          .updateOffer(offerId, {
+            upsize_max_cap: 10,
+            upsize_max_cap_currency: 'USD',
+            product_type: [],
+          })
+          .catch((error: unknown) => error);
+
+        expect(failure).toBeInstanceOf(BadRequestException);
+        expect(failure).toMatchObject({
+          message:
+            "Use THB for this program's upsize Max cap: its purchases are paid out in THB.",
+        });
+        expect(offerModel.findByIdAndUpdate).not.toHaveBeenCalled();
+        expect(categoryIntegrity.withNormalWrite).not.toHaveBeenCalled();
+      });
+
+      // Review round 2, finding L1: nothing is stored, so the program event
+      // has no currency change to record and a resync has none to leave stale.
+      it('updateOffer > given a save that sends only a matching currency > then writes and records nothing about it', async () => {
+        offerModel.findById.mockReturnValue(
+          makeQuery({
+            _id: offerId,
+            brand_id: 'brand-1',
+            offer_name: 'Shopee TH - CPS',
+            currency: 'THB',
+            countries_iso: ['TH'],
+            upsize_max_cap: 500,
+          }),
+        );
+
+        await service.updateOffer(
+          offerId,
+          { upsize_max_cap_currency: 'thb' },
+          undefined,
+          { id: 'admin-7', label: 'ops@gogocash.co' },
+        );
+
+        const writes = offerModel.findByIdAndUpdate.mock.calls as Array<
+          [unknown, { $set?: Record<string, unknown> }]
+        >;
+        for (const [, update] of writes) {
+          expect(update.$set ?? {}).not.toHaveProperty(
+            'upsize_max_cap_currency',
+          );
+        }
+        const events = (
+          adminActivity.append.mock.calls as Array<
+            [{ metadata?: { changes?: Array<{ field: string }> } }]
+          >
+        ).map(([event]) => event);
+        for (const event of events) {
+          expect(
+            (event.metadata?.changes ?? []).map((change) => change.field),
+          ).not.toContain('upsize_max_cap_currency');
+        }
+      });
+
+      // Review round 5, finding L1: both admin upsize saves send the currency
+      // with a positive cap, so a cap without one comes from a page loaded
+      // before they did (a tab left open across the deploy). Its help
+      // pointed at the partner cap in VND, so 140000 typed from it would pay
+      // out as a 140,000 USD cap. Refused with the reload words and a code
+      // the error filter passes, before any write.
+      it('updateOffer > given a positive cap from a page that sends no currency > then refuses with the reload words and the code before any write', async () => {
+        offerModel.findById.mockReturnValue(
+          makeQuery({ _id: offerId, currency: 'VND', upsize_max_cap: 500 }),
+        );
+
+        const failure = await service
+          .updateOffer(offerId, {
+            upsize_max_cap: 140000,
+            product_type: [],
+          })
+          .catch((error: unknown) => error);
+
+        expect(failure).toBeInstanceOf(BadRequestException);
+        expect((failure as BadRequestException).getResponse()).toEqual({
+          code: ADMIN_V2_UPSIZE_MAX_CAP_CURRENCY_REQUIRED_CODE,
+          message: ADMIN_V2_UPSIZE_MAX_CAP_CURRENCY_REQUIRED_MESSAGE,
+        });
+        expect(offerModel.findByIdAndUpdate).not.toHaveBeenCalled();
+        expect(categoryIntegrity.withNormalWrite).not.toHaveBeenCalled();
+      });
+
+      it('updateOffer > given a country team saving a positive cap with no currency > then refuses it the same way', async () => {
+        offerModel.findById.mockReturnValue(
+          makeQuery({
+            _id: offerId,
+            currency: 'VND',
+            countries_iso: ['VN'],
+            upsize_max_cap: 500,
+          }),
+        );
+
+        const failure = await service
+          .updateOffer(
+            offerId,
+            { upsize_max_cap: 140000, product_type: [] },
+            {
+              scope: { kind: 'country' as const, countryCodes: ['VN'] },
+              countrySet: ['VN'] as const,
+            },
+          )
+          .catch((error: unknown) => error);
+
+        expect(failure).toBeInstanceOf(BadRequestException);
+        expect((failure as BadRequestException).getResponse()).toMatchObject({
+          code: ADMIN_V2_UPSIZE_MAX_CAP_CURRENCY_REQUIRED_CODE,
+        });
+        expect(offerModel.findByIdAndUpdate).not.toHaveBeenCalled();
+      });
+
+      it.each([['TH1'], ['BAHT'], [null]])(
+        'updateOffer > given a positive cap and currency %j > then refuses with the currency words before any write',
+        async (currency) => {
+          offerModel.findById.mockReturnValue(
+            makeQuery({ _id: offerId, currency: 'THB' }),
+          );
+
+          const failure = await service
+            .updateOffer(offerId, {
+              upsize_max_cap: 500,
+              upsize_max_cap_currency: currency,
+              product_type: [],
+            })
+            .catch((error: unknown) => error);
+
+          expect(failure).toBeInstanceOf(BadRequestException);
+          expect(failure).toMatchObject({
+            message: ADMIN_V2_UPSIZE_MAX_CAP_CURRENCY_MESSAGE,
+          });
+          expect(offerModel.findByIdAndUpdate).not.toHaveBeenCalled();
+          expect(categoryIntegrity.withNormalWrite).not.toHaveBeenCalled();
+        },
+      );
+
+      it('updateOffer > given a save that sends no upsize cap or currency > then leaves the currency alone', async () => {
+        offerModel.findById.mockReturnValue(
+          makeQuery({ _id: offerId, commission_store: 15 }),
+        );
+
+        await service.updateOffer(offerId, {
+          commission_store: 3,
+          product_type: [],
+        });
+
+        expect(persistedSet()).not.toHaveProperty('upsize_max_cap_currency');
+      });
+
+      /**
+       * Review round 3, finding L1 (mutant R3-06): the program read as Mongo
+       * answers it. A `.select('a b')` gets only the fields it names (and
+       * `_id`), so a check that reads the program without `currency` sees a
+       * blank currency, as it would in production. Any other select (an
+       * exclusion, an object) and no select get the whole document.
+       */
+      const readAsMongo = (doc: Record<string, unknown>) => () => {
+        let named: string[] | null = null;
+        const answer = () =>
+          named === null
+            ? doc
+            : Object.fromEntries(
+                Object.entries(doc).filter(
+                  ([key]) => key === '_id' || named!.includes(key),
+                ),
+              );
+        const query: Record<string, unknown> = {};
+        for (const method of ['session', 'read', 'lean', 'sort']) {
+          query[method] = jest.fn(() => query);
+        }
+        query.select = jest.fn((spec: unknown) => {
+          const fields =
+            typeof spec === 'string' ? spec.split(/\s+/).filter(Boolean) : [];
+          named =
+            fields.length > 0 && fields.every((field) => !field.startsWith('-'))
+              ? fields
+              : null;
+          return query;
+        });
+        query.exec = jest.fn(() => Promise.resolve(answer()));
+        query.then = (
+          onfulfilled?: (value: unknown) => unknown,
+          onrejected?: (reason: unknown) => unknown,
+        ) => Promise.resolve(answer()).then(onfulfilled, onrejected);
+        return query;
+      };
+
+      it('updateOffer > given USD on a VND program read as Mongo answers it > then the check sees the currency and saves the cap', async () => {
+        offerModel.findById.mockImplementation(
+          readAsMongo({
+            _id: offerId,
+            offer_name: 'Shopee VN - CPS',
+            currency: 'VND',
+            upsize_max_cap: null,
+          }),
+        );
+
+        await service.updateOffer(offerId, {
+          upsize_max_cap: 100000,
+          upsize_max_cap_currency: 'USD',
+          product_type: [],
+        });
+
+        expect(persistedSet()).toMatchObject({ upsize_max_cap: 100000 });
+      });
+
+      it('updateOffer > given VND on a VND program read as Mongo answers it > then refuses and names USD', async () => {
+        offerModel.findById.mockImplementation(
+          readAsMongo({
+            _id: offerId,
+            offer_name: 'Shopee VN - CPS',
+            currency: 'VND',
+            upsize_max_cap: 500,
+          }),
+        );
+
+        const failure = await service
+          .updateOffer(offerId, { upsize_max_cap_currency: 'VND' })
+          .catch((error: unknown) => error);
+
+        expect(failure).toBeInstanceOf(BadRequestException);
+        expect(failure).toMatchObject({
+          message:
+            "Use USD for this program's upsize Max cap: its purchases are paid out in USD.",
+        });
+        expect(offerModel.findByIdAndUpdate).not.toHaveBeenCalled();
+      });
     });
 
     // #697 — a bare Error from the durable media-write path (e.g. R2/plan

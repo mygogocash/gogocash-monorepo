@@ -252,6 +252,10 @@ describe('admin-activity-read', () => {
     }
   });
 
+  it("isAdminReadAction > registers one invited friend's journey (#5392)", () => {
+    expect(isAdminReadAction('referral.friend_journey_viewed')).toBe(true);
+  });
+
   it('isAdminReadAction > registers the #5041 viewer reads', () => {
     for (const action of [
       'missing_order.list_viewed',

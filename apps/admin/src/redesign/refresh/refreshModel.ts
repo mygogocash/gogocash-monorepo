@@ -15,6 +15,7 @@ import { isSuperadminApiRole, meetsApiRoleFloor } from "@/lib/rbac/roles";
 import { EMPTY_VALUE, formatMoney } from "../format";
 import type { FormFieldOption } from "../ui/FormField";
 import type { StatusTone } from "../ui/statusTones";
+import type { IdsRereadResult } from "./refreshApi";
 
 /** Decision 1 (27 Oct): Involve Asia only for now. */
 export const PARTNER_NAME = "Involve Asia";
@@ -22,7 +23,7 @@ export const PARTNER_OPTIONS: readonly FormFieldOption[] = [
   { value: "involve", label: PARTNER_NAME },
 ];
 
-/** "Refresh these conversion IDs": one request per ID, so a bounded batch. */
+/** "Refresh these conversion IDs": the server's batch limit (#5211). */
 export const MAX_REREAD_IDS = 20;
 
 /** The switch as the preview names it, when the switch read does not. */
@@ -569,20 +570,178 @@ export function applyFailure(error: unknown): string {
 }
 
 /**
- * Why one conversion ID was not read again. An unknown or mistyped ID makes
- * the re-read throw a plain error, which the server sanitises to a 500
- * "Internal server error"; the page says what that means instead. A refusal
- * (4xx) keeps the server's own words.
+ * The IDs box's confirm (#5211): what it asks, what happens, and the button
+ * that names the result. The reason goes to Platform activity.
  */
-export function idFailureWords(error: unknown): string {
+export function idsConfirm(count: number): {
+  title: string;
+  consequence: string;
+} {
+  return {
+    title: `Read ${countWords(count)} ${plural(count, "conversion", "conversions")} again from ${PARTNER_NAME}?`,
+    consequence: `${PARTNER_NAME} is asked again for ${plural(count, "this conversion", "each of them, one at a time")}, and our checks decide what is stored. Statuses move forward only, and members see the change at once.`,
+  };
+}
+
+/** Why the server did not read one ID again (#5211), in the page's words. */
+const ID_NOT_READ: Record<string, string> = {
+  not_found: `${PARTNER_NAME} has no conversion with this ID, or more than one.`,
+  read_failed: `${PARTNER_NAME} could not be read for this conversion, or it could not be stored. Try it again later.`,
+};
+
+/** One row of the results table: its pill and the words under it. */
+export type IdResultRow = {
+  id: string;
+  ok: boolean;
+  label: string;
+  tone: StatusTone;
+  words: string;
+};
+
+/** A stored status as the table says it; null is no stored row. */
+function storedWords(status: string | null | undefined): string {
+  return typeof status === "string" ? statusWords(status).label : "Not stored";
+}
+
+/**
+ * The results table's rows, in the server's order (#5211 review L3): what
+ * happened to our stored status for each ID. Changed shows the move, "No
+ * status change" the status it kept (an amount may still have moved), "Not
+ * stored" an order our checks did not take, and "Not read" why. An outcome
+ * the page does not know gets general words. A missing list is no rows.
+ */
+export function idsResultRows(answer: IdsRereadResult): IdResultRow[] {
+  return (Array.isArray(answer.results) ? answer.results : []).map((row) => {
+    const id = String(row.conversion_id);
+    const ok = row.ok === true;
+    switch (row.outcome) {
+      case "changed":
+        return {
+          id,
+          ok,
+          label: "Changed",
+          tone: "positive",
+          words:
+            typeof row.before === "string"
+              ? `${storedWords(row.before)} to ${storedWords(row.after)}`
+              : `New: ${storedWords(row.after)}`,
+        };
+      case "unchanged":
+        return {
+          id,
+          ok,
+          label: "No status change",
+          tone: "neutral",
+          words: storedWords(row.after),
+        };
+      case "not_stored":
+        return {
+          id,
+          ok,
+          label: "Not stored",
+          tone: "warning",
+          words: `${PARTNER_NAME} sent it, but our checks did not store it.`,
+        };
+      case "not_found":
+      case "read_failed":
+        return {
+          id,
+          ok,
+          label: "Not read",
+          tone: "danger",
+          words: ID_NOT_READ[row.outcome],
+        };
+      default:
+        return ok
+          ? { id, ok, label: "Read again", tone: "positive", words: "" }
+          : {
+              id,
+              ok,
+              label: "Not read",
+              tone: "danger",
+              words: `${PARTNER_NAME} could not read this conversion.`,
+            };
+    }
+  });
+}
+
+/**
+ * The IDs box's last word on a batch the server answered (#5211): how many
+ * were read again, which were not, and that Platform activity has it. A
+ * replay says so first.
+ */
+export function idsDoneWords(answer: IdsRereadResult): string {
+  const done = `${batchDoneWords(idsResultRows(answer))} ${SAVED}`;
+  return answer.replayed ? `${REPLAYED} ${done}` : done;
+}
+
+/**
+ * Why the IDs box could not get ready (#5211). The preview reads nothing
+ * from the partner, so nothing was read again whatever happened. A refusal
+ * keeps the server's own words.
+ */
+export function idsPreviewFailure(error: unknown): string {
   const status = answerStatus(error);
-  if (status !== undefined && status >= 500) {
-    return `${PARTNER_NAME} has no such conversion, or could not read it.`;
+  if (status !== undefined && status < 500 && !NO_ANSWER_STATUSES.has(status)) {
+    return getApiErrorMessage(error, "These IDs cannot be read again.");
   }
-  return getApiErrorMessage(
+  return `${sentence(getApiErrorMessage(error, "The server did not answer"))} Nothing was read again.`;
+}
+
+const IDS_NO_ANSWER_WORDS =
+  "We did not hear back from the server. These IDs may already have been read again; check Platform activity before you send them again. Sending them again here is the same request, so nothing is read twice.";
+
+const IDS_STILL_RUNNING_WORDS =
+  "These IDs are still being read on the server. Press Read again when it finishes to see the result. It is the same request, so nothing is read twice.";
+
+/**
+ * The server's 409 when this request id's batch ended without finishing
+ * (`replay()`, OPERATION_FAILED_EARLIER: a batch the server stopped
+ * part-way, after its 30 minutes, or one that failed). Matched by its words,
+ * like "still running".
+ */
+const FAILED_EARLIER = /failed earlier/i;
+
+const IDS_STOPPED_WORDS =
+  "This batch stopped before it finished, so some of these IDs may have been read again; check Platform activity. Cancel, then press Read these again: every ID is read again, and reading one twice is safe.";
+
+/**
+ * What the IDs box's confirm says when the apply fails (#5211). The words
+ * never say nothing was read unless the server refused it: with no answer,
+ * a gateway's answer or a 5xx, some IDs may already have been read again.
+ */
+export function idsApplyFailure(error: unknown): string {
+  const status = answerStatus(error);
+  if (status === undefined || NO_ANSWER_STATUSES.has(status)) {
+    return IDS_NO_ANSWER_WORDS;
+  }
+  if (status >= 500) {
+    return `${sentence(getApiErrorMessage(error, "The server stopped with an error"))} Some of these IDs may already have been read again; check Platform activity before you send them again.`;
+  }
+  const words = getApiErrorMessage(
     error,
-    `${PARTNER_NAME} could not read this conversion.`,
+    "These IDs were not read again. Nothing was written.",
   );
+  if (status === 409 && STILL_RUNNING.test(words)) {
+    return IDS_STILL_RUNNING_WORDS;
+  }
+  return status === 409 && FAILED_EARLIER.test(words)
+    ? IDS_STOPPED_WORDS
+    : words;
+}
+
+/**
+ * Whether a failed apply settled its request id (#5211): the server refused
+ * it (a 4xx other than "still running"), so nothing more can come of that id.
+ * With no answer, a gateway's answer, a 5xx or "still running", the batch may
+ * have run, and the same IDs sent again keep the id so the server replays it.
+ */
+export function refusedAttempt(error: unknown): boolean {
+  const status = answerStatus(error);
+  if (status === undefined || NO_ANSWER_STATUSES.has(status) || status >= 500) {
+    return false;
+  }
+  return !(status === 409 && STILL_RUNNING.test(getApiErrorMessage(error, "")));
 }
 
 /**
@@ -619,8 +778,11 @@ export function batchStoppedWords(
   return failed.length > 0 ? `${done} Not read: ${failed.join(", ")}.` : done;
 }
 
-/** Letters, digits, "_" and "-": what a partner conversion ID is made of. */
-const CONVERSION_ID = /^[A-Za-z0-9_-]{1,64}$/;
+/**
+ * Digits, at most 20: an Involve conversion ID, the only kind the server
+ * reads again (#5211).
+ */
+const CONVERSION_ID = /^\d{1,20}$/;
 
 /**
  * "670041412 | 671101377": IDs split on "|", commas, spaces or new lines,

@@ -45,6 +45,10 @@ export const ADMIN_READ_ACTIONS = [
   'wallet.list_viewed',
   'referral.list_viewed',
   'product_access.grant_list_viewed',
+  // #5392: one invited friend's journey on the classic Referral Management
+  // page. The entry names the friend, never the invite code, the device or
+  // a time.
+  'referral.friend_journey_viewed',
   // #5041: the missing-order claims list and one claim (each claimant's email
   // and phone), and the credit score counts (a search makes a count an
   // existence check).
