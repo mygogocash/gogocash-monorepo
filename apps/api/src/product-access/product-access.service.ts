@@ -58,6 +58,18 @@ function membersIn(ids: readonly unknown[], countries: readonly string[]) {
   return mergeMarketScope({ _id: { $in: [...ids] } }, countries);
 }
 
+/**
+ * #5342 (founder decision, 3 Nov 2026): the answer to a grant add or remove
+ * for a member outside the admin's countries, or a member id nobody holds.
+ * It is one answer for both, so a country admin cannot tell a member in
+ * another country from an id that does not exist. The code is on the client
+ * allowlist (`feature-error-codes.ts`), and the admin shows the message as
+ * written.
+ */
+const USER_NOT_FOUND = 'USER_NOT_FOUND';
+const MEMBER_NOT_FOUND =
+  'This member is not in your countries, or their account is gone.';
+
 @Injectable()
 export class ProductAccessService implements OnApplicationBootstrap {
   private readonly logger = new Logger(ProductAccessService.name);
@@ -221,20 +233,28 @@ export class ProductAccessService implements OnApplicationBootstrap {
     };
   }
 
+  /**
+   * #5342: the member must be in the admin's countries, by the rule the list
+   * uses (`mergeMarketScope`: a member with no market is in the home market).
+   * Head office finds every member, as before. Outside the countries, or for
+   * an id nobody holds: 404 `USER_NOT_FOUND`, and nothing is written.
+   */
   async addGrant(
     product: string,
     userId: string,
     actor: AdminActor,
+    access: AdminGeoAccess,
   ): Promise<{ user_id: string; product: ProductAccessProduct }> {
     const named = this.requireProduct(product);
     if (!Types.ObjectId.isValid(userId)) {
       throw new BadRequestException({ code: 'BAD_USER_ID' });
     }
     const userOid = new Types.ObjectId(userId);
-    const user = await this.userModel.exists({ _id: userOid });
-    if (!user) {
-      throw new NotFoundException({ code: 'USER_NOT_FOUND' });
-    }
+    await this.requireMemberInCountries(
+      userOid,
+      access,
+      `${MEMBER_NOT_FOUND} Nothing was added.`,
+    );
     await this.grantModel.updateOne(
       { product: named, user_id: userOid },
       {
@@ -249,15 +269,31 @@ export class ProductAccessService implements OnApplicationBootstrap {
     return { product: named, user_id: String(userOid) };
   }
 
-  async removeGrant(product: string, userId: string): Promise<void> {
+  /**
+   * #5342: an admin with countries removes only the grant of a member in
+   * those countries; outside them, or when the member record is gone, 404
+   * `USER_NOT_FOUND` and nothing is deleted. Head office is unchanged: it
+   * reads no member and removes any grant, one whose member record is gone
+   * included.
+   */
+  async removeGrant(
+    product: string,
+    userId: string,
+    access: AdminGeoAccess,
+  ): Promise<void> {
     const named = this.requireProduct(product);
     if (!Types.ObjectId.isValid(userId)) {
       throw new BadRequestException({ code: 'BAD_USER_ID' });
     }
-    await this.grantModel.deleteOne({
-      product: named,
-      user_id: new Types.ObjectId(userId),
-    });
+    const userOid = new Types.ObjectId(userId);
+    if (!isHqCountrySet(access.countrySet)) {
+      await this.requireMemberInCountries(
+        userOid,
+        access,
+        `${MEMBER_NOT_FOUND} Nothing was removed.`,
+      );
+    }
+    await this.grantModel.deleteOne({ product: named, user_id: userOid });
   }
 
   async purgeForUser(userId: Types.ObjectId): Promise<void> {
@@ -338,6 +374,27 @@ export class ProductAccessService implements OnApplicationBootstrap {
       ),
       { maxTimeMS: GRANT_READ_MAX_TIME_MS },
     );
+  }
+
+  /**
+   * #5342: refuses unless the member is in the admin's countries, by the
+   * filter the list reads with. Head office's filter is the id alone. An
+   * assignment that resolved to no country reads no member and refuses, as
+   * the list shows such an admin nobody.
+   */
+  private async requireMemberInCountries(
+    userOid: Types.ObjectId,
+    access: AdminGeoAccess,
+    message: string,
+  ): Promise<void> {
+    const found = isEmptyCountryAssignment(access.countrySet)
+      ? null
+      : await this.userModel.exists(
+          mergeMarketScope({ _id: userOid }, access.countrySet),
+        );
+    if (!found) {
+      throw new NotFoundException({ code: USER_NOT_FOUND, message });
+    }
   }
 
   private requireProduct(product: string): ProductAccessProduct {

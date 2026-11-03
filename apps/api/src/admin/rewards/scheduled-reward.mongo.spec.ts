@@ -15,13 +15,15 @@ import {
   AdminActivityEvent,
   AdminActivityEventSchema,
 } from '../activity/schemas/admin-activity-event.schema';
-import { HQ_ACCESS } from '../scope/admin-geo-scope';
+import { HQ_ACCESS, type AdminGeoAccess } from '../scope/admin-geo-scope';
 import {
   WalletAdjustment,
   WalletAdjustmentSchema,
 } from '../wallets/schemas/wallet-adjustment.schema';
 import { commitWalletAdjustment } from '../wallets/wallet-adjustment-command';
 import { RewardListService } from './reward-list.service';
+import { RewardsService } from './rewards.service';
+import { ScheduledRewardCancelService } from './scheduled-reward-cancel.service';
 import { ScheduledRewardPayoutService } from './scheduled-reward-payout.service';
 import {
   ScheduledReward,
@@ -43,6 +45,7 @@ const baseMongoUri = optionalLocalMongoUri(process.env.QA_LOCAL_MONGO_URI);
 const describeLocalMongo = baseMongoUri ? describe : describe.skip;
 
 const ACTOR = { id: 'admin-7', label: 'Admin A', role: 'superadmin' };
+const CANCEL_ACTOR = { id: 'admin-9', label: 'Admin B', role: 'superadmin' };
 const NOW = new Date('2026-11-03T03:00:00.000Z');
 const MINUTE = 60_000;
 const NOTHING = { paid: 0, not_given: 0, failed: 0, retried: 0, skipped: 0 };
@@ -641,6 +644,498 @@ describeLocalMongo(
       });
       expect(await ledgerMinor(a)).toBe(0);
       expect(await ledgerMinor(b)).toBe(50_000);
+    });
+
+    // #3504 S2b C0 (S2a review LOW-2(c)): a takeover in the middle of a credit.
+    it("S2b C0 LOW-2(c): a second worker takes the payout over during the first worker's credit: the first worker credits nothing, and the payout pays once", async () => {
+      const a = await member();
+      const payAtMs = NOW.getTime() + 10 * MINUTE;
+      const first = await list.give(
+        [row(a, { pay_at: at(payAtMs) })],
+        ACTOR,
+        HQ_ACCESS,
+        NOW,
+      );
+      const id = oid(String(first.results[0].scheduled_id));
+      const due = new Date(payAtMs + MINUTE);
+      const scheduled = connection.collection('scheduled_rewards');
+      let tookOver = false;
+      // Inside the first worker's member lock: its lease ran out and a second
+      // worker claimed the payout (a new lease) before the first one's flip.
+      const overtaken = worker(
+        lockAfter(async () => {
+          if (tookOver) return;
+          tookOver = true;
+          await scheduled.updateOne(
+            { _id: id },
+            {
+              $set: {
+                lease_token: 'second-worker',
+                lease_expires_at: new Date(due.getTime() + 60_000),
+              },
+              $inc: { attempts: 1 },
+            },
+          );
+        }),
+      );
+
+      await expect(overtaken.payDue(due)).resolves.toEqual({
+        ...NOTHING,
+        skipped: 1,
+      });
+
+      expect(await scheduled.findOne({ _id: id })).toMatchObject({
+        status: 'scheduled',
+        lease_token: 'second-worker',
+        attempts: 2,
+      });
+      expect(await count('walletadjustments', { user_id: oid(a) })).toBe(0);
+
+      // The second worker's lease runs out unpaid; the next tick pays it once.
+      await scheduled.updateOne(
+        { _id: id },
+        { $set: { lease_expires_at: new Date(due.getTime() - 1) } },
+      );
+      await expect(
+        payout.payDue(new Date(due.getTime() + MINUTE)),
+      ).resolves.toEqual({ ...NOTHING, paid: 1 });
+      expect(await count('walletadjustments', { user_id: oid(a) })).toBe(1);
+      expect(await ledgerMinor(a)).toBe(50_000);
+      expect(await scheduled.findOne({ _id: id })).toMatchObject({
+        status: 'paid',
+        attempts: 3,
+      });
+    });
+
+    it("S2b C0 LOW-2(c): a second worker takes over and pays during the first worker's credit: one record, and the first worker is skipped", async () => {
+      const a = await member();
+      const payAtMs = NOW.getTime() + 10 * MINUTE;
+      const first = await list.give(
+        [row(a, { pay_at: at(payAtMs) })],
+        ACTOR,
+        HQ_ACCESS,
+        NOW,
+      );
+      const id = oid(String(first.results[0].scheduled_id));
+      const due = new Date(payAtMs + MINUTE);
+      const scheduled = connection.collection('scheduled_rewards');
+      let second: unknown;
+      const overtaken = worker(
+        lockAfter(async () => {
+          if (second !== undefined) return;
+          second = 'running';
+          await scheduled.updateOne(
+            { _id: id },
+            { $set: { lease_expires_at: new Date(due.getTime() - 1) } },
+          );
+          second = await worker().payDue(due);
+        }),
+      );
+
+      await expect(overtaken.payDue(due)).resolves.toEqual({
+        ...NOTHING,
+        skipped: 1,
+      });
+
+      expect(second).toEqual({ ...NOTHING, paid: 1 });
+      expect(await count('walletadjustments', { user_id: oid(a) })).toBe(1);
+      expect(await ledgerMinor(a)).toBe(50_000);
+      expect(await scheduled.findOne({ _id: id })).toMatchObject({
+        status: 'paid',
+        attempts: 2,
+      });
+      expect(
+        await count('admin_activity_events', {
+          action: 'reward.schedule_not_given',
+          entity_id: String(id),
+        }),
+      ).toBe(0);
+    });
+
+    // #3504 S2b: the cancel, the cancel racing the worker, and the list by
+    // status, on the same replica set.
+    const cancelService = (audit: unknown = activity()) =>
+      new ScheduledRewardCancelService(
+        scheduledModel as never,
+        userModel as never,
+        connection as never,
+        audit as never,
+      );
+    const keepOne = async (user: string, payAtMs: number) => {
+      const kept = await list.give(
+        [row(user, { pay_at: at(payAtMs) })],
+        ACTOR,
+        HQ_ACCESS,
+        NOW,
+      );
+      return String(kept.results[0].scheduled_id);
+    };
+    const cancelRows = (id: string) =>
+      count('admin_activity_events', {
+        action: 'reward.schedule_cancelled',
+        entity_id: id,
+      });
+
+    it('S2b: a payout cancelled before its time is stored cancelled with who and why, writes one reward.schedule_cancelled row and no money, never pays, and a second cancel is 409 REWARD_NOT_SCHEDULED', async () => {
+      const a = await member({ username: 'cancel.a' });
+      const payAtMs = NOW.getTime() + 10 * MINUTE;
+      const id = await keepOne(a, payAtMs);
+
+      const answer = await cancelService().cancel(
+        id,
+        '  Wrong amount  ',
+        CANCEL_ACTOR,
+        HQ_ACCESS,
+        NOW,
+      );
+
+      expect(answer).toMatchObject({
+        status: 'cancelled',
+        scheduled_id: id,
+        given_at: null,
+        source: 'scheduled_reward',
+        username: 'cancel.a',
+        cancelled_by: 'Admin B',
+        cancel_reason: 'Wrong amount',
+      });
+      expect(await payoutOf(id)).toMatchObject({
+        status: 'cancelled',
+        cancelled_at: NOW,
+        cancelled_by: 'Admin B',
+        cancelled_by_id: 'admin-9',
+        cancel_reason: 'Wrong amount',
+        attempts: 0,
+      });
+      expect(await cancelRows(id)).toBe(1);
+      await expect(payout.payDue(new Date(payAtMs + MINUTE))).resolves.toEqual(
+        NOTHING,
+      );
+      expect(await ledgerMinor(a)).toBe(0);
+      await expect(
+        cancelService().cancel(id, 'Again', CANCEL_ACTOR, HQ_ACCESS, NOW),
+      ).rejects.toMatchObject({
+        status: 409,
+        response: { code: 'REWARD_NOT_SCHEDULED' },
+      });
+      expect(await cancelRows(id)).toBe(1);
+    });
+
+    it('S2b: a cancel after the payout paid is 409 REWARD_ALREADY_PAID and changes nothing', async () => {
+      const a = await member();
+      const payAtMs = NOW.getTime() + 10 * MINUTE;
+      const id = await keepOne(a, payAtMs);
+      await payout.payDue(new Date(payAtMs + MINUTE));
+
+      await expect(
+        cancelService().cancel(id, 'Too late', CANCEL_ACTOR, HQ_ACCESS, NOW),
+      ).rejects.toMatchObject({
+        status: 409,
+        response: { code: 'REWARD_ALREADY_PAID' },
+      });
+
+      const kept = await payoutOf(id);
+      expect(kept).toMatchObject({ status: 'paid' });
+      expect(kept?.cancelled_at).toBeUndefined();
+      expect(await ledgerMinor(a)).toBe(50_000);
+      expect(await cancelRows(id)).toBe(0);
+    });
+
+    it('S2b: a payout that came due while the switch was off can be cancelled, and it never pays once the switch is back on', async () => {
+      const a = await member();
+      const payAtMs = NOW.getTime() + 10 * MINUTE;
+      const id = await keepOne(a, payAtMs);
+
+      delete process.env.REWARD_SCHEDULE_ENABLED;
+      try {
+        await expect(
+          payout.payDue(new Date(payAtMs + MINUTE)),
+        ).resolves.toEqual(NOTHING);
+        await expect(
+          cancelService().cancel(
+            id,
+            'Not owed',
+            CANCEL_ACTOR,
+            HQ_ACCESS,
+            new Date(payAtMs + 2 * MINUTE),
+          ),
+        ).resolves.toMatchObject({ status: 'cancelled' });
+      } finally {
+        process.env.REWARD_SCHEDULE_ENABLED = '1';
+      }
+
+      await expect(
+        payout.payDue(new Date(payAtMs + 30 * MINUTE)),
+      ).resolves.toEqual(NOTHING);
+      expect(await ledgerMinor(a)).toBe(0);
+    });
+
+    it('S2b: a cancel that commits after the worker took the payout, before its flip, wins: the worker is skipped and nothing is paid', async () => {
+      const a = await member();
+      const payAtMs = NOW.getTime() + 10 * MINUTE;
+      const id = await keepOne(a, payAtMs);
+      const due = new Date(payAtMs + MINUTE);
+      let answer: unknown;
+      const racing = worker(
+        lockAfter(async () => {
+          if (answer !== undefined) return;
+          answer = await cancelService().cancel(
+            id,
+            'Wrong member',
+            CANCEL_ACTOR,
+            HQ_ACCESS,
+            due,
+          );
+        }),
+      );
+
+      await expect(racing.payDue(due)).resolves.toEqual({
+        ...NOTHING,
+        skipped: 1,
+      });
+
+      expect(answer).toMatchObject({ status: 'cancelled' });
+      expect(await payoutOf(id)).toMatchObject({
+        status: 'cancelled',
+        attempts: 1,
+      });
+      expect(await count('walletadjustments', { user_id: oid(a) })).toBe(0);
+      expect(await ledgerMinor(a)).toBe(0);
+    });
+
+    it("S2b: a cancel that arrives while the worker's credit holds the payout waits for it and answers 409 REWARD_ALREADY_PAID", async () => {
+      const a = await member();
+      const payAtMs = NOW.getTime() + 10 * MINUTE;
+      const id = await keepOne(a, payAtMs);
+      const due = new Date(payAtMs + MINUTE);
+      let lateCancel: Promise<unknown> | undefined;
+      // The worker's credit has flipped the payout to paid and not committed
+      // yet when the cancel starts.
+      const holding = new ScheduledRewardPayoutService(
+        scheduledModel as never,
+        userModel as never,
+        adjustmentModel as never,
+        conversionModel as never,
+        connection as never,
+        {
+          appendRequired: async (
+            input: { action?: string },
+            session: unknown,
+          ) => {
+            if (input.action === 'conversion.reward_granted' && !lateCancel) {
+              lateCancel = cancelService()
+                .cancel(id, 'Sent twice', CANCEL_ACTOR, HQ_ACCESS, due)
+                .then(
+                  () => 'cancelled',
+                  (error: unknown) => error,
+                );
+              await new Promise((resolve) => setTimeout(resolve, 100));
+            }
+            await activity().appendRequired(input as never, session as never);
+          },
+        } as never,
+      );
+
+      await expect(holding.payDue(due)).resolves.toEqual({
+        ...NOTHING,
+        paid: 1,
+      });
+
+      await expect(lateCancel).resolves.toMatchObject({
+        status: 409,
+        response: { code: 'REWARD_ALREADY_PAID' },
+      });
+      expect(await payoutOf(id)).toMatchObject({ status: 'paid' });
+      expect(await ledgerMinor(a)).toBe(50_000);
+      expect(await cancelRows(id)).toBe(0);
+    });
+
+    it('S2b: a worker flip that arrives while a cancel holds the payout waits for it: the cancel wins and the worker is skipped', async () => {
+      const a = await member();
+      const payAtMs = NOW.getTime() + 10 * MINUTE;
+      const id = await keepOne(a, payAtMs);
+      const due = new Date(payAtMs + MINUTE);
+      let cancelled: Promise<unknown> | undefined;
+      let wrote: () => void = () => undefined;
+      const cancelWrote = new Promise<void>((resolve) => {
+        wrote = resolve;
+      });
+      // The cancel has moved the payout and written its row, and not
+      // committed yet, when the worker's credit reaches its flip.
+      const holdingCancel = cancelService({
+        appendRequired: async (input: unknown, session: unknown) => {
+          await activity().appendRequired(input as never, session as never);
+          wrote();
+          await new Promise((resolve) => setTimeout(resolve, 100));
+        },
+      });
+      const racing = worker(
+        lockAfter(async () => {
+          if (cancelled) return;
+          cancelled = holdingCancel.cancel(
+            id,
+            'Wrong member',
+            CANCEL_ACTOR,
+            HQ_ACCESS,
+            due,
+          );
+          await cancelWrote;
+        }),
+      );
+
+      await expect(racing.payDue(due)).resolves.toEqual({
+        ...NOTHING,
+        skipped: 1,
+      });
+
+      await expect(cancelled).resolves.toMatchObject({ status: 'cancelled' });
+      expect(await payoutOf(id)).toMatchObject({ status: 'cancelled' });
+      expect(await count('walletadjustments', { user_id: oid(a) })).toBe(0);
+      expect(await ledgerMinor(a)).toBe(0);
+      expect(await cancelRows(id)).toBe(1);
+    });
+
+    it('S2b: a cancel racing the worker ends as exactly one of paid or cancelled, every round (20 rounds)', async () => {
+      let paid = 0;
+      let cancelled = 0;
+      for (let round = 0; round < 20; round += 1) {
+        const a = await member();
+        const payAtMs = NOW.getTime() + 10 * MINUTE;
+        const id = await keepOne(a, payAtMs);
+        const due = new Date(payAtMs + MINUTE);
+
+        const [tick, cancel] = await Promise.allSettled([
+          worker().payDue(due),
+          cancelService().cancel(
+            id,
+            `Round ${round}`,
+            CANCEL_ACTOR,
+            HQ_ACCESS,
+            due,
+          ),
+        ]);
+
+        expect(tick.status).toBe('fulfilled');
+        const counts = (tick as PromiseFulfilledResult<typeof NOTHING>).value;
+        const stored = await payoutOf(id);
+        const records = await count('walletadjustments', { user_id: oid(a) });
+        if (stored?.status === 'paid') {
+          paid += 1;
+          expect(counts.paid).toBe(1);
+          expect(records).toBe(1);
+          expect(await ledgerMinor(a)).toBe(50_000);
+          expect(cancel).toMatchObject({
+            status: 'rejected',
+            reason: { status: 409, response: { code: 'REWARD_ALREADY_PAID' } },
+          });
+          expect(await cancelRows(id)).toBe(0);
+        } else {
+          cancelled += 1;
+          expect(stored?.status).toBe('cancelled');
+          expect(counts.paid).toBe(0);
+          expect(records).toBe(0);
+          expect(await ledgerMinor(a)).toBe(0);
+          expect(cancel.status).toBe('fulfilled');
+          expect(await cancelRows(id)).toBe(1);
+        }
+      }
+      expect(paid + cancelled).toBe(20);
+    });
+
+    it('S2b: GET /admin/rewards by status on the replica set: a paid payout stays a given row with what paid it, scheduled is the next payout first, a cancelled one carries its words, from/to read pay_at, and a country admin sees only their markets', async () => {
+      const a = await member({ username: 'status.a' });
+      const t = NOW.getTime();
+      const paidLater = await keepOne(a, t + 10 * MINUTE);
+      const sooner = await keepOne(a, t + 20 * MINUTE);
+      const laterStill = await keepOne(a, t + 30 * MINUTE);
+      const toCancel = await keepOne(a, t + 40 * MINUTE);
+      await payout.payDue(new Date(t + 16 * MINUTE));
+      await cancelService().cancel(
+        toCancel,
+        'Sent twice',
+        CANCEL_ACTOR,
+        HQ_ACCESS,
+        NOW,
+      );
+      const read = new RewardsService(
+        adjustmentModel as never,
+        userModel as never,
+        activity(),
+      );
+
+      const given = await read.listHistory({ user: a });
+      expect(given.data).toEqual([
+        expect.objectContaining({
+          status: 'given',
+          source: 'wallet_adjustment',
+          scheduled_id: paidLater,
+          pay_at: at(t + 10 * MINUTE),
+          late: true,
+          amount: 500,
+          username: 'status.a',
+        }),
+      ]);
+
+      const scheduled = await read.listHistory({
+        user: a,
+        status: 'scheduled',
+      });
+      expect(scheduled.data.map((r) => r.scheduled_id)).toEqual([
+        sooner,
+        laterStill,
+      ]);
+      expect(scheduled.data[0]).toMatchObject({
+        given_at: null,
+        source: 'scheduled_reward',
+        given_by: 'Admin A',
+        amount: 500,
+        currency: 'THB',
+        status: 'scheduled',
+      });
+
+      const cancelledRows = await read.listHistory({
+        user: a,
+        status: 'cancelled',
+      });
+      expect(cancelledRows.data).toEqual([
+        expect.objectContaining({
+          scheduled_id: toCancel,
+          status: 'cancelled',
+          cancelled_at: NOW.toISOString(),
+          cancelled_by: 'Admin B',
+          cancel_reason: 'Sent twice',
+        }),
+      ]);
+
+      const every = await read.listHistory({ user: a, status: 'all' });
+      expect(every.meta.total).toBe(4);
+      expect(
+        every.data
+          .filter((r) => r.source === 'scheduled_reward')
+          .map((r) => r.scheduled_id),
+      ).toEqual([toCancel, laterStill, sooner]);
+
+      const inWindow = await read.listHistory({
+        user: a,
+        status: 'scheduled',
+        from: at(t + 25 * MINUTE),
+        to: at(t + 35 * MINUTE),
+      });
+      expect(inWindow.data.map((r) => r.scheduled_id)).toEqual([laterStill]);
+
+      const TH: AdminGeoAccess = {
+        scope: { kind: 'country', countryCodes: ['TH'] },
+        countrySet: ['TH'],
+      };
+      const VN: AdminGeoAccess = {
+        scope: { kind: 'country', countryCodes: ['VN'] },
+        countrySet: ['VN'],
+      };
+      await expect(
+        read.listHistory({ status: 'scheduled', q: 'status.a' }, TH),
+      ).resolves.toMatchObject({ meta: { total: 2 } });
+      await expect(
+        read.listHistory({ status: 'scheduled', q: 'status.a' }, VN),
+      ).resolves.toMatchObject({ data: [], meta: { total: 0 } });
     });
   },
 );

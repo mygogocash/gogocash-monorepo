@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import { Types } from 'mongoose';
 
@@ -352,11 +353,22 @@ const saved: Record<string, string | undefined> = {};
 beforeAll(() => {
   for (const name of ENV_NAMES) saved[name] = process.env[name];
 });
+/**
+ * #3504 S2b C0 (S2a review LOW-1): the worker reads Date.now() for how long
+ * its tick has run. Held still here, so every test keeps its injected `now`;
+ * a test moves `wallMs` to make the tick take time.
+ */
+let wallMs = NOW.getTime();
 beforeEach(() => {
+  wallMs = NOW.getTime();
+  jest.spyOn(Date, 'now').mockImplementation(() => wallMs);
   process.env.REWARD_SCHEDULE_ENABLED = '1';
   process.env.REWARD_GRANT_WALLET_ADJUSTMENT_ENABLED = '1';
   process.env.REWARD_CONVERSION_IDEMPOTENCY_INDEX_READY = 'true';
   delete process.env.PAYOUT_RECORD_DUAL_WRITE_ENABLED;
+});
+afterEach(() => {
+  jest.restoreAllMocks();
 });
 afterAll(() => {
   for (const name of ENV_NAMES) {
@@ -911,5 +923,230 @@ describe('payDue: two workers, leases and a cancel (#3504 S2)', () => {
     });
     expect(h.adjustments).toEqual([]);
     expect(h.activity).toEqual([]);
+  });
+});
+
+/**
+ * #3504 S2b C0, from the S2a money review: each lease and each credit's
+ * `late` read the time of that claim or credit (LOW-1), close-out is fenced
+ * on the lease (LOW-2(b)), the tick's size and the lease length are pinned
+ * (LOW-2(d)), a rebuilt hash that differs from the stored one pays nothing
+ * (INFO-2), one payout that throws never stops the tick (INFO-3), and the
+ * dead-workers row counts the tries that ran (INFO-4(a)).
+ */
+describe('payDue: the S2a review carryover (#3504 S2b C0)', () => {
+  /** The leases the claims wrote, in order (the last claim may have found nothing). */
+  const leases = (h: ReturnType<typeof harness>) =>
+    h.payoutWrites
+      .map((write) => write.update.$set as Row | undefined)
+      .filter((set) => set?.lease_token !== undefined)
+      .map((set) => set?.lease_expires_at);
+
+  it('LOW-1: a payout claimed 61 s into the tick still gets a full 60 s lease', async () => {
+    const h = harness();
+    const a = h.member();
+    h.payout(a, { pay_at: new Date(NOW.getTime() - 2 * MINUTE) });
+    h.payout(a, { pay_at: new Date(NOW.getTime() - MINUTE) });
+    h.failures.afterClaim = () => {
+      wallMs += 61_000;
+    };
+
+    await expect(h.service.payDue(NOW)).resolves.toEqual({
+      ...NOTHING,
+      paid: 2,
+    });
+
+    expect(leases(h).slice(0, 2)).toEqual([
+      new Date(NOW.getTime() + 60_000),
+      new Date(NOW.getTime() + 61_000 + 60_000),
+    ]);
+  });
+
+  it('LOW-1: a lease that runs out while the tick runs is taken in the same tick', async () => {
+    const h = harness();
+    const a = h.member();
+    h.payout(a, { pay_at: new Date(NOW.getTime() - 2 * MINUTE) });
+    const held = h.payout(a, {
+      pay_at: new Date(NOW.getTime() - MINUTE),
+      attempts: 1,
+      lease_token: 'other-worker',
+      lease_expires_at: new Date(NOW.getTime() + 30_000),
+    });
+    h.failures.afterClaim = () => {
+      wallMs += 61_000;
+    };
+
+    await expect(h.service.payDue(NOW)).resolves.toEqual({
+      ...NOTHING,
+      paid: 2,
+    });
+
+    expect(stateOf(h, held)).toMatchObject({ status: 'paid', attempts: 2 });
+  });
+
+  it('LOW-1: late and settled_at read the time of the credit, not the start of the tick', async () => {
+    const h = harness();
+    const a = h.member();
+    h.payout(a, { pay_at: new Date(NOW.getTime() - 10 * MINUTE) });
+    const second = h.payout(a, {
+      pay_at: new Date(NOW.getTime() - 4 * MINUTE),
+    });
+    h.failures.afterClaim = () => {
+      wallMs += 61_001;
+    };
+
+    await h.service.payDue(NOW);
+
+    expect(stateOf(h, second)).toMatchObject({
+      status: 'paid',
+      late: true,
+      settled_at: new Date(NOW.getTime() + 61_001),
+    });
+    const record = h.adjustments.find(
+      (row) => String(row.scheduled_id) === String(second._id),
+    );
+    expect(record?.late).toBe(true);
+  });
+
+  it('LOW-2(b): a worker whose lease another worker took before its close-out writes nothing: skipped, the payout untouched, no not-given row', async () => {
+    const h = harness();
+    const user = h.member();
+    const due = h.payout(user, { idempotency_key: 'taken-key' });
+    h.adjustments.push({
+      _id: new Types.ObjectId(),
+      user_id: new Types.ObjectId(user),
+      idempotency_key: 'taken-key',
+      idempotency_effect_hash: due.idempotency_effect_hash,
+    });
+    h.failures.afterClaim = (stored) => {
+      stored.lease_token = 'other-worker';
+    };
+
+    await expect(h.service.payDue(NOW)).resolves.toEqual({
+      ...NOTHING,
+      skipped: 1,
+    });
+
+    expect(stateOf(h, due)).toMatchObject({
+      status: 'scheduled',
+      lease_token: 'other-worker',
+    });
+    expect(stateOf(h, due)?.not_given_code).toBeUndefined();
+    expect(actions(h, 'reward.schedule_not_given')).toEqual([]);
+  });
+
+  it('LOW-2(d): one tick settles at most 50 payouts; the 51st waits, untried, for the next tick', async () => {
+    const h = harness();
+    const a = h.member();
+    const due = Array.from({ length: 51 }, (_, index) =>
+      h.payout(a, { pay_at: new Date(NOW.getTime() - MINUTE - (51 - index)) }),
+    );
+
+    await expect(h.service.payDue(NOW)).resolves.toEqual({
+      ...NOTHING,
+      paid: 50,
+    });
+    expect(stateOf(h, due[50])).toMatchObject({
+      status: 'scheduled',
+      attempts: 0,
+    });
+
+    await expect(
+      h.service.payDue(new Date(NOW.getTime() + MINUTE)),
+    ).resolves.toEqual({ ...NOTHING, paid: 1 });
+    expect(h.adjustments).toHaveLength(51);
+  });
+
+  it('LOW-2(d): a claim holds the payout for 60 s', async () => {
+    const h = harness();
+    h.payout(h.member());
+
+    await h.service.payDue(NOW);
+
+    expect(leases(h)[0]).toEqual(new Date(NOW.getTime() + 60_000));
+  });
+
+  it('INFO-2: a payout whose rebuilt effect hashes differently from its stored hash pays nothing: failed, one failed row, nothing credited', async () => {
+    const h = harness();
+    const due = h.payout(h.member(), {
+      idempotency_effect_hash: 'f'.repeat(64),
+    });
+
+    await expect(h.service.payDue(NOW)).resolves.toEqual({
+      ...NOTHING,
+      failed: 1,
+    });
+
+    expect(stateOf(h, due)).toMatchObject({
+      status: 'failed',
+      settled_at: NOW,
+    });
+    expect(h.walletAdjustmentModel.create).not.toHaveBeenCalled();
+    expect(h.userModel.findOneAndUpdate).not.toHaveBeenCalled();
+    expect(actions(h, 'reward.schedule_failed')).toEqual([
+      {
+        row: expect.objectContaining({
+          entity_id: String(due._id),
+          metadata: expect.objectContaining({ cause: 'effect_mismatch' }),
+        }),
+        inTransaction: true,
+      },
+    ]);
+  });
+
+  it('INFO-3: a payout that throws outside the credit is counted retried, and the tick goes on to the next payout', async () => {
+    const h = harness();
+    const a = h.member();
+    const broken = h.payout(a, {
+      pay_at: new Date(NOW.getTime() - 2 * MINUTE),
+    });
+    const next = h.payout(a, { pay_at: new Date(NOW.getTime() - MINUTE) });
+    const errors = jest
+      .spyOn(Logger.prototype, 'error')
+      .mockImplementation(() => undefined);
+    h.walletAdjustmentModel.findOne.mockImplementationOnce(() => {
+      throw new Error('read failed');
+    });
+
+    await expect(h.service.payDue(NOW)).resolves.toEqual({
+      ...NOTHING,
+      paid: 1,
+      retried: 1,
+    });
+
+    expect(stateOf(h, broken)).toMatchObject({
+      status: 'scheduled',
+      attempts: 1,
+    });
+    expect(stateOf(h, next)).toMatchObject({ status: 'paid' });
+    expect(errors).toHaveBeenCalledWith(
+      expect.objectContaining({
+        event: 'reward_schedule_payout_failed',
+        scheduled_id: String(broken._id),
+      }),
+    );
+  });
+
+  it('INFO-4(a): the dead-workers failed row counts the 5 tries that ran, not the 6th claim', async () => {
+    const h = harness();
+    const due = h.payout(h.member(), {
+      attempts: 5,
+      lease_token: 'dead-worker',
+      lease_expires_at: new Date(NOW.getTime() - 1),
+    });
+
+    await h.service.payDue(NOW);
+
+    expect(stateOf(h, due)).toMatchObject({ status: 'failed', attempts: 6 });
+    expect(actions(h, 'reward.schedule_failed')).toEqual([
+      {
+        row: expect.objectContaining({
+          summary:
+            'Scheduled reward failed after 5 tries; it will not pay by itself',
+          metadata: expect.objectContaining({ attempts: 5, cause: 'tries' }),
+        }),
+        inTransaction: true,
+      },
+    ]);
   });
 });

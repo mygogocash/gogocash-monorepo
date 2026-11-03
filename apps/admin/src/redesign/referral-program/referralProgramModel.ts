@@ -131,11 +131,18 @@ function startWords(startedAt: string | null | undefined): string {
   return `${formatDateTimeLine(startedAt)}, set by the system`;
 }
 
-/** The facts 1B keeps as facts: friends per inviter and the start date cannot change. */
-export function fixedLines(p: Programme): RuleLine[] {
+/**
+ * The facts 1B keeps as facts: friends per inviter and the start date cannot
+ * change. With `known` false the start date is a dash: the editor's last read
+ * failed or a read is running (#5281 review M1).
+ */
+export function fixedLines(p: Programme, known = true): RuleLine[] {
   return [
     { label: "Friends per inviter", value: "Unlimited" },
-    { label: "Start date", value: startWords(p.startedAt) },
+    {
+      label: "Start date",
+      value: known ? startWords(p.startedAt) : EMPTY_VALUE,
+    },
   ];
 }
 
@@ -533,12 +540,21 @@ export const SAVE_TIMEOUT_MS = 30_000;
 
 /** The save had no answer in time. The request may still reach the server and save. */
 export class SaveNotConfirmedError extends Error {
-  constructor() {
+  /** The save's number (useSaveProgramme); its late answer carries the same one (#5281). */
+  readonly save: number | null;
+
+  constructor(save: number | null = null) {
     super(
       `The server did not answer within ${SAVE_TIMEOUT_MS / 1000} seconds.`,
     );
     this.name = "SaveNotConfirmedError";
+    this.save = save;
   }
+}
+
+/** The number of the save a deadline ended; null for any other error, such as a 5xx (#5281). */
+export function saveOf(error: unknown): number | null {
+  return error instanceof SaveNotConfirmedError ? error.save : null;
 }
 
 /**

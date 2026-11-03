@@ -2,6 +2,7 @@ import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { Schema as MongooseSchema, Types } from 'mongoose';
 
 import {
+  ADMIN_V2_REWARD_CANCEL_REASON_MAX_LENGTH,
   ADMIN_V2_REWARD_CURRENCIES,
   ADMIN_V2_REWARD_LIST_KINDS,
   ADMIN_V2_REWARD_SCHEDULE_NOT_GIVEN_CODES,
@@ -20,7 +21,7 @@ import type { RewardKind } from '../reward-record';
  * change; at its time the worker (ScheduledRewardPayoutService) pays it
  * through the one reward record writer under the same key and effect hash,
  * and the payout turns `paid` in that credit's transaction. Otherwise it ends
- * `not_given` or `failed`; S2b adds `cancelled` by an admin.
+ * `not_given` or `failed`, or an admin cancels it while it is `scheduled`.
  *
  * `autoIndex: false`, the repo rule for a new collection: a deploy never
  * builds indexes. `ensureScheduledRewardIndexes` builds both before the first
@@ -119,6 +120,30 @@ export class ScheduledReward {
   /** When it turned paid, not_given or failed. */
   @Prop({ type: Date, required: false })
   settled_at?: Date;
+
+  /** #3504 S2b: set on `cancelled`, when an admin cancelled it before it paid. */
+  @Prop({ type: Date, required: false })
+  cancelled_at?: Date;
+
+  /** #3504 S2b: the cancelling admin's name, as `admin_name` is the scheduling admin's. */
+  @Prop({ type: String, required: false })
+  cancelled_by?: string;
+
+  /**
+   * #3504 S2b: the cancelling admin's id, a string like `admin_id` (the
+   * session subject). Not a member id, so no merge row and no ObjectId path.
+   */
+  @Prop({ type: String, required: false })
+  cancelled_by_id?: string;
+
+  /** #3504 S2b: why, trimmed, 1 to 200 characters. */
+  @Prop({
+    type: String,
+    required: false,
+    trim: true,
+    maxlength: ADMIN_V2_REWARD_CANCEL_REASON_MAX_LENGTH,
+  })
+  cancel_reason?: string;
 }
 
 export const ScheduledRewardSchema =

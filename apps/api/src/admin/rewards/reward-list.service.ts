@@ -430,6 +430,22 @@ export class RewardListService {
           adjustmentId: recordId,
           refuseClosedAccount: true,
           beforeWrite: async (session) => {
+            // S2a review INFO-1: a later payout another list kept under this
+            // key for another effect since the plan read is key_conflict, as
+            // keepPayout refuses a record that holds another effect.
+            const kept = await this.scheduledRewardModel
+              .findOne({
+                user_id: new Types.ObjectId(plan.user),
+                idempotency_key: plan.key,
+              })
+              .session(session)
+              .lean()
+              .exec();
+            if (kept && kept.idempotency_effect_hash !== plan.effectHash) {
+              throw new ConflictException(
+                WALLET_ADJUSTMENT_KEY_CONFLICT_MESSAGE,
+              );
+            }
             if (await this.conversionHoldsKey(plan.key, session)) {
               throw new ConflictException({
                 code: KEY_HELD_BY_CONVERSION,

@@ -1,6 +1,13 @@
 // @vitest-environment happy-dom
 import { QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, render, screen, within } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -11,6 +18,7 @@ import { ROLE_PERMISSIONS } from "@/lib/rbac/permissions";
 
 const h = vi.hoisted(() => ({
   useHeldConversions: vi.fn(),
+  listHeldConversions: vi.fn(),
   previewHeldConversion: vi.fn(),
   decideHeldConversion: vi.fn(),
   perms: {
@@ -25,6 +33,7 @@ vi.mock("./useHeldConversions", () => ({
 }));
 vi.mock("@/lib/api/moneyOperationsApi", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/api/moneyOperationsApi")>()),
+  listHeldConversions: h.listHeldConversions,
   previewHeldConversion: h.previewHeldConversion,
   decideHeldConversion: h.decideHeldConversion,
 }));
@@ -42,7 +51,13 @@ vi.mock("@/hooks/usePermissions", () => ({
 
 import { formatDateTimeLine } from "../format";
 import HeldConversionsPage from "./HeldConversionsPage";
-import { BOARD_ROWS, boardList, heldPreview, heldRow } from "./heldFixtures";
+import {
+  BOARD_ROWS,
+  boardList,
+  emptyList,
+  heldPreview,
+  heldRow,
+} from "./heldFixtures";
 
 const REASON = "Matched the order in the partner export";
 const TICK = "I read the click proof above";
@@ -149,6 +164,50 @@ describe("Held conversions, page 17 decisions (#4202 slice 2)", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(refetch).toHaveBeenCalledTimes(1);
     expect(document.activeElement).toBe(review);
+  });
+
+  it("an answered decision also re-reads the classic panel's held list, which no longer shares page 17's key (#5185)", async () => {
+    const refetch = answerBoard();
+    h.listHeldConversions.mockResolvedValue(emptyList);
+    h.decideHeldConversion.mockResolvedValue({
+      kept: true,
+      conversion_id: "90452",
+      operation_status: "completed",
+      idempotency_key: "server-echo-0000010",
+      replayed: false,
+    });
+    const client = makeTestQueryClient();
+    // The classic panel read its plain list earlier in this session.
+    await client.prefetchQuery({
+      queryKey: ["money-operations", "held-conversions"],
+      queryFn: h.listHeldConversions,
+    });
+    expect(h.listHeldConversions).toHaveBeenCalledTimes(1);
+    const user = userEvent.setup();
+    render(
+      <QueryClientProvider client={client}>
+        <HeldConversionsPage />
+      </QueryClientProvider>,
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Review held conversion 90452" }),
+    );
+    const panel = screen.getByRole("dialog", { name: "Agoda · 141.00 THB" });
+    await user.type(
+      await within(panel).findByRole("textbox", { name: "Reason" }),
+      REASON,
+    );
+    await user.click(within(panel).getByRole("checkbox", { name: TICK }));
+    await user.click(
+      within(panel).getByRole("button", { name: "Keep on hold" }),
+    );
+    expect(
+      await screen.findByText(
+        "You kept conversion 90452 on hold. Saved in Platform activity.",
+      ),
+    ).toBeInTheDocument();
+    expect(refetch).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(h.listHeldConversions).toHaveBeenCalledTimes(2));
   });
 
   it("Esc closes a decider's panel and focus goes back to Review", async () => {
@@ -317,6 +376,109 @@ describe("Held conversions, page 17 decisions (#4202 slice 2)", () => {
     expect(within(panel).getByText("No recorded click")).toBeInTheDocument();
     expect(within(panel).queryByText("Clicked this shop")).toBeNull();
     expect(h.previewHeldConversion).toHaveBeenCalledTimes(1);
+  });
+
+  it("once the preview loads, the member, Ordered and the click-proof lines are the preview's, not the cached list row's (#5185)", async () => {
+    const listRow = heldRow({
+      ...board("90401"),
+      source: "optimise",
+      user_id: "6650a1b2c3d4e5f6a77c1d03",
+      memberName: { displayName: "somchai.p", source: "username" },
+      click_proof: {
+        window_days: 30,
+        this_shop_clicks: 2,
+        other_clicks: 1,
+        first_link_at: "2026-10-02T03:15:00.000Z",
+      },
+    });
+    const previewRow = heldRow({
+      ...listRow,
+      ordered_at: "2026-10-11T09:45:00.000Z",
+      user_id: "6650a1b2c3d4e5f6a700ab12",
+      memberName: { displayName: "somchai.q", source: "username" },
+      click_proof: {
+        window_days: 30,
+        this_shop_clicks: 0,
+        other_clicks: 3,
+        first_link_at: "2026-10-03T04:00:00.000Z",
+      },
+    });
+    h.useHeldConversions.mockReturnValue({
+      data: {
+        ...boardList,
+        rows: BOARD_ROWS.map((row) =>
+          row.conversion_id === "90401" ? listRow : row,
+        ),
+      },
+      isPending: false,
+      isError: false,
+      error: null,
+      refetch: vi.fn().mockResolvedValue(undefined),
+    });
+    h.previewHeldConversion.mockResolvedValue(heldPreview(previewRow));
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(
+      screen.getByRole("button", { name: "Review held conversion 90401" }),
+    );
+    const panel = screen.getByRole("dialog", {
+      name: "Shopee TH · 1,290.00 THB",
+    });
+    await within(panel).findByRole("radio", { name: "Release" });
+    expect(factLine(panel, "Member")).toBe(
+      "Membersomchai.q6650a1b2c3d4e5f6a700ab12",
+    );
+    expect(factLine(panel, "Ordered")).toBe(
+      `Ordered${formatDateTimeLine("2026-10-11T09:45:00.000Z")}`,
+    );
+    expect(factLine(panel, "Clicks on this shop")).toBe(
+      "Clicks on this shop0 in the 30 days before the order",
+    );
+    expect(factLine(panel, "Other clicks")).toBe(
+      "Other clicks3 on other shops in the same 30 days",
+    );
+    expect(factLine(panel, "First link")).toBe(
+      `First link${formatDateTimeLine("2026-10-03T04:00:00.000Z")}`,
+    );
+  });
+
+  it("closing a decider's panel drops its preview, with the member's username and user ID, from memory (#5185)", async () => {
+    answerBoard();
+    h.previewHeldConversion.mockImplementation((id: string) =>
+      Promise.resolve(
+        heldPreview(
+          heldRow({
+            ...board(id),
+            user_id: "6650a1b2c3d4e5f6a77c1d03",
+            memberName: { displayName: "somchai.p", source: "username" },
+            click_proof: {
+              window_days: 30,
+              this_shop_clicks: 2,
+              other_clicks: 1,
+              first_link_at: "2026-10-02T03:15:00.000Z",
+            },
+          }),
+        ),
+      ),
+    );
+    const client = makeTestQueryClient();
+    const user = userEvent.setup();
+    render(
+      <QueryClientProvider client={client}>
+        <HeldConversionsPage />
+      </QueryClientProvider>,
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Review held conversion 90401" }),
+    );
+    await screen.findByRole("radio", { name: "Release" });
+    const key = ["held-decision-preview", "90401"];
+    expect(client.getQueryCache().find({ queryKey: key })).toBeDefined();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await waitFor(() =>
+      expect(client.getQueryCache().find({ queryKey: key })).toBeUndefined(),
+    );
   });
 
   it("Decision so far: a kept row says who kept it, when, and their reason (saved with the Keep)", async () => {

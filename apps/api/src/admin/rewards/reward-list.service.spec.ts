@@ -1557,3 +1557,108 @@ describe('POST /admin/rewards/give: a row that pays later (#3504 S2)', () => {
     expect(h.adjustments).toHaveLength(1);
   });
 });
+
+/**
+ * #3504 S2b C0, from the S2a money review: the read-again after a failed
+ * keep tells a payout another list kept for another effect (LOW-2(a)), and a
+ * row paying now reads the payouts inside its transaction (INFO-1).
+ */
+describe('POST /admin/rewards/give: the S2a review carryover (#3504 S2b C0)', () => {
+  const payAtMs = NOW.getTime() + 10 * MINUTE;
+  const effectHash = (ms: number | null) =>
+    hashOf({
+      amount: 500,
+      currency: 'THB',
+      pay_at: ms,
+      reason: REASON,
+      reference: null,
+      reward_kind: 'prize',
+      type: 'credit',
+    });
+
+  beforeEach(() => {
+    process.env.REWARD_SCHEDULE_ENABLED = '1';
+  });
+
+  it("LOW-2(a): a key another list kept for another effect while this row's own keep failed > key_conflict, not replayed, nothing kept by this list", async () => {
+    const h = harness();
+    const a = h.member();
+    const other = {
+      _id: new Types.ObjectId(),
+      user_id: new Types.ObjectId(a),
+      idempotency_key: 'k-failed-keep-other',
+      idempotency_effect_hash: effectHash(payAtMs + MINUTE),
+      pay_at: new Date(payAtMs + MINUTE),
+    };
+    h.failures.nextSchedule = new Error('write conflict retries spent');
+    h.failures.afterAbort = () => {
+      h.scheduled.push(other);
+    };
+
+    const answer = await give(h, [
+      row(a, {
+        key: 'k-failed-keep-other',
+        pay_at: new Date(payAtMs).toISOString(),
+      }),
+    ]);
+
+    expect(answer.results[0]).toEqual({
+      key: 'k-failed-keep-other',
+      user: a,
+      outcome: 'not_given',
+      code: 'key_conflict',
+      replayed: false,
+    });
+    expect(h.scheduled).toEqual([other]);
+    expect(
+      h.activity.filter((entry) => entry.row.action === 'reward.scheduled'),
+    ).toEqual([]);
+  });
+
+  it('INFO-1: a row paying now whose key another list kept as a later payout for another effect since the plan > key_conflict, nothing paid', async () => {
+    const h = harness();
+    const a = h.member();
+    h.lateScheduled.push({
+      _id: new Types.ObjectId(),
+      user_id: new Types.ObjectId(a),
+      idempotency_key: 'k-kept-meanwhile',
+      idempotency_effect_hash: effectHash(payAtMs),
+      pay_at: new Date(payAtMs),
+    });
+
+    const answer = await give(h, [row(a, { key: 'k-kept-meanwhile' })]);
+
+    expect(answer.results[0]).toEqual({
+      key: 'k-kept-meanwhile',
+      user: a,
+      outcome: 'not_given',
+      code: 'key_conflict',
+      replayed: false,
+    });
+    expect(h.walletAdjustmentModel.create).not.toHaveBeenCalled();
+    expect(h.adjustments).toEqual([]);
+  });
+
+  it('INFO-1: a row paying now whose key another list kept for the same effect since the plan pays once; that payout finds this record at its time', async () => {
+    const h = harness();
+    const a = h.member();
+    const pastMs = NOW.getTime() - MINUTE;
+    h.lateScheduled.push({
+      _id: new Types.ObjectId(),
+      user_id: new Types.ObjectId(a),
+      idempotency_key: 'k-kept-same',
+      idempotency_effect_hash: effectHash(pastMs),
+      pay_at: new Date(pastMs),
+    });
+
+    const answer = await give(h, [
+      row(a, { key: 'k-kept-same', pay_at: new Date(pastMs).toISOString() }),
+    ]);
+
+    expect(answer.results[0]).toMatchObject({
+      outcome: 'paid',
+      replayed: false,
+    });
+    expect(h.adjustments).toHaveLength(1);
+  });
+});

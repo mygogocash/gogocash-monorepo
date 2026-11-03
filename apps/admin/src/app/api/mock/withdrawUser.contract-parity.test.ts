@@ -60,7 +60,6 @@ const MOCK_ONLY_FIELDS = new Set([
   "creditScoreType",
   "totalCashback",
   "totalCashbackCurrency",
-  "userLog",
 ]);
 
 /**
@@ -145,6 +144,16 @@ describe("mock withdraw-detail user ↔ API payload parity", () => {
       `MOCK_ONLY_FIELDS names field(s) no longer in the mock: ${stale.join(", ")}.\n` +
         `Remove them, so the allowlist keeps meaning something.`,
     ).toEqual([]);
+  });
+
+  /**
+   * #3478: sign-ins are not a member field. Both Login tabs read them from
+   * `GET /admin/members/:userId/sign-ins`, which the mock answers from its own
+   * fixture, so the user no longer carries a sample log the API never sends.
+   */
+  it("carries no sign-in log on the user (#3478)", () => {
+    expect(mockFields).not.toContain("userLog");
+    expect(MOCK_ONLY_FIELDS.has("userLog")).toBe(false);
   });
 
   /**

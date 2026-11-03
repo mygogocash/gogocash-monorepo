@@ -58,6 +58,7 @@ import { RewardGiveController } from './rewards/reward-give.controller';
 import { RewardListService } from './rewards/reward-list.service';
 import { ScheduledRewardPayoutService } from './rewards/scheduled-reward-payout.service';
 import { ScheduledRewardPayoutCron } from './rewards/scheduled-reward-payout.cron';
+import { ScheduledRewardCancelService } from './rewards/scheduled-reward-cancel.service';
 
 // Phase 3A: Missing Orders
 import { MissingOrdersController } from './missing-orders/missing-orders.controller';
@@ -578,6 +579,8 @@ import {
     // #3504 S2: pays later reward payouts on the stack that owns crons.
     ScheduledRewardPayoutService,
     ScheduledRewardPayoutCron,
+    // #3504 S2b: cancels a later payout before it pays (no switch).
+    ScheduledRewardCancelService,
     MissingOrdersService,
     MissingOrderPartnerTracer,
     MissingOrderPartnerRecordSync,
