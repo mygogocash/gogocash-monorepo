@@ -3,12 +3,10 @@
 import { ADMIN_TABLE_SCROLL_CLASS } from "@/lib/adminResponsive";
 import { AdminListCard } from "@/components/common/AdminListCard";
 import { useAdminCardList } from "@/hooks/useAdminCardList";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import {
-  getTransactionDetail,
   getTransactionExport,
   getTransactions,
-  putTransactionFlag,
 } from "@/lib/api/adminModulesApi";
 import type { Transaction } from "@/types/adminModules";
 import { withdrawStatusLabel } from "@/lib/withdrawRowDisplay";
@@ -21,9 +19,10 @@ import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import toast from "react-hot-toast";
 import { useState } from "react";
 
+import TransactionDetail from "./TransactionDetail";
+
 export default function TransactionsManagement() {
   const cardList = useAdminCardList();
-  const qc = useQueryClient();
   const [page, setPage] = useState(1);
   const [txId, setTxId] = useState<string | null>(null);
 
@@ -31,31 +30,10 @@ export default function TransactionsManagement() {
     queryKey: ["admin", "tx", page],
     queryFn: () => getTransactions({ page, limit: 12 }),
   });
-  const detailQ = useQuery({
-    queryKey: ["admin", "tx", "detail", txId],
-    queryFn: () => getTransactionDetail(txId!),
-    enabled: Boolean(txId),
-  });
-
-  const flag = useMutation({
-    mutationFn: ({
-      id,
-      flagged,
-      reason,
-    }: {
-      id: string;
-      flagged: boolean;
-      reason: string;
-    }) => putTransactionFlag(id, flagged, reason),
-    onSuccess: () => {
-      toast.success("Updated");
-      void qc.invalidateQueries({ queryKey: ["admin", "tx"] });
-    },
-  });
 
   const exportCsv = async () => {
     try {
-      const { csv } = await getTransactionExport();
+      const csv = await getTransactionExport();
       const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
@@ -189,27 +167,8 @@ export default function TransactionsManagement() {
         onClose={() => setTxId(null)}
         className="max-w-lg p-6"
       >
-        {detailQ.data ? (
-          <div className="space-y-3 text-sm text-gray-800 dark:text-gray-200">
-            <h4 className="font-semibold text-gray-900 dark:text-white">
-              {detailQ.data.id}
-            </h4>
-            <p>Amount: {detailQ.data.amount}</p>
-            <p>Flagged: {detailQ.data.isFlagged ? "yes" : "no"}</p>
-            <ControlButton
-              role="secondary"
-              onClick={() => {
-                if (!txId) return;
-                const reason = prompt("Flag reason?") || "review";
-                void flag.mutateAsync({ id: txId, flagged: true, reason });
-              }}
-            >
-              Flag dispute
-            </ControlButton>
-          </div>
-        ) : (
-          <p className="text-sm text-gray-500">Loading…</p>
-        )}
+        {/* Keyed per row: each opening reads the record fresh (#5304). */}
+        {txId ? <TransactionDetail key={txId} id={txId} /> : null}
       </Modal>
     </div>
   );

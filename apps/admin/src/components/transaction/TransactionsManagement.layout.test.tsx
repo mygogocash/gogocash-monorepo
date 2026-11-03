@@ -1,7 +1,14 @@
 // @vitest-environment happy-dom
 import { createElement } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import toast from "react-hot-toast";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const api = vi.hoisted(() => ({
@@ -121,5 +128,66 @@ describe("TransactionsManagement withdrawal status (#3473)", () => {
       expect(screen.getAllByText("Expired").length).toBeGreaterThan(0);
     });
     expect(screen.getAllByText("rejected").length).toBeGreaterThan(0);
+  });
+});
+
+describe("TransactionsManagement Export (#5304)", () => {
+  let saved: Blob[];
+  let restore: () => void;
+
+  beforeEach(() => {
+    saved = [];
+    vi.mocked(toast.success).mockClear();
+    vi.mocked(toast.error).mockClear();
+    const created = URL.createObjectURL;
+    const revoked = URL.revokeObjectURL;
+    URL.createObjectURL = (blob: Blob | MediaSource) => {
+      saved.push(blob as Blob);
+      return "blob:transactions";
+    };
+    URL.revokeObjectURL = () => {};
+    const click = vi
+      .spyOn(HTMLAnchorElement.prototype, "click")
+      .mockImplementation(() => {});
+    restore = () => {
+      URL.createObjectURL = created;
+      URL.revokeObjectURL = revoked;
+      click.mockRestore();
+    };
+  });
+
+  afterEach(() => restore());
+
+  it("given the API's text/csv answer > then the file holds that text", async () => {
+    setViewport(1280);
+    api.getTransactionExport
+      .mockReset()
+      .mockResolvedValue("_id,type\n665f0c0ffee0000000000c01,conversion");
+    renderTable();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Export CSV" }));
+
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(await saved[0].text()).toBe(
+      "_id,type\n665f0c0ffee0000000000c01,conversion",
+    );
+    expect(vi.mocked(toast.success)).toHaveBeenCalledWith("Exported");
+  });
+
+  it("given the export fails > then the server's words, and no file", async () => {
+    setViewport(1280);
+    api.getTransactionExport
+      .mockReset()
+      .mockRejectedValue(new Error("The server sent no file."));
+    renderTable();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Export CSV" }));
+
+    await waitFor(() =>
+      expect(vi.mocked(toast.error)).toHaveBeenCalledWith(
+        "The server sent no file.",
+      ),
+    );
+    expect(saved).toHaveLength(0);
   });
 });

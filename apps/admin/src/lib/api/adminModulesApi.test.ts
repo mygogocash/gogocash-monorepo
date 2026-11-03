@@ -42,6 +42,8 @@ import {
   getReferrals,
   getUserReferralSummary,
   decideReferralClaim,
+  getTransactionExport,
+  putTransactionFlag,
 } from "./adminModulesApi";
 
 describe("adminModulesApi", () => {
@@ -1067,6 +1069,79 @@ describe("adminModulesApi", () => {
     expect(mockClient.post).toHaveBeenCalledWith(
       "/admin/referral-claims/c1/decide",
       { approve: true, friend_id: "507f1f77bcf86cd799439022" },
+    );
+  });
+});
+
+/**
+ * #5304: the classic Transactions page's two calls, sent and read as the API
+ * does (the redesign's `transactionsApi.ts` already does both).
+ */
+describe("classic Transactions calls (#5304)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("putTransactionFlag__sends_the_type_the_flag_and_the_note_as_the_API_DTO_reads_them", async () => {
+    mockClient.put.mockResolvedValueOnce({ data: { _id: "x" } });
+
+    await expect(
+      putTransactionFlag({
+        id: "665f0c0ffee0000000000c01",
+        type: "conversion",
+        flagged: true,
+        reason: "Member says it was cancelled",
+      }),
+    ).resolves.toEqual({ _id: "x" });
+    expect(mockClient.put).toHaveBeenCalledWith(
+      "/admin/transactions/665f0c0ffee0000000000c01/flag",
+      {
+        type: "conversion",
+        flagged: true,
+        reason: "Member says it was cancelled",
+      },
+    );
+  });
+
+  it("putTransactionFlag__given_a_withdrawal_and_an_id_that_is_not_plain__then_sends_its_type_with_the_id_encoded", async () => {
+    mockClient.put.mockResolvedValueOnce({ data: {} });
+
+    await putTransactionFlag({
+      id: "a/b",
+      type: "withdrawal",
+      flagged: false,
+      reason: "Checked with the bank",
+    });
+    expect(mockClient.put).toHaveBeenCalledWith(
+      "/admin/transactions/a%2Fb/flag",
+      { type: "withdrawal", flagged: false, reason: "Checked with the bank" },
+    );
+  });
+
+  it("getTransactionExport__given_the_API_text_csv__then_that_text_without_a_byte_order_mark", async () => {
+    mockClient.get.mockResolvedValueOnce({
+      data: "\uFEFF_id,type\n1,conversion",
+    });
+
+    await expect(getTransactionExport()).resolves.toBe(
+      "_id,type\n1,conversion",
+    );
+    expect(mockClient.get).toHaveBeenCalledWith("/admin/transactions/export");
+  });
+
+  it("getTransactionExport__given_the_admin_mock_csv_object__then_its_text", async () => {
+    mockClient.get.mockResolvedValueOnce({
+      data: { csv: "id,userId\ntx_1,u1" },
+    });
+
+    await expect(getTransactionExport()).resolves.toBe("id,userId\ntx_1,u1");
+  });
+
+  it("getTransactionExport__given_no_file_in_the_answer__then_fails_never_an_empty_file", async () => {
+    mockClient.get.mockResolvedValueOnce({ data: { ok: true } });
+
+    await expect(getTransactionExport()).rejects.toThrow(
+      "The server sent no file.",
     );
   });
 });

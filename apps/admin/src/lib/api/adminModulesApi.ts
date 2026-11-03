@@ -1,5 +1,6 @@
 import type {
   AdminV2ReferralPayoutsQuery,
+  AdminV2TransactionType,
   AuthPlatform,
   AuthProviderAvailability,
   AuthProviderId,
@@ -1498,11 +1499,19 @@ export async function getTransactions(params: {
   return { ...page, data: page.data.map(transactionFromApi) };
 }
 
-export async function getTransactionExport() {
-  const { data } = await client.get<{ csv: string }>(
-    "/admin/transactions/export",
-  );
-  return data;
+/**
+ * Export (`GET /admin/transactions/export`, support and up). The API sends
+ * text/csv; the admin mock still answers `{ csv }` (mockAdminFeatures.ts), so
+ * both are read, and anything else is no file. A leading byte-order mark is
+ * dropped, as a browser drops it. Read as the redesign's
+ * `exportTransactionsCsv` reads it (#5304: reading `data.csv` from the API's
+ * text gave a file that said "undefined").
+ */
+export async function getTransactionExport(): Promise<string> {
+  const { data } = await client.get<unknown>("/admin/transactions/export");
+  if (typeof data === "string") return data.replace(/^\uFEFF/, "");
+  if (isRecord(data) && typeof data.csv === "string") return data.csv;
+  throw new Error("The server sent no file.");
 }
 
 export async function getTransactionDetail(id: string) {
@@ -1510,15 +1519,31 @@ export async function getTransactionDetail(id: string) {
   return transactionFromApi(data);
 }
 
-export async function putTransactionFlag(
-  id: string,
-  flagged: boolean,
-  reason: string,
-) {
-  const { data } = await client.put(`/admin/transactions/${id}/flag`, {
-    flagged,
-    reason,
-  });
+/** What the API's `FlagTransactionDto` reads: all three fields are required. */
+type TransactionFlagWrite = {
+  id: string;
+  type: AdminV2TransactionType;
+  flagged: boolean;
+  /** Trimmed, 1 to 500 characters: the API refuses anything else. */
+  reason: string;
+};
+
+/**
+ * Flag or Remove flag (`PUT /admin/transactions/:id/flag`, approver with
+ * conversion:manage). Without `type` the API answers 400 and saves nothing
+ * (#5304). Clearing a flag releases a hold, so the classic page sends
+ * `flagged: false` only on an admin's flag (`TransactionDetail.tsx`).
+ */
+export async function putTransactionFlag({
+  id,
+  type,
+  flagged,
+  reason,
+}: TransactionFlagWrite): Promise<unknown> {
+  const { data } = await client.put<unknown>(
+    `/admin/transactions/${encodeURIComponent(id)}/flag`,
+    { type, flagged, reason },
+  );
   return data;
 }
 
