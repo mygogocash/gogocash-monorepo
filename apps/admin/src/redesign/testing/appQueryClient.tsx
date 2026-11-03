@@ -20,11 +20,15 @@ import { makeQueryClient } from "@/lib/query/queryClient";
  * reported at once, so an error-state test does not wait out seven seconds of
  * backoff or count the retries as extra calls. A test that pins the retry
  * policy itself should call `makeQueryClient()` directly.
+ *
+ * `setDefaultOptions` replaces the defaults, it does not merge them, so every
+ * level is spread from the app's own. `appQueryClient.test.tsx` pins it.
  */
 export function makeTestQueryClient(): QueryClient {
   const client = makeQueryClient();
   const defaults = client.getDefaultOptions();
   client.setDefaultOptions({
+    ...defaults,
     queries: { ...defaults.queries, retry: false },
     mutations: { ...defaults.mutations, retry: false },
   });

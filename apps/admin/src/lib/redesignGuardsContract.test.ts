@@ -164,6 +164,30 @@ describe("check-redesign-guards", () => {
   });
 
   /**
+   * The hatch alone fails the build (#5318 round 3 L1). The fixture above also
+   * holds real findings, so its exit code says nothing about the hatches.
+   */
+  it.each([
+    [
+      "an unused guard-ok",
+      "unused-hatch.tsx",
+      "covers no money-to-fixed finding on line 11",
+    ],
+    ["a malformed guard-ok", "malformed-hatch.tsx", "gives no reason"],
+  ])(
+    "given %s and no finding at all > then it exits 1 on the hatch alone",
+    (_label, name, problem) => {
+      const result = runGate(fixture(name));
+
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain(":10  BAD-SUPPRESSION");
+      expect(result.stderr).toContain(problem);
+      expect(result.stderr).not.toContain("finding(s) in");
+      expect(result.stdout).toBe("");
+    },
+  );
+
+  /**
    * The over-reach guard: a cut amount printed with toFixed, counts, percents
    * and points, `accept="image/*"`, Bangkok-pinned dates (literal, constant
    * and options variable), a suppressed UTC label and the app's query client,
@@ -179,13 +203,23 @@ describe("check-redesign-guards", () => {
     );
   });
 
-  it("given the whole redesign tree > then it is green and reports the work remaining", () => {
-    const result = runGate();
+  /**
+   * The whole tree is about 800 files: 9 s alone and 15 s inside the parallel
+   * suite on a loaded machine (#5318 round 3 L6), so it gets twice the
+   * suite's 30 s budget. `lint:ci` runs the same gate; this test pins that the
+   * committed tree and baseline agree, which a fixture cannot.
+   */
+  it(
+    "given the whole redesign tree > then it is green and reports the work remaining",
+    { timeout: 60_000 },
+    () => {
+      const result = runGate();
 
-    expect(result.status).toBe(0);
-    expect(result.stderr).toBe("");
-    expect(result.stdout).toMatch(/known finding\(s\) still to fix/);
-  });
+      expect(result.status).toBe(0);
+      expect(result.stderr).toBe("");
+      expect(result.stdout).toMatch(/known finding\(s\) still to fix/);
+    },
+  );
 });
 
 describe("check-redesign-guards baseline", () => {
@@ -386,6 +420,73 @@ describe("scanSource", () => {
     ]);
   });
 
+  /**
+   * A name is Bangkok's zone only when it is named for nothing else: "bangkok"
+   * first, then at most the words time, zone, timezone or tz (#5318 round 3
+   * L2, round 2 L6). Any other name, a name that merely holds "bangkok", and
+   * any other literal leave the day in the viewer's zone or somewhere else.
+   */
+  it.each([
+    ["BANGKOK", []],
+    ["BANGKOK_TZ", []],
+    ["bangkokTimeZone", []],
+    ["contracts.BANGKOK_TIME_ZONE", []],
+    ["viewerZone", ["viewer-zone-date"]],
+    ['"UTC"', ["viewer-zone-date"]],
+    ['"Asia/Bangkok2"', ["viewer-zone-date"]],
+    ["isBangkok", ["viewer-zone-date"]],
+    ["notBangkok", ["viewer-zone-date"]],
+    ["bangkokOffsetHours", ["viewer-zone-date"]],
+    ["bangkok.viewerZone", ["viewer-zone-date"]],
+  ])("given timeZone: %s > then %j", (value, expected) => {
+    expect(
+      rules(
+        `row.createdAt.toLocaleDateString("en-GB", { timeZone: ${value} });`,
+      ),
+    ).toEqual(expected);
+    expect(
+      rules(
+        `new Intl.DateTimeFormat("en-GB", { timeZone: ${value}, day: "2-digit" });`,
+      ),
+    ).toEqual(expected);
+  });
+
+  /**
+   * Prettier breaks a long chain before the dot, so the receiver is read across
+   * the line break (#5318 round 3 L3).
+   */
+  it.each([
+    ["Number(row.payoutAmount)\n  .toFixed(2)", ["money-to-fixed"]],
+    ["row\n  .payout\n  .toFixed(2)", ["money-to-fixed"]],
+    ["row.payout // the payout\n  .toFixed(2)", ["money-to-fixed"]],
+    ["cutMoney2(row.payout)\n  .toFixed(2)", []],
+    [
+      'Number(row.payout)\n  .toLocaleString("en-US")',
+      ["money-fraction-digits"],
+    ],
+    ["row.rewards\n  .length\n  .toLocaleString()", []],
+    ['row.createdAt\n  .toLocaleString("en-GB")', ["viewer-zone-date"]],
+    [
+      'new Date(row.createdAt)\n  .toLocaleString("en-GB")',
+      ["viewer-zone-date"],
+    ],
+    ['row.count\n  .toLocaleString("en-US")', []],
+  ])(
+    "given a chain broken before the dot: %j > then %j",
+    (source, expected) => {
+      expect(rules(source)).toEqual(expected);
+    },
+  );
+
+  it("given a broken chain > then the finding's text reads as the call, not the layout", () => {
+    expect(
+      scanSource(
+        "Number(row.payout)\n  .toFixed(2);",
+        "src/redesign/x/model.ts",
+      ).findings[0]?.token,
+    ).toBe("Number(row.payout).toFixed(2)");
+  });
+
   it("given a test file > then the money rules stay quiet and the query client rule runs", () => {
     const source =
       "const c = new QueryClient(); const s = row.amount.toFixed(2);";
@@ -433,6 +534,94 @@ describe("scanSource", () => {
     expect(scanSource(trailing, "src/redesign/x/model.ts")).toMatchObject({
       findings: [],
       suppressed: 1,
+      badSuppressions: [],
+    });
+
+    // A block hatch in front of code covers that code's line, not the next.
+    const leading = [
+      "/* guard-ok: money-to-fixed a reason of three words */ const s = row.amount.toFixed(2);",
+      "const t = row.fee.toFixed(2);",
+    ].join("\n");
+    const lead = scanSource(leading, "src/redesign/x/model.ts");
+    expect(lead.findings.map((f) => f.line)).toEqual([2]);
+    expect(lead).toMatchObject({ suppressed: 1, badSuppressions: [] });
+  });
+
+  /**
+   * A JSX comment needs its braces, so `{/* guard-ok: … *\/}` alone on a line
+   * is still a line of its own and covers the line below (#5318 round 3 L7).
+   */
+  it("given a guard-ok in a JSX comment alone on its line > then it covers the line below", () => {
+    const above = [
+      "export const A = (row) => (",
+      "  <p>",
+      "    {/* guard-ok: money-to-fixed a reason of three words */}",
+      "    {row.amount.toFixed(2)}",
+      "  </p>",
+      ");",
+    ].join("\n");
+    expect(scanSource(above, "src/redesign/x/Row.tsx")).toMatchObject({
+      findings: [],
+      suppressed: 1,
+      badSuppressions: [],
+    });
+
+    // Trailing a JSX expression on the same line, it covers that line.
+    const trailing = [
+      "export const A = (row) => (",
+      "  <p>",
+      "    {row.amount.toFixed(2)} {/* guard-ok: money-to-fixed a reason of three words */}",
+      "  </p>",
+      ");",
+    ].join("\n");
+    expect(scanSource(trailing, "src/redesign/x/Row.tsx")).toMatchObject({
+      findings: [],
+      suppressed: 1,
+      badSuppressions: [],
+    });
+
+    // With the finding two lines down, the hatch is unused and names line 4.
+    const gap = [
+      "export const A = (row) => (",
+      "  <p>",
+      "    {/* guard-ok: money-to-fixed a reason of three words */}",
+      "    <br />",
+      "    {row.amount.toFixed(2)}",
+      "  </p>",
+      ");",
+    ].join("\n");
+    const scan = scanSource(gap, "src/redesign/x/Row.tsx");
+    expect(scan.findings.map((f) => f.line)).toEqual([5]);
+    expect(scan.badSuppressions).toEqual([
+      expect.objectContaining({
+        line: 3,
+        problem: "covers no money-to-fixed finding on line 4",
+      }),
+    ]);
+  });
+
+  /** One hatch, one finding (#5318 round 3 L8). */
+  it("given several findings of one rule on one line > then one guard-ok hides only the first", () => {
+    const source = [
+      "// guard-ok: money-to-fixed a reason of three words",
+      "const s = [row.amount.toFixed(2), row.fee.toFixed(0), row.payout.toFixed(2)];",
+    ].join("\n");
+    const scan = scanSource(source, "src/redesign/x/model.ts");
+    expect(scan.findings.map((f) => f.token)).toEqual([
+      "row.fee.toFixed(0)",
+      "row.payout.toFixed(2)",
+    ]);
+    expect(scan.suppressed).toBe(1);
+    expect(scan.badSuppressions).toEqual([]);
+
+    // Two hatches, the line above and trailing, cover two findings.
+    const two = [
+      "// guard-ok: money-to-fixed a reason of three words",
+      "const s = [row.amount.toFixed(2), row.fee.toFixed(2)]; // guard-ok: money-to-fixed a second reason here",
+    ].join("\n");
+    expect(scanSource(two, "src/redesign/x/model.ts")).toMatchObject({
+      findings: [],
+      suppressed: 2,
       badSuppressions: [],
     });
   });

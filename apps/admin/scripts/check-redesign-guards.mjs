@@ -25,8 +25,8 @@
  * the gate landed, so growing it means raising that cap where review sees it.
  *
  * Suppress a correct exception with `// guard-ok: <rule> <reason>` (see
- * `redesign-guards.mjs`): it covers one line, names the rule, gives a reason,
- * and fails the build when malformed or unused. Suppression is for a
+ * `redesign-guards.mjs`): it covers one finding on one line, names the rule,
+ * gives a reason, and fails the build when malformed or unused. Suppression is for a
  * permanently correct exception; the baseline is for "not fixed yet".
  *
  * Usage: node scripts/check-redesign-guards.mjs [paths...]  (default: src/redesign)

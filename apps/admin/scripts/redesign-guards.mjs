@@ -29,9 +29,11 @@
  * TIME ZONE (non-test files). `viewer-zone-date`: `toLocaleDateString(`,
  * `toLocaleTimeString(`, `Intl.DateTimeFormat(`, or a date `toLocaleString(`
  * (on `new Date(...)`, a date-named value, or with date options) whose options
- * do not pin `timeZone` to Asia/Bangkok: the literal, or a name with "bangkok"
- * in it such as `BANGKOK_TIMEZONE`, as the whole value (`isBangkok ? ... :`
- * or `?? BANGKOK_TIMEZONE` leaves a branch in the viewer's zone). Without it
+ * do not pin `timeZone` to Asia/Bangkok: the literal, or a name that is
+ * "bangkok" plus at most the words time, zone, timezone or tz, such as
+ * `BANGKOK_TIMEZONE`, as the whole value (`isBangkok ? ... :` or
+ * `?? BANGKOK_TIMEZONE` leaves a branch in the viewer's zone, and a name that
+ * merely holds the word, such as `isBangkok`, is not a zone). Without it
  * the day is the viewer's: right on a Bangkok laptop, wrong in CI (UTC) and
  * for a reviewer in Los Angeles.
  * The Bangkok helpers to reach for instead are `bangkokDayKey`,
@@ -40,9 +42,12 @@
  * `bangkokYearMonth` (`src/lib/scoreHistoryRange.ts`) in the admin.
  *
  * SUPPRESSION. `// guard-ok: <rule> <reason>` in a real comment (never in a
- * string) covers one line: its own line when it trails code, else the line
- * right below it. The rule must be named and the reason must be at least
- * three words. A malformed or unused `guard-ok:` is itself a failure.
+ * string) covers one finding of its rule on one line: the line it shares with
+ * code, else (alone on its line, or alone in JSX braces as
+ * `{/* guard-ok: … *\/}`) the line right below it. A second finding of the
+ * rule on that line needs a hatch of its own. The rule must be named and the
+ * reason must be at least three words. A malformed or unused `guard-ok:` is
+ * itself a failure.
  *
  * Comments are found with the TypeScript parser, so `accept="image/*"` or a
  * URL in a string hides nothing. The rules are text patterns over that
@@ -183,9 +188,31 @@ const DATE_OPTION =
 const DATE_RECEIVER =
   /^(?:date|time|day|now|today|when|timestamp)$|[a-z0-9_](?:Date|Time|At|Day|Stamp)$/;
 
-/** The zone is the whole value: nothing after it but the next key or the end. */
-const BANGKOK_ZONE =
-  /\btimeZone\s*:\s*(?:["'`]Asia\/Bangkok["'`]|[\w$.]*bangkok[\w$]*)\s*(?:[,}]|$)/i;
+/**
+ * Every `timeZone:` value that is the whole value: a literal or a dotted name
+ * with nothing after it but the next key or the end.
+ */
+const ZONE_VALUE = /\btimeZone\s*:\s*(["'`][^"'`]*["'`]|[\w$.]+)\s*(?=[,}]|$)/g;
+
+/** The words that may follow "bangkok" in a zone's name: `BANGKOK_TIMEZONE`. */
+const ZONE_WORDS = new Set(["time", "zone", "timezone", "tz"]);
+
+/**
+ * The options pin the zone to Bangkok: the literal "Asia/Bangkok", or a name
+ * (its last dotted part) that is "bangkok" followed by nothing but zone words,
+ * such as `BANGKOK`, `BANGKOK_TIMEZONE` or `contracts.bangkokTimeZone`. A name
+ * that merely holds the word (`isBangkok`, `bangkokOffsetHours`) is not a zone.
+ */
+function pinsBangkok(options) {
+  for (const m of options.matchAll(ZONE_VALUE)) {
+    const value = m[1];
+    if (/^["'`]Asia\/Bangkok["'`]$/.test(value)) return true;
+    const [first, ...rest] = nameWords(value.split(".").pop() ?? "");
+    if (first === "bangkok" && rest.every((word) => ZONE_WORDS.has(word)))
+      return true;
+  }
+  return false;
+}
 
 const TEST_FILE = /\.(?:test|spec)\.[cm]?tsx?$/;
 
@@ -219,12 +246,21 @@ function balancedFrom(text, open) {
  * chaining and whole bracket or parenthesis groups, read backwards from the
  * dot, plus a `new ` in front. `cutMoney2(row.amount).toFixed(2)` gives
  * `cutMoney2(row.amount)`; `new Date(x).toLocaleString()` gives `new Date(x)`.
+ * Whitespace right before a dot of the chain is skipped and left out, since
+ * Prettier breaks a long chain there: `Number(row.payout)\n  .toFixed(2)`
+ * gives `Number(row.payout)`. Comments are already blanked to spaces.
  */
 function receiverBefore(text, dot) {
+  const gaps = [];
   let i = dot - 1;
   while (i >= 0) {
     const ch = text[i];
-    if (ch === ")" || ch === "]") {
+    if (/\s/.test(ch)) {
+      if (!/^\??\./.test(text.slice(i + 1, i + 3))) break;
+      const gapEnd = i + 1;
+      while (i >= 0 && /\s/.test(text[i])) i -= 1;
+      gaps.push([i + 1, gapEnd]);
+    } else if (ch === ")" || ch === "]") {
       let depth = 0;
       for (; i >= 0; i -= 1) {
         if (text[i] === ")" || text[i] === "]") depth += 1;
@@ -240,7 +276,13 @@ function receiverBefore(text, dot) {
       break;
     }
   }
-  const receiver = text.slice(i + 1, dot);
+  let receiver = "";
+  let from = i + 1;
+  for (const [start, end] of gaps.reverse()) {
+    receiver += text.slice(from, start);
+    from = end;
+  }
+  receiver += text.slice(from, dot);
   const before = text.slice(Math.max(0, i - 3), i + 1);
   return /\bnew\s$/.test(before) ? `new ${receiver}` : receiver;
 }
@@ -352,8 +394,15 @@ function suppressionsIn(source, comments, starts) {
     const [start, end] = comment.range;
     const line = lineAt(starts, start);
     const endLine = lineAt(starts, end);
-    const lineStart = starts[line - 1];
-    const trails = source.slice(lineStart, start).trim() !== "";
+    const lineEnd = source.indexOf("\n", end);
+    const before = source.slice(starts[line - 1], start).trim();
+    const after = source
+      .slice(end, lineEnd === -1 ? source.length : lineEnd)
+      .trim();
+    // A JSX comment needs its braces, so `{/* guard-ok: … */}` alone on a line
+    // is a line of its own too.
+    const alone =
+      (before === "" && after === "") || (before === "{" && after === "}");
     const words = m[1].trim().split(/\s+/).filter(Boolean);
     const [rule = "", ...reason] = words;
     let problem = null;
@@ -363,7 +412,9 @@ function suppressionsIn(source, comments, starts) {
       problem = "gives no reason (three words or more)";
     found.push({
       line,
-      covers: trails ? line : endLine + 1,
+      // Alone: the line below. Else the line it shares with code: its first
+      // line when code is before it, its last when code only follows it.
+      covers: alone ? endLine + 1 : before !== "" ? line : endLine,
       rule,
       problem,
       text: squash(comment.value),
@@ -468,7 +519,7 @@ export function scanSource(source, relFile) {
           DATE_RECEIVER.test(last);
         if (!looksLikeDate) continue;
       }
-      if (BANGKOK_ZONE.test(options)) continue;
+      if (pinsBangkok(options)) continue;
       add(
         m.index,
         "viewer-zone-date",
@@ -481,8 +532,11 @@ export function scanSource(source, relFile) {
   const findings = [];
   for (const finding of raw.sort((a, b) => a.index - b.index)) {
     const line = lineAt(starts, finding.index);
+    // One hatch, one finding: a second finding of the rule on the line needs
+    // its own reason.
     const hatch = suppressions.find(
-      (s) => !s.problem && s.covers === line && s.rule === finding.rule,
+      (s) =>
+        !s.used && !s.problem && s.covers === line && s.rule === finding.rule,
     );
     if (hatch) {
       hatch.used = true;
