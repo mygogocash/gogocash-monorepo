@@ -40,8 +40,8 @@ export const FEATURE_ERROR_CODES = [
   'PAYOUT_WALLET_PROOF_REQUIRED',
   'PAYOUT_WALLET_COOLDOWN',
   // Admin credits refused on a frozen wallet (Create Reward, Add extra
-  // cashback, Give points now) or a closed account (Give points now), #5124,
-  // or a disabled account (Give points now), #5325
+  // cashback, Give points now) or a closed account (Give points now, #5124;
+  // Create Reward, #3504 S0), or a disabled account (Give points now), #5325
   // (src/admin/wallets/frozen-wallet-refusal.ts).
   'MEMBER_WALLET_FROZEN',
   'MEMBER_ACCOUNT_CLOSED',
@@ -53,6 +53,13 @@ export const FEATURE_ERROR_CODES = [
   // member-rate-refusal.ts): FormOffer and the v2 Cashback section show the
   // message, which carries the numbers.
   'MEMBER_RATE_ABOVE_PARTNER',
+  // A reward above 10,000.00 THB or 300.00 USD on Create Reward (#3504 S0,
+  // src/admin/rewards/reward-cap.ts).
+  'REWARD_OVER_CAP',
+  // The v2 reward list switched off, and a list row that pays later while
+  // later payouts are not built (#3504 S1, src/admin/rewards/reward-list.service.ts).
+  'REWARD_BATCH_DISABLED',
+  'REWARD_SCHEDULE_DISABLED',
   // Anyone but head office (a region lead or a country team) saving a setting
   // that applies to every country (#5301, #5326,
   // src/admin/scope/global-setting-write.ts): the referral offer card, a paid

@@ -3,7 +3,7 @@
  * Store orders redesign (#4261): one render test per drawn state 1A–1E.
  */
 import React from "react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import {
   cleanup,
   render,
@@ -65,10 +65,10 @@ import {
   FIXTURE_TO_PACK,
 } from "./orderFixtures";
 
+import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
+
 function renderPage() {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
+  const client = makeTestQueryClient();
   return render(
     <QueryClientProvider client={client}>
       <StoreOrdersPage />

@@ -129,6 +129,7 @@ export async function distributeQuestRank(
     user: string;
     expected_amount: number;
     expected_currency: string;
+    reason: string;
   },
   idempotencyKey: string,
   expectedAdminId: string,

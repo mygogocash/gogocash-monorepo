@@ -570,6 +570,7 @@ describe("MemberMergePage > one read per pair per visit (a logged personal-data 
 
   it.each([
     ["the app's query client", makeQueryClient],
+    // guard-ok: test-query-client this row pins the page's own per-query options on the library defaults
     ["the library's defaults", () => new QueryClient()],
   ])(
     "within one visit, %s > swap, a radio, focus, reconnect and finding the pair again send no second read",

@@ -4,6 +4,7 @@ import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { formatDateTimeLine } from "../../format";
+import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
 import { makeQueryClient } from "@/lib/query/queryClient";
 import type { OfferTermsHistoryEntry } from "@/types/api";
 
@@ -48,7 +49,7 @@ function section(props: CardProps, client: QueryClient) {
 }
 
 function newClient() {
-  return new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return makeTestQueryClient();
 }
 
 describe("CashbackTermsHistory (#3106)", () => {

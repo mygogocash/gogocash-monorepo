@@ -4,8 +4,9 @@ import { ForbiddenException } from '@nestjs/common';
  * #5124: decision A on #3504, "a frozen wallet is never paid".
  *
  * The admin money paths that credit a member (Create Reward, "Add extra
- * cashback" and "Give points now") refuse a frozen wallet, and "Give points
- * now" also refuses a closed account. Each refusal writes nothing.
+ * cashback" and "Give points now") refuse a frozen wallet. "Give points now"
+ * and Create Reward (#3504 S0) also refuse a closed account. Each refusal
+ * writes nothing.
  *
  * Every caller reads these flags from the member row it locks inside its own
  * write transaction (`$inc: { withdraw_lock_seq: 1 }`, the per-member
@@ -27,8 +28,8 @@ import { ForbiddenException } from '@nestjs/common';
  * Every code is on the client allowlist (`feature-error-codes.ts`), and the
  * admin shows the message as written.
  */
-const MEMBER_WALLET_FROZEN = 'MEMBER_WALLET_FROZEN';
-const MEMBER_ACCOUNT_CLOSED = 'MEMBER_ACCOUNT_CLOSED';
+export const MEMBER_WALLET_FROZEN = 'MEMBER_WALLET_FROZEN';
+export const MEMBER_ACCOUNT_CLOSED = 'MEMBER_ACCOUNT_CLOSED';
 const MEMBER_ACCOUNT_DISABLED = 'MEMBER_ACCOUNT_DISABLED';
 
 /** The member-row fields these checks read; project at least these. */
@@ -89,6 +90,19 @@ export function closedAccountPointsRefusal(): ForbiddenException {
     code: MEMBER_ACCOUNT_CLOSED,
     message:
       "This member's account is closed or is being deleted. No points were given.",
+  });
+}
+
+/**
+ * Create Reward (#3504 S0): a reward credit to an anonymized account, or one
+ * scheduled for deletion. The same code as "Give points now"; the words name
+ * a credit, as `frozenWalletCreditRefusal` does.
+ */
+export function closedAccountCreditRefusal(): ForbiddenException {
+  return new ForbiddenException({
+    code: MEMBER_ACCOUNT_CLOSED,
+    message:
+      "This member's account is closed or is being deleted. Nothing was credited.",
   });
 }
 

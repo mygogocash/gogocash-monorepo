@@ -156,6 +156,17 @@ export function periodRange(
   return PRESET_RANGE[period];
 }
 
+/**
+ * Whether the period's read asks for GoGoCash's share (`include=share`,
+ * #4366). The share is one more database read that prices every counted
+ * order, bounded at 3 seconds on the server; on All it runs out of that bound
+ * and the read waits the whole 3 s for nothing, so All does not ask, and its
+ * commission parts wait on the server.
+ */
+export function asksForShare(period: ExecPeriod): boolean {
+  return period !== "All";
+}
+
 /** The month chart draws six months, the last one this month so far. */
 const MONTHS_SHOWN = 6;
 
@@ -296,7 +307,8 @@ export type ChartKey = "sales" | "commission" | "conversions" | "newMembers";
  * Board 1A's eight cards in its order. The board's second card was drawn as
  * "Cashback to members" from the classic page's "Cashback issued", which is
  * really the commission the partners pay GoGoCash (Ready check, 1 Nov 2026),
- * so the card says so; member cashback and GoGoCash's share wait on #4366.
+ * so the card says so, and splits it into member cashback and GoGoCash's
+ * share (#4366).
  */
 export const CARD_LABELS = {
   sales: "Sales through GoGoCash",
@@ -309,10 +321,43 @@ export const CARD_LABELS = {
   fees: "Withdrawal fees kept",
 } as const satisfies Record<CardKey, string>;
 
-/** The commission's parts the server does not send yet (#4366). */
-const COMMISSION_PARTS = ["Cashback to members", "GoGoCash's share"] as const;
+/**
+ * The commission's two parts (#4366) and the field of a period line each is
+ * read from. Founder decision, 1 Nov 2026 (gross share): for the orders the
+ * commission counts, commission = member cashback + GoGoCash's share.
+ */
+const COMMISSION_PARTS = [
+  { label: "Cashback to members", field: "memberCashback" },
+  { label: "GoGoCash's share", field: "gogocashShare" },
+] as const;
 
 export type CardLine = KpiLine;
+
+/** One currency's part of the commission, as the server worked it out. */
+export type PartLine = {
+  key: string;
+  /** "67,488.75", cut to 2 decimals; empty when the server left it out. */
+  value: string;
+  unit: string;
+  /**
+   * False when the server left this currency's share out (its sums did not
+   * add up to the satang): the line says Not available yet, never 0.
+   */
+  sent: boolean;
+};
+
+/** A part of the commission: member cashback or GoGoCash's share. */
+export type CommissionPart = {
+  label: string;
+  /** One line per currency of the period, in the server's order (D22). */
+  lines: PartLine[];
+  /**
+   * Said in place of the lines: Waiting on the server (All, where the page
+   * does not ask for the share), Not available yet (the server left the
+   * share out of every line) or No sales (nothing to split).
+   */
+  note: string | null;
+};
 
 export type ScoreCard = {
   key: CardKey;
@@ -321,8 +366,8 @@ export type ScoreCard = {
   lines: CardLine[];
   /** Said where a change would be: "No sales", "All time", "Right now". */
   note: string | null;
-  /** Parts of the figure the server does not send yet. */
-  notYetParts: readonly string[];
+  /** The commission's parts (#4366); empty on every other card. */
+  parts: readonly CommissionPart[];
   /**
    * Board 1A draws a change against the period before, and the server sends
    * nothing to work it out from yet: drawn greyed "Waiting on the server",
@@ -334,13 +379,20 @@ export type ScoreCard = {
   /** The trend line's values, oldest first; null when there is no line. */
   trend: number[] | null;
   /**
-   * The card has a figure and no trend line: no server sends its series yet
-   * (no daily member count, no history of the approval rate, the catalogue
-   * or the fees), the series is THB only and the figure is not, or the
-   * window is one day. The line is drawn greyed "Waiting on the server",
-   * never left out.
+   * The card has a figure and no trend line because the server sends no
+   * series for it yet (no daily member count, no history of the approval
+   * rate, the catalogue or the fees, or the series is THB only and the
+   * figure is not). The line is drawn greyed "Waiting on the server", never
+   * left out.
    */
   trendWaiting: boolean;
+  /**
+   * The card has a figure and the server sends its series, but the window is
+   * one day (This month on the 1st): one day is a point, not a line. The
+   * server is missing nothing, so the placeholder says so in neutral words,
+   * never "Waiting on the server".
+   */
+  trendOneDay: boolean;
 };
 
 /**
@@ -392,19 +444,23 @@ function addDays(key: string, count: number): string {
 /** The most days a trend line runs over: ten years of All, the latest kept. */
 const TREND_DAYS = 3_660;
 
+/** A window of one day: the series is sent, and one day is no line. */
+const ONE_DAY = "one day";
+
 /**
  * A card's trend line, oldest first: every Bangkok day from the window's
  * first (All: the first day the server sent, never 1970) to its last, a day
  * the server skipped as 0, so weeks with no activity are not drawn as the
- * step of one day, and one day of activity is a line too. Null when the
- * server sent no series (`points` null) or the window is a single day: the
+ * step of one day, and one day of activity is a line too. `ONE_DAY` when the
+ * window is a single day (the card says so, with nothing to wait on). Null
+ * when the server sent no series (`points` null) or no day can be read: the
  * card then draws the line greyed, waiting on the server.
  */
 function dailyTrend(
   bounds: { from: string; to: string },
   points: ReadonlyMap<string, number> | null,
   fromFirstSent: boolean,
-): number[] | null {
+): number[] | typeof ONE_DAY | null {
   if (!points) return null;
   const sent = [...points.keys()].filter((key) => DAY_KEY.test(key)).sort();
   const from = Date.parse(bounds.from);
@@ -419,8 +475,9 @@ function dailyTrend(
   if (!first || !last) return null;
   const floor = addDays(last, -(TREND_DAYS - 1));
   if (first < floor) first = floor;
-  // One day is a point, not a line.
-  if (first >= last) return null;
+  // One day is a point, not a line; a first day after the last is no window.
+  if (first === last) return ONE_DAY;
+  if (first > last) return null;
   const values: number[] = [];
   // Never more than TREND_DAYS steps, whatever day the server names.
   for (
@@ -473,11 +530,12 @@ function notYetCard(key: CardKey): ScoreCard {
     label: CARD_LABELS[key],
     lines: [],
     note: null,
-    notYetParts: [],
+    parts: [],
     changeWaiting: false,
     chart: null,
     trend: null,
     trendWaiting: false,
+    trendOneDay: false,
   };
 }
 
@@ -568,6 +626,55 @@ function membersCard(answer: Answer, period: ExecPeriod): ScoreCard {
   );
 }
 
+type PeriodLine = NonNullable<Answer["currencyBreakdown"]>[number];
+
+/**
+ * The line carries the share: member cashback and GoGoCash's share come
+ * together or not at all, each a number. A line with one, or with one that
+ * is no number, has none (the API left it out, never 0).
+ */
+function isPriced(line: PeriodLine): boolean {
+  return isNumber(line.memberCashback) && isNumber(line.gogocashShare);
+}
+
+/**
+ * The commission's parts (#4366), from the period's lines: one line per
+ * currency, in the server's order, cut to 2 decimals by the kit's
+ * `formatMoney` (never rounded, never "-0.00"), never added or converted
+ * (D22).
+ * - All: the page does not ask for the share (`asksForShare`), so both
+ *   parts wait on the server.
+ * - No line carries the share (the Fee Structure could not be read, the
+ *   share read ran out of its bound, or an API from before #4366): Not
+ *   available yet, never 0. A line alone without it (its sums did not add
+ *   up) says so in its own currency, and the others keep their figures.
+ * - A period with no sales has nothing to split, and says so.
+ */
+function commissionParts(answer: Answer, period: ExecPeriod): CommissionPart[] {
+  const lines = answer.currencyBreakdown ?? [];
+  let note: string | null = null;
+  if (!asksForShare(period)) note = WAITING;
+  else if (lines.length === 0 && answer.kpis.current.conversionCount === 0) {
+    note = NO_SALES;
+  } else if (!lines.some(isPriced)) note = NOT_YET;
+  return COMMISSION_PARTS.map(({ label, field }) => ({
+    label,
+    note,
+    lines: note
+      ? []
+      : lines.map((line) => {
+          const amount = line[field];
+          const sent = isPriced(line) && isNumber(amount);
+          return {
+            key: line.currency,
+            value: sent ? moneyNumber(amount) : "",
+            unit: currencyUnit(line.currency),
+            sent,
+          };
+        }),
+  }));
+}
+
 export function buildCards(answer: Answer, period: ExecPeriod): ScoreCard[] {
   const range = FRAME_RANGE[period];
   const money = dashboardMoney({
@@ -588,17 +695,24 @@ export function buildCards(answer: Answer, period: ExecPeriod): ScoreCard[] {
     lines.map((line) => ({ ...line, unit: "" }));
   const salesNote = noSales ? NO_SALES : null;
   const daily = answer.statistics?.day;
+  const trendOf = (
+    line: number[] | typeof ONE_DAY | null,
+  ): Pick<ScoreCard, "trend" | "trendOneDay"> => ({
+    trend: Array.isArray(line) ? line : null,
+    trendOneDay: line === ONE_DAY,
+  });
   const trend = (points: ReadonlyMap<string, number> | null) =>
-    dailyTrend(answer.period, points, period === "All");
+    trendOf(dailyTrend(answer.period, points, period === "All"));
   // The daily money series counts THB only (the API's
   // financiallyEligibleAmount). Under a figure with money in another
   // currency it would draw THB's line as the card's (an MYR card over a line
-  // of zeros), so that line waits on the server (D22).
+  // of zeros), so that line waits on the server (D22), on a day as on a
+  // month.
   const moneyTrend = (field: "gmv" | "payout", name: SeriesName) =>
     (answer.currencyBreakdown ?? []).some(
       (line) => currencyKey(line.currency) !== "THB" && line[field] !== 0,
     )
-      ? null
+      ? trendOf(null)
       : trend(seriesDays(daily, name));
 
   const catalog = answer.catalogHealth;
@@ -613,22 +727,22 @@ export function buildCards(answer: Answer, period: ExecPeriod): ScoreCard[] {
       lines: sold(frames.get("sales")),
       note: salesNote,
       chart: "sales",
-      trend: moneyTrend("gmv", "Sale Amount"),
+      ...moneyTrend("gmv", "Sale Amount"),
     },
     {
       ...notYetCard("commission"),
       lines: sold(frames.get("payout")),
       note: salesNote,
-      notYetParts: COMMISSION_PARTS,
+      parts: commissionParts(answer, period),
       chart: "commission",
-      trend: moneyTrend("payout", "Estimated Earnings"),
+      ...moneyTrend("payout", "Estimated Earnings"),
     },
     {
       ...notYetCard("conversions"),
       lines: sold(counted(frames.get("conversions"))),
       note: salesNote,
       chart: "conversions",
-      trend: trend(seriesDays(daily, "Conversions")),
+      ...trend(seriesDays(daily, "Conversions")),
     },
     approvedCard(answer, period),
     membersCard(answer, period),
@@ -636,7 +750,7 @@ export function buildCards(answer: Answer, period: ExecPeriod): ScoreCard[] {
       ...notYetCard("newMembers"),
       lines: counted(frames.get("members")),
       chart: "newMembers",
-      trend: trend(registrationDays(answer)),
+      ...trend(registrationDays(answer)),
     },
     // The catalogue as it is now: the period does not narrow it.
     catalog && isNumber(catalog.liveOffers) && isNumber(catalog.totalOffers)
@@ -660,12 +774,13 @@ export function buildCards(answer: Answer, period: ExecPeriod): ScoreCard[] {
         )
       : notYetCard("fees"),
   ];
-  // Board 1A draws a trend line under every figure. Where there is none (no
-  // series on the server, money in another currency, a window of one day),
-  // the line is drawn greyed, waiting on the server: never left out. A card
-  // with no figure is Not available yet (1E) as a whole.
+  // Board 1A draws a trend line under every figure. Where the server sends
+  // no series for it (none yet, or THB only under money in another
+  // currency), the line is drawn greyed, waiting on the server: never left
+  // out. A window of one day has its series and no line to draw, and says
+  // so. A card with no figure is Not available yet (1E) as a whole.
   return cards.map((card) =>
-    card.lines.length > 0 && !card.trend
+    card.lines.length > 0 && !card.trend && !card.trendOneDay
       ? { ...card, trendWaiting: true }
       : card,
   );
@@ -769,10 +884,12 @@ function fillMonths(
   return months;
 }
 
+// guard-ok: viewer-zone-date keys are Bangkok months at UTC midnight (monthDate), so UTC names that month
 const MONTH_SHORT = new Intl.DateTimeFormat("en-US", {
   month: "short",
   timeZone: "UTC",
 });
+// guard-ok: viewer-zone-date keys are Bangkok months at UTC midnight (monthDate), so UTC names that month
 const MONTH_LONG = new Intl.DateTimeFormat("en-US", {
   month: "long",
   timeZone: "UTC",
@@ -801,6 +918,7 @@ function partialMonth(
   return running || cut ? end.slice(0, 7) : null;
 }
 
+// guard-ok: money-fraction-digits bar labels are whole units, and wholeMoney cuts with Math.trunc before formatting
 const WHOLE = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
 
 /** Money over a bar in whole units, cut, never rounded up. */
@@ -1315,7 +1433,21 @@ export function buildExportCsv(input: {
           .join("; "),
       );
     }
-    for (const part of card.notYetParts) add("Scorecard", part, WAITING);
+    for (const part of card.parts) {
+      // No sales is said beside an empty figure, as the cards say it; a
+      // part that waits or is not available says so in place of the figure.
+      if (part.note === NO_SALES)
+        add("Scorecard", part.label, "", "", NO_SALES);
+      else if (part.note) add("Scorecard", part.label, part.note);
+      for (const line of part.lines) {
+        add(
+          "Scorecard",
+          part.label,
+          line.sent ? plain(line.value) : NOT_YET,
+          line.unit,
+        );
+      }
+    }
   }
   for (const row of input.partners.rows) {
     for (const line of row.lines) {

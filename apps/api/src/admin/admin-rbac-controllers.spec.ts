@@ -39,6 +39,7 @@ import { ShopOrdersWatchAdminController } from './shop-orders-watch/shop-orders-
 import { ProgrammeRulesController } from 'src/programme-rules/programme-rules.controller';
 import { PartnerListsController } from './partner-lists/partner-lists.controller';
 import { RewardsController } from './rewards/rewards.controller';
+import { RewardGiveController } from './rewards/reward-give.controller';
 
 const GUARDS = '__guards__';
 const rolesOnMethod = (C: unknown, m: string): string[] => {
@@ -100,6 +101,8 @@ describe('Admin money/sensitive controllers enforce roles', () => {
     PartnerListsController,
     // #3483, #4177 and #4178: the Rewards history, its totals and the Given by list.
     RewardsController,
+    // #3504 S1: giving a list of rewards.
+    RewardGiveController,
   ];
 
   it('all attach RolesGuard at the class level', () => {

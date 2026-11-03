@@ -566,6 +566,9 @@ export default function QuestWinnersPage() {
       <DetailPanelDock>
         {payTarget ? (
           <WinnerPayPanel
+            // #4368: one panel per winner, so a reason typed for one winner
+            // never carries over to another winner's credit.
+            key={`${payTarget.questId}:${payTarget.row.rank}:${payTarget.row.user_id}`}
             row={payTarget.row}
             questLabel={payTarget.questLabel}
             hold={payHold}

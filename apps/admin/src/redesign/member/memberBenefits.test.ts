@@ -88,12 +88,22 @@ describe("benefit cards (board 3A, owner, 25 Oct 2026)", () => {
       ],
       rows2: [
         { label: "Cashback", value: "2%" },
-        { label: "Monthly cap", value: "500 THB" },
+        { label: "Monthly cap", value: "500.00 THB" },
       ],
       admin: { href: "/membership", label: "Open membership admin →" },
       empty: null,
       nextBilling: "2026-10-31",
     });
+  });
+
+  it("membership > the monthly cap is money: two decimals, cut, never rounded (#5318 r2 L1)", () => {
+    const capOf = (maxCashbackPerMonth: number) =>
+      membershipCard(membership, { ...tier, maxCashbackPerMonth }).rows2.find(
+        (row) => row.label === "Monthly cap",
+      )?.value;
+    expect(capOf(1500)).toBe("1,500.00 THB");
+    expect(capOf(49.995)).toBe("49.99 THB");
+    expect(capOf(1234.5)).toBe("1,234.50 THB");
   });
 
   it("subscription > the cycle as its title in info blue, trial and grace from the plan", () => {

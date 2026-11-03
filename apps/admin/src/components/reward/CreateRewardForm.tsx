@@ -14,8 +14,10 @@ import {
   confirmDurableRewardGrantCommand,
   discardPendingDurableRewardGrantCommand,
   isValidRewardMemberId,
+  normalizeRewardGrantIntent,
   readDurableRewardGrantCommand,
   REWARD_KINDS,
+  rewardKeyReleased,
   stageDurableRewardGrantCommand,
   type ConfirmedRewardGrantCommand,
   type RewardKind,
@@ -28,27 +30,6 @@ const REWARD_KIND_LABEL: Record<RewardKind, string> = {
   giveaway: "Giveaway",
   compensation: "Compensation",
 };
-const DEFINITE_PRE_WRITE_CONFLICT_CODES = new Set([
-  "ADMIN_ACTOR_PRECONDITION_FAILED",
-  "ADMIN_SESSION_IDENTITY_CHANGED",
-]);
-
-function isDefiniteRewardGrantRefusal(error: unknown): boolean {
-  if (!error || typeof error !== "object") return false;
-  const failure = error as { status?: unknown; code?: unknown };
-  if (
-    typeof failure.status === "number" &&
-    [400, 401, 403, 404, 422].includes(failure.status)
-  ) {
-    return true;
-  }
-  return (
-    failure.status === 409 &&
-    typeof failure.code === "string" &&
-    DEFINITE_PRE_WRITE_CONFLICT_CODES.has(failure.code)
-  );
-}
-
 function subscribeToClientReady(): () => void {
   return () => undefined;
 }
@@ -215,6 +196,13 @@ function CreateRewardFormForOwner({
         ...(trimmedReference ? { reference: trimmedReference } : {}),
       };
       const result = await withRewardGrantCommandLock(async () => {
+        // A retry sends a key that was already sent; a first send stages a
+        // new key, which nothing on the server can have read yet (#5358).
+        const prior = readDurableRewardGrantCommand(window.localStorage);
+        const retry =
+          prior?.status === "pending" &&
+          prior.ownerId === ownerId &&
+          prior.intent === normalizeRewardGrantIntent(payload);
         const command = stageDurableRewardGrantCommand(
           window.localStorage,
           ownerId,
@@ -240,7 +228,7 @@ function CreateRewardFormForOwner({
           // Keep compare-and-remove inside the browser-wide command lock. A
           // different tab must never stage a newer command between the refusal
           // and cleanup and then have this tab delete it.
-          if (isDefiniteRewardGrantRefusal(error)) {
+          if (rewardKeyReleased(error, retry)) {
             discardPendingDurableRewardGrantCommand(
               window.localStorage,
               command,

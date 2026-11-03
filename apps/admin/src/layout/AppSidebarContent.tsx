@@ -34,6 +34,7 @@ import {
 } from "../icons/index";
 import { usePermissions } from "@/hooks/usePermissions";
 import type { Permission } from "@/lib/rbac";
+import { marketsRoutePermission } from "@/lib/rbac/permissions";
 import { meetsApiRoleFloor, type ApiRoleFloor } from "@/lib/rbac/roles";
 import { filterHiddenAdminItems } from "@/config/featureFlags";
 import AdminBrandMark from "@/components/common/AdminBrandMark";
@@ -335,14 +336,17 @@ export const navItems: NavItem[] = [
     icon: <PieChartIcon />,
     name: "Markets",
     subItems: [
-      // superadmin-only, matching the API's @Roles('superadmin') on the PATCH —
-      // same reasoning as the /auth-providers entry above. Closing a market
-      // stops account placement and releasing a brake opens payout intake.
+      // superadmin-only on the classic page, matching the API's
+      // @Roles('superadmin') on the PATCH — same reasoning as the
+      // /auth-providers entry above. Closing a market stops account placement
+      // and releasing a brake opens payout intake. With the redesigned page on
+      // (piece `markets`, #4263) every role reads it, as the route guard lets
+      // them: `marketsRoutePermission` is the one answer for both.
       {
         name: "Markets",
         path: "/markets",
         pro: false,
-        permission: "adminUsers:manage",
+        permission: marketsRoutePermission(),
       },
       {
         name: "Product access",

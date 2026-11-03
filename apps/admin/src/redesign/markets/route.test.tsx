@@ -73,3 +73,37 @@ describe("/markets/[iso2]: the design-mix switch", () => {
     expect(findElement(page, MarketCountryWorkspace)).not.toBeNull();
   });
 });
+
+describe("Markets in the menu: a viewer reads it on the redesign kit", () => {
+  /**
+   * The menu as a built-in role sees it. The flag is read when the build
+   * inlines it, so each case loads the menu afresh under its own flag.
+   */
+  async function menuPaths(
+    mix: string,
+    role: "viewer" | "admin" | "super_admin",
+  ): Promise<string[]> {
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", mix);
+    vi.resetModules();
+    const { visibleFrameSections } = await import("@/redesign/frame/frameNav");
+    const { can } = await import("@/lib/rbac");
+    const apiRole = role === "super_admin" ? "superadmin" : role;
+    return visibleFrameSections(
+      (permission) => can(role, permission),
+      apiRole,
+    ).flatMap((section) =>
+      section.groups.flatMap((group) => group.items.map((item) => item.path)),
+    );
+  }
+
+  it("given the piece on > then a viewer and an admin find Markets in the menu", async () => {
+    expect(await menuPaths("frame,markets", "viewer")).toContain("/markets");
+    expect(await menuPaths("frame,markets", "admin")).toContain("/markets");
+  });
+
+  it("given the piece off > then Markets stays a Super Admin page, as the classic page draws its editors", async () => {
+    expect(await menuPaths("frame", "viewer")).not.toContain("/markets");
+    expect(await menuPaths("frame", "admin")).not.toContain("/markets");
+    expect(await menuPaths("frame", "super_admin")).toContain("/markets");
+  });
+});

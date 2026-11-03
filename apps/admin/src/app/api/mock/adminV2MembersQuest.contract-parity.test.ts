@@ -437,6 +437,7 @@ const PRIZE = {
   user: "mcb1",
   expected_amount: 1200,
   expected_currency: "THB",
+  reason: "Paid by hand after the board fix",
 };
 const SLICE_2_ROUTES: [string, string, unknown][] = [
   ["POST", "withdraw/delete-user-data", { userId: "u5" }],
@@ -444,6 +445,11 @@ const SLICE_2_ROUTES: [string, string, unknown][] = [
 ];
 const API_WITHDRAW_CONTROLLER = readSource(
   "apps/api/src/withdraw/withdraw.controller.ts",
+);
+// #3504 S1 moved the reviewed-actor check, unchanged, out of the controller so
+// the reward list shares it.
+const API_ACTOR_CHECK = readSource(
+  "apps/api/src/admin/activity/admin-activity.actor.ts",
 );
 const API_ERASURE = readSource(
   "apps/api/src/withdraw/admin-member-erasure.service.ts",
@@ -544,9 +550,10 @@ describe("Admin v2 Phase 5 slice 2 mock matches the contract (#4379)", () => {
         "expected_currency",
         "quest_id",
         "rank",
+        "reason",
         "user",
       ],
-      optional: ["reason"],
+      optional: [],
     });
     expect(fields(CONTRACT, "AdminV2QuestPrizeResponse").required).toEqual([
       "_id",
@@ -745,10 +752,40 @@ describe("Admin v2 Phase 5 slice 2 mock matches the contract (#4379)", () => {
       API_PRIZE_DTO,
       /export class RequestDistributeQuestRank \{([\s\S]*?)\n\}/,
     )[1];
-    // #4368 adds `reason`. This fails on purpose when it lands: make `reason`
-    // required in the contract and update this pin in the same change.
+    // #4368: `reason` is required on both sides. The API trims it, then
+    // checks not empty and at most REWARD_REASON_MAX, so a missing reason
+    // gets the pipe's three words, which the mock answers too. The API keeps
+    // it on the prize's own activity event.
     expect(keysOf(dto, /^ {2}([a-z_]+)[?!]?: /gm)).toEqual(
       fields(CONTRACT, "AdminV2QuestPrizeRequest").required,
+    );
+    expect(dto).toContain(
+      "  @IsString()\n  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))\n  @IsNotEmpty()\n  @MaxCodeUnits(REWARD_REASON_MAX)\n  reason: string;",
+    );
+    expect(API_PRIZE_DTO).toContain(
+      "import { REWARD_REASON_MAX } from 'src/admin/rewards/reward-record';",
+    );
+    // The pipe, the service and this mock all count UTF-16 code units (an
+    // emoji is 2), so the mock's words for a long reason are the API's.
+    expect(API_PRIZE_DTO).toContain(
+      "import { MaxCodeUnits } from 'src/common/max-code-units';",
+    );
+    const codeUnits = readSource("apps/api/src/common/max-code-units.ts");
+    expect(codeUnits).toContain("name: 'maxLength',");
+    expect(codeUnits).toContain(
+      "typeof value === 'string' && value.length <= maximum",
+    );
+    expect(
+      readSource("apps/admin/src/lib/mockAdminV2MembersQuest.ts"),
+    ).toContain('if (!(typeof value === "string" && value.length <= max)) {');
+    expect(API_WITHDRAWALS).toContain("reason: questRank.reason,");
+    const unreasoned = await call("POST", "withdraw/distribute-quest-rank", {
+      ...PRIZE,
+      reason: undefined,
+    });
+    expect(unreasoned.status).toBe(400);
+    expect(messageOf(unreasoned.body)).toBe(
+      "reason must be shorter than or equal to 500 characters, reason should not be empty, reason must be a string",
     );
     expect(dto).toContain(`@Max(${ADMIN_V2_QUEST_PRIZE_MAX_RANK})`);
     expect(dto).toContain(
@@ -786,11 +823,14 @@ describe("Admin v2 Phase 5 slice 2 mock matches the contract (#4379)", () => {
     expect(route).toContain(
       `name: '${ADMIN_V2_QUEST_PRIZE_ACTOR_HEADER}',\n    required: true,`,
     );
-    expect(API_WITHDRAW_CONTROLLER).toContain(
+    expect(API_ACTOR_CHECK).toContain(
       `const ADMIN_ACTOR_PRECONDITION_FAILED = '${ADMIN_V2_QUEST_PRIZE_ACTOR_CODE}';`,
     );
-    expect(API_WITHDRAW_CONTROLLER).toContain(
+    expect(API_ACTOR_CHECK).toContain(
       `'${ADMIN_V2_QUEST_PRIZE_ACTOR_MESSAGE}'`,
+    );
+    expect(API_WITHDRAW_CONTROLLER).toMatch(
+      /import \{\n {2}assertExpectedAdminActor,\n[^}]*\} from 'src\/admin\/activity\/admin-activity\.actor';/,
     );
     // Item 4: the handler checks the actor before the service call, and the
     // helper refuses an id longer than 128 characters.
@@ -802,7 +842,7 @@ describe("Admin v2 Phase 5 slice 2 mock matches the contract (#4379)", () => {
       /assertExpectedAdminActor\(expectedAdminId, actor\.id\);\s*return this\.withdrawService\.distributeQuestRank\(/,
     );
     const actorCheck = captureOnce(
-      API_WITHDRAW_CONTROLLER,
+      API_ACTOR_CHECK,
       /function assertExpectedAdminActor\([\s\S]*?\n\}\n/,
     )[0];
     expect(actorCheck).toContain("expectedActorId.length > 128");
@@ -999,6 +1039,7 @@ describe("Admin v2 Phase 5 slice 2 mock matches the contract (#4379)", () => {
       user: second.user_id,
       expected_amount: second.reward,
       expected_currency: second.currency,
+      reason: PRIZE.reason,
     });
     expect(credited.status).toBe(201);
     const paid = (await board()).find((row) => row.rank === 2)!;
