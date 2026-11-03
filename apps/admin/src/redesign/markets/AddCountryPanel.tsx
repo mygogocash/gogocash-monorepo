@@ -28,13 +28,23 @@ import {
  * has no fee rule until one is added in Fee structure, so it cannot open here.
  */
 
+/** Board 1C's fee rule words: the rule the lane gives the new country. */
 const FEE_LANE_WORDS: Record<CountryFeeLane, string> = {
-  USD: "US dollar lane: uses the US dollar rule",
-  THB: "Thai baht lane: needs its own rule in Fee structure",
+  USD: "Uses the US dollar rule",
+  THB: "Needs its own rule (Thai baht lane)",
 };
 
+const FEE_LANE_HELP: Record<CountryFeeLane, string> = {
+  USD: "You can give it its own rule later on Fee structure.",
+  THB: "It needs its own rule on Fee structure before it can open.",
+};
+
+/**
+ * Board 1C's line under Open now. On the US dollar lane it also says that
+ * opening starts payouts; a Thai baht lane country cannot open here.
+ */
 const OPEN_NOW_HELP: Record<CountryFeeLane, string> = {
-  USD: "Withdrawals run there too once it opens, unless you pause them.",
+  USD: "Leave off until the app menu and legal documents are ready. Withdrawals run there too once it opens, unless you pause them.",
   THB: "A Thai baht lane country has no fee rule until you add one in Fee structure. Open it from the list after that.",
 };
 
@@ -136,8 +146,7 @@ export default function AddCountryPanel({ existing, onClose, onAdded }: Props) {
       }
     >
       <p className="text-ggc-body text-ggc-ink-muted m-0">
-        Adds the country to the list. It does not build a new app, add a payout
-        method or ship a language.
+        It starts closed to new sign-ups unless you tick the box.
       </p>
       <FormField
         label="Country code"
@@ -150,7 +159,7 @@ export default function AddCountryPanel({ existing, onClose, onAdded }: Props) {
         help={
           repeated
             ? "This country is already in the list."
-            : "Two letters, for example KH."
+            : "2 letters, like TH or PH."
         }
         onChange={(event: ChangeEvent<HTMLInputElement>) =>
           setCode(event.target.value.toUpperCase().replace(/[^A-Z]/g, ""))
@@ -178,6 +187,7 @@ export default function AddCountryPanel({ existing, onClose, onAdded }: Props) {
         label="Fee rule"
         value={feeLane}
         disabled={busy}
+        help={FEE_LANE_HELP[feeLane]}
         options={COUNTRY_FEE_LANES.map((lane) => ({
           value: lane,
           label: FEE_LANE_WORDS[lane],
