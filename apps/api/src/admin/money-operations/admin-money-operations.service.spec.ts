@@ -2396,6 +2396,79 @@ describe('AdminMoneyOperationsService — Involve refresh from partner', () => {
     expect(ctx.upsertFromAuthoritativePull).not.toHaveBeenCalled();
   });
 
+  // #5211: the single-ID re-read (PATCH /admin/update-conversion/:id) refuses
+  // through the same gate, so both read the same while the switch is off.
+  it('with the switch off, refuses with 403 in the words the single-ID re-read shares, before anything is written (#5211)', async () => {
+    const ctx = build({ partnerPages, storedStatuses });
+    const run = await refresh(ctx);
+    process.env.INVOLVE_RECONCILIATION_ENABLED = 'false';
+
+    const refusal: unknown = await run().then(
+      () => 'not refused',
+      (error: unknown) => error,
+    );
+
+    expect(refusal).toBeInstanceOf(ForbiddenException);
+    expect((refusal as ForbiddenException).getStatus()).toBe(403);
+    expect((refusal as ForbiddenException).message).toBe(
+      'Involve reconciliation is switched off on this server (INVOLVE_RECONCILIATION_ENABLED=false).',
+    );
+    expect(ctx.reconcile).not.toHaveBeenCalled();
+    expect(ctx.operations.docs).toHaveLength(0);
+  });
+
+  // #5211 review L1: the switch is checked where the month Apply always had
+  // it, after the head-office check and before the month check.
+  it('with the switch off, a country-scoped admin still gets the head-office words first (#5211)', async () => {
+    const ctx = build({ partnerPages, storedStatuses });
+    process.env.INVOLVE_RECONCILIATION_ENABLED = 'false';
+
+    await expect(
+      ctx.service.applyInvolveRefresh(
+        {
+          cohort: '2026-08',
+          reason: REASON,
+          confirm: true,
+          preview_token: 'preview-token-000000000001',
+          idempotency_key: key(),
+        },
+        ADMIN,
+        COUNTRY_ACCESS,
+      ),
+    ).rejects.toThrow(new ForbiddenException(MONEY_OPERATIONS_HQ_ONLY));
+    expect(ctx.reconcile).not.toHaveBeenCalled();
+    expect(ctx.operations.docs).toHaveLength(0);
+  });
+
+  it('with the switch off, a month that is not a month gets the switch 403, not the month 400 (#5211)', async () => {
+    const ctx = build({ partnerPages, storedStatuses });
+    process.env.INVOLVE_RECONCILIATION_ENABLED = 'false';
+
+    const refusal: unknown = await ctx.service
+      .applyInvolveRefresh(
+        {
+          cohort: '2026-13',
+          reason: REASON,
+          confirm: true,
+          preview_token: 'preview-token-000000000001',
+          idempotency_key: key(),
+        },
+        ADMIN,
+        HQ_ACCESS,
+      )
+      .then(
+        () => 'not refused',
+        (error: unknown) => error,
+      );
+
+    expect(refusal).toBeInstanceOf(ForbiddenException);
+    expect((refusal as ForbiddenException).getStatus()).toBe(403);
+    expect((refusal as ForbiddenException).message).toBe(
+      'Involve reconciliation is switched off on this server (INVOLVE_RECONCILIATION_ENABLED=false).',
+    );
+    expect(ctx.reconcile).not.toHaveBeenCalled();
+  });
+
   // The Partner refresh panel offers Apply only when the preview says the
   // re-read can run, so `enabled` must follow the kill switch exactly: off
   // only for the exact value `false`.

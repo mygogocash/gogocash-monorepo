@@ -1707,7 +1707,8 @@ export class AdminController {
    * the list. A search makes a count an existence check over email, phone,
    * buyer ID and name, so every view writes a read row like the list's: the
    * kind and length of the search, the accounts counted and, for a search,
-   * the accounts it matched (owner call, 31 Oct 2026), never the search.
+   * the accounts it matched (owner call, 31 Oct 2026), never the search text
+   * (an account id that matched is named, as on the list).
    * The scope service is required here, so a wiring mistake fails closed.
    */
   @ApiSecurity('access-token')
@@ -1735,7 +1736,8 @@ export class AdminController {
       search: query?.search,
       // As the list's row: the accounts the search matched (at most the
       // list's largest page) and every account counted (Linked and Not
-      // linked split them), so a row naming fewer than it counted is capped.
+      // linked split them), so a searched row naming fewer than it counted
+      // is capped.
       result: {
         data: matchedIds.map((_id) => ({ _id })),
         pagination: { total: linked + unlinked },

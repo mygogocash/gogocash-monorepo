@@ -1016,12 +1016,18 @@ describe('API route inventory', () => {
       //   /brand/{id}/countries (`support` + brands:manage like PATCH
       //   /brand/{id}, market-scoped, one Platform activity event per change).
       //   Not MCP-allowlisted.
-      total: 705,
-      controllers: 118,
-      paths: 612,
+      // +1 controller / +1 path / +1 total / +1 role_gated 2026-11-03 (#3504 S1):
+      //   RewardGiveController with POST /admin/rewards/give, `superadmin`
+      //   with @MoneyApproval() like POST /withdraw/create-conversion-reward.
+      //   X-Expected-Admin-Id, the REWARD_BATCH_ENABLED switch, the
+      //   idempotency index and head office are checked in the handler and
+      //   the service. Not MCP-allowlisted.
+      total: 706,
+      controllers: 119,
+      paths: 613,
       public: 97,
       authenticated: 149,
-      role_gated: 446,
+      role_gated: 447,
       partner_scoped: 1,
       internal: 12,
     });
@@ -1079,6 +1085,17 @@ describe('API route inventory', () => {
       classification: 'role-gated',
       guards: ['AuthAdminGuard', 'RolesGuard'],
       roles: ['viewer'],
+    });
+  });
+
+  // #3504 S1: the reward list is a Super Admin money route with the class
+  // guards only; its switch, the idempotency index and head office are
+  // checked in the service.
+  it('classifies the reward list give as a Super Admin route (#3504)', () => {
+    expect(findRoute(inventory, 'POST', '/admin/rewards/give')).toMatchObject({
+      classification: 'role-gated',
+      guards: ['AuthAdminGuard', 'RolesGuard'],
+      roles: ['superadmin'],
     });
   });
 

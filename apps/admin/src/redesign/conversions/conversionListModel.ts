@@ -237,16 +237,20 @@ export function panelCopy(
 /* ---------- Server gates ---------- */
 
 /**
- * The three status counts (#4361) and the CSV export (#4364) live only on the
- * admin mock until their routes ship. On a real API (`NEXT_PUBLIC_API_URL`
- * set) the page asks for neither and greys both "Waiting on the server": never
- * zeros, never "Could not load". Once a route is live, a one-line admin PR
- * makes its gate true.
+ * The three status counts (#4361) read `GET /admin/conversion-all/summary`
+ * (#5290) on the mock and on a real API alike. Should they prove wrong on
+ * preview, making this false again greys them "Waiting on the server" (#5291).
  */
 export function conversionCountsReady(): boolean {
-  return !isAdminApiConfigured(process.env.NEXT_PUBLIC_API_URL);
+  return true;
 }
 
+/**
+ * The CSV export (#4364) works on the admin mock only. On a real API
+ * (`NEXT_PUBLIC_API_URL` set) the page never calls it and greys Export
+ * "Waiting on the server": never a failed file, never "Could not export".
+ * A one-line admin PR makes this gate true.
+ */
 export function conversionExportReady(): boolean {
   return !isAdminApiConfigured(process.env.NEXT_PUBLIC_API_URL);
 }

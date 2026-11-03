@@ -27,11 +27,18 @@
  * `bot_fx` and `bot_fx_key` (#3097, founder decision D7) are the Bank of
  * Thailand rate switch, as its literal-`1`-only gate reads it, and whether
  * `BOT_FX_API_KEY` is set (`set` or `missing`, never the value).
+ * `reward_list` (#3504 S1) is the reward list switch together with the reward
+ * record switch it needs, as its literal-`1`-only gate reads them; any other
+ * set value shows `(invalid)`.
  */
 import { isBotFxEnabled } from '../fx/bot-fx-rates';
 import { isTrackingLivenessProbesEnabled } from '../involve/involve-tracking-liveness-gate';
 import { purchasePayoutRepairMode } from '../point/purchase-payout-repair';
 import { referralReconcileMode } from '../user/referral-reconcile-gate';
+import {
+  REWARD_BATCH_ENABLED_ENV,
+  isRewardListEnabled,
+} from '../admin/rewards/reward-list-switch';
 import { resolvePaidOnlyWithdrawFrom } from './confirmed-conversion';
 import { isLegacyCronEnabled } from './legacy-cron-gate';
 import { isTelegramPollerEnabled } from './telegram-poller-gate';
@@ -51,6 +58,8 @@ const PURCHASE_PAYOUT_REPAIR_SPELLINGS = ['apply', 'dry', 'report'];
  * on, so `true` or ` 1 ` must show as `off(invalid)`.
  */
 const BOT_FX_SPELLINGS = ['1', '0'];
+/** `REWARD_BATCH_ENABLED` spellings the gate names, compared exactly like `BOT_FX_SPELLINGS`. */
+const REWARD_LIST_SPELLINGS = ['1', '0'];
 
 /**
  * A resolved state, suffixed `(invalid)` when the raw value was set to
@@ -149,6 +158,15 @@ export function describeSchedulerOwnership(
       ? botFxState
       : `${botFxState}(invalid)`;
   const botFxKey = env.BOT_FX_API_KEY?.trim() ? 'set' : 'missing';
+  // #3504 S1: from the injected env, never ambient process.env.
+  const rewardListRaw = env[REWARD_BATCH_ENABLED_ENV];
+  const rewardListState = onOff(isRewardListEnabled(env));
+  const rewardList =
+    rewardListRaw === undefined ||
+    rewardListRaw === '' ||
+    REWARD_LIST_SPELLINGS.includes(rewardListRaw)
+      ? rewardListState
+      : `${rewardListState}(invalid)`;
   return (
     `scheduler-ownership legacy_crons=${onOff(legacyCrons)} ` +
     `quest_v2=${onOff(questV2)} ` +
@@ -167,6 +185,7 @@ export function describeSchedulerOwnership(
     `purchase_payout_repair=${purchasePayoutRepair} ` +
     `paid_only_withdraw_from=${paidOnlyWithdrawFrom} ` +
     `bot_fx=${botFx} ` +
-    `bot_fx_key=${botFxKey}`
+    `bot_fx_key=${botFxKey} ` +
+    `reward_list=${rewardList}`
   );
 }
