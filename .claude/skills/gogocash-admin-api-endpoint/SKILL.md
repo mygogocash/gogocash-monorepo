@@ -105,9 +105,10 @@ holds.
   keeps for Fee structure. Its 403 has no code ("Country teams cannot change
   worldwide brand settings."), so a client cannot branch on it. Do not change
   it or `canMutateGlobalBrand` in a feature PR.
-- **The membership tier writes** have no global check of their own (#5287
-  tracks it, with an open founder question about Thailand-scoped admins and
-  the THB tiers). Grep them before you claim they are guarded.
+- **The membership tier writes** (`admin/membership/membership.controller.ts`)
+  have no global check of their own; #5287 tracks it, with its founder
+  question about Thailand-scoped admins and the THB tiers. Grep them before
+  you claim they are guarded.
 - Admin, for a global setting: hide the control with
   `usePermissions().canChangeGlobalSetting` (head office only,
   `lib/rbac/geoScope.ts`), as the three redesign pages do. Keep

@@ -70,9 +70,10 @@ On the locked row, before any write:
    debit (a take-back) still goes through. Quest rank prizes skip only this
    check until founder batch question 5 is answered.
 
-- All four codes are in `FEATURE_ERROR_CODES`, and the checks and refusals
-  live in `frozen-wallet-refusal.ts` (project `MEMBER_CREDIT_STATE_PROJECTION`
-  so `disabled` is read). Every refusal writes nothing, and any stored
+- All four codes are in `FEATURE_ERROR_CODES`. The closed, disabled and
+  frozen checks and refusals live in `frozen-wallet-refusal.ts` (project
+  `MEMBER_CREDIT_STATE_PROJECTION` so `disabled` is read); the merged one in
+  `merged-account-lock.ts`. Every refusal writes nothing, and any stored
   pointer (`''`, `0`, `{}` included) reads as merged.
 - A replay of a paid key wins over closed, disabled and frozen: run the key
   check (section 3) first, so a paid retry never gets a 403 (#5137 LOW-1).
