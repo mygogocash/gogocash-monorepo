@@ -22,7 +22,7 @@ import { ProductAccessGrant } from './schemas/product-access-grant.schema';
 import { ProductAccess } from './schemas/product-access.schema';
 
 /*
- * #5342 (founder decision, 3 Nov 2026, R145): adding and removing a member's
+ * #5342 (founder decision, 3 Nov 2026): adding and removing a member's
  * GoGoSpend or GoGoCompare grant follow the admin's countries, with the rule
  * the list already uses (#5302): the member's `market`, where no market reads
  * as the home market (Thailand). A member outside the countries gets the same
