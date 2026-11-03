@@ -1908,11 +1908,22 @@ describe('AdminController', () => {
       );
     });
 
-    it('updateConversionDataByConversionId > given an id > then it forwards the id', () => {
-      controller.updateConversionDataByConversionId('conv-1');
+    // #5211 (founder, 4 Nov 2026): the re-read is limited to the admin's own
+    // markets, so the service gets the caller's scope, never head office's.
+    it("updateConversionDataByConversionId > given an id > then it forwards the id with the caller's markets (#5211)", async () => {
+      const req = adminRequest();
+      adminScope.resolveFromRequest.mockResolvedValueOnce(TH_ACCESS);
+
+      const result = await controller.updateConversionDataByConversionId(
+        'conv-1',
+        req,
+      );
+
       expect(
         adminService.updateConversionDataByConversionId,
-      ).toHaveBeenCalledWith('conv-1');
+      ).toHaveBeenCalledWith('conv-1', TH_ACCESS);
+      expect(adminScope.resolveFromRequest).toHaveBeenCalledWith(req);
+      expect(result).toBe(RETURN);
     });
 
     it('updateConversionDataByConversionId > requires approver rank plus conversion:manage', () => {

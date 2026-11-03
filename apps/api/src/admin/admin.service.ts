@@ -5361,11 +5361,61 @@ export class AdminService {
     );
   }
 
-  async updateConversionDataByConversionId(id: string) {
+  /**
+   * The single-ID re-read: the classic Conversions page's "Sync now" and
+   * "Re-sync", and page 20's "Read again from the partner".
+   *
+   * #5211 (founder, 4 Nov 2026): it is limited to the admin's own markets.
+   * Head office may ask for any ID, as before, and reads nothing first. A
+   * country team or a region lead may ask only for a stored Involve
+   * conversion in one of its markets, by the rule the other single-conversion
+   * routes use (`assertInScope` on `marketCodesOf`, where a missing market is
+   * head office's). An ID not stored yet has no market, so it is head office
+   * only. Both refusals are the usual 403 "This record is outside your
+   * assigned markets.", so the answer does not say whether another market
+   * holds the ID.
+   *
+   * Then the switch. Both checks come before Involve is called, and a refused
+   * request writes nothing.
+   */
+  async updateConversionDataByConversionId(id: string, access: AdminGeoAccess) {
+    if (!isHqCountrySet(access.countrySet)) {
+      const stored = await this.storedInvolveMarket(id);
+      assertInScope(stored ? marketCodesOf(stored) : [], access.countrySet);
+    }
     // #5211 (founder, 2 Nov 2026): one switch stops every partner re-read,
     // this one too, so it is refused before Involve is called.
     assertInvolveReconciliationEnabled();
     return this.jobService.syncConversionByConversionId(id);
+  }
+
+  /**
+   * The market of the stored Involve conversion an ID names, and nothing
+   * else: no member, amount or status. Null when we hold no such row. The ID
+   * is trimmed, as the re-read trims it. `conversion_id` is a Number, so only
+   * an ID of digits that is a safe integer can name a stored row (the rule of
+   * the IDs box's status read); any other ID is null without a read.
+   */
+  private async storedInvolveMarket(
+    id: string,
+  ): Promise<{ market?: unknown } | null> {
+    const target = String(id ?? '').trim();
+    const numericId = Number(target);
+    if (!/^\d+$/.test(target) || !Number.isSafeInteger(numericId)) {
+      return null;
+    }
+    return (await this.conversionModel
+      .findOne(
+        {
+          conversion_id: numericId,
+          // Involve rows only, as the re-read stores them; legacy Involve
+          // rows have no `source`.
+          source: { $in: ['involve', null] },
+        } as never,
+        { market: 1, _id: 0 },
+      )
+      .lean()
+      .exec()) as { market?: unknown } | null;
   }
 
   async getDeepLinkList(access: AdminGeoAccess = HQ_ACCESS) {
