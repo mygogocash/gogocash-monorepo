@@ -40,10 +40,12 @@ export const FEATURE_ERROR_CODES = [
   'PAYOUT_WALLET_PROOF_REQUIRED',
   'PAYOUT_WALLET_COOLDOWN',
   // Admin credits refused on a frozen wallet (Create Reward, Add extra
-  // cashback, Give points now) or a closed account (Give points now), #5124
+  // cashback, Give points now) or a closed account (Give points now, #5124;
+  // Create Reward, #3504 S0), or a disabled account (Give points now), #5325
   // (src/admin/wallets/frozen-wallet-refusal.ts).
   'MEMBER_WALLET_FROZEN',
   'MEMBER_ACCOUNT_CLOSED',
+  'MEMBER_ACCOUNT_DISABLED',
   // A money write to an account merged into another one: the per-member
   // lock's 409 (#4336, src/user/merged-account-lock.ts).
   'MEMBER_ACCOUNT_MERGED',
@@ -51,9 +53,35 @@ export const FEATURE_ERROR_CODES = [
   // member-rate-refusal.ts): FormOffer and the v2 Cashback section show the
   // message, which carries the numbers.
   'MEMBER_RATE_ABOVE_PARTNER',
-  // A country team saving a setting that applies to every country (#5301,
+  // A reward above 10,000.00 THB or 300.00 USD on Create Reward (#3504 S0,
+  // src/admin/rewards/reward-cap.ts).
+  'REWARD_OVER_CAP',
+  // The v2 reward list switched off, and a list row that pays later while
+  // later payouts are not built (#3504 S1, src/admin/rewards/reward-list.service.ts).
+  'REWARD_BATCH_DISABLED',
+  'REWARD_SCHEDULE_DISABLED',
+  // Cancelling a later payout that already paid, or that is no longer
+  // scheduled (cancelled, not given or failed) (#3504 S2b,
+  // src/admin/rewards/scheduled-reward-cancel.service.ts).
+  'REWARD_ALREADY_PAID',
+  'REWARD_NOT_SCHEDULED',
+  // Anyone but head office (a region lead or a country team) saving a setting
+  // that applies to every country (#5301, #5326,
   // src/admin/scope/global-setting-write.ts): the referral offer card, a paid
-  // product's access mode and the credit-score set-up. The admin shows the
-  // message as written.
+  // product's access mode and the credit-score set-up; since #5366 also a
+  // region lead changing the Fee structure's referral bonus or creating the
+  // fee record (a country team is refused the whole Fee structure first).
+  // The admin shows the message as written; the words can name a more
+  // precise reason (a fee record with no referral bonus yet), so a client
+  // branches on the code, never the words.
   'GLOBAL_SETTING_COUNTRY_SCOPED',
+  // A product access grant add or remove for a member outside the admin's
+  // countries, or a member id nobody holds: one 404 for both, so it does not
+  // reveal the member (#5342, src/product-access/product-access.service.ts).
+  // The admin shows the message as written.
+  'USER_NOT_FOUND',
+  // A membership tier delete refused because RevenueCat maps the tier, even
+  // with no member on it (#4367 OD1, src/admin/membership/membership.service.ts):
+  // the Membership page explains it and offers no "Turn tier off".
+  'MEMBERSHIP_TIER_REVENUECAT_MAPPED',
 ] as const;

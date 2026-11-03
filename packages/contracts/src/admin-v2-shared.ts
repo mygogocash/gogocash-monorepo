@@ -561,10 +561,13 @@ export const ADMIN_V2_FEATURE_STATUS_PATH = "/admin/feature-status";
  * - floating_widget: FLOATING_WIDGET_ENABLED (page 74)
  * - quest_tasks_v2: QUEST_TASK_V2_ENABLED (page 56)
  * - partner_reread: INVOLVE_RECONCILIATION_ENABLED, the nightly partner re-read
+ *   and, since #5211, the admin re-reads
  * - support_chat: SUPPORT_CHAT_ENABLED, in-app chat (page 12)
  * - gogopass: REVENUECAT_ENTITLEMENTS_ENABLED (page 28)
  * - mycashback_adjudication: MYCASHBACK_ADJUDICATION_ENABLED (page 14)
  * - auto_brand_card_tags: AUTO_BRAND_CARD_TAGS_ENABLED (#3984, page 6)
+ * - reward_list: REWARD_BATCH_ENABLED with REWARD_GRANT_WALLET_ADJUSTMENT_ENABLED (#3504 S1, page 4)
+ * - reward_schedule: REWARD_SCHEDULE_ENABLED with REWARD_GRANT_WALLET_ADJUSTMENT_ENABLED (#3504 S2, page 4)
  */
 export const ADMIN_V2_FEATURE_KEYS = [
   "notification_campaign_sending",
@@ -578,6 +581,8 @@ export const ADMIN_V2_FEATURE_KEYS = [
   "gogopass",
   "mycashback_adjudication",
   "auto_brand_card_tags",
+  "reward_list",
+  "reward_schedule",
 ] as const;
 export type AdminV2FeatureKey = (typeof ADMIN_V2_FEATURE_KEYS)[number];
 

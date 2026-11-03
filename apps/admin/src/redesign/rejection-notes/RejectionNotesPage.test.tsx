@@ -4,7 +4,7 @@
  * the viewer and head-office permission rules, and the server's refusal words.
  */
 import React from "react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import {
   cleanup,
   render,
@@ -105,10 +105,10 @@ vi.mock("@/hooks/usePermissions", () => ({
 
 import RejectionNotesPage from "./RejectionNotesPage";
 
+import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
+
 function renderPage() {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
+  const client = makeTestQueryClient();
   const tree = () => (
     <QueryClientProvider client={client}>
       <RejectionNotesPage />

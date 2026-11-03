@@ -88,15 +88,12 @@ export interface DataSumByCurrency {
   count: number;
 }
 
-export interface UserLogEntry {
-  action?: string;
-  at?: string;
-  ip?: string;
-}
-
 export interface User {
   _id?: string;
-  /** Login handle / display username (read-only; not editable from admin). */
+  /**
+   * The member's username, the name the admin shows (D3). The profile edit
+   * form's Username box changes it, sent as `fullName` (#5314).
+   */
   username?: string;
   /** Legacy primary email; mirrors first entry of `emails` when present */
   email?: string;
@@ -129,7 +126,6 @@ export interface User {
   wallet?: string;
   /** GoGoPass membership; when omitted, UI shows an em dash until the API supplies it */
   gogopassActive?: boolean;
-  userLog?: UserLogEntry[];
   totalCashback?: number;
   totalCashbackCurrency?: string;
   /** When the API exposes account lifecycle timestamps (ISO strings) */

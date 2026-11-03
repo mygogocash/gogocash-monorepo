@@ -13491,6 +13491,17 @@ describe('AdminService', () => {
   });
 
   describe('updateConversionDataByConversionId', () => {
+    // #5211 (founder, 2 Nov 2026): one switch stops every partner re-read.
+    const SWITCH_BEFORE = process.env.INVOLVE_RECONCILIATION_ENABLED;
+    beforeEach(() => {
+      delete process.env.INVOLVE_RECONCILIATION_ENABLED;
+    });
+    afterEach(() => {
+      if (SWITCH_BEFORE === undefined)
+        delete process.env.INVOLVE_RECONCILIATION_ENABLED;
+      else process.env.INVOLVE_RECONCILIATION_ENABLED = SWITCH_BEFORE;
+    });
+
     it('updateConversionDataByConversionId > given a conversion id > then it delegates to the job service', async () => {
       jobService.syncConversionByConversionId.mockResolvedValue({ ok: true });
 
@@ -13500,6 +13511,59 @@ describe('AdminService', () => {
         'CV-99',
       );
       expect(result).toEqual({ ok: true });
+    });
+
+    it('updateConversionDataByConversionId > given INVOLVE_RECONCILIATION_ENABLED=false > then it answers 403 in the month Apply words and never calls Involve (#5211)', async () => {
+      process.env.INVOLVE_RECONCILIATION_ENABLED = 'false';
+      jobService.syncConversionByConversionId.mockResolvedValue({ fetched: 1 });
+
+      const refusal: unknown = await service
+        .updateConversionDataByConversionId('CV-99')
+        .then(
+          () => 'not refused',
+          (error: unknown) => error,
+        );
+
+      expect(refusal).toBeInstanceOf(ForbiddenException);
+      expect((refusal as ForbiddenException).getStatus()).toBe(403);
+      expect((refusal as ForbiddenException).message).toBe(
+        'Involve reconciliation is switched off on this server (INVOLVE_RECONCILIATION_ENABLED=false).',
+      );
+      expect(jobService.syncConversionByConversionId).not.toHaveBeenCalled();
+    });
+
+    it.each(['true', '1', '0', '', 'False', 'FALSE', ' false'])(
+      'updateConversionDataByConversionId > given INVOLVE_RECONCILIATION_ENABLED=%p > then it still re-reads, since only the exact word false stops it (#5211)',
+      async (value) => {
+        process.env.INVOLVE_RECONCILIATION_ENABLED = value;
+        jobService.syncConversionByConversionId.mockResolvedValue({
+          fetched: 1,
+        });
+
+        await expect(
+          service.updateConversionDataByConversionId('CV-99'),
+        ).resolves.toEqual({ fetched: 1 });
+        expect(jobService.syncConversionByConversionId).toHaveBeenCalledWith(
+          'CV-99',
+        );
+      },
+    );
+
+    it('updateConversionDataByConversionId > given the switch flips between calls > then each call reads it afresh (#5211)', async () => {
+      jobService.syncConversionByConversionId.mockResolvedValue({ fetched: 1 });
+
+      await service.updateConversionDataByConversionId('CV-1');
+      process.env.INVOLVE_RECONCILIATION_ENABLED = 'false';
+      await expect(
+        service.updateConversionDataByConversionId('CV-2'),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+      delete process.env.INVOLVE_RECONCILIATION_ENABLED;
+      await service.updateConversionDataByConversionId('CV-3');
+
+      expect(jobService.syncConversionByConversionId.mock.calls).toEqual([
+        ['CV-1'],
+        ['CV-3'],
+      ]);
     });
   });
 

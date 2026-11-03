@@ -186,13 +186,21 @@ describe("grantRequest: the member whose name shows is the one who gets them", (
     ).toBeNull();
   });
 
-  // L4 (review round 1): the API gives to a disabled account (#5124 refuses a
-  // frozen wallet and a closed account only), so the page does too; the
-  // lookup shows the Disabled pill and "This account is disabled." first.
-  it("given a disabled account > then the body, as the API allows it", () => {
+  // #5325 (founder, 2 Nov 2026): the API refuses a disabled account, which
+  // cannot sign in, so the page never sends one.
+  it("given a disabled account > then nothing to send (#5325)", () => {
     expect(
       grantRequest(
         { ...MEMBER, status: "disabled" },
+        { pointName: "Quest fix", points: "50" },
+      ),
+    ).toBeNull();
+  });
+
+  it("given an active account > then the body, as before (#5325 control)", () => {
+    expect(
+      grantRequest(
+        { ...MEMBER, status: "active" },
         { pointName: "Quest fix", points: "50" },
       ),
     ).toEqual({

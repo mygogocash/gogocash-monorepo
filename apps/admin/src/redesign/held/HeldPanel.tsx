@@ -5,10 +5,17 @@ import type { HeldConversionRow } from "@/lib/api/moneyOperationsApi";
 import { EMPTY_VALUE, formatDateTimeLine } from "../format";
 import DetailPanel, { DetailPanelSection } from "../ui/DetailPanel";
 import KeyValueList, { type KeyValueItem } from "../ui/KeyValueList";
+import MemberCell from "../ui/MemberCell";
 import Notice from "../ui/Notice";
 import StateBlock from "../ui/StateBlock";
 import {
+  CLICK_PROOF_LABELS,
+  MEMBER_NOT_READABLE,
+  NO_MEMBER,
+  clickProofItems,
+  clickProofNotes,
   evidenceWords,
+  orderedFact,
   partnerCheckLine,
   partnerStatusWords,
   payoutText,
@@ -16,7 +23,7 @@ import {
   releaseLine,
   shopName,
 } from "./heldModel";
-import HeldDecision from "./HeldDecision";
+import HeldDecision, { useHeldPreview } from "./HeldDecision";
 
 type Props = {
   /** The row open in the panel; null keeps the panel closed. */
@@ -27,26 +34,39 @@ type Props = {
    * admin at the API's approver floor (canDecideHeld); a viewer never gets it.
    */
   canDecide?: boolean;
-  /** A decision went through: the page closes the panel and shows the words. */
-  onDecided?: (message: string) => void;
-  /** The server answered a decide: the page re-reads the shared list key. */
+  /** A decision went through: the page shows the words and closes this row's panel. */
+  onDecided?: (id: string, message: string) => void;
+  /**
+   * A decision did not go through, or no answer came: the page shows the
+   * words once no open panel shows them (#5218).
+   */
+  onProblem?: (id: string, words: string, inPanel: boolean) => void;
+  /**
+   * The server answered a decide: the page re-reads its list and the classic
+   * panel's.
+   */
   onListChanged?: () => void;
 };
 
 /**
  * Board 1B's side panel (#4202): the kit's 440px roomy DetailPanel with the
  * facts in the board's order, the click proof and what the partner says. The
- * drawn parts the server does not send yet (the member's username per D3, the
- * order date, the click counts and the first link) are greyed with "Waiting on
- * the server", never hidden or invented. Release and Keep (HeldDecision) show
- * only for an admin who may decide (`canDecide`) on an open hold. Escape and
- * the close button close it; focus goes back to the row's View or Review.
+ * member (D3: the kit's MemberCell), the order date and the click proof come
+ * from the server's review facts (#5185). A part whose key the server did not
+ * send (an API before #5370) is greyed with "Waiting on the server", never
+ * hidden or invented; a null it sent has words. Under the click proof, notes
+ * say what its lines cannot (`clickProofNotes`). Release and Keep
+ * (HeldDecision) show only for an admin who may decide (`canDecide`) on an
+ * open hold; their facts then come from the decision's preview once it loads
+ * (#5218). Escape and the close button close it; focus goes back to the row's
+ * View or Review.
  */
 export default function HeldPanel({
   row,
   onClose,
   canDecide = false,
   onDecided = () => {},
+  onProblem = () => {},
   onListChanged = () => {},
 }: Props) {
   return (
@@ -66,31 +86,65 @@ export default function HeldPanel({
       recordId={row ? String(row.conversion_id) : undefined}
     >
       {row ? (
-        <HeldFacts
-          row={row}
-          canDecide={canDecide}
-          onDecided={onDecided}
-          onListChanged={onListChanged}
-        />
+        canDecide && row.open_hold ? (
+          <DecidingFacts
+            key={String(row.conversion_id)}
+            row={row}
+            onDecided={onDecided}
+            onProblem={onProblem}
+            onListChanged={onListChanged}
+          />
+        ) : (
+          <HeldFacts row={row} />
+        )
       ) : null}
     </DetailPanel>
   );
 }
 
-function HeldFacts({
+/**
+ * A decider's panel: the facts and the cards read one preview, so the click
+ * proof the tick confirms is the proof the decision acts on (#5218). Until it
+ * loads, the facts are the list row's.
+ */
+function DecidingFacts({
   row,
-  canDecide,
   onDecided,
+  onProblem,
   onListChanged,
 }: {
   row: HeldConversionRow;
-  canDecide: boolean;
-  onDecided: (message: string) => void;
+  onDecided: (id: string, message: string) => void;
+  onProblem: (id: string, words: string, inPanel: boolean) => void;
   onListChanged: () => void;
 }) {
   const id = String(row.conversion_id);
+  const preview = useHeldPreview(id);
+  return (
+    <>
+      <HeldFacts row={preview.data?.summary ?? row} />
+      <HeldDecision
+        row={row}
+        onDecided={(message) => onDecided(id, message)}
+        onProblem={(words, inPanel) => onProblem(id, words, inPanel)}
+        onListChanged={onListChanged}
+      />
+    </>
+  );
+}
+
+function HeldFacts({ row }: { row: HeldConversionRow }) {
+  const id = String(row.conversion_id);
   const release = releaseLine(row);
   const partnerCheck = partnerCheckLine(row.flag_reason);
+  // #5185: grey only a part whose key the server did not send.
+  const waiting: KeyValueItem[] = [];
+  if (row.user_id === undefined) {
+    waiting.push({ label: "Username", value: EMPTY_VALUE });
+  }
+  if (row.ordered_at === undefined) {
+    waiting.push({ label: "Ordered", value: EMPTY_VALUE });
+  }
   return (
     <>
       <KeyValueList
@@ -105,46 +159,48 @@ function HeldFacts({
                 copy: { text: id, label: `Copy conversion ID ${id}` },
               },
               { label: "Shop", value: shopName(row) },
-              {
-                label: "Member",
-                value: row.member_ref || EMPTY_VALUE,
-                mono: true,
-              },
+              memberItem(row),
               { label: "Payout", value: payoutText(row) },
               { label: "Why held", value: reasonWords(row.flag_reason) },
+              ...(row.ordered_at === undefined ? [] : [orderedItem(row)]),
             ],
           },
         ]}
       />
-      <StateBlock variant="waiting">
-        <KeyValueList
-          parts={[
-            {
-              items: [
-                { label: "Username", value: EMPTY_VALUE },
-                { label: "Ordered", value: EMPTY_VALUE },
-              ],
-            },
-          ]}
-        />
-      </StateBlock>
+      {waiting.length > 0 ? (
+        <StateBlock variant="waiting">
+          <KeyValueList parts={[{ items: waiting }]} />
+        </StateBlock>
+      ) : null}
       <DetailPanelSection title="Click proof">
         <p className="text-ggc-body text-ggc-ink m-0">
           {evidenceWords(row.evidence)}
         </p>
-        <StateBlock variant="waiting">
-          <KeyValueList
-            parts={[
-              {
-                items: [
-                  { label: "Clicks on this shop", value: EMPTY_VALUE },
-                  { label: "Other clicks", value: EMPTY_VALUE },
-                  { label: "First link", value: EMPTY_VALUE },
-                ],
-              },
-            ]}
-          />
-        </StateBlock>
+        {row.click_proof === undefined ? (
+          <StateBlock variant="waiting">
+            <KeyValueList
+              parts={[
+                {
+                  items: CLICK_PROOF_LABELS.map((label) => ({
+                    label,
+                    value: EMPTY_VALUE,
+                  })),
+                },
+              ]}
+            />
+          </StateBlock>
+        ) : (
+          <>
+            <KeyValueList
+              parts={[{ items: clickProofItems(row.click_proof, row.source) }]}
+            />
+            {clickProofNotes(row).map((note) => (
+              <p key={note} className="text-ggc-body text-ggc-ink-muted m-0">
+                {note}
+              </p>
+            ))}
+          </>
+        )}
       </DetailPanelSection>
       <KeyValueList
         title="What the partner says"
@@ -178,16 +234,51 @@ function HeldFacts({
           ]}
         />
       ) : null}
-      {canDecide && row.open_hold ? (
-        <HeldDecision
-          key={id}
-          row={row}
-          onDecided={onDecided}
-          onListChanged={onListChanged}
-        />
-      ) : null}
     </>
   );
+}
+
+/**
+ * Board 1B's Member fact (D3, #4348). With the review facts (#5185): the
+ * kit's MemberCell, the username over the full user ID, or the ID alone with
+ * "Copy user ID"; a row that names no member says so, and a row whose member
+ * ID the server could not read, though it counted that ID's clicks, says
+ * that. Without them (an API before #5370): the masked reference, as the
+ * classic panel shows it.
+ */
+function memberItem(row: HeldConversionRow): KeyValueItem {
+  if (row.user_id === undefined) {
+    return {
+      label: "Member",
+      value: row.member_ref || EMPTY_VALUE,
+      mono: true,
+    };
+  }
+  if (!row.user_id) {
+    // L2: the server counted links for an ID it could not read as a member.
+    const words = row.click_proof ? MEMBER_NOT_READABLE : NO_MEMBER;
+    return { label: "Member", value: words, tone: "muted" };
+  }
+  return {
+    label: "Member",
+    value: <MemberCell name={row.memberName?.displayName} id={row.user_id} />,
+  };
+}
+
+/** Board 1B's Ordered fact (#5185), with the note under an Involve time. */
+function orderedItem(row: HeldConversionRow): KeyValueItem {
+  const fact = orderedFact(row.ordered_at, row.source);
+  if (fact.muted) return { label: "Ordered", value: fact.text, tone: "muted" };
+  if (!fact.note) return { label: "Ordered", value: fact.text };
+  return {
+    label: "Ordered",
+    value: (
+      <span className="flex flex-col gap-0.5">
+        <span>{fact.text}</span>
+        <span className="text-ggc-caption text-ggc-ink-muted">{fact.note}</span>
+      </span>
+    ),
+  };
 }
 
 /** A kept-row fact the server may leave empty: "Not recorded", in muted ink. */

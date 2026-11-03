@@ -5,7 +5,7 @@
  * and Escape with focus back on the opener.
  */
 import React from "react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import {
   cleanup,
   fireEvent,
@@ -71,15 +71,14 @@ import {
   FIXTURE_RATES_PREVIEW,
   tickedOn,
 } from "./bulkAttachFixtures";
+import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
 import type { BulkAttachTrackingPreviewResponse } from "@/lib/api";
 
 const FORBIDDEN =
   "You don't have permission for this action. Ask an administrator if you need access.";
 
 function renderPage() {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-  });
+  const client = makeTestQueryClient();
   const tree = () => (
     <QueryClientProvider client={client}>
       <BulkAttachPage />

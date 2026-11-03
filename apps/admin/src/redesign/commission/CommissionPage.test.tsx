@@ -5,7 +5,7 @@
  * the viewer gate and awaiting-review stays off.
  */
 import type { ComponentProps } from "react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -52,6 +52,8 @@ vi.mock("next/link", () => ({
 }));
 
 import CommissionPage from "./CommissionPage";
+
+import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
 
 const COVERAGE = [
   {
@@ -118,9 +120,7 @@ const BEST = {
 };
 
 function renderPage() {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-  });
+  const client = makeTestQueryClient();
   return render(
     <QueryClientProvider client={client}>
       <CommissionPage />

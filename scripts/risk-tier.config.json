@@ -54,6 +54,12 @@
       "reason": "ledger/wallet money path"
     },
     {
+      "glob": "apps/api/src/admin/activity/admin-activity.actor.ts",
+      "tier": "high",
+      "founderLocked": true,
+      "reason": "money grants' reviewed-actor check (moved from withdraw, #3504 S1)"
+    },
+    {
       "glob": "apps/api/src/admin/payout*/**",
       "tier": "high",
       "founderLocked": true,

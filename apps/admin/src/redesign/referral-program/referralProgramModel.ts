@@ -131,11 +131,18 @@ function startWords(startedAt: string | null | undefined): string {
   return `${formatDateTimeLine(startedAt)}, set by the system`;
 }
 
-/** The facts 1B keeps as facts: friends per inviter and the start date cannot change. */
-export function fixedLines(p: Programme): RuleLine[] {
+/**
+ * The facts 1B keeps as facts: friends per inviter and the start date cannot
+ * change. With `known` false the start date is a dash: the editor's last read
+ * failed or a read is running (#5281 review M1).
+ */
+export function fixedLines(p: Programme, known = true): RuleLine[] {
   return [
     { label: "Friends per inviter", value: "Unlimited" },
-    { label: "Start date", value: startWords(p.startedAt) },
+    {
+      label: "Start date",
+      value: known ? startWords(p.startedAt) : EMPTY_VALUE,
+    },
   ];
 }
 
@@ -431,6 +438,15 @@ export function rangeParam(range: FiledRange): string {
   return range.toLowerCase();
 }
 
+/**
+ * A member's username line (D3, #3667). None when the account has no
+ * username: the user ID line under it then stands alone, never a placeholder.
+ */
+function nameItems(label: string, name: string): KeyValueItem[] {
+  const shown = name.trim();
+  return shown ? [{ label, value: shown }] : [];
+}
+
 function idItem(label: string, id: string, copyLabel: string): KeyValueItem {
   return id
     ? { label, value: id, mono: true, copy: { text: id, label: copyLabel } }
@@ -450,9 +466,9 @@ function bonusWords(line: ReferralReceiptLine): string {
 /** Board 1E's facts. Every figure is the server's own; none is worked out here. */
 export function referralFacts(r: ReferralReceipt): KeyValueItem[] {
   return [
-    { label: "Friend", value: r.friend.name.trim() || "No username" },
+    ...nameItems("Friend", r.friend.name),
     idItem("Friend user ID", r.friend.id, "Copy friend user ID"),
-    { label: "Inviter", value: r.inviter.name.trim() || "No username" },
+    ...nameItems("Inviter", r.inviter.name),
     idItem("Inviter user ID", r.inviter.id, "Copy inviter user ID"),
     { label: "Friend joined", value: formatDateTimeLine(r.friend.createdAt) },
     { label: "Conversions", value: `${r.totals.slots} of ${r.maxConversions}` },
@@ -524,12 +540,21 @@ export const SAVE_TIMEOUT_MS = 30_000;
 
 /** The save had no answer in time. The request may still reach the server and save. */
 export class SaveNotConfirmedError extends Error {
-  constructor() {
+  /** The save's number (useSaveProgramme); its late answer carries the same one (#5281). */
+  readonly save: number | null;
+
+  constructor(save: number | null = null) {
     super(
       `The server did not answer within ${SAVE_TIMEOUT_MS / 1000} seconds.`,
     );
     this.name = "SaveNotConfirmedError";
+    this.save = save;
   }
+}
+
+/** The number of the save a deadline ended; null for any other error, such as a 5xx (#5281). */
+export function saveOf(error: unknown): number | null {
+  return error instanceof SaveNotConfirmedError ? error.save : null;
 }
 
 /**

@@ -86,6 +86,14 @@ test('withdraw / referral / brand.service / auth / PII classify as high + founde
   assert.ok(result.hits.every((h) => h.tier === 'high'));
 });
 
+test('the money grants\' reviewed-actor check stays founder-locked after its move out of withdraw (#3504 S1)', () => {
+  const config = loadConfig(configPath);
+  const result = classifyPaths(['apps/api/src/admin/activity/admin-activity.actor.ts'], config);
+  assert.equal(result.tier, 'high');
+  assert.equal(result.founderLocked, true);
+  assert.equal(evaluateFounderLock(['apps/api/src/admin/activity/admin-activity.actor.ts'], config).blocked, true);
+});
+
 test('auto-pick, programme hold, catalog stock, ledger/wallet/payout, .depot, provenance scripts are high', () => {
   const config = loadConfig(configPath);
   const paths = [

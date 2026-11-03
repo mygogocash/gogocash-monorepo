@@ -198,11 +198,14 @@ export function itemCountLabel(count: number): string {
   return count === 1 ? "1 item" : `${count} items`;
 }
 
+/**
+ * The member's username (D3, #3667), or null when the account has none. Never
+ * a dash or a placeholder: the kit's MemberCell then shows the user ID alone.
+ */
 export function memberDisplayName(
-  row: Pick<AdminV2CommerceOrder, "memberName" | "user_id">,
-): string {
-  const name = row.memberName?.displayName?.trim();
-  return name || EMPTY_VALUE;
+  row: Pick<AdminV2CommerceOrder, "memberName">,
+): string | null {
+  return row.memberName?.displayName?.trim() || null;
 }
 
 export function paymentProviderLabel(provider: string): string {

@@ -3,7 +3,7 @@
  * Landing rails redesign (#4219): boards 1A–1F plus permission gate.
  */
 import React from "react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import {
   cleanup,
   fireEvent,
@@ -89,10 +89,10 @@ vi.mock("next/link", () => ({
 import LandingRailsPage from "./LandingRailsPage";
 import { FIXTURE_EMPTY, FIXTURE_RESPONSE } from "./landingRailsFixtures";
 
+import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
+
 function renderPage() {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-  });
+  const client = makeTestQueryClient();
   return render(
     <QueryClientProvider client={client}>
       <LandingRailsPage />

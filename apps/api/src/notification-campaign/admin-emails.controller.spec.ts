@@ -47,7 +47,19 @@ describe('AdminEmailsController wiring', () => {
     ).toEqual(expect.arrayContaining([AuthAdminGuard, RolesGuard]));
   });
 
-  it.each(['members', 'catalog', 'opsRouting'])(
+  // #4232 (page 50, decision 2): member emails are Super Admin only. The
+  // route checks no permission: D6 (#4380) keeps every permission a Super
+  // Admin route checks out of the custom-role catalog, and notification:view
+  // is in it.
+  it('keeps members to Super Admin, as a GET, with no custom-role permission', () => {
+    expect(rolesOf('members')).toEqual(['superadmin']);
+    expect(permissionsOf('members')).toEqual([]);
+    expect(Reflect.getMetadata(METHOD_METADATA, proto.members as object)).toBe(
+      0,
+    );
+  });
+
+  it.each(['catalog', 'opsRouting'])(
     'leaves %s open to viewer with notification:view',
     (method) => {
       expect(rolesOf(method)).toEqual(['viewer']);

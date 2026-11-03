@@ -32,7 +32,6 @@ import DataTable, { TextCell, type DataTableColumn } from "../ui/DataTable";
 import DateTimeCell from "../ui/DateTimeCell";
 import DetailPanelDock from "../ui/DetailPanelDock";
 import FilterBar from "../ui/FilterBar";
-import IdCopy from "../ui/IdCopy";
 import MemberCell from "../ui/MemberCell";
 import StateBlock from "../ui/StateBlock";
 import SummaryFrames, { type SummaryType } from "../ui/SummaryFrames";
@@ -116,7 +115,8 @@ function frameTypes(counts: AdminV2ConversionListCounts | null): SummaryType[] {
  * 1E Could not load. Support and ops find any order a partner reported and
  * check its status, commission and member. Read only: no admin sets a status
  * by hand; "Read again from the partner" re-pulls one row. The status counts
- * (#4361) and Export (#4364) wait on the server until their routes ship.
+ * (#4361) read the server; Export (#4364) waits on it on a real API until its
+ * gate is switched on.
  */
 export default function ConversionListsPage() {
   const queryClient = useQueryClient();
@@ -376,12 +376,9 @@ export default function ConversionListsPage() {
       cell: (row) => {
         const id = conversionMemberId(row);
         if (!id) return <TextCell>{EMPTY_VALUE}</TextCell>;
-        const name = conversionMemberName(row);
-        return name ? (
-          <MemberCell name={name} id={id} />
-        ) : (
-          <IdCopy id={id} copyLabel={`Copy user ID ${id}`} />
-        );
+        // D3: the username over the ID; the kit cell shows the ID alone,
+        // with "Copy user ID", when there is none.
+        return <MemberCell name={conversionMemberName(row)} id={id} />;
       },
     },
     {

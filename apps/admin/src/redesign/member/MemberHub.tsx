@@ -361,11 +361,11 @@ function HubCardView({ card, links }: { card: HubCard; links: MemberLinks }) {
           href={links.login}
           list
         >
-          {card.note ? (
-            <Note>{card.note}</Note>
-          ) : (
+          {card.rows.length > 0 ? (
             <Rows rows={card.rows} labelWidth={150} />
-          )}
+          ) : null}
+          {/* #3478: a read that failed is said under the rows it left out. */}
+          {card.note ? <Note>{card.note}</Note> : null}
         </Card>
       );
     case "referrals":

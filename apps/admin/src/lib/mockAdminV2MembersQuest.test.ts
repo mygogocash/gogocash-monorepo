@@ -13,7 +13,11 @@ import {
   ADMIN_V2_GOGOPASS_STATUS_MESSAGE,
   ADMIN_V2_GOGOPASS_WAIVER_CAP_THB,
   ADMIN_V2_GOGOPASS_WAIVERS_PER_MONTH,
+  ADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_CODE,
+  ADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_MESSAGE,
   ADMIN_V2_POINT_GRANT_CONTROL_MESSAGE,
+  ADMIN_V2_POINT_GRANT_DISABLED_CODE,
+  ADMIN_V2_POINT_GRANT_DISABLED_MESSAGE,
   ADMIN_V2_POINT_GRANT_DUPLICATE_MESSAGE,
   ADMIN_V2_POINT_GRANT_NO_MEMBER_MESSAGE,
   ADMIN_V2_POINT_GRANT_RECIPIENT_MESSAGE,
@@ -628,20 +632,71 @@ describe("Admin v2 Phase 5 mock (#4379)", () => {
         }
       ).id;
 
-    it("a tier with members is refused with the count", () => {
-      expectRefusal(
-        call("DELETE", "admin/membership/tiers/tier_plus"),
-        409,
-        adminV2MembershipTierInUseMessage(10),
-      );
-      expectRefusal(
+    it("a tier with members is refused with the count, and no code", () => {
+      const result = answer(
         call("DELETE", "admin/membership/tiers/tier_basic"),
-        409,
-        adminV2MembershipTierInUseMessage(19),
       );
+      expectRefusal(result, 409, adminV2MembershipTierInUseMessage(19));
+      expect(Object.keys(result.body as object).sort()).toEqual(ENVELOPE);
       expect(listedIds()).toEqual(
         expect.arrayContaining(["tier_basic", "tier_plus"]),
       );
+    });
+
+    it("the tier RevenueCat maps is refused with the code, before the member count (#4367 OD1)", () => {
+      // GoGoPass Plus stands for the API's REVENUECAT_GOGOPASS_TIER_ID. It
+      // has 10 active members, and still gets this refusal, as on the API.
+      expect(
+        answer(
+          classic("GET", "admin/membership/users", undefined, {
+            tierId: "tier_plus",
+            status: "active",
+          }),
+        ).body,
+      ).toMatchObject({ total: 10 });
+      expect(
+        answer(call("DELETE", "admin/membership/tiers/tier_plus")),
+      ).toEqual({
+        status: 409,
+        body: {
+          statusCode: 409,
+          message: ADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_MESSAGE,
+          code: ADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_CODE,
+          timestamp: expect.any(String),
+          path: "/admin/membership/tiers/tier_plus",
+        },
+      });
+      expect(listedIds()).toContain("tier_plus");
+    });
+
+    it("the tier RevenueCat maps is refused with no member on it too (#4367 OD1)", () => {
+      const moved = mockUsers.slice(0, 35).filter((_, i) => i % 3 === 0);
+      for (const user of moved) {
+        classic("PUT", `admin/membership/users/${user._id}/tier`, {
+          tierId: "tier_basic",
+        });
+      }
+      try {
+        expect(
+          answer(
+            classic("GET", "admin/membership/users", undefined, {
+              tierId: "tier_plus",
+            }),
+          ).body,
+        ).toMatchObject({ total: 0 });
+        expectRefusal(
+          call("DELETE", "admin/membership/tiers/tier_plus"),
+          409,
+          ADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_MESSAGE,
+        );
+        expect(listedIds()).toContain("tier_plus");
+      } finally {
+        for (const user of moved) {
+          classic("PUT", `admin/membership/users/${user._id}/tier`, {
+            tierId: "tier_plus",
+          });
+        }
+      }
     });
 
     it("an empty tier is deleted, and then it is not found", () => {
@@ -724,9 +779,14 @@ describe("Admin v2 Phase 5 mock (#4379)", () => {
       );
       setState("tier-delete", "empty");
       expectRefusal(
+        call("DELETE", "admin/membership/tiers/tier_basic"),
+        409,
+        adminV2MembershipTierInUseMessage(19),
+      );
+      expectRefusal(
         call("DELETE", "admin/membership/tiers/tier_plus"),
         409,
-        adminV2MembershipTierInUseMessage(10),
+        ADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_MESSAGE,
       );
     });
   });
@@ -778,6 +838,24 @@ describe("Admin v2 Phase 5 mock (#4379)", () => {
         grant({ user: "665f0c0ffee00000000000a1" }),
         409,
         ADMIN_V2_POINT_GRANT_DUPLICATE_MESSAGE,
+      );
+    });
+
+    // #5325 (founder, 2 Nov 2026): the API refuses a disabled account with
+    // 403 MEMBER_ACCOUNT_DISABLED and writes nothing; the lookup fixture's
+    // disabled member (noname@example.com) is refused the same way.
+    it("refuses the lookup's disabled member with the API's code and words, and gives nothing", () => {
+      const refused = answer(grant({ user: "665f0c0ffee00000000000a3" }));
+      expect(refused.status).toBe(403);
+      expect(refused.body).toMatchObject({
+        statusCode: 403,
+        code: ADMIN_V2_POINT_GRANT_DISABLED_CODE,
+        message: ADMIN_V2_POINT_GRANT_DISABLED_MESSAGE,
+      });
+      // Nothing was written: the next grant is the first one.
+      const next = answer(grant({ user: "665f0c0ffee00000000000a1" }));
+      expect((next.body as AdminV2PointGrantResponse).point_id).toBe(
+        "665f0c0ffee0000000000001",
       );
     });
 
@@ -1077,6 +1155,7 @@ describe("Admin v2 Phase 5 slice 2 mock (#4379)", () => {
             user: "mcb1",
             expected_amount: 1200,
             expected_currency: "THB",
+            reason: "Paid by hand after the board fix",
             ...fields,
           },
           role,
@@ -1220,7 +1299,7 @@ describe("Admin v2 Phase 5 slice 2 mock (#4379)", () => {
           quests(),
         ),
         400,
-        "property extra should not exist, quest_id must be a mongodb id, quest_id should not be empty, quest_id must be a string, rank must not be greater than 100, rank must not be less than 1, rank must be an integer number, user must be a mongodb id, user should not be empty, user must be a string, amount must have at most 6 decimal places, expected_amount must not be greater than 100000000, expected_amount must be a positive number, expected_amount must be a number conforming to the specified constraints, expected_currency must be one of the following values: THB, USD, expected_currency should not be empty, expected_currency must be a string",
+        "property extra should not exist, quest_id must be a mongodb id, quest_id should not be empty, quest_id must be a string, rank must not be greater than 100, rank must not be less than 1, rank must be an integer number, user must be a mongodb id, user should not be empty, user must be a string, amount must have at most 6 decimal places, expected_amount must not be greater than 100000000, expected_amount must be a positive number, expected_amount must be a number conforming to the specified constraints, expected_currency must be one of the following values: THB, USD, expected_currency should not be empty, expected_currency must be a string, reason must be shorter than or equal to 500 characters, reason should not be empty, reason must be a string",
       );
       expectRefusal(
         credit({ rank: 101 }),
@@ -1276,11 +1355,23 @@ describe("Admin v2 Phase 5 slice 2 mock (#4379)", () => {
       );
     });
 
-    it("takes a reason as the contract agrees (#4368), within its limits", () => {
+    it("requires a reason, as the API does since #4368, within its limits", () => {
       at(SETTLED);
-      expect(
-        answer(credit({ reason: "Paid by hand after the board fix" })).status,
-      ).toBe(201);
+      const missing =
+        "reason must be shorter than or equal to 500 characters, reason should not be empty, reason must be a string";
+      for (const reason of [undefined, null]) {
+        expectRefusal(credit({ reason }), 400, missing);
+      }
+      // The pipe runs before the replay: a retry without one is refused too.
+      expectRefusal(
+        credit(
+          { reason: null },
+          "super_admin",
+          quests(new Set(["q_test:1:mcb1"])),
+        ),
+        400,
+        missing,
+      );
       expectRefusal(
         credit({ reason: "   " }),
         400,
@@ -1296,15 +1387,16 @@ describe("Admin v2 Phase 5 slice 2 mock (#4379)", () => {
         400,
         "reason must be shorter than or equal to 500 characters, reason must be a string",
       );
-      expect(
-        answer(
-          credit(
-            { reason: null },
-            "super_admin",
-            quests(new Set(["q_test:1:mcb1"])),
-          ),
-        ).status,
-      ).toBe(201);
+      expect(answer(credit({ reason: "x".repeat(500) })).status).toBe(201);
+      // UTF-16 code units, as the API counts them: an emoji is 2.
+      expect(answer(credit({ reason: "\u{1F600}".repeat(250) })).status).toBe(
+        201,
+      );
+      expectRefusal(
+        credit({ reason: "\u{1F600}".repeat(251) }),
+        400,
+        "reason must be shorter than or equal to 500 characters",
+      );
     });
 
     it("a superadmin or the Accountant may credit, and the role check comes before the drawn state", () => {
@@ -1347,6 +1439,7 @@ describe("Admin v2 Phase 5 slice 2 mock (#4379)", () => {
             user: "mcb1",
             expected_amount: 1200,
             expected_currency: "THB",
+            reason: "Paid by hand after the board fix",
           },
         ),
         404,

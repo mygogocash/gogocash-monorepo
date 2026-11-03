@@ -3,7 +3,7 @@
  * Store orders redesign (#4261): one render test per drawn state 1A–1E.
  */
 import React from "react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import {
   cleanup,
   render,
@@ -65,10 +65,10 @@ import {
   FIXTURE_TO_PACK,
 } from "./orderFixtures";
 
+import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
+
 function renderPage() {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
+  const client = makeTestQueryClient();
   return render(
     <QueryClientProvider client={client}>
       <StoreOrdersPage />
@@ -216,6 +216,66 @@ describe("StoreOrdersPage: drawn states", () => {
     await user.click(screen.getByRole("button", { name: "Open GG-100299" }));
     const panel = screen.getByRole("dialog", { name: "GG-100299" });
     expect(within(panel).getByText("Waiting on the server")).toBeTruthy();
+  });
+
+  it("a member is the username over the ID, with Copy user ID of the username (D3)", async () => {
+    renderPage();
+    const table = await screen.findByRole("table", { name: "Store orders" });
+    const row = within(table)
+      .getAllByRole("row")
+      .find((candidate) => within(candidate).queryByText("GG-100241"))!;
+    expect(within(row).getByText("somchai.k")).toBeTruthy();
+    expect(within(row).getAllByText("665f0c0ffee00000000000a1")).toHaveLength(
+      1,
+    );
+    expect(
+      within(row).getByRole("button", { name: "Copy user ID of somchai.k" }),
+    ).toBeTruthy();
+  });
+
+  it("a member with no username: the user ID alone with Copy user ID, never a dash for the name (D3)", async () => {
+    renderPage();
+    const table = await screen.findByRole("table", { name: "Store orders" });
+    const row = within(table)
+      .getAllByRole("row")
+      .find((candidate) => within(candidate).queryByText("GG-100160"))!;
+    const headers = within(table)
+      .getAllByRole("columnheader")
+      .map((cell) => cell.textContent?.trim());
+    const member = within(row).getAllByRole("cell")[headers.indexOf("Member")]!;
+    expect(member.textContent).toBe("665f0c0ffee00000000000a3");
+    expect(
+      within(member).getByRole("button", { name: "Copy user ID" }),
+    ).toBeTruthy();
+  });
+
+  it("the panel's Member section: the username over the ID, or the ID alone with Copy user ID (D3)", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(
+      await screen.findByRole("button", { name: "Open GG-100160" }),
+    );
+    const memberSection = (name: string) =>
+      within(screen.getByRole("dialog", { name }))
+        .getByRole("heading", { level: 3, name: "Member" })
+        .closest("section") as HTMLElement;
+    let section = memberSection("GG-100160");
+    expect(section.textContent).toBe("Member665f0c0ffee00000000000a3");
+    expect(
+      within(section).getByRole("button", { name: "Copy user ID" }),
+    ).toBeTruthy();
+
+    await user.click(screen.getByRole("button", { name: "Open GG-100241" }));
+    section = memberSection("GG-100241");
+    expect(within(section).getByText("somchai.k")).toBeTruthy();
+    expect(
+      within(section).getAllByText("665f0c0ffee00000000000a1"),
+    ).toHaveLength(1);
+    expect(
+      within(section).getByRole("button", {
+        name: "Copy user ID of somchai.k",
+      }),
+    ).toBeTruthy();
   });
 
   it("hides Mark as refunded without payments:refund", async () => {

@@ -4,7 +4,7 @@
  * plus viewer permission and server refusal words.
  */
 import React from "react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import {
   cleanup,
   render,
@@ -55,10 +55,10 @@ vi.mock("next/link", () => ({
 
 import StuckLinksPage from "./StuckLinksPage";
 
+import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
+
 function renderPage() {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
+  const client = makeTestQueryClient();
   return render(
     <QueryClientProvider client={client}>
       <StuckLinksPage />
@@ -98,12 +98,18 @@ describe("StuckLinksPage: drawn states (#4229)", () => {
       }),
     ).toBeTruthy();
     expect(screen.getByText("Stuck for 152 hours")).toBeTruthy();
-    expect(screen.getByText("68f0aa111111111111111111")).toBeTruthy();
+    // D3 (#3667): the row sends no username, so the kit cell's user ID
+    // alone, once, with Copy user ID.
+    expect(screen.getAllByText("68f0aa111111111111111111")).toHaveLength(1);
+    const memberCell = screen
+      .getByText("68f0aa111111111111111111")
+      .closest("[role='cell']") as HTMLElement;
     expect(
-      screen.getByRole("button", {
-        name: "Copy user ID 68f0aa111111111111111111",
-      }),
+      within(memberCell).getByRole("button", { name: "Copy user ID" }),
     ).toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: /^Copy user ID ./ }),
+    ).toBeNull();
     // Longest stuck first.
     const shops = screen
       .getAllByText(/Offer \d+/)

@@ -61,10 +61,18 @@ export const ADMIN_READ_ACTIONS = [
   // #4364 BE-23: who exported the conversion list as CSV (each row names a
   // member's User ID), how many rows, and the kind of search, never the term.
   'conversion.list_exported',
+  // #5303: a Transactions search by a member's whole User ID (founder
+  // decision, 2 Nov 2026). The entry names the member, never their rows.
+  'transaction.member_searched',
   // #3478 BE-25: one member's sign-ins on the member page (time, IP, and the
   // app build when sent). The entry holds the page numbers, never the IP
   // searched.
   'member.sign_ins_viewed',
+  // #4971 BE-19: an invite code search on the Invite funnel (page 46), the
+  // friends who opened it before joining, with their steps. The entry names
+  // the friends shown, the inviter whose invite was searched and the kind
+  // and length typed, never the code.
+  'referral.invite_code_searched',
 ] as const;
 
 export type AdminReadAction = (typeof ADMIN_READ_ACTIONS)[number];

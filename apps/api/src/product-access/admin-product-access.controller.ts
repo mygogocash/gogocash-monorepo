@@ -35,6 +35,13 @@ import {
 import { ProductAccessSummaryService } from './product-access-summary.service';
 import { ProductAccessService } from './product-access.service';
 
+/** #5302: the list and the member list refuse rather than read as head office. */
+const PRODUCT_ACCESS_UNAVAILABLE = 'Product access is unavailable right now.';
+
+/** #5342: a grant add or remove refuses rather than write as head office. */
+const PRODUCT_ACCESS_WRITE_UNAVAILABLE =
+  'The product access list cannot be changed right now. Nothing was saved.';
+
 const writePipe = new ValidationPipe({
   transform: true,
   whitelist: true,
@@ -55,26 +62,31 @@ export class AdminProductAccessController {
   ) {}
 
   /*
-   * #4361: the scope of the product reach. A session with no admin identity
-   * is refused first (401). Without the scope service, or when the scope
-   * cannot be read, the call fails: nothing is counted as head office.
+   * #4361, #5302: the admin's countries, for the reach, the list's counts and
+   * the member list. A session with no admin identity is refused first
+   * (401). Without the scope service, or when the scope cannot be read, the
+   * call fails: nothing is read as head office.
    */
-  private async requireProductAccessSummaryAccess(
+  private async requireAccess(
     req: Request,
+    unavailable: string,
   ): Promise<AdminGeoAccess> {
     requireAdminActor(req);
     if (!this.adminScope) {
-      throw new ForbiddenException(
-        'The product access counts are unavailable right now.',
-      );
+      throw new ForbiddenException(unavailable);
     }
     return this.adminScope.resolveFromRequest(req);
   }
 
+  /*
+   * #5302 (founder decision, 2 Nov 2026): each product's member count covers
+   * only the members in the admin's countries; head office counts everyone.
+   */
   @Get()
   @Roles('viewer')
-  list() {
-    return this.productAccess.getAdminView();
+  async list(@Req() req: Request) {
+    const access = await this.requireAccess(req, PRODUCT_ACCESS_UNAVAILABLE);
+    return this.productAccess.getAdminView(access);
   }
 
   /*
@@ -91,7 +103,10 @@ export class AdminProductAccessController {
   @Get('summary')
   @Roles('viewer')
   async summary(@Req() req: Request) {
-    const access = await this.requireProductAccessSummaryAccess(req);
+    const access = await this.requireAccess(
+      req,
+      'The product access counts are unavailable right now.',
+    );
     return this.summaryService.summary(access, new Date());
   }
 
@@ -99,7 +114,8 @@ export class AdminProductAccessController {
    * #4703: up to 200 members with email and phone, to the viewer tier. GET
    * /user's rate limit, and each read writes one admin access-log entry (the
    * count and member ids; never the search). If that write fails, the read
-   * fails.
+   * fails. #5302: only the members in the admin's countries; head office
+   * sees everyone.
    */
   @Get(':product/grants')
   @Roles('viewer')
@@ -110,7 +126,12 @@ export class AdminProductAccessController {
     @Req() req: Request,
     @Query('q') q?: string,
   ) {
-    const result = await this.productAccess.listGrants(product, q ?? '');
+    const access = await this.requireAccess(req, PRODUCT_ACCESS_UNAVAILABLE);
+    const result = await this.productAccess.listGrants(
+      product,
+      access,
+      q ?? '',
+    );
     await recordAdminRead(this.adminActivity, req, {
       action: 'product_access.grant_list_viewed',
       entity_type: 'product_access',
@@ -125,8 +146,10 @@ export class AdminProductAccessController {
   }
 
   /**
-   * #5301: the mode is one switch for every country, so a country-scoped
-   * Super Admin is refused (403, nothing stored). The reads are unchanged.
+   * #5301 and #5326: the mode is one switch for every country, so it is head
+   * office's: a region lead or a country-scoped Super Admin is refused (403,
+   * nothing stored). The reads stay open to a country team, inside its
+   * countries (#5302).
    */
   @Patch(':product')
   @Roles('superadmin')
@@ -140,18 +163,27 @@ export class AdminProductAccessController {
     return this.productAccess.setMode(product, body.mode, actor);
   }
 
+  /*
+   * #5342 (founder decision, 3 Nov 2026): adding and removing a member follow
+   * the admin's countries, the rule of the member list (#5302). A member
+   * outside them gets the answer for a member id nobody holds (404
+   * USER_NOT_FOUND), and nothing is written; head office is unchanged. With
+   * no admin identity the write is refused first (401); with no scope
+   * service, or a scope that cannot be read, it fails and nothing is written.
+   */
   @Post(':product/grants')
   @Roles('superadmin')
-  addGrant(
+  async addGrant(
     @Param('product') product: string,
     @Body(writePipe) body: AddProductAccessGrantDto,
     @Req() req: Request,
   ) {
-    return this.productAccess.addGrant(
-      product,
-      body.user_id,
-      requireAdminActor(req),
+    const actor = requireAdminActor(req);
+    const access = await this.requireAccess(
+      req,
+      PRODUCT_ACCESS_WRITE_UNAVAILABLE,
     );
+    return this.productAccess.addGrant(product, body.user_id, actor, access);
   }
 
   @Delete(':product/grants/:userId')
@@ -159,8 +191,13 @@ export class AdminProductAccessController {
   async removeGrant(
     @Param('product') product: string,
     @Param('userId') userId: string,
+    @Req() req: Request,
   ) {
-    await this.productAccess.removeGrant(product, userId);
+    const access = await this.requireAccess(
+      req,
+      PRODUCT_ACCESS_WRITE_UNAVAILABLE,
+    );
+    await this.productAccess.removeGrant(product, userId, access);
     return { ok: true };
   }
 }

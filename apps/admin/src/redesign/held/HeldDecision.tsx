@@ -1,7 +1,12 @@
 "use client";
 
-import { useMutation, useQuery } from "@tanstack/react-query";
-import { useId, useRef, useState, type ChangeEvent } from "react";
+import {
+  useIsMutating,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
+import { useEffect, useId, useRef, useState, type ChangeEvent } from "react";
 
 import {
   decideHeldConversion,
@@ -17,6 +22,8 @@ import FormField from "../ui/FormField";
 import StateBlock from "../ui/StateBlock";
 import TickConfirm from "../ui/TickConfirm";
 import {
+  DECISION_UNKNOWN,
+  DECISION_UNKNOWN_CLOSED,
   chosenDecision,
   decisionButtonLabel,
   decisionDoneWords,
@@ -30,99 +37,166 @@ import {
 const REASON_MIN = 10;
 const REASON_MAX = 500;
 
-type Props = {
-  row: HeldConversionRow;
-  /** The decision went through: the page closes the panel and shows these words. */
-  onDecided: (message: string) => void;
-  /** The server answered a decide: the page re-reads the shared list key. */
-  onListChanged: () => void;
-};
+/** Every decide carries this key, so a panel opened while one runs offers no second decision (#5218). */
+const DECIDE_KEY = ["money-operations", "held-conversions", "decide"] as const;
+
+/** The decide's body: exactly the DTO's six fields. */
+type DecideBody = Parameters<typeof decideHeldConversion>[0];
+
+/** Not under the list's key, so re-reading the list never re-previews. */
+function previewKey(id: string) {
+  return ["held-decision-preview", id] as const;
+}
 
 /**
- * Board 1B's decision and board 1C (#4202 slice 2). Opening it asks for a
- * preview (POST .../held-conversions/preview): the summary says what Release
- * and Keep would do now, and its preview_token (15 minutes, this admin's own)
- * is what the decide must carry. A card the server refuses is off with the
- * server's reason (1C). The reason is required and the API saves it in
- * Platform activity. The tick only unlocks the button, which names the
- * decision. The decide (POST .../held-conversions/decide) sends exactly the
- * DTO's six fields; the API refuses any other.
- *
- * Retries: after any server answer (a 200 refusal or an HTTP error) the next
- * press is a new attempt with a new idempotency key and a new preview; after
- * no answer (the network failed) the retry keeps the key and the token, so the
- * server replays rather than acts twice. The reason stays in the box. Every
- * server answer re-reads the list.
+ * The decision's preview (POST .../held-conversions/preview), with the Review
+ * panel's facts (#5185, `include_review`). The panel's facts and the cards
+ * read this one answer, so the click proof the tick confirms is the proof the
+ * decision acts on (#5218). Kept only while the panel shows the row.
  */
-export default function HeldDecision({ row, onDecided, onListChanged }: Props) {
-  const id = String(row.conversion_id);
-  const groupId = useId();
-  const [previewRound, setPreviewRound] = useState(0);
-  const [picked, setPicked] = useState<HeldDecisionKind | null>(null);
-  const [reason, setReason] = useState("");
-  const [round, setRound] = useState(0);
-  const [problem, setProblem] = useState<string | null>(null);
-  /** This attempt's idempotency key; cleared once the server has answered it. */
-  const attemptKey = useRef<string | null>(null);
-
-  const preview = useQuery({
-    // Not under the list's key, so re-reading the list never re-previews.
-    queryKey: ["held-decision-preview", id, previewRound],
-    queryFn: () => previewHeldConversion(id),
+export function useHeldPreview(id: string) {
+  return useQuery({
+    queryKey: previewKey(id),
+    queryFn: () => previewHeldConversion(id, { includeReview: true }),
     retry: false,
     staleTime: Infinity,
     gcTime: 0,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
   });
-  const decide = useMutation({ mutationFn: decideHeldConversion });
+}
+
+type Props = {
+  row: HeldConversionRow;
+  /** The decision went through: the page closes the panel and shows these words. */
+  onDecided: (message: string) => void;
+  /**
+   * The decision did not go through, or no answer came: the page shows these
+   * words once no open panel shows them; `inPanel` says this panel did (#5218).
+   */
+  onProblem?: (words: string, inPanel: boolean) => void;
+  /**
+   * The server answered a decide: the page re-reads its list and the classic
+   * panel's.
+   */
+  onListChanged: () => void;
+};
+
+/**
+ * Board 1B's decision and board 1C (#4202 slice 2). The preview (POST
+ * .../held-conversions/preview) says what Release and Keep would do now, and
+ * its preview_token (15 minutes, this admin's own) is what the decide must
+ * carry. A card the server refuses is off with the server's reason (1C). The
+ * reason is required and the API saves it in Platform activity. The tick only
+ * unlocks the button, which names the decision. The decide (POST
+ * .../held-conversions/decide) sends exactly the DTO's six fields; the API
+ * refuses any other.
+ *
+ * Retries (#5218): after an answer from the API (a 200 refusal, a 4xx, or a
+ * reply in its error shape) the next press is a new attempt with a new
+ * idempotency key and a new preview, and the list is read again. After no
+ * answer (the network failed, or an empty 500, a 502 or a 504 came back) the
+ * decision may have been saved: the cards and the reason lock, and the next
+ * press sends the same request, so the server replays rather than acts twice.
+ * Closing the panel starts over. The outcome and the re-read run from the
+ * mutation's own callbacks, which TanStack runs even when the panel closed
+ * mid-flight.
+ */
+export default function HeldDecision({
+  row,
+  onDecided,
+  onProblem = () => {},
+  onListChanged,
+}: Props) {
+  const id = String(row.conversion_id);
+  const groupId = useId();
+  const queryClient = useQueryClient();
+  const [picked, setPicked] = useState<HeldDecisionKind | null>(null);
+  const [reason, setReason] = useState("");
+  const [round, setRound] = useState(0);
+  const [problem, setProblem] = useState<string | null>(null);
+  /** The decide sent with no answer yet; the next press sends it again. */
+  const [unanswered, setUnanswered] = useState<DecideBody | null>(null);
+  const problemRef = useRef<HTMLParagraphElement>(null);
+  /** False once this panel closed: its outcome then shows on the page. */
+  const mounted = useRef(false);
+  const running = useIsMutating({ mutationKey: DECIDE_KEY }) > 0;
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
+  const preview = useHeldPreview(id);
+  const previewAgain = () => {
+    void queryClient.resetQueries({ queryKey: previewKey(id), exact: true });
+  };
+
+  const decide = useMutation({
+    mutationKey: DECIDE_KEY,
+    mutationFn: decideHeldConversion,
+    // On the hook, not on mutate(): TanStack runs these even after the panel
+    // closed, so the outcome still reaches the page.
+    onSuccess: (result, body) => {
+      setUnanswered(null);
+      if (result.operation_status === "completed") {
+        onDecided(decisionDoneWords(id, body.decision, result));
+        return;
+      }
+      const words = `Not done: ${decisionRefusalWords(result.reason)}.`;
+      setProblem(words);
+      onProblem(words, mounted.current);
+      setRound((count) => count + 1);
+      previewAgain();
+    },
+    onError: (error, body) => {
+      if (hasServerAnswer(error)) {
+        setUnanswered(null);
+        const words = getApiErrorMessage(
+          error,
+          "The decision was not saved. Nothing was written.",
+        );
+        setProblem(words);
+        onProblem(words, mounted.current);
+        previewAgain();
+      } else {
+        setUnanswered(body);
+        setProblem(DECISION_UNKNOWN);
+        onProblem(DECISION_UNKNOWN_CLOSED, mounted.current);
+      }
+      setRound((count) => count + 1);
+    },
+    // Every answer re-reads the list; no answer keeps it, and the panel too.
+    onSettled: (result, error) => {
+      if (result !== undefined || hasServerAnswer(error)) onListChanged();
+    },
+  });
+
+  // After an outcome the button may be gone while a fresh preview loads:
+  // focus goes to the problem line, inside the panel (#5218).
+  useEffect(() => {
+    if (round > 0) problemRef.current?.focus();
+  }, [round]);
 
   function submit(choice: HeldDecisionKind, token: string | null) {
     const trimmed = reason.trim();
     if (!token || trimmed.length < REASON_MIN) return;
-    const key = attemptKey.current ?? newIdempotencyKey();
-    attemptKey.current = key;
     setProblem(null);
     decide.mutate(
-      {
+      unanswered ?? {
         conversion_id: id,
         decision: choice,
         reason: trimmed,
         confirm: true,
         preview_token: token,
-        idempotency_key: key,
-      },
-      {
-        onSuccess: (result) => {
-          // The server answered: the next press is a new attempt.
-          attemptKey.current = null;
-          onListChanged();
-          if (result.operation_status === "completed") {
-            onDecided(decisionDoneWords(id, choice, result));
-            return;
-          }
-          setProblem(`Not done: ${decisionRefusalWords(result.reason)}.`);
-          setRound((count) => count + 1);
-          setPreviewRound((count) => count + 1);
-        },
-        onError: (error) => {
-          if (hasServerAnswer(error)) {
-            attemptKey.current = null;
-            onListChanged();
-            setPreviewRound((count) => count + 1);
-          }
-          setProblem(
-            getApiErrorMessage(
-              error,
-              "The decision was not saved. Nothing was written.",
-            ),
-          );
-          setRound((count) => count + 1);
-        },
+        idempotency_key: newIdempotencyKey(),
       },
     );
   }
 
+  const busy = decide.isPending || running;
   let body;
   if (preview.isError) {
     body = (
@@ -130,7 +204,7 @@ export default function HeldDecision({ row, onDecided, onListChanged }: Props) {
         variant="error"
         what="the decision"
         reason={getApiErrorMessage(preview.error, "The server did not answer.")}
-        onRetry={() => setPreviewRound((count) => count + 1)}
+        onRetry={previewAgain}
       />
     );
   } else if (preview.isPending) {
@@ -153,7 +227,8 @@ export default function HeldDecision({ row, onDecided, onListChanged }: Props) {
         onPick={setPicked}
         reason={reason}
         onReason={setReason}
-        busy={decide.isPending}
+        busy={busy}
+        locked={unanswered !== null}
         resetKey={`${id}:${round}:${preview.data.preview_token ?? "none"}`}
         onSubmit={submit}
       />
@@ -163,7 +238,12 @@ export default function HeldDecision({ row, onDecided, onListChanged }: Props) {
   return (
     <DetailPanelSection title="Your decision">
       {problem ? (
-        <p role="alert" className="text-ggc-body text-ggc-danger m-0">
+        <p
+          ref={problemRef}
+          tabIndex={-1}
+          role="alert"
+          className="text-ggc-body text-ggc-danger m-0"
+        >
           {problem}
         </p>
       ) : null}
@@ -182,6 +262,7 @@ function DecisionForm({
   reason,
   onReason,
   busy,
+  locked,
   resetKey,
   onSubmit,
 }: {
@@ -194,6 +275,8 @@ function DecisionForm({
   reason: string;
   onReason: (reason: string) => void;
   busy: boolean;
+  /** A decide went out with no answer: the cards and the reason stay as sent. */
+  locked: boolean;
   resetKey: string;
   onSubmit: (choice: HeldDecisionKind, token: string | null) => void;
 }) {
@@ -221,7 +304,7 @@ function DecisionForm({
                 aria-label={option.label}
                 aria-describedby={helpId}
                 checked={on}
-                disabled={option.disabled || busy}
+                disabled={option.disabled || busy || locked}
                 onChange={() => onPick(option.key)}
                 className="accent-ggc-accent m-0 mt-0.5 size-4 shrink-0 cursor-[inherit]"
               />
@@ -245,7 +328,7 @@ function DecisionForm({
             help="At least 10 characters. Saved in Platform activity."
             value={reason}
             maxLength={REASON_MAX}
-            disabled={busy}
+            disabled={busy || locked}
             onChange={(event: ChangeEvent<HTMLTextAreaElement>) =>
               onReason(event.target.value)
             }

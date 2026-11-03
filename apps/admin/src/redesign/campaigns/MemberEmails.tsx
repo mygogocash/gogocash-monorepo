@@ -1,11 +1,12 @@
 "use client";
 
 import type { NotificationCampaignEmailRow } from "@gogocash/contracts";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { marketDisplayName } from "@/lib/marketFilter";
 
 import { EMPTY_VALUE } from "../format";
+import Button from "../ui/Button";
 import DataTable, { TextCell, type DataTableColumn } from "../ui/DataTable";
 import StateBlock from "../ui/StateBlock";
 import {
@@ -54,6 +55,14 @@ export default function MemberEmails({ market }: { market: string }) {
   const query = useMemberEmails(market, page);
   const where = marketDisplayName(market);
   const list = query.data;
+  const headingRef = useRef<HTMLHeadingElement>(null);
+
+  // A page read swaps the table, its pager too, for the loading block, so
+  // focus goes to the board's heading, never the page body.
+  function goToPage(next: number) {
+    setPage(next);
+    headingRef.current?.focus();
+  }
 
   let body;
   if (query.isError) {
@@ -94,7 +103,7 @@ export default function MemberEmails({ market }: { market: string }) {
           page,
           pageSize: MEMBER_EMAILS_PAGE_SIZE,
           total: list.pagination.total,
-          onPageChange: setPage,
+          onPageChange: goToPage,
         }}
       />
     );
@@ -106,7 +115,9 @@ export default function MemberEmails({ market }: { market: string }) {
       className="flex min-w-0 flex-col gap-3"
     >
       <h2
+        ref={headingRef}
         id="member-emails-heading"
+        tabIndex={-1}
         className="text-ggc-card-title text-ggc-ink m-0 font-bold"
       >
         Member emails
@@ -115,6 +126,13 @@ export default function MemberEmails({ market }: { market: string }) {
         {`Verified addresses with email turned on in ${where}. Super Admin only. Each opening is written to the access log; addresses are masked and there is no export.`}
       </p>
       {body}
+      {page > 1 && (query.isError || list?.members.length === 0) ? (
+        <div>
+          <Button variant="secondary" onClick={() => goToPage(1)}>
+            Back to the first page
+          </Button>
+        </div>
+      ) : null}
     </section>
   );
 }

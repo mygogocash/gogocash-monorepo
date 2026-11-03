@@ -15,11 +15,11 @@ import {
 } from "@/lib/api/adminModulesApi";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 
-import { formatMoney } from "../format";
 import Button from "../ui/Button";
 import DataTable, { TextCell, type DataTableColumn } from "../ui/DataTable";
 import DateTimeCell from "../ui/DateTimeCell";
 import FilterBar from "../ui/FilterBar";
+import MemberCell from "../ui/MemberCell";
 import StateBlock from "../ui/StateBlock";
 import {
   dateFilterBounds,
@@ -31,12 +31,18 @@ import {
   type GivenRewardsDateFilter,
   type GivenRewardsKindFilter,
 } from "./givenRewardsModel";
+import { isRefusal, moneyText } from "./rewardsModel";
 
 const SEARCH_DEBOUNCE_MS = 300;
 
 type Props = {
   /** Bumped after a grant so the list reloads. */
   refreshToken?: number;
+  /** The Type filter, when the page's type frames also set it (#4373). */
+  kind?: GivenRewardsKindFilter;
+  onKindChange?: (kind: GivenRewardsKindFilter) => void;
+  /** The reward just given, tinted in the list (its `source_id`). */
+  highlightId?: string | null;
 };
 
 function useDebounced(value: string, delayMs: number): string {
@@ -51,9 +57,15 @@ function useDebounced(value: string, delayMs: number): string {
 /**
  * Shared one-record history: every admin's grants from every browser.
  */
-export default function GivenRewards({ refreshToken = 0 }: Props) {
-  const [page, setPage] = useState(1);
-  const [kind, setKind] = useState<GivenRewardsKindFilter>("");
+export default function GivenRewards({
+  refreshToken = 0,
+  kind: kindProp,
+  onKindChange,
+  highlightId = null,
+}: Props) {
+  const [ownKind, setOwnKind] = useState<GivenRewardsKindFilter>("");
+  const kind = kindProp ?? ownKind;
+  const setKind = onKindChange ?? setOwnKind;
   const [givenBy, setGivenBy] = useState("");
   const [dateFilter, setDateFilter] = useState<GivenRewardsDateFilter>("");
   const [searchInput, setSearchInput] = useState("");
@@ -61,6 +73,16 @@ export default function GivenRewards({ refreshToken = 0 }: Props) {
   const q = normalizeRewardSearch(searchDebounced);
 
   const dates = useMemo(() => dateFilterBounds(dateFilter), [dateFilter]);
+
+  // Back to page 1 whenever a filter changes, a type frame above the list
+  // included (#4373), without an effect.
+  const filterKey = `${kind}|${givenBy}|${dateFilter}|${q ?? ""}`;
+  const [paging, setPaging] = useState({ key: filterKey, page: 1 });
+  if (paging.key !== filterKey) {
+    setPaging({ key: filterKey, page: 1 });
+  }
+  const page = paging.key === filterKey ? paging.page : 1;
+  const setPage = (next: number) => setPaging({ key: filterKey, page: next });
 
   const giversQ = useQuery({
     queryKey: ["admin", "rewards", "givers"],
@@ -126,16 +148,9 @@ export default function GivenRewards({ refreshToken = 0 }: Props) {
       cell: (row) => {
         const name = row.username?.trim();
         const id = row.user_id?.trim();
-        if (id) {
-          return (
-            <TextCell
-              strong={Boolean(name)}
-              id={{ value: id, copyLabel: `Copy member ID ${id}` }}
-            >
-              {name || id}
-            </TextCell>
-          );
-        }
+        // D3: the username over the ID with its Copy; with no username the
+        // kit cell shows the ID alone, once, with "Copy user ID".
+        if (id) return <MemberCell name={name} id={id} />;
         return <TextCell>{name || "—"}</TextCell>;
       },
     },
@@ -156,7 +171,7 @@ export default function GivenRewards({ refreshToken = 0 }: Props) {
       header: "Amount",
       width: "88px",
       cell: (row) => (
-        <TextCell strong>{formatMoney(row.amount, row.currency)}</TextCell>
+        <TextCell strong>{moneyText(row.amount, row.currency)}</TextCell>
       ),
     },
     {
@@ -207,7 +222,8 @@ export default function GivenRewards({ refreshToken = 0 }: Props) {
         </div>
       </div>
       <p className="text-ggc-body text-ggc-ink-muted m-0">
-        Every reward and compensation given by any admin, newest first.
+        Every reward, newest first, with the admin who gave it and why. Kept on
+        the server, not in this browser.
       </p>
 
       <FilterBar
@@ -267,6 +283,10 @@ export default function GivenRewards({ refreshToken = 0 }: Props) {
           shape="rows"
           label="Loading given rewards"
         />
+      ) : historyQ.isError && isRefusal(historyQ.error) ? (
+        <p className="text-ggc-body text-ggc-ink-muted m-0">
+          {getApiErrorMessage(historyQ.error)}
+        </p>
       ) : historyQ.isError ? (
         <StateBlock
           variant="error"
@@ -292,6 +312,7 @@ export default function GivenRewards({ refreshToken = 0 }: Props) {
           columns={columns}
           rows={rows}
           rowKey={(row) => `${row.source}:${row.source_id}`}
+          isHighlighted={(row) => row.source_id === highlightId}
           minWidth={1000}
           pager={{
             page,

@@ -339,7 +339,9 @@ function bangkokDate(value: Date | string): string {
  * The classic rank prize editor's warning on a running quest's prize change
  * (`components/quest/QuestTable.tsx`, the live reward-change dialog), word for
  * word. The founder kept it on the running-quest asks (2 Nov 2026): the quest's
- * banners are uploaded pictures, so a saved change never redraws them.
+ * banners are uploaded pictures, so a saved change never redraws them. In
+ * the second batch the same day it went from the "change how prizes are
+ * paid" ask, which changes no amount; it stays on the Add a rank ask.
  */
 export const BANNER_ARTWORK_WARNING =
   "The banner artwork still shows the previous amounts. Re-upload it separately if the figures are printed on the image.";

@@ -9,7 +9,7 @@
  * (stats, members), the #4361 summary, the member billing read and this
  * page's own tier calls all run as they do in the app.
  */
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import {
   cleanup,
   render,
@@ -18,6 +18,10 @@ import {
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import {
+  ADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_CODE,
+  ADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_MESSAGE,
+} from "@gogocash/contracts";
 import type { ComponentProps } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -56,6 +60,8 @@ vi.mock("next/link", () => ({
 
 import MembershipPage from "./MembershipPage";
 
+import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
+
 const PLUS_ID = "64f2a1c9e3b07d5a1c2e9f99";
 const MAX_ID = "64f2a1c9e3b07d5a1c2e9f98";
 const SOMCHAI = "64a8d27f1b9c03e5d6a7f812";
@@ -68,6 +74,20 @@ const REVENUECAT =
   "This membership is managed by RevenueCat and must be changed through the billing provider.";
 const TURN_OFF_RULE =
   "Turn the tier Off instead: nobody new can buy it, and members already on it keep it until their period ends. While it is Off, store renewals are not applied. Delete opens once no member is on it.";
+/** #4367 OD1: what the server does with the tier RevenueCat maps. */
+const REVENUECAT_RULE =
+  "Delete opens only after an engineer sets GoGoPass to another tier on the server. Turning this tier Off is no way around it: nobody new can buy GoGoPass, and store renewals are not applied.";
+/** The API's OD1 refusal, as the admin client rejects with it. */
+const REVENUECAT_REFUSAL = {
+  status: 409,
+  data: {
+    statusCode: 409,
+    message: ADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_MESSAGE,
+    code: ADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_CODE,
+    timestamp: "2026-11-03T05:00:00.000Z",
+    path: "/admin/membership/tiers/64f2a1c9e3b07d5a1c2e9f99",
+  },
+};
 const OFF_OPTION =
   "Off: nobody new can buy it, and store renewals are not applied";
 const COUNTRY_TEAM_TIERS =
@@ -213,7 +233,7 @@ function callsTo(url: string) {
 }
 
 function newClient() {
-  return new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return makeTestQueryClient();
 }
 
 function renderPage(client = newClient()) {
@@ -1014,6 +1034,87 @@ describe("1D Delete blocked", () => {
     await waitFor(() =>
       expect(callsTo("/admin/membership/tiers").length).toBeGreaterThan(before),
     );
+  });
+
+  describe("the tier RevenueCat maps (#4367 OD1)", () => {
+    async function deletePlus(user: ReturnType<typeof userEvent.setup>) {
+      const tiers = await tiersTable();
+      await user.click(
+        within(tiers).getByRole("button", { name: "Delete GoGoPass Plus" }),
+      );
+      await user.click(
+        within(
+          screen.getByRole("dialog", { name: "Delete GoGoPass Plus?" }),
+        ).getByRole("button", { name: "Delete tier" }),
+      );
+      return screen.findByRole("dialog", {
+        name: "GoGoPass Plus cannot be deleted",
+      });
+    }
+
+    it("says why, with the API's words and what the server does, and offers no Turn tier off", async () => {
+      h.delete.mockRejectedValueOnce(REVENUECAT_REFUSAL);
+      const user = userEvent.setup();
+      renderPage();
+      const blocked = await deletePlus(user);
+
+      expect(h.delete).toHaveBeenCalledWith(
+        `/admin/membership/tiers/${PLUS_ID}`,
+      );
+      expect(
+        within(blocked).getByText(ADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_MESSAGE),
+      ).toBeTruthy();
+      expect(within(blocked).getByText(REVENUECAT_RULE)).toBeTruthy();
+      expect(within(blocked).queryByText(TURN_OFF_RULE)).toBeNull();
+      expect(
+        within(blocked).queryByRole("button", { name: "Turn tier off" }),
+      ).toBeNull();
+      // The question closed on the refusal: never a silent no-op.
+      expect(
+        screen.queryByRole("dialog", { name: "Delete GoGoPass Plus?" }),
+      ).toBeNull();
+      expect(screen.queryByText("You deleted GoGoPass Plus.")).toBeNull();
+      const describedBy = blocked.getAttribute("aria-describedby");
+      expect(document.getElementById(describedBy ?? "")?.textContent).toBe(
+        ADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_MESSAGE,
+      );
+
+      await user.click(within(blocked).getByRole("button", { name: "Close" }));
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(h.put).not.toHaveBeenCalled();
+    });
+
+    it("draws the same for a tier that is already off", async () => {
+      routes.tiers = ok([{ ...TIERS[0], is_active: false }]);
+      h.delete.mockRejectedValueOnce(REVENUECAT_REFUSAL);
+      const user = userEvent.setup();
+      renderPage();
+      const blocked = await deletePlus(user);
+
+      expect(within(blocked).getByText(REVENUECAT_RULE)).toBeTruthy();
+      expect(
+        within(blocked).queryByRole("button", { name: "Turn tier off" }),
+      ).toBeNull();
+    });
+
+    it("keeps Turn tier off for the members refusal the next time, which has no code", async () => {
+      h.delete.mockRejectedValueOnce(REVENUECAT_REFUSAL).mockRejectedValueOnce({
+        status: 409,
+        data: { statusCode: 409, message: IN_USE },
+      });
+      const user = userEvent.setup();
+      renderPage();
+      const first = await deletePlus(user);
+      await user.click(within(first).getByRole("button", { name: "Close" }));
+
+      const second = await deletePlus(user);
+      expect(within(second).getByText(IN_USE)).toBeTruthy();
+      expect(within(second).getByText(TURN_OFF_RULE)).toBeTruthy();
+      expect(within(second).queryByText(REVENUECAT_RULE)).toBeNull();
+      expect(
+        within(second).getByRole("button", { name: "Turn tier off" }),
+      ).toBeTruthy();
+    });
   });
 
   it("shows any other refusal inside the delete question", async () => {

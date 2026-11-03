@@ -162,6 +162,7 @@ function buildHarness(
     userModel,
     conversionModel,
     lockedUser,
+    storedUser,
   };
 }
 
@@ -196,6 +197,46 @@ async function refusalOf(run: Promise<unknown>): Promise<HttpException> {
 function expectRefusal(refusal: HttpException, status: number, code: string) {
   expect(refusal.getStatus()).toBe(status);
   expect(refusal.getResponse()).toMatchObject({ code });
+}
+
+/**
+ * A conversion Create Reward wrote before the cap (#3504 S0), shaped exactly
+ * as the conversion path's replay check (`assertRewardCommandWinner`) reads it.
+ */
+function seedConversionGrant(
+  h: ReturnType<typeof buildHarness>,
+  key: string,
+  amount: number,
+) {
+  const row = {
+    _id: new Types.ObjectId(),
+    reward_idempotency_key: key,
+    reward_idempotency_actor_id: ACTOR.id,
+    reward_idempotency_effect_hash: createHash('sha256')
+      .update(
+        JSON.stringify({
+          version: 2,
+          actor_id: ACTOR.id,
+          user_id: h.userId,
+          reward_type: 'Order not tracked',
+          reward_amount: amount,
+          reward_currency: 'THB',
+        }),
+      )
+      .digest('hex'),
+    user_id: new Types.ObjectId(h.userId),
+    offer_name: 'reward_conversion_quest',
+    quest_synthetic_reward: true,
+    conversion_status: 'approved',
+    source: 'involve',
+    provider_account: 'admin-reward',
+    provider_conversion_id: `admin-reward:${createHash('sha256').update(key).digest('hex')}`,
+    adv_sub1: 'Order not tracked',
+    payout: amount,
+    currency: 'THB',
+  };
+  h.conversions.push(row);
+  return row;
 }
 
 describe('Create Reward write switch (#3483)', () => {
@@ -386,6 +427,7 @@ describe('Create Reward write switch (#3483)', () => {
           questId: new Types.ObjectId().toHexString(),
           rank: 1,
           payoutKey: 'quest:payout:1',
+          reason: 'Rank 1 prize, paid by hand',
         },
       );
       expect(h.conversions).toHaveLength(1);
@@ -740,7 +782,12 @@ describe('Create Reward refuses a frozen wallet (#5124)', () => {
         'key-quest-frozen',
         ACTOR,
         undefined,
-        { questId, rank: 1, payoutKey: 'quest:payout:frozen' },
+        {
+          questId,
+          rank: 1,
+          payoutKey: 'quest:payout:frozen',
+          reason: 'Rank 1 prize, paid by hand',
+        },
       )) as Record<string, unknown>;
 
       expect(h.conversions).toHaveLength(1);
@@ -793,7 +840,12 @@ describe('Create Reward refuses a frozen wallet (#5124)', () => {
           'key-quest-merged',
           ACTOR,
           undefined,
-          { questId, rank: 2, payoutKey: 'quest:payout:merged' },
+          {
+            questId,
+            rank: 2,
+            payoutKey: 'quest:payout:merged',
+            reason: 'Rank 2 prize, paid by hand',
+          },
         ),
       );
 
@@ -808,6 +860,426 @@ describe('Create Reward refuses a frozen wallet (#5124)', () => {
         { $inc: { withdraw_lock_seq: 1 } },
         expect.objectContaining({ session: expect.anything() }),
       );
+    },
+  );
+});
+
+/**
+ * #3504 S0: Create Reward pays at most 10,000.00 THB or 300.00 USD per reward,
+ * switch on or off, compared in whole satang or cents. The cap runs after every
+ * replay and already-granted check, so a key that paid before the cap still
+ * replays. Quest rank prizes keep today's rules.
+ */
+describe('Create Reward cap (#3504 S0)', () => {
+  const saved = {
+    flag: process.env[FLAG_ENV],
+    ready: process.env[READY_ENV],
+  };
+  beforeEach(() => {
+    process.env[READY_ENV] = 'true';
+    delete process.env[FLAG_ENV];
+  });
+  afterAll(() => {
+    for (const [name, value] of [
+      [FLAG_ENV, saved.flag],
+      [READY_ENV, saved.ready],
+    ] as const) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  });
+
+  const amountOf = (currency: 'THB' | 'USD', amount: number) => ({
+    reward_amount: amount,
+    reward_currency: currency,
+  });
+
+  it.each<[string, 'THB' | 'USD', number]>([
+    ['0', 'THB', 10000],
+    ['1', 'THB', 10000],
+    ['0', 'USD', 300],
+    ['1', 'USD', 300],
+  ])(
+    'switch %s: %s %s is written (the cap itself is allowed)',
+    async (flag, currency, amount) => {
+      process.env[FLAG_ENV] = flag;
+      const h = buildHarness();
+
+      await h.service.createConversionReward(
+        grant(h.userId, amountOf(currency, amount)),
+        `key-cap-ok-${flag}-${currency}`,
+        ACTOR,
+      );
+
+      expect(h.conversions.length + h.adjustments.length).toBe(1);
+      expect(h.activityRows).toHaveLength(1);
+    },
+  );
+
+  it.each<[string, 'THB' | 'USD', number, string]>([
+    ['0', 'THB', 10000.01, '10,000.00 THB'],
+    ['1', 'THB', 10000.01, '10,000.00 THB'],
+    ['0', 'USD', 300.01, '300.00 USD'],
+    ['1', 'USD', 300.01, '300.00 USD'],
+  ])(
+    'switch %s: %s %s > 400 REWARD_OVER_CAP, and nothing is written',
+    async (flag, currency, amount, capText) => {
+      process.env[FLAG_ENV] = flag;
+      const h = buildHarness();
+
+      const refusal = await refusalOf(
+        h.service.createConversionReward(
+          grant(h.userId, amountOf(currency, amount)),
+          `key-cap-over-${flag}-${currency}`,
+          ACTOR,
+        ),
+      );
+
+      expectRefusal(refusal, 400, 'REWARD_OVER_CAP');
+      expect(refusal.getResponse()).toMatchObject({
+        message: `A reward can be at most ${capText}. Nothing was credited.`,
+      });
+      expect(h.conversions).toHaveLength(0);
+      expect(h.adjustments).toHaveLength(0);
+      expect(h.activityRows).toHaveLength(0);
+    },
+  );
+
+  it('switch 0: 10,000.000001 THB (six decimals, the old path allows them) > 400 REWARD_OVER_CAP', async () => {
+    const h = buildHarness();
+
+    const refusal = await refusalOf(
+      h.service.createConversionReward(
+        grant(h.userId, { reward_amount: 10000.000001 }),
+        'key-cap-micro',
+        ACTOR,
+      ),
+    );
+
+    expectRefusal(refusal, 400, 'REWARD_OVER_CAP');
+    expect(h.conversions).toHaveLength(0);
+  });
+
+  it('switch 0: a key that paid 15,000.00 THB before the cap replays that conversion, not 400', async () => {
+    const h = buildHarness();
+    const seeded = seedConversionGrant(h, 'key-precap-off', 15000);
+
+    const replayed = (await h.service.createConversionReward(
+      grant(h.userId, { reward_amount: 15000 }),
+      'key-precap-off',
+      ACTOR,
+    )) as Record<string, unknown>;
+
+    expect(String(replayed._id)).toBe(String(seeded._id));
+    expect(h.conversions).toHaveLength(1);
+    expect(h.activityRows).toHaveLength(0);
+  });
+
+  it('switch 1: a key that paid 15,000.00 THB before the cap replays that reward record, not 400', async () => {
+    process.env[FLAG_ENV] = '1';
+    const h = buildHarness();
+    h.adjustments.push({
+      _id: new Types.ObjectId(),
+      createdAt: new Date('2026-10-19T03:00:00.000Z'),
+      user_id: new Types.ObjectId(h.userId),
+      type: 'credit',
+      amount: 15000,
+      currency: 'THB',
+      reason: 'Order not tracked',
+      reward_kind: 'prize',
+      reference: 'Shopee #EXAMPLE123',
+      admin_id: 'admin-7',
+      admin_name: 'Admin A',
+      idempotency_key: 'key-precap-on',
+      idempotency_effect_hash: createHash('sha256')
+        .update(
+          '{"amount":15000,"currency":"THB","reason":"Order not tracked","reference":"Shopee #EXAMPLE123","reward_kind":"prize","type":"credit"}',
+        )
+        .digest('hex'),
+    });
+    const seeded = h.adjustments[0];
+
+    const replayed = (await h.service.createConversionReward(
+      grant(h.userId, { reward_amount: 15000 }),
+      'key-precap-on',
+      ACTOR,
+    )) as Record<string, unknown>;
+
+    expect(String(replayed._id)).toBe(String(seeded._id));
+    expect(h.adjustments).toHaveLength(1);
+    expect(h.activityRows).toHaveLength(0);
+  });
+
+  it('switch 0: a key already spent on a 15,000.00 THB reward record > 409 REWARD_KEY_ALREADY_GRANTED_AS_RECORD, not 400 (the cap runs after the spent-key check)', async () => {
+    const h = buildHarness();
+    h.adjustments.push({
+      _id: new Types.ObjectId(),
+      createdAt: new Date('2026-10-19T03:00:00.000Z'),
+      user_id: new Types.ObjectId(h.userId),
+      type: 'credit',
+      amount: 15000,
+      currency: 'THB',
+      reason: 'Order not tracked',
+      reward_kind: 'prize',
+      reference: 'Shopee #EXAMPLE123',
+      admin_id: 'admin-7',
+      admin_name: 'Admin A',
+      idempotency_key: 'key-spent-precap',
+      idempotency_effect_hash: createHash('sha256')
+        .update(
+          '{"amount":15000,"currency":"THB","reason":"Order not tracked","reference":"Shopee #EXAMPLE123","reward_kind":"prize","type":"credit"}',
+        )
+        .digest('hex'),
+    });
+
+    const refusal = await refusalOf(
+      h.service.createConversionReward(
+        grant(h.userId, { reward_amount: 15000 }),
+        'key-spent-precap',
+        ACTOR,
+      ),
+    );
+
+    expectRefusal(refusal, 409, 'REWARD_KEY_ALREADY_GRANTED_AS_RECORD');
+    expect(h.conversions).toHaveLength(0);
+    expect(h.adjustments).toHaveLength(1);
+    expect(h.activityRows).toHaveLength(0);
+  });
+
+  it.each(['0', '1'])(
+    'switch %s: a quest rank prize of 20,000.00 THB is paid as today (quest prizes skip the cap)',
+    async (flag) => {
+      process.env[FLAG_ENV] = flag;
+      const h = buildHarness();
+      const questId = new Types.ObjectId().toHexString();
+
+      await h.service.createConversionReward(
+        {
+          reward_type: 'GoGoQuest rank 1',
+          reward_amount: 20000,
+          reward_currency: 'THB',
+          user: h.userId,
+        },
+        `key-quest-cap-${flag}`,
+        ACTOR,
+        undefined,
+        {
+          questId,
+          rank: 1,
+          payoutKey: `quest:payout:cap-${flag}`,
+          reason: 'Rank 1 prize, paid by hand',
+        },
+      );
+
+      expect(h.conversions).toHaveLength(1);
+      expect(h.conversions[0]).toMatchObject({
+        payout: 20000,
+        adv_sub3: questId,
+      });
+    },
+  );
+
+  it.each(['0', '1'])(
+    'switch %s: over the cap and closed > 400 REWARD_OVER_CAP (the amount is checked before the member)',
+    async (flag) => {
+      process.env[FLAG_ENV] = flag;
+      const h = buildHarness({
+        lockedUser: { anonymized_at: new Date('2026-10-30T00:00:00.000Z') },
+      });
+
+      const refusal = await refusalOf(
+        h.service.createConversionReward(
+          grant(h.userId, { reward_amount: 10000.01 }),
+          `key-cap-closed-${flag}`,
+          ACTOR,
+        ),
+      );
+
+      expectRefusal(refusal, 400, 'REWARD_OVER_CAP');
+      expect(h.conversions.length + h.adjustments.length).toBe(0);
+    },
+  );
+});
+
+/**
+ * #3504 S0: Create Reward refuses a closed account (#5124's rule: anonymized,
+ * or a deletion scheduled) with 403 MEMBER_ACCOUNT_CLOSED, switch on or off,
+ * read from the member row locked inside the grant's transaction and checked
+ * before the frozen wallet. A merged account keeps #4336's 409 (pinned above).
+ * Quest rank prizes keep today's rules.
+ */
+describe('Create Reward refuses a closed account (#3504 S0)', () => {
+  const saved = {
+    flag: process.env[FLAG_ENV],
+    ready: process.env[READY_ENV],
+  };
+  beforeEach(() => {
+    process.env[READY_ENV] = 'true';
+    delete process.env[FLAG_ENV];
+  });
+  afterAll(() => {
+    for (const [name, value] of [
+      [FLAG_ENV, saved.flag],
+      [READY_ENV, saved.ready],
+    ] as const) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  });
+
+  const CLOSED_MESSAGE =
+    "This member's account is closed or is being deleted. Nothing was credited.";
+  const ANONYMIZED = { anonymized_at: new Date('2026-10-30T00:00:00.000Z') };
+  const DELETING = {
+    deletion_scheduled_for: new Date('2026-11-30T00:00:00.000Z'),
+  };
+
+  it.each<[string, string, Record<string, unknown>]>([
+    ['0', 'anonymized', ANONYMIZED],
+    ['1', 'anonymized', ANONYMIZED],
+    ['0', 'scheduled for deletion', DELETING],
+    ['1', 'scheduled for deletion', DELETING],
+  ])(
+    'switch %s: an account %s > 403 MEMBER_ACCOUNT_CLOSED, and nothing is written',
+    async (flag, _label, closed) => {
+      process.env[FLAG_ENV] = flag;
+      const h = buildHarness({ storedUser: closed, lockedUser: closed });
+
+      const refusal = await refusalOf(
+        h.service.createConversionReward(
+          grant(h.userId),
+          `key-closed-${flag}`,
+          ACTOR,
+        ),
+      );
+
+      expectRefusal(refusal, 403, 'MEMBER_ACCOUNT_CLOSED');
+      expect(refusal.getResponse()).toMatchObject({ message: CLOSED_MESSAGE });
+      expect(h.conversions).toHaveLength(0);
+      expect(h.adjustments).toHaveLength(0);
+      expect(h.activityRows).toHaveLength(0);
+    },
+  );
+
+  it.each(['0', '1'])(
+    'switch %s: closed after the member lookup > still refused, because it is read under the lock',
+    async (flag) => {
+      process.env[FLAG_ENV] = flag;
+      const h = buildHarness({ lockedUser: DELETING });
+
+      const refusal = await refusalOf(
+        h.service.createConversionReward(
+          grant(h.userId),
+          `key-closed-race-${flag}`,
+          ACTOR,
+        ),
+      );
+
+      expectRefusal(refusal, 403, 'MEMBER_ACCOUNT_CLOSED');
+      expect(h.conversions.length + h.adjustments.length).toBe(0);
+      expect(h.userModel.findOneAndUpdate).toHaveBeenCalledWith(
+        { _id: new Types.ObjectId(h.userId), merged_into_user_id: null },
+        { $inc: { withdraw_lock_seq: 1 } },
+        expect.objectContaining({ session: expect.anything() }),
+      );
+    },
+  );
+
+  it.each(['0', '1'])(
+    'switch %s: closed and frozen > MEMBER_ACCOUNT_CLOSED, because closed is checked first',
+    async (flag) => {
+      process.env[FLAG_ENV] = flag;
+      const h = buildHarness({
+        lockedUser: { ...ANONYMIZED, wallet_frozen: true },
+      });
+
+      const refusal = await refusalOf(
+        h.service.createConversionReward(
+          grant(h.userId),
+          `key-closed-frozen-${flag}`,
+          ACTOR,
+        ),
+      );
+
+      expectRefusal(refusal, 403, 'MEMBER_ACCOUNT_CLOSED');
+    },
+  );
+
+  it.each(['0', '1'])(
+    'switch %s: a key granted before the account closed > its retry replays the grant, not 403',
+    async (flag) => {
+      process.env[FLAG_ENV] = flag;
+      const h = buildHarness();
+      const first = (await h.service.createConversionReward(
+        grant(h.userId),
+        `key-before-close-${flag}`,
+        ACTOR,
+      )) as Record<string, unknown>;
+      Object.assign(h.lockedUser, ANONYMIZED);
+      // S0 review LOW-1(b): the looked-up row is closed too, so a closed
+      // check moved before the transaction fails this pin.
+      Object.assign(h.storedUser, ANONYMIZED);
+
+      const retried = (await h.service.createConversionReward(
+        grant(h.userId),
+        `key-before-close-${flag}`,
+        ACTOR,
+      )) as Record<string, unknown>;
+
+      expect(String(retried._id)).toBe(String(first._id));
+      expect(h.conversions.length + h.adjustments.length).toBe(1);
+      expect(h.activityRows).toHaveLength(1);
+    },
+  );
+
+  it.each(['0', '1'])(
+    'switch %s: a quest rank prize to a closed account is paid as today',
+    async (flag) => {
+      process.env[FLAG_ENV] = flag;
+      const h = buildHarness({
+        storedUser: ANONYMIZED,
+        lockedUser: ANONYMIZED,
+      });
+      const questId = new Types.ObjectId().toHexString();
+
+      await h.service.createConversionReward(
+        {
+          reward_type: 'GoGoQuest rank 3',
+          reward_amount: 300,
+          reward_currency: 'THB',
+          user: h.userId,
+        },
+        `key-quest-closed-${flag}`,
+        ACTOR,
+        undefined,
+        {
+          questId,
+          rank: 3,
+          payoutKey: `quest:payout:closed-${flag}`,
+          reason: 'Rank 3 prize, paid by hand',
+        },
+      );
+
+      expect(h.conversions).toHaveLength(1);
+      expect(h.adjustments).toHaveLength(0);
+    },
+  );
+
+  it.each(['0', '1'])(
+    'control: switch %s, anonymized_at and deletion_scheduled_for both null > written',
+    async (flag) => {
+      process.env[FLAG_ENV] = flag;
+      const h = buildHarness({
+        lockedUser: { anonymized_at: null, deletion_scheduled_for: null },
+      });
+
+      await h.service.createConversionReward(
+        grant(h.userId),
+        `key-open-${flag}`,
+        ACTOR,
+      );
+
+      expect(h.conversions.length + h.adjustments.length).toBe(1);
     },
   );
 });
