@@ -71,6 +71,10 @@ export const ADMIN_READ_ACTIONS = [
   // the member, or the people of the file's rows found that way, and the
   // number of rows, never a row.
   'transaction.member_exported',
+  // #5423: one transaction opened whose stored row holds a MyCashback phone
+  // sub or a withdrawal's payout account. The entry names the row's member
+  // and the people the row names, never the phone, the name or the number.
+  'transaction.detail_viewed',
   // #3478 BE-25: one member's sign-ins on the member page (time, IP, and the
   // app build when sent). The entry holds the page numbers, never the IP
   // searched.

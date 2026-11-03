@@ -233,6 +233,10 @@ describe('admin-activity-read', () => {
     expect(isAdminReadAction('transaction.list_exported')).toBe(false);
   });
 
+  it("isAdminReadAction > registers opening one transaction that holds a person's own data (#5423)", () => {
+    expect(isAdminReadAction('transaction.detail_viewed')).toBe(true);
+  });
+
   it('isAdminReadAction > registers the MyCashback users summary (#4361)', () => {
     expect(isAdminReadAction('usermycashback.summary_viewed')).toBe(true);
   });
