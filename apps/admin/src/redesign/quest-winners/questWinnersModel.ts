@@ -28,14 +28,6 @@ import {
   formatMoney,
 } from "../format";
 
-/**
- * Whether the server keeps the reason (#4368, BE-33). Until it ships, today's
- * API answers 400 "property reason should not exist" to a body that carries
- * one, so the reason box is drawn greyed "Waiting on the server" and the
- * request never sends it. Flip this in the PR that follows #4368 onto main.
- */
-export const QUEST_PRIZE_REASON_LIVE = false;
-
 /** The section of the leaderboard a page of the table shows, 10 rows first. */
 export const WINNERS_PAGE_SIZES = [10, 25, 50] as const;
 
@@ -346,8 +338,9 @@ export function isQuestPrizeCurrency(
 }
 
 /**
- * The credit's body: the rank, the member and the prize the admin saw. The
- * reason joins only once the server keeps it (`QUEST_PRIZE_REASON_LIVE`).
+ * The credit's body: the rank, the member and the prize the admin saw, and
+ * the reason, trimmed, which the server keeps on the Platform activity event
+ * (#4368).
  */
 export function questPrizeRequest(
   questId: string,
@@ -355,14 +348,12 @@ export function questPrizeRequest(
   currency: AdminV2QuestPrizeCurrency,
   reason: string,
 ): AdminV2QuestPrizeRequest {
-  const body: AdminV2QuestPrizeRequest = {
+  return {
     quest_id: questId,
     rank: row.rank,
     user: row.user_id,
     expected_amount: row.reward,
     expected_currency: currency,
+    reason: reason.trim(),
   };
-  const trimmed = reason.trim();
-  if (QUEST_PRIZE_REASON_LIVE && trimmed) body.reason = trimmed;
-  return body;
 }

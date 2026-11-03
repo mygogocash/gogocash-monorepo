@@ -717,6 +717,39 @@ describe("1B One opened", () => {
     expect(alert.textContent).toMatch(/Forbidden resource/);
   });
 
+  // #5211 (founder, 2 Nov 2026): one switch stops every partner re-read. The
+  // server refuses Read again while it is off, in the month Apply's words.
+  it("with the partner re-read switched off, Read again shows the switch's words and reads nothing back", async () => {
+    const user = userEvent.setup();
+    const off =
+      "Involve reconciliation is switched off on this server (INVOLVE_RECONCILIATION_ENABLED=false).";
+    http.patch.mockRejectedValue(apiError(403, off));
+    renderPage();
+    await table();
+    await user.click(
+      screen.getByRole("button", { name: "View conversion 600100" }),
+    );
+    const panel = await screen.findByRole("dialog");
+    await user.click(
+      within(panel).getByRole("button", {
+        name: "Read again from the partner",
+      }),
+    );
+
+    const alert = await within(panel).findByRole("alert");
+    expect(alert.textContent).toBe(`Could not read it again. ${off}`);
+    expect(await screen.findByText(`Conversion 600100: ${off}`)).toBeTruthy();
+    expect(http.patch.mock.calls).toEqual([
+      ["/admin/update-conversion/600100"],
+    ]);
+    // Refused, so nothing is read back.
+    expect(
+      api.getConversion.mock.calls.some(
+        ([query]) => (query as { limit?: number }).limit === 1,
+      ),
+    ).toBe(false);
+  });
+
   it("after Read again, the panel shows what the partner sends now, even when the row leaves a filtered list", async () => {
     const user = userEvent.setup();
     const approvedNow: ConversionRow = {

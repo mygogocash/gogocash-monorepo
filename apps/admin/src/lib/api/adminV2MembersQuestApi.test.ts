@@ -128,6 +128,7 @@ describe("admin v2 members and quest client, slice 2 (#4379)", () => {
       user: "665f0c0ffee0000000000002",
       expected_amount: 1200,
       expected_currency: "THB" as const,
+      reason: "Paid by hand after the board fix",
     };
     const answer = {
       _id: "665f0c0ffee0000000000003",

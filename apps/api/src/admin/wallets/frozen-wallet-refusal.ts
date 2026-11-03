@@ -28,8 +28,8 @@ import { ForbiddenException } from '@nestjs/common';
  * Every code is on the client allowlist (`feature-error-codes.ts`), and the
  * admin shows the message as written.
  */
-const MEMBER_WALLET_FROZEN = 'MEMBER_WALLET_FROZEN';
-const MEMBER_ACCOUNT_CLOSED = 'MEMBER_ACCOUNT_CLOSED';
+export const MEMBER_WALLET_FROZEN = 'MEMBER_WALLET_FROZEN';
+export const MEMBER_ACCOUNT_CLOSED = 'MEMBER_ACCOUNT_CLOSED';
 const MEMBER_ACCOUNT_DISABLED = 'MEMBER_ACCOUNT_DISABLED';
 
 /** The member-row fields these checks read; project at least these. */
