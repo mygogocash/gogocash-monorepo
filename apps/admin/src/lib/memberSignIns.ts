@@ -44,12 +44,15 @@ const METHOD_WORDS: Readonly<Record<AdminV2SignInMethod, string>> = {
   telegram_miniapp: "Telegram mini app",
 };
 
-/** `TAP_CLIENT_PLATFORMS` on the API (`tracking-tap/tap-client.ts`). */
+/**
+ * `TAP_CLIENT_PLATFORMS` on the API (`tracking-tap/tap-client.ts`). The app
+ * sends `miniapp` only inside MiniPay (`apps/app/src/api/clientBuildHeader.ts`).
+ */
 const PLATFORM_WORDS: Readonly<Record<string, string>> = {
   ios: "iOS",
   android: "Android",
   web: "Web",
-  miniapp: "LINE mini app",
+  miniapp: "MiniPay",
 };
 
 export type SignInLine = {

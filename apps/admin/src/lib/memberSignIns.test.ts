@@ -164,7 +164,7 @@ describe("member sign-ins (#3478)", () => {
     ]);
   });
 
-  it("rows > the app's platform in words whatever its case, the LINE mini app included, and a missing IP read as unread", () => {
+  it("rows > the app's platform in words whatever its case, MiniPay's miniapp included, and a missing IP read as unread", () => {
     expect(
       signInLines([
         { ...ROWS[0]!, platform: "IOS", appVersion: "3.12.0" },
@@ -178,7 +178,7 @@ describe("member sign-ins (#3478)", () => {
       ]).map((line) => [line.app, line.ip, line.unverified]),
     ).toEqual([
       ["iOS · 3.12.0", "203.0.113.24", false],
-      ["LINE mini app · 1.0.3", "203.0.113.24", false],
+      ["MiniPay · 1.0.3", "203.0.113.24", false],
       ["Web", "Unknown", false],
     ]);
   });
