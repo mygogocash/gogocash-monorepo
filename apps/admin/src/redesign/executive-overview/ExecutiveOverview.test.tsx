@@ -137,6 +137,9 @@ describe("ExecutiveOverview", () => {
     });
     expect(sales).toHaveAttribute("aria-pressed", "true");
     expect(api.getDashboardInsights).toHaveBeenCalledWith({ range: "30d" });
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Executive overview" }),
+    ).toBeTruthy();
     // Made at 02:30 UTC: 09:30 in Bangkok, the clock the window's days are on.
     expect(document.body.textContent).toContain(
       "Updated 15/10/2026 · 09:30 (Bangkok time).",
@@ -154,6 +157,12 @@ describe("ExecutiveOverview", () => {
     expect(cardText("New members")).toContain("312Down 8.5%");
     expect(cardText("Live brands")).toContain("204of 633Right now");
     expect(cardText("Withdrawal fees kept")).toContain("6,240.00THBAll time");
+    // Four cards to a row, as drawn; two in a narrow window, so a money
+    // figure never runs off its card.
+    expect(sales.parentElement).toHaveClass(
+      "grid-cols-2",
+      "@min-[960px]:grid-cols-4",
+    );
     // A rise in the accent ink with an arrow up, a fall in the danger ink
     // with an arrow down.
     const up = within(cardFor("Sales through GoGoCash")).getByText("Up 8.2%");
@@ -200,6 +209,9 @@ describe("ExecutiveOverview", () => {
     expect(index(to) - index(from)).toBe(5);
 
     const partners = screen.getByRole("region", { name: "By partner" });
+    expect(
+      within(partners).getByText("Where the sales came from."),
+    ).toBeTruthy();
     expect(within(partners).getByText("Involve Asia")).toBeTruthy();
     // The chart and By partner share a row, one under the other on a narrow
     // screen: a column never wider than the page, so it never scrolls sideways.
@@ -814,6 +826,83 @@ describe("ExecutiveOverview", () => {
     ]) {
       expect(cardText(label)).not.toContain("Waiting on the server");
     }
+    // The placeholder is a dashed line in the line ink, never the accent of
+    // a real trend: a flat accent line would read as a real flat trend.
+    const placeholder = cardFor("Members").querySelector("svg line");
+    expect(placeholder).toHaveClass("stroke-ggc-line");
+    expect(placeholder).not.toHaveClass("stroke-ggc-accent");
+    expect(placeholder).toHaveAttribute("stroke-dasharray", "4 4");
+    // The commission's parts the server does not send yet are greyed too.
+    const parts = within(cardFor("Commission from partners")).getAllByText(
+      "Waiting on the server",
+    );
+    expect(parts).toHaveLength(2);
+    for (const part of parts) expect(part).toHaveClass("text-ggc-ink-faint");
+  });
+
+  it("D22: a money card in another currency draws no THB trend line under it: the line waits on the server", async () => {
+    const myr = { currency: "MYR", conversions: 40, gmv: 5000, payout: 250 };
+    api.getDashboardInsights.mockImplementation(
+      async (query: { range?: string }) =>
+        isMonthsRead(query.range)
+          ? monthsAnswer()
+          : executiveAnswer({
+              currencyBreakdown: [myr],
+              priorCurrencyBreakdown: [{ ...myr, gmv: 4000, payout: 200 }],
+            }),
+    );
+    renderPage();
+    await screen.findByRole("button", { name: /^Sales through GoGoCash/ });
+    const trend = "Trend line · Waiting on the server";
+    expect(cardText("Sales through GoGoCash")).toBe(
+      `Sales through GoGoCash5,000.00MYRUp 25.0%${trend}`,
+    );
+    expect(cardText("Commission from partners")).toContain(`250.00MYRUp 25.0%`);
+    for (const label of [
+      "Sales through GoGoCash",
+      "Commission from partners",
+    ]) {
+      const money = cardFor(label);
+      // Never the THB series' line of zeros drawn as if it were MYR's.
+      expect(money.querySelector("polyline")).toBeNull();
+      expect(within(money).getByText(trend)).toHaveClass("text-ggc-ink-faint");
+    }
+    // Conversions count every currency: their line is drawn.
+    expect(cardFor("Conversions").querySelector("polyline")).toBeTruthy();
+  });
+
+  it("every card with a figure draws its trend line or the greyed placeholder, never nothing", async () => {
+    const answer = executiveAnswer();
+    api.getDashboardInsights.mockImplementation(
+      async (query: { range?: string }) =>
+        isMonthsRead(query.range)
+          ? monthsAnswer()
+          : {
+              ...answer,
+              // No daily series and no registrations from the server.
+              statistics: { ...answer.statistics, day: undefined },
+              growth: undefined,
+            },
+    );
+    renderPage();
+    await screen.findByRole("button", { name: /^Sales through GoGoCash/ });
+    for (const label of [
+      "Sales through GoGoCash",
+      "Commission from partners",
+      "Conversions",
+      "Approved by partners",
+      "Members",
+      "New members",
+      "Live brands",
+      "Withdrawal fees kept",
+    ]) {
+      const node = cardFor(label);
+      expect([
+        label,
+        node.querySelector("polyline, svg line") !== null,
+      ]).toEqual([label, true]);
+      expect(cardText(label)).toContain("Trend line · Waiting on the server");
+    }
   });
 
   it("a flat trend line is drawn level, never with points that are no number", async () => {
@@ -1006,8 +1095,18 @@ describe("ExecutiveOverview", () => {
     expect(name).toMatch(
       /^executive-overview-\d{2}-\d{2}-2026-to-\d{2}-\d{2}-2026\.csv$/,
     );
+    // The UTF-8 byte-order mark first, once, so a spreadsheet reads the
+    // file's "·" and a Thai or Vietnamese name as written.
+    expect(
+      csv.startsWith("\uFEFFSection,Item,Value,Unit,Change or note\r\n"),
+    ).toBe(true);
+    expect(csv.indexOf("\uFEFF", 1)).toBe(-1);
+    expect(csv).toContain(
+      "Scorecard,Approved by partners,62.4%,,Change · Waiting on the server",
+    );
     expect(csv).toContain("Scorecard,Sales through GoGoCash,1520.40,USD,");
-    // The file holds every section the page shows, from the page's own read.
+    // The file holds the scorecard, By partner and Top brands, from the
+    // page's own read.
     const lines = csv.split("\r\n");
     expect(lines).toContain(
       "By partner,Involve Asia,1364176.00,THB,55% of THB sales",
@@ -1055,6 +1154,44 @@ describe("ExecutiveOverview", () => {
     expect(
       await screen.findByText(`${name} is in your downloads.`),
     ).toBeTruthy();
+  });
+
+  it("on All the brand table's Change column says All time, as the cards do: there is no period before to wait on", async () => {
+    const changes = () => {
+      const brands = screen.getByRole("region", {
+        name: "Top brands by sales",
+      });
+      return within(brands)
+        .getAllByRole("row")
+        .slice(1)
+        .map((row) => within(row).getAllByRole("cell")[2]);
+    };
+    api.getDashboardInsights.mockImplementation(
+      async (query: { range?: string }) => {
+        if (isMonthsRead(query.range)) return monthsAnswer();
+        return query.range === "all"
+          ? executiveAnswer({ range: "all" })
+          : executiveAnswer();
+      },
+    );
+    renderPage();
+    await screen.findByRole("region", { name: "Top brands by sales" });
+    // A window with one before it: the brand's change waits on the server,
+    // greyed.
+    expect(changes()).toHaveLength(5);
+    for (const cell of changes()) {
+      expect(cell.textContent).toBe("Waiting on the server");
+      expect(cell.firstElementChild).toHaveClass("text-ggc-ink-faint");
+    }
+    fireEvent.click(screen.getByRole("radio", { name: "All" }));
+    await screen.findByText(/^All time, to /);
+    expect(changes()).toHaveLength(5);
+    for (const cell of changes()) expect(cell.textContent).toBe("All time");
+    expect(
+      within(
+        screen.getByRole("region", { name: "Top brands by sales" }),
+      ).queryByText("Waiting on the server"),
+    ).toBeNull();
   });
 
   it("the brand table's columns line up: no row sizes a column by its own content", async () => {
@@ -1154,6 +1291,123 @@ describe("ExecutiveOverview", () => {
     // The period, never "Loading the numbers" for a read that never starts.
     expect(screen.getByText("The last 30 days.")).toBeTruthy();
     expect(screen.queryByText(/^Loading the numbers/)).toBeNull();
+    // Nor any section's grey blocks: nothing is on its way.
+    expect(
+      screen
+        .queryAllByRole("status")
+        .filter((node) => /Loading/.test(node.textContent ?? "")),
+    ).toEqual([]);
+    for (const name of [
+      "Sales through GoGoCash by month",
+      "By partner",
+      "Top brands by sales",
+      "Risks to look at",
+    ]) {
+      expect(screen.queryByRole("heading", { name })).toBeNull();
+    }
+  });
+
+  it("1C: the chart's grey blocks keep the title of the picked card, when the period changes and while the month chart loads", async () => {
+    let holdMonths = false;
+    api.getDashboardInsights.mockImplementation(
+      async (query: { range?: string }) => {
+        if (isMonthsRead(query.range)) {
+          return holdMonths ? new Promise(() => {}) : monthsAnswer();
+        }
+        // 90D's read never answers: the page stays loading on it.
+        if (query.range === "90d") return new Promise(() => {});
+        return query.range === "7d" ? noSalesAnswer() : executiveAnswer();
+      },
+    );
+    const client = newClient();
+    const view = renderPage(client);
+    fireEvent.click(
+      await screen.findByRole("button", { name: /^Conversions/ }),
+    );
+    expect(
+      screen.getByRole("heading", { name: "Conversions by month" }),
+    ).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("radio", { name: "90D" }));
+    const loading = await screen.findByRole("region", {
+      name: "Conversions by month",
+    });
+    expect(within(loading).getByRole("status")).toBeTruthy();
+    expect(screen.queryByText(/^Sales through GoGoCash by/)).toBeNull();
+    view.unmount();
+
+    // The month chart's own read, while it loads with Conversions picked.
+    holdMonths = true;
+    renderPage(newClient());
+    fireEvent.click(
+      await screen.findByRole("button", { name: /^Conversions/ }),
+    );
+    const chart = chartRegion("Conversions by month");
+    expect(within(chart).getByRole("status")).toHaveTextContent(
+      "Loading Conversions by month",
+    );
+  });
+
+  it("1D: the month chart's error keeps the title of the picked card", async () => {
+    api.getDashboardInsights.mockImplementation(
+      async (query: { range?: string }) => {
+        if (isMonthsRead(query.range)) {
+          throw new Error("The server did not answer.");
+        }
+        return executiveAnswer();
+      },
+    );
+    renderPage();
+    fireEvent.click(
+      await screen.findByRole("button", { name: /^New members/ }),
+    );
+    const chart = chartRegion("New members by month");
+    expect(await within(chart).findByRole("alert")).toHaveTextContent(
+      "Could not load the month chart",
+    );
+    expect(screen.queryByText(/^Sales through GoGoCash by/)).toBeNull();
+  });
+
+  it("1A: the risks say when they are checked, and count the active ones in the warning tone", async () => {
+    renderPage();
+    const risks = await screen.findByRole("region", {
+      name: "Risks to look at",
+    });
+    expect(
+      within(risks).getByText("Checked each time these numbers load."),
+    ).toBeTruthy();
+    const pill = within(risks).getByText("4 active");
+    expect(pill).toHaveClass("bg-ggc-warning-soft", "text-ggc-warning");
+  });
+
+  it("prints the pending withdrawals' total in the guide's money format, never as the server words it", async () => {
+    const answer = executiveAnswer();
+    api.getDashboardInsights.mockImplementation(
+      async (query: { range?: string }) =>
+        isMonthsRead(query.range)
+          ? monthsAnswer()
+          : {
+              ...answer,
+              alerts: [
+                {
+                  id: "withdraw-pending",
+                  severity: "medium",
+                  category: "withdrawals",
+                  title: "Withdrawal queue needs attention",
+                  body: "3 pending request(s) (1,234.5 total).",
+                  href: "/withdraw?status=pending",
+                },
+              ],
+            },
+    );
+    renderPage();
+    const risks = await screen.findByRole("region", {
+      name: "Risks to look at",
+    });
+    expect(
+      within(risks).getByText("3 pending request(s) (1,234.50 THB total)."),
+    ).toBeTruthy();
+    expect(risks.textContent).not.toContain("1,234.5 total");
   });
 });
 
@@ -1188,6 +1442,46 @@ describe("ExecutiveOverview: accessibility", () => {
     ]) {
       expect(control).toHaveAccessibleName();
     }
+  });
+
+  it("names the scorecard, the Period toggle and the brand table, and keeps the partner and brand tiles out of what is read aloud", async () => {
+    const answer = executiveAnswer();
+    const [shopee, ...rest] = answer.topOffers;
+    api.getDashboardInsights.mockImplementation(
+      async (query: { range?: string }) =>
+        isMonthsRead(query.range)
+          ? monthsAnswer()
+          : {
+              ...answer,
+              topOffers: [
+                { ...shopee, logoUrl: "https://cdn.example.com/shopee.png" },
+                ...rest,
+              ],
+            },
+    );
+    renderPage();
+    await screen.findByRole("button", { name: /^Sales through GoGoCash/ });
+    const scorecard = screen.getByRole("region", { name: "Scorecard" });
+    expect(
+      within(scorecard).getByRole("radiogroup", { name: "Period" }),
+    ).toBeTruthy();
+    const brands = screen.getByRole("region", { name: "Top brands by sales" });
+    expect(
+      within(brands).getByRole("table", { name: "Top brands by sales" }),
+    ).toBeTruthy();
+    // The name beside each tile is what is read; the tile is decoration.
+    const partners = screen.getByRole("region", { name: "By partner" });
+    expect(within(partners).getByText("IA")).toHaveAttribute(
+      "aria-hidden",
+      "true",
+    );
+    expect(within(brands).getByText("L")).toHaveAttribute(
+      "aria-hidden",
+      "true",
+    );
+    const logo = brands.querySelector("img");
+    expect(logo).toHaveAttribute("alt", "");
+    expect(logo?.closest('[aria-hidden="true"]')).toBeTruthy();
   });
 
   it("a card picked from the keyboard shows the kit's focus ring", async () => {

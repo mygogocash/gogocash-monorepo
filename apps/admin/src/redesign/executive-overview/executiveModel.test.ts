@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { DASHBOARD_ANSWER_INCOMPLETE } from "../dashboard/dashboardAnswer";
 import { readExecutiveAnswer } from "./executiveAnswer";
@@ -378,6 +378,19 @@ describe("buildCards (board 1A)", () => {
     expect(read(card(cards, "fees"))).toEqual(["6,240.00 THB All time"]);
   });
 
+  it("gives the approval rate to one decimal, as drawn (62.4%)", () => {
+    const health = executiveAnswer().conversionHealth as NonNullable<
+      ReturnType<typeof executiveAnswer>["conversionHealth"]
+    >;
+    const cards = buildCards(
+      executiveAnswer({
+        conversionHealth: { ...health, approvedRatePct: 62.456 },
+      }),
+      "30D",
+    );
+    expect(read(card(cards, "approved"))).toEqual(["62.5%"]);
+  });
+
   it("1A: a change or a trend line the server has nothing for yet is waiting on the server, never left out", () => {
     const waits = (cards: ScoreCard[]) =>
       cards.map((c) => [c.key, c.changeWaiting, c.trendWaiting]);
@@ -707,7 +720,7 @@ describe("buildCards (board 1A)", () => {
     ]);
   });
 
-  it("draws no trend line from a single point", () => {
+  it("draws the window's line from one day of activity, every other day as 0, never no line at all", () => {
     const answer = executiveAnswer();
     const cards = buildCards(
       executiveAnswer({
@@ -716,13 +729,154 @@ describe("buildCards (board 1A)", () => {
           day: {
             description: "",
             categories: ["2026-10-15"],
-            series: [{ name: "Sale Amount", data: [76000] }],
+            series: [
+              { name: "Conversions", data: [39] },
+              { name: "Sale Amount", data: [76000] },
+              { name: "Estimated Earnings", data: [2950] },
+            ],
           },
+        },
+        growth: {
+          ...(answer.growth as NonNullable<typeof answer.growth>),
+          registrations: [{ date: "2026-10-02", users: 150 }],
         },
       }),
       "30D",
     );
-    expect(card(cards, "sales")?.trend).toBeNull();
+    expect(card(cards, "sales")?.trend).toEqual(windowLine({ 30: 76000 }));
+    expect(card(cards, "commission")?.trend).toEqual(windowLine({ 30: 2950 }));
+    expect(card(cards, "conversions")?.trend).toEqual(windowLine({ 30: 39 }));
+    expect(card(cards, "newMembers")?.trend).toEqual(windowLine({ 17: 150 }));
+    for (const key of ["sales", "commission", "conversions", "newMembers"]) {
+      expect([key, card(cards, key as ScoreCard["key"])?.trendWaiting]).toEqual(
+        [key, false],
+      );
+    }
+    // A window with no activity at all is a level line at 0: the server sent
+    // the series, and it says nothing happened.
+    const quiet = buildCards(noSalesAnswer(), "7D");
+    expect(card(quiet, "sales")?.trend).toEqual([0, 0, 0, 0, 0, 0, 0, 0]);
+  });
+
+  it("a card with a figure and no trend line draws the line greyed, waiting on the server: never nothing", () => {
+    const answer = executiveAnswer();
+    // No daily bundle and no growth block: no series to draw a line from.
+    const unsent = buildCards(
+      executiveAnswer({
+        statistics: { ...answer.statistics, day: undefined },
+        growth: undefined,
+      } as unknown as Partial<typeof answer>),
+      "30D",
+    );
+    for (const key of ["sales", "commission", "conversions", "newMembers"]) {
+      const c = card(unsent, key as ScoreCard["key"]);
+      expect([key, c?.lines.length, c?.trend, c?.trendWaiting]).toEqual([
+        key,
+        1,
+        null,
+        true,
+      ]);
+    }
+    // A window of one day (This month on the 1st) has no line to draw.
+    const oneDay = buildCards(
+      executiveAnswer({
+        lastUpdated: "2026-11-01T03:00:00.000Z",
+        period: {
+          from: "2026-10-31T17:00:00.000Z",
+          to: "2026-11-01T16:59:59.999Z",
+        },
+        statistics: {
+          ...answer.statistics,
+          day: {
+            description: "",
+            categories: ["2026-11-01"],
+            series: [{ name: "Sale Amount", data: [500] }],
+          },
+        },
+      }),
+      "This month",
+    );
+    expect([
+      card(oneDay, "sales")?.trend,
+      card(oneDay, "sales")?.trendWaiting,
+    ]).toEqual([null, true]);
+    // Every card with a figure draws one or the other.
+    for (const cards of [unsent, oneDay, buildCards(answer, "30D")]) {
+      for (const c of cards) {
+        if (c.lines.length > 0) {
+          expect([c.key, Boolean(c.trend) !== c.trendWaiting]).toEqual([
+            c.key,
+            true,
+          ]);
+        }
+      }
+    }
+  });
+
+  it("D22: a money trend line is drawn only when the window's money is in THB, the daily series' only currency", () => {
+    const myr = {
+      currency: "MYR",
+      conversions: 40,
+      gmv: 5000,
+      payout: 250,
+    };
+    const trends = (overrides: Parameters<typeof executiveAnswer>[0]) => {
+      const cards = buildCards(executiveAnswer(overrides), "30D");
+      return ["sales", "commission", "conversions"].map((key) => {
+        const c = card(cards, key as ScoreCard["key"]);
+        return [key, c?.trend ? "line" : null, c?.trendWaiting];
+      });
+    };
+    // Sales only in MYR: the THB series is a line of zeros under 5,000.00
+    // MYR, so the money lines wait; conversions count every currency.
+    expect(
+      trends({
+        currencyBreakdown: [myr],
+        priorCurrencyBreakdown: [{ ...myr, gmv: 4000, payout: 200 }],
+      }),
+    ).toEqual([
+      ["sales", null, true],
+      ["commission", null, true],
+      ["conversions", "line", false],
+    ]);
+    // THB and USD: a THB line under both would leave USD out unsaid.
+    expect(trends({ currencyBreakdown: [THB_NOW, USD_NOW] })).toEqual([
+      ["sales", null, true],
+      ["commission", null, true],
+      ["conversions", "line", false],
+    ]);
+    // Each money line on its own figure: USD commission with no USD sales.
+    expect(
+      trends({
+        currencyBreakdown: [
+          THB_NOW,
+          { currency: "USD", conversions: 1, gmv: 0, payout: 5 },
+        ],
+      }),
+    ).toEqual([
+      ["sales", "line", false],
+      ["commission", null, true],
+      ["conversions", "line", false],
+    ]);
+    // All THB, whatever its spelling, or another currency with no money in
+    // the window (only the period before had it): the line is the window's.
+    for (const overrides of [
+      { currencyBreakdown: [{ ...THB_NOW, currency: " thb " }] },
+      {
+        currencyBreakdown: [
+          THB_NOW,
+          { currency: "USD", conversions: 0, gmv: 0, payout: 0 },
+        ],
+      },
+      { currencyBreakdown: [THB_NOW], priorCurrencyBreakdown: [USD_BEFORE] },
+      { currencyBreakdown: undefined, priorCurrencyBreakdown: undefined },
+    ]) {
+      expect(trends(overrides)).toEqual([
+        ["sales", "line", false],
+        ["commission", "line", false],
+        ["conversions", "line", false],
+      ]);
+    }
   });
 
   it("All has no period before, so no card shows a change", () => {
@@ -802,7 +956,7 @@ describe("buildCards (board 1A)", () => {
     );
   });
 
-  it("a trend line needs two days with a figure inside the window, and skips a day it cannot read", () => {
+  it("a trend line runs over the window's days only, and draws a day it cannot read as 0", () => {
     const answer = executiveAnswer();
     const day = (categories: string[], data: unknown[]) =>
       executiveAnswer({
@@ -817,12 +971,14 @@ describe("buildCards (board 1A)", () => {
       });
     const sales = (a: ReturnType<typeof executiveAnswer>) =>
       card(buildCards(a, "30D"), "sales")?.trend;
-    // One day inside the window, one before it.
-    expect(sales(day(["2026-08-01", "2026-10-15"], [5, 6]))).toBeNull();
+    // One day inside the window, one before it: the one before is not drawn.
+    expect(sales(day(["2026-08-01", "2026-10-15"], [5, 6]))).toEqual(
+      windowLine({ 30: 6 }),
+    );
     // A category that is no date, and a figure that is no number.
-    expect(
-      sales(day(["", "2026-10-14", "2026-10-15"], [1, "x", 6])),
-    ).toBeNull();
+    expect(sales(day(["", "2026-10-14", "2026-10-15"], [1, "x", 6]))).toEqual(
+      windowLine({ 30: 6 }),
+    );
     expect(sales(day(["nope", "2026-10-14", "2026-10-15"], [1, 4, 6]))).toEqual(
       windowLine({ 29: 4, 30: 6 }),
     );
@@ -876,6 +1032,104 @@ describe("buildChart", () => {
     expect(chart.showValues).toBe(true);
     expect(chart.empty).toBeNull();
     expect(chart.notYet).toBe(false);
+  });
+
+  it("names the months on the server's calendar, whatever zone the viewer's machine had when the page loaded", async () => {
+    // The month names come from formatters made when the model loads, so a
+    // zone switched inside a test never reaches them: load the model again
+    // in a zone west of UTC, where 1 May at 00:00 UTC is still 30 April.
+    const saved = process.env.TZ;
+    process.env.TZ = "America/Los_Angeles";
+    try {
+      vi.resetModules();
+      const fresh = await import("./executiveModel");
+      const chart = fresh.buildChart(monthsAnswer(), "30D", "sales");
+      expect(chart.bars.map((b) => b.label)).toEqual([
+        "May",
+        "Jun",
+        "Jul",
+        "Aug",
+        "Sep",
+        "Oct so far",
+      ]);
+      expect(chart.sentence).toBe(
+        "Last 6 months. October runs to 15/10/2026. Amounts in THB.",
+      );
+    } finally {
+      if (saved === undefined) delete process.env.TZ;
+      else process.env.TZ = saved;
+      vi.resetModules();
+    }
+  });
+
+  it("keeps the last six of the months the server sent, in order, when the window's dates cannot be read", () => {
+    const answer = monthsAnswer();
+    const months = [
+      "2026-03",
+      "2026-10",
+      "2026-04",
+      "2026-05",
+      "2026-06",
+      "2026-07",
+      "2026-08",
+      "2026-09",
+    ];
+    const chart = buildChart(
+      monthsAnswer({
+        period: { from: "not a date", to: "nor this" },
+        statistics: {
+          ...answer.statistics,
+          month: {
+            description: "",
+            categories: months,
+            series: [{ name: "Sale Amount", data: [3, 10, 4, 5, 6, 7, 8, 9] }],
+          },
+        } as typeof answer.statistics,
+      }),
+      "90D",
+      "sales",
+    );
+    expect(chart.bars.map((b) => [b.key, b.value])).toEqual([
+      ["2026-05", 5],
+      ["2026-06", 6],
+      ["2026-07", 7],
+      ["2026-08", 8],
+      ["2026-09", 9],
+      ["2026-10", 10],
+    ]);
+  });
+
+  it("draws a bar whose figure is no number as 0, never NaN", () => {
+    const answer = monthsAnswer();
+    const month = answer.statistics?.month;
+    if (!month) throw new Error("the sample has no month bundle");
+    const chart = buildChart(
+      monthsAnswer({
+        statistics: {
+          ...answer.statistics,
+          month: {
+            ...month,
+            series: [
+              {
+                name: "Sale Amount",
+                data: [1620400, "x", null, Number.NaN, 2388900, 1240160],
+              },
+            ],
+          },
+        } as unknown as typeof answer.statistics,
+      }),
+      "30D",
+      "sales",
+    );
+    expect(chart.bars.map((b) => [b.value, b.text])).toEqual([
+      [1620400, "1,620,400"],
+      [0, "0"],
+      [0, "0"],
+      [0, "0"],
+      [2388900, "2,388,900"],
+      [1240160, "1,240,160"],
+    ]);
+    expect(chart.summary).not.toContain("NaN");
   });
 
   it("30D, 90D and All draw the same six months: no part month under a whole month's name", () => {
@@ -961,6 +1215,29 @@ describe("buildChart", () => {
       "sales",
     );
     expect(chart.bars.map((b) => [b.label, b.value])).toEqual([
+      ["14/10", 80000],
+      ["15/10", 76000],
+    ]);
+    // A window that ends before it starts is no window either.
+    const reversed = buildChart(
+      executiveAnswer({
+        period: {
+          from: "2026-10-15T05:00:00.000Z",
+          to: "2026-10-08T05:00:00.000Z",
+        },
+        statistics: {
+          ...answer.statistics,
+          day: {
+            description: "",
+            categories: ["2026-10-15", "2026-10-14"],
+            series: [{ name: "Sale Amount", data: [76000, 80000] }],
+          },
+        } as typeof answer.statistics,
+      }),
+      "7D",
+      "sales",
+    );
+    expect(reversed.bars.map((b) => [b.label, b.value])).toEqual([
       ["14/10", 80000],
       ["15/10", 76000],
     ]);
@@ -1697,6 +1974,20 @@ describe("buildBrands", () => {
     expect(shopee.initial).toBe("S");
   });
 
+  it("draws a brand's initial in capitals and its conversions with thousands commas", () => {
+    const [shopee] = executiveAnswer().topOffers;
+    const [brand] = buildBrands(
+      executiveAnswer({
+        topOffers: [{ ...shopee, offerName: "  klook ", conversions: 1284 }],
+      }),
+    );
+    expect([brand.name, brand.initial, brand.conversions]).toEqual([
+      "klook",
+      "K",
+      "1,284",
+    ]);
+  });
+
   it("a brand with sales never reads 0.0%, and one with less than all of them never 100.0%", () => {
     const [shopee] = executiveAnswer().topOffers;
     const brand = (offerId: number, offerName: string, gmv: number) => ({
@@ -1815,6 +2106,64 @@ describe("buildRisks", () => {
     ]);
   });
 
+  it("opens a page only on its own path: /withdrawals is not /withdraw", () => {
+    const risks = buildRisks(
+      ["/withdrawals", "/withdraw-old?x=1", "/brandsX", "/withdraw/123"].map(
+        (href) => ({
+          id: href,
+          severity: "medium" as const,
+          category: "catalog" as const,
+          title: href,
+          body: "",
+          href,
+        }),
+      ),
+      () => true,
+    );
+    expect(risks.map((r) => [r.key, r.area, r.link?.href ?? null])).toEqual([
+      ["/withdrawals", "Brands", null],
+      ["/withdraw-old?x=1", "Brands", null],
+      ["/brandsX", "Brands", null],
+      ["/withdraw/123", "Money", "/withdraw/123"],
+    ]);
+  });
+
+  it("prints the pending withdrawals' total in the guide's money format, in THB, never as the server words it", () => {
+    const pending = (body: string, category = "withdrawals") =>
+      buildRisks(
+        [
+          {
+            id: "withdraw-pending",
+            severity: "medium",
+            category: category as "withdrawals",
+            title: "Withdrawal queue needs attention",
+            body,
+            href: "/withdraw?status=pending",
+          },
+        ],
+        () => true,
+      )[0].body;
+    // The API writes `total.toLocaleString()`: no currency, as few decimals
+    // as the figure has. Withdrawals are THB on the server.
+    expect(pending("3 pending request(s) (1,234.5 total).")).toBe(
+      "3 pending request(s) (1,234.50 THB total).",
+    );
+    expect(pending("1 pending request(s) (1,200,000 total).")).toBe(
+      "1 pending request(s) (1,200,000.00 THB total).",
+    );
+    // Cut to two decimals, never rounded up.
+    expect(pending("1 pending request(s) (12.349 total).")).toBe(
+      "1 pending request(s) (12.34 THB total).",
+    );
+    // Any other words, and any other area's risk, are the server's own.
+    expect(pending("2 pending request(s) are older than 48 hours.")).toBe(
+      "2 pending request(s) are older than 48 hours.",
+    );
+    expect(pending("3 offers (5 total).", "catalog")).toBe(
+      "3 offers (5 total).",
+    );
+  });
+
   it("reads a severity it does not know as Low, never High", () => {
     const [risk] = buildRisks(
       [
@@ -1886,7 +2235,7 @@ describe("export", () => {
     expect(csv).not.toContain("1970");
   });
 
-  it("writes every number the page shows, Not available yet included, one line per currency", () => {
+  it("writes the scorecard, By partner and Top brands as the page shows them, Not available yet included, one line per currency", () => {
     const answer = executiveAnswer({ currencyBreakdown: [THB_NOW, USD_NOW] });
     const csv = buildExportCsv({
       range: "30D",
@@ -1925,6 +2274,42 @@ describe("export", () => {
       "Top brands by sales,Shopee TH: commission,30580.00,THB,",
     );
     expect(lines).toContain("Top brands by sales,Shopee TH: conversions,412,,");
+  });
+
+  it("writes a brand's commission unit whole, even when it is more than one word", () => {
+    const answer = executiveAnswer();
+    const [shopee] = answer.topOffers;
+    const stored = {
+      currency: "UNKNOWN",
+      conversions: 3,
+      gmv: 1290,
+      payout: 1234.5,
+    };
+    const unknown = executiveAnswer({
+      currencyBreakdown: [THB_NOW, stored],
+      topOffers: [
+        {
+          ...shopee,
+          offerName: "Mystery Shop",
+          conversions: 1284,
+          moneyByCurrency: [stored],
+        },
+      ],
+    });
+    const lines = buildExportCsv({
+      range: "30D",
+      period: unknown.period,
+      cards: buildCards(unknown, "30D"),
+      partners: buildPartners(unknown),
+      brands: buildBrands(unknown),
+      brandsSentence: brandsSentence(unknown.topOffers.length),
+    }).split("\r\n");
+    expect(lines).toContain(
+      "Top brands by sales,Mystery Shop: commission,1234.50,currency unknown,",
+    );
+    expect(lines).toContain(
+      "Top brands by sales,Mystery Shop: conversions,1284,,",
+    );
   });
 
   it("1E: a card the server does not send is in the report as Not available yet, never left out", () => {
@@ -2092,6 +2477,14 @@ describe("readExecutiveAnswer (the page's own shape check)", () => {
         statistics: undefined,
       }),
     ).toBeTruthy();
+    // A month bundle the server sends as null is one it left out.
+    const answer = executiveAnswer();
+    expect(
+      readExecutiveAnswer({
+        ...answer,
+        statistics: { ...answer.statistics, month: null },
+      }),
+    ).toBeTruthy();
   });
 
   it("refuses a block the page reads that came back broken, so the page shows Could not load, never a crash", () => {
@@ -2109,6 +2502,20 @@ describe("readExecutiveAnswer (the page's own shape check)", () => {
         statistics: {
           ...stats,
           month: { categories: [], series: [{ name: "Sale Amount" }] },
+        },
+      },
+      {
+        ...answer,
+        statistics: {
+          ...stats,
+          month: { categories: [], series: [{ data: [] }] },
+        },
+      },
+      {
+        ...answer,
+        statistics: {
+          ...stats,
+          month: { categories: [], series: [{ name: 7, data: [] }] },
         },
       },
       { ...answer, alerts: {} },

@@ -59,6 +59,8 @@ const PURPOSE =
   "How the business did over a period: sales, money paid back, members and risks.";
 const CUSTOM_RANGE_NOTE_ID = "exec-custom-range-note";
 const CUSTOM_RANGE_NOTE = "Custom range comes with the new period picker.";
+/** The UTF-8 byte-order mark, so a spreadsheet reads Thai and Vietnamese. */
+const BOM = "\uFEFF";
 
 /**
  * Home › Executive overview, the redesign (page 10, approved 24 Oct 2026,
@@ -139,17 +141,17 @@ export default function ExecutiveOverview() {
   function exportNumbers() {
     if (!data || !loaded) return;
     const name = exportFileName(period, data.period);
-    downloadCsv(
-      name,
-      buildExportCsv({
-        range: period,
-        period: data.period,
-        cards: loaded.cards,
-        partners: loaded.partners,
-        brands: loaded.brands,
-        brandsSentence: loaded.brandsSentence,
-      }),
-    );
+    const csv = buildExportCsv({
+      range: period,
+      period: data.period,
+      cards: loaded.cards,
+      partners: loaded.partners,
+      brands: loaded.brands,
+      brandsSentence: loaded.brandsSentence,
+    });
+    // The UTF-8 byte-order mark, as the other redesign exports write it, so
+    // a spreadsheet reads "·" and a Thai or Vietnamese name as written.
+    downloadCsv(name, `${BOM}${csv}`);
     setToast({
       title: "Numbers exported",
       text: `${name} is in your downloads.`,
@@ -284,6 +286,7 @@ export default function ExecutiveOverview() {
           <TopBrands
             brands={loaded.brands}
             sentence={loaded.brandsSentence}
+            hasBefore={period !== "All"}
             viewAllHref={mayOpen(VIEW_ALL_HREF) ? VIEW_ALL_HREF : undefined}
           />
           <Risks risks={loaded.risks} lastUpdated={data.lastUpdated} />

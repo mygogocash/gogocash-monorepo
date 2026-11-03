@@ -276,6 +276,8 @@ export const WAITING = "Waiting on the server";
 export const CHANGE_WAITING = `Change · ${WAITING}`;
 const NO_SALES = "No sales";
 const RIGHT_NOW = "Right now";
+/** Said where a change would be on All, which has no period before. */
+export const ALL_TIME = "All time";
 
 export type CardKey =
   | "sales"
@@ -329,12 +331,14 @@ export type ScoreCard = {
   changeWaiting: boolean;
   /** What picking the card charts; null when it has no series. */
   chart: ChartKey | null;
-  /** The trend line's values, oldest first; null when there is no series. */
+  /** The trend line's values, oldest first; null when there is no line. */
   trend: number[] | null;
   /**
-   * No server sends this card's series yet (no daily member count, no
-   * history of the approval rate, the catalogue or the fees): its trend line
-   * is drawn greyed "Waiting on the server", never left out.
+   * The card has a figure and no trend line: no server sends its series yet
+   * (no daily member count, no history of the approval rate, the catalogue
+   * or the fees), the series is THB only and the figure is not, or the
+   * window is one day. The line is drawn greyed "Waiting on the server",
+   * never left out.
    */
   trendWaiting: boolean;
 };
@@ -392,15 +396,17 @@ const TREND_DAYS = 3_660;
  * A card's trend line, oldest first: every Bangkok day from the window's
  * first (All: the first day the server sent, never 1970) to its last, a day
  * the server skipped as 0, so weeks with no activity are not drawn as the
- * step of one day. It needs two days with a figure inside the window.
+ * step of one day, and one day of activity is a line too. Null when the
+ * server sent no series (`points` null) or the window is a single day: the
+ * card then draws the line greyed, waiting on the server.
  */
 function dailyTrend(
   bounds: { from: string; to: string },
-  points: ReadonlyMap<string, number>,
+  points: ReadonlyMap<string, number> | null,
   fromFirstSent: boolean,
 ): number[] | null {
+  if (!points) return null;
   const sent = [...points.keys()].filter((key) => DAY_KEY.test(key)).sort();
-  if (sent.length < 2) return null;
   const from = Date.parse(bounds.from);
   const to = Date.parse(bounds.to);
   const last = Number.isFinite(to)
@@ -410,11 +416,11 @@ function dailyTrend(
     fromFirstSent || !Number.isFinite(from)
       ? sent[0]
       : bangkokDay(new Date(from));
+  if (!first || !last) return null;
   const floor = addDays(last, -(TREND_DAYS - 1));
   if (first < floor) first = floor;
-  if (sent.filter((key) => key >= first && key <= last).length < 2) {
-    return null;
-  }
+  // One day is a point, not a line.
+  if (first >= last) return null;
   const values: number[] = [];
   // Never more than TREND_DAYS steps, whatever day the server names.
   for (
@@ -427,24 +433,33 @@ function dailyTrend(
   return values;
 }
 
-/** A daily series' figures by day; a figure that is no number is left out. */
+/**
+ * A daily series' figures by day; a figure that is no number is left out.
+ * Null when the server sent no such series.
+ */
 function seriesDays(
   bundle: Pick<DashboardStatisticsBundle, "categories" | "series"> | undefined,
   name: SeriesName,
-): Map<string, number> {
-  const data = seriesOf(bundle, name)?.data ?? [];
+): Map<string, number> | null {
+  const series = seriesOf(bundle, name);
+  if (!bundle || !series) return null;
   const days = new Map<string, number>();
-  (bundle?.categories ?? []).forEach((category, index) => {
-    const value = data[index];
+  bundle.categories.forEach((category, index) => {
+    const value = series.data[index];
     if (isNumber(value)) days.set(String(category), value);
   });
   return days;
 }
 
-/** Registrations by day, as the New members chart counts them. */
-function registrationDays(answer: Answer): Map<string, number> {
+/**
+ * Registrations by day, as the New members chart counts them. Null when the
+ * server sent no growth block.
+ */
+function registrationDays(answer: Answer): Map<string, number> | null {
+  const registrations = answer.growth?.registrations;
+  if (!Array.isArray(registrations)) return null;
   const days = new Map<string, number>();
-  for (const row of answer.growth?.registrations ?? []) {
+  for (const row of registrations) {
     if (!isNumber(row.users) || typeof row.date !== "string") continue;
     const key = row.date.slice(0, 10);
     days.set(key, (days.get(key) ?? 0) + row.users);
@@ -481,11 +496,12 @@ function oneLine(
 }
 
 /**
- * A card with no series of its own: its trend line waits on the server, and
- * so does its change, when the period has one before it to compare with.
+ * A card with no history on the server: its change waits on the server when
+ * the period has one before it to compare with. (Its trend line waits too,
+ * as every card's does that has a figure and no line: `buildCards`.)
  */
 function waitingOn(card: ScoreCard, change: boolean): ScoreCard {
-  return { ...card, changeWaiting: change, trendWaiting: true };
+  return { ...card, changeWaiting: change };
 }
 
 /**
@@ -572,8 +588,18 @@ export function buildCards(answer: Answer, period: ExecPeriod): ScoreCard[] {
     lines.map((line) => ({ ...line, unit: "" }));
   const salesNote = noSales ? NO_SALES : null;
   const daily = answer.statistics?.day;
-  const trend = (points: ReadonlyMap<string, number>) =>
+  const trend = (points: ReadonlyMap<string, number> | null) =>
     dailyTrend(answer.period, points, period === "All");
+  // The daily money series counts THB only (the API's
+  // financiallyEligibleAmount). Under a figure with money in another
+  // currency it would draw THB's line as the card's (an MYR card over a line
+  // of zeros), so that line waits on the server (D22).
+  const moneyTrend = (field: "gmv" | "payout", name: SeriesName) =>
+    (answer.currencyBreakdown ?? []).some(
+      (line) => currencyKey(line.currency) !== "THB" && line[field] !== 0,
+    )
+      ? null
+      : trend(seriesDays(daily, name));
 
   const catalog = answer.catalogHealth;
   const fees = answer.withdrawQueue?.feesCollected;
@@ -581,13 +607,13 @@ export function buildCards(answer: Answer, period: ExecPeriod): ScoreCard[] {
   // 1A's change and trend line on them wait on it. All has no period before.
   const hasBefore = period !== "All";
 
-  return [
+  const cards: ScoreCard[] = [
     {
       ...notYetCard("sales"),
       lines: sold(frames.get("sales")),
       note: salesNote,
       chart: "sales",
-      trend: trend(seriesDays(daily, "Sale Amount")),
+      trend: moneyTrend("gmv", "Sale Amount"),
     },
     {
       ...notYetCard("commission"),
@@ -595,7 +621,7 @@ export function buildCards(answer: Answer, period: ExecPeriod): ScoreCard[] {
       note: salesNote,
       notYetParts: COMMISSION_PARTS,
       chart: "commission",
-      trend: trend(seriesDays(daily, "Estimated Earnings")),
+      trend: moneyTrend("payout", "Estimated Earnings"),
     },
     {
       ...notYetCard("conversions"),
@@ -629,11 +655,20 @@ export function buildCards(answer: Answer, period: ExecPeriod): ScoreCard[] {
     // to the period.
     isNumber(fees)
       ? waitingOn(
-          oneLine("fees", moneyNumber(fees), "THB", null, "All time"),
+          oneLine("fees", moneyNumber(fees), "THB", null, ALL_TIME),
           hasBefore,
         )
       : notYetCard("fees"),
   ];
+  // Board 1A draws a trend line under every figure. Where there is none (no
+  // series on the server, money in another currency, a window of one day),
+  // the line is drawn greyed, waiting on the server: never left out. A card
+  // with no figure is Not available yet (1E) as a whole.
+  return cards.map((card) =>
+    card.lines.length > 0 && !card.trend
+      ? { ...card, trendWaiting: true }
+      : card,
+  );
 }
 
 /* ------------------------------------------------------------------ */
@@ -1141,9 +1176,27 @@ const CATEGORY_AREA: Record<NonNullable<DashboardAlert["category"]>, string> = {
   "data-quality": "Data",
 };
 
+/** The API's `(1,234.5 total)`: `toLocaleString()`, no currency. */
+const SERVER_TOTAL = /\((\d{1,3}(?:,\d{3})*(?:\.\d+)?) total\)/;
+
 /**
- * The server's risks, in its order (most severe first), in its own words.
- * A risk links only to an admin page the admin may open, never off the admin.
+ * A risk's words, as the server sends them, except the pending withdrawals'
+ * total, which the API prints with `toLocaleString()`: no currency and as
+ * few decimals as it has. Withdrawals are THB on the server, so it is put in
+ * the guide's money format (`1,234.50 THB`), cut to two decimals.
+ */
+function riskBody(alert: DashboardAlert): string {
+  if (alert.category !== "withdrawals") return alert.body;
+  return alert.body.replace(SERVER_TOTAL, (_, amount: string) => {
+    const exact = amount.replace(/,/g, "").replace(/(\.\d{2})\d+$/, "$1");
+    return `(${formatMoney(exact, "THB")} total)`;
+  });
+}
+
+/**
+ * The server's risks, in its order (most severe first), in its own words
+ * (`riskBody`). A risk links only to an admin page the admin may open, never
+ * off the admin.
  */
 export function buildRisks(
   alerts: readonly DashboardAlert[],
@@ -1167,7 +1220,7 @@ export function buildRisks(
         (alert.category ? CATEGORY_AREA[alert.category] : undefined) ??
         "Other",
       title: alert.title,
-      body: alert.body,
+      body: riskBody(alert),
       link:
         page && mayOpen(page.path)
           ? { href, label: `Open ${page.name}` }
@@ -1216,9 +1269,11 @@ function plain(value: string): string {
 }
 
 /**
- * Every number the page shows, as shown: one line per currency, a figure
- * the server does not send as "Not available yet", never 0, and a part or a
- * change the server has no figure for yet as "Waiting on the server".
+ * The page's report (board 1G): the scorecard, By partner and Top brands,
+ * as shown: one line per currency, a figure the server does not send as
+ * "Not available yet", never 0, and a part or a change the server has no
+ * figure for yet as "Waiting on the server". The chart's bars and the risks
+ * are not in it.
  */
 export function buildExportCsv(input: {
   range: ExecPeriod;

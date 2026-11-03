@@ -10,6 +10,7 @@ import DataTable, { type DataTableColumn } from "../ui/DataTable";
 import StateBlock from "../ui/StateBlock";
 import StatusPill from "../ui/StatusPill";
 import {
+  ALL_TIME,
   CARD_LABELS,
   CHANGE_WAITING,
   WAITING,
@@ -560,10 +561,23 @@ function Lines({ lines }: { lines: readonly string[] }) {
 }
 
 /**
+ * The brand's change against the period before, which the server does not
+ * send yet: greyed "Waiting on the server", never a 0. All has no period
+ * before, so it says "All time" there, as the cards do.
+ */
+function BrandChange({ hasBefore }: { hasBefore: boolean }) {
+  return hasBefore ? (
+    <span className="text-ggc-caption text-ggc-ink-faint">{WAITING}</span>
+  ) : (
+    <Note text={ALL_TIME} />
+  );
+}
+
+/**
  * Each row is its own grid, so every track is a fixed share: a content-sized
  * track would put each row's columns in a different place.
  */
-const BRAND_COLUMNS: DataTableColumn<BrandRow>[] = [
+const brandColumns = (hasBefore: boolean): DataTableColumn<BrandRow>[] => [
   {
     key: "brand",
     header: "Brand",
@@ -589,10 +603,7 @@ const BRAND_COLUMNS: DataTableColumn<BrandRow>[] = [
     key: "change",
     header: "Change",
     width: "minmax(0, 0.8fr)",
-    // The server sends no brand's period before yet: greyed, never a 0.
-    cell: () => (
-      <span className="text-ggc-caption text-ggc-ink-faint">{WAITING}</span>
-    ),
+    cell: () => <BrandChange hasBefore={hasBefore} />,
   },
   {
     key: "share",
@@ -621,11 +632,14 @@ const BRAND_COLUMNS: DataTableColumn<BrandRow>[] = [
 export function TopBrands({
   brands,
   sentence,
+  hasBefore,
   viewAllHref,
 }: {
   brands: readonly BrandRow[];
   /** Which brands are listed: the server picks them by conversions. */
   sentence: string;
+  /** The period has one before it (every period but All). */
+  hasBefore: boolean;
   viewAllHref?: string;
 }) {
   const title = "Top brands by sales";
@@ -660,7 +674,7 @@ export function TopBrands({
       {brands.length > 0 ? (
         <DataTable
           title={title}
-          columns={BRAND_COLUMNS}
+          columns={brandColumns(hasBefore)}
           rows={brands}
           rowKey={(row) => row.key}
           minWidth={760}
