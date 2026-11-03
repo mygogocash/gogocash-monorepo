@@ -13,6 +13,7 @@ import {
   acknowledgeDurableRewardGrantCommand,
   confirmDurableRewardGrantCommand,
   discardPendingDurableRewardGrantCommand,
+  isDefiniteRewardGrantRefusal,
   isValidRewardMemberId,
   readDurableRewardGrantCommand,
   REWARD_KINDS,
@@ -28,27 +29,6 @@ const REWARD_KIND_LABEL: Record<RewardKind, string> = {
   giveaway: "Giveaway",
   compensation: "Compensation",
 };
-const DEFINITE_PRE_WRITE_CONFLICT_CODES = new Set([
-  "ADMIN_ACTOR_PRECONDITION_FAILED",
-  "ADMIN_SESSION_IDENTITY_CHANGED",
-]);
-
-function isDefiniteRewardGrantRefusal(error: unknown): boolean {
-  if (!error || typeof error !== "object") return false;
-  const failure = error as { status?: unknown; code?: unknown };
-  if (
-    typeof failure.status === "number" &&
-    [400, 401, 403, 404, 422].includes(failure.status)
-  ) {
-    return true;
-  }
-  return (
-    failure.status === 409 &&
-    typeof failure.code === "string" &&
-    DEFINITE_PRE_WRITE_CONFLICT_CODES.has(failure.code)
-  );
-}
-
 function subscribeToClientReady(): () => void {
   return () => undefined;
 }

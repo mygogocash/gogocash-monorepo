@@ -14,8 +14,9 @@
  * - One request per press: a ref set inside the click, before any render.
  * - The idempotency key is the browser's durable command
  *   (`@/lib/rewardGrantCommand`): kept after an unclear answer, so the next
- *   press replays the same request, and released only for a refusal that
- *   wrote nothing.
+ *   press replays the same request. A first send releases it on the classic
+ *   sure refusals and a merged account; a retry keeps it on any refusal that
+ *   can come before the route reads the key (`rewardKeyReleased`).
  * - Done shows only after the server's answer proves the reward.
  */
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
@@ -30,6 +31,7 @@ import {
   acknowledgeDurableRewardGrantCommand,
   confirmDurableRewardGrantCommand,
   discardPendingDurableRewardGrantCommand,
+  normalizeRewardGrantIntent,
   readDurableRewardGrantCommand,
   stageDurableRewardGrantCommand,
   withRewardGrantCommandLock,
@@ -57,14 +59,18 @@ import {
   draftProblem,
   duplicateWords,
   earlierSameReference,
-  isDefiniteRewardGrantRefusal,
   memberIdNote,
+  moneyText,
   payoutLine,
+  pendingPayoutLine,
+  pendingRewardOf,
   readyMember,
+  rewardKeyReleased,
   rewardPayload,
   typedMoneyText,
   unsureWords,
   type MemberCheck,
+  type PendingReward,
   type RewardCurrency,
   type RewardKindChoice,
   type RewardReview,
@@ -76,6 +82,10 @@ const TICK_TEXT =
   "I checked the member, the type, the amount and the reason. It goes into the member's wallet now, and this can't be undone here.";
 const ONE_AT_A_TIME =
   "One reward at a time: give or clear the reward below before you review another.";
+const PENDING_WORDS =
+  "This reward was sent from this browser and no clear answer came back, so it may have been given. Retry that exact reward: the same request is replayed and never pays twice. Another reward waits until this one has an answer.";
+const PENDING_ELSEWHERE =
+  "This page cannot send this one again. Retry it with the same settings on the page where it was started.";
 /** `GET /admin/rewards` takes at most 100 characters of search (`q`). */
 const SEARCH_MAX = 100;
 const SEARCH_PAUSE_MS = 300;
@@ -95,17 +105,23 @@ function serverReadySnapshot(): boolean {
 type RestoredRewardConfirmation = {
   sessionKey: string;
   command: ConfirmedRewardGrantCommand | null;
+  /** A reward this browser sent with no proven answer, for this admin. */
+  pending: PendingReward | null;
   error: string | null;
 };
 
-/** The confirmed receipt this browser kept for this admin, as before #4373. */
+/**
+ * What this browser kept for this admin: a confirmed receipt (as before
+ * #4373), or a reward sent with no proven answer, read from its stored
+ * intent (member ID, type, reference, amount and reason; never contact data).
+ */
 function restoreRewardConfirmation(
   sessionKey: string,
   ownerId: string,
   ready: boolean,
 ): RestoredRewardConfirmation {
   if (!ready || !ownerId || typeof window === "undefined") {
-    return { sessionKey, command: null, error: null };
+    return { sessionKey, command: null, pending: null, error: null };
   }
   try {
     const saved = readDurableRewardGrantCommand(window.localStorage);
@@ -115,12 +131,17 @@ function restoreRewardConfirmation(
         saved?.status === "confirmed" && saved.ownerId === ownerId
           ? saved
           : null,
+      pending:
+        saved?.status === "pending" && saved.ownerId === ownerId
+          ? pendingRewardOf(saved.intent)
+          : null,
       error: null,
     };
   } catch (error) {
     return {
       sessionKey,
       command: null,
+      pending: null,
       error: getApiErrorMessage(
         error,
         "Could not restore the saved reward receipt",
@@ -253,11 +274,47 @@ export default function GiveReward({ ownerId, adminName, onGiven }: Props) {
           earlier.username?.trim() || member.name.displayName || memberId,
         )
       : null;
+  // The card keeps its own same-reference read, keyed on what Review pinned,
+  // so an answer that lands after Review still reaches the card.
+  const reviewMember = review?.memberId ?? "";
+  const reviewReference = review?.reference ?? "";
+  const reviewEarlierQ = useQuery({
+    queryKey: [
+      "admin",
+      "rewards",
+      "same-reference",
+      reviewMember,
+      reviewReference,
+    ],
+    queryFn: () =>
+      getRewardHistory({
+        user: reviewMember,
+        q: reviewReference.slice(0, SEARCH_MAX),
+        limit: 100,
+      }),
+    enabled: reviewMember !== "" && reviewReference !== "",
+    refetchOnMount: "always",
+  });
+  const reviewEarlier =
+    review && reviewEarlierQ.data
+      ? earlierSameReference(reviewEarlierQ.data.data, review.reference)
+      : null;
+  const reviewWarning =
+    review && reviewEarlier
+      ? duplicateWords(
+          reviewEarlier,
+          review.reference,
+          reviewEarlier.username?.trim() ||
+            review.memberName ||
+            review.memberId,
+        )
+      : null;
   const problem = draftProblem({ kind, reference, currency, amount, reason });
   const canReview =
     member !== null && problem === null && review === null && !busy;
   const amountWords = amount.trim() ? amountProblem(amount, currency) : null;
   const confirmedCommand = confirmation.command;
+  const pending = confirmation.pending;
   const reviewId = review?.id ?? 0;
 
   // Each outcome takes focus, so it is read out and focus never drops to the page.
@@ -294,7 +351,6 @@ export default function GiveReward({ ownerId, adminName, onGiven }: Props) {
       currency,
       amount: amount.trim(),
       reason: reason.trim(),
-      warning,
     });
     // As drawn: the member ID clears and the other settings stay.
     setMemberText("");
@@ -319,11 +375,30 @@ export default function GiveReward({ ownerId, adminName, onGiven }: Props) {
     formHeadingRef.current?.focus();
   }
 
+  function onRetryPending() {
+    const again = pending?.review;
+    if (!again || review !== null || busy) return;
+    const id = reviews + 1;
+    setReviews(id);
+    setReview({ id, ...again });
+    setDone(null);
+    setRefusal(null);
+    setFailure(null);
+  }
+
   async function send(sent: RewardReview) {
     const payload = rewardPayload(sent);
     let requested = false;
+    let released = false;
     try {
       const result = await withRewardGrantCommandLock(async () => {
+        // A retry sends a key that was already sent; a first send stages a
+        // new key, which nothing on the server can have read yet.
+        const prior = readDurableRewardGrantCommand(window.localStorage);
+        const retry =
+          prior?.status === "pending" &&
+          prior.ownerId === ownerId &&
+          prior.intent === normalizeRewardGrantIntent(payload);
         const command = stageDurableRewardGrantCommand(
           window.localStorage,
           ownerId,
@@ -332,7 +407,12 @@ export default function GiveReward({ ownerId, adminName, onGiven }: Props) {
         if (command.status === "confirmed") {
           return { command, newlyConfirmed: false } as const;
         }
-        setConfirmation({ sessionKey, command: null, error: null });
+        setConfirmation({
+          sessionKey,
+          command: null,
+          pending: null,
+          error: null,
+        });
         requested = true;
         let response: unknown;
         try {
@@ -343,7 +423,8 @@ export default function GiveReward({ ownerId, adminName, onGiven }: Props) {
           );
         } catch (error) {
           // Released inside the lock, so another tab never loses a newer command.
-          if (isDefiniteRewardGrantRefusal(error)) {
+          if (rewardKeyReleased(error, retry)) {
+            released = true;
             discardPendingDurableRewardGrantCommand(
               window.localStorage,
               command,
@@ -359,7 +440,12 @@ export default function GiveReward({ ownerId, adminName, onGiven }: Props) {
         return { command: confirmed, newlyConfirmed: true } as const;
       });
       const { receipt } = result.command;
-      setConfirmation({ sessionKey, command: result.command, error: null });
+      setConfirmation({
+        sessionKey,
+        command: result.command,
+        pending: null,
+        error: null,
+      });
       setReview(null);
       // Given rewards and the totals are read again before the page says so;
       // a failed read never turns a confirmed reward into a refusal.
@@ -376,15 +462,18 @@ export default function GiveReward({ ownerId, adminName, onGiven }: Props) {
       );
     } catch (error) {
       const words = getApiErrorMessage(error, "Could not give the reward.");
-      if (isDefiniteRewardGrantRefusal(error)) {
+      if (released) {
         // The server refused before writing: the question closes, its words stay.
         setReview(null);
         setRefusal(words);
       } else {
-        // No answer, or one that did not prove the reward: the reward and its
-        // key stay, so the next press replays it and never pays twice.
+        // No answer, one that did not prove the reward, or a retry refused
+        // before the route read its key: the reward and its key stay, so the
+        // next press replays it and never pays twice.
         setFailure(requested ? unsureWords(words) : words);
       }
+      // What this browser still holds (a pending reward), read again.
+      setConfirmation(restoreRewardConfirmation(sessionKey, ownerId, true));
     } finally {
       giving.current = false;
       setBusy(false);
@@ -408,7 +497,12 @@ export default function GiveReward({ ownerId, adminName, onGiven }: Props) {
         window.localStorage,
         confirmedCommand,
       );
-      setConfirmation({ sessionKey, command: null, error: null });
+      setConfirmation({
+        sessionKey,
+        command: null,
+        pending: null,
+        error: null,
+      });
       setDone(null);
       formHeadingRef.current?.focus();
     } catch (error) {
@@ -439,6 +533,60 @@ export default function GiveReward({ ownerId, adminName, onGiven }: Props) {
         <p role="alert" className="text-ggc-body text-ggc-danger m-0">
           {confirmation.error}
         </p>
+      ) : null}
+      {pending && review === null ? (
+        <section
+          aria-labelledby="pending-reward-heading"
+          className="border-ggc-line bg-ggc-surface rounded-ggc-xl flex flex-col gap-4 border px-5 py-5"
+        >
+          <div className="flex flex-col gap-0.5">
+            <h3
+              id="pending-reward-heading"
+              className="text-ggc-card-title text-ggc-ink m-0 font-bold"
+            >
+              Waiting for an answer
+            </h3>
+            <p className="text-ggc-body text-ggc-ink-muted m-0">
+              {PENDING_WORDS}
+            </p>
+          </div>
+          <KeyValueList
+            labelWidth={140}
+            parts={[
+              {
+                items: [
+                  {
+                    label: "Member ID",
+                    value: pending.memberId,
+                    mono: true,
+                    copy: { text: pending.memberId, label: "Copy member ID" },
+                  },
+                  { label: "Payout", value: pendingPayoutLine(pending) },
+                  {
+                    label: "Amount",
+                    value: moneyText(Number(pending.amount), pending.currency),
+                  },
+                  { label: "Reason", value: pending.reason },
+                ],
+              },
+            ]}
+          />
+          {pending.review ? (
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+              <Button
+                variant="primary"
+                onClick={onRetryPending}
+                disabled={busy}
+              >
+                Retry that exact reward
+              </Button>
+            </div>
+          ) : (
+            <p className="text-ggc-body text-ggc-ink-muted m-0">
+              {PENDING_ELSEWHERE}
+            </p>
+          )}
+        </section>
       ) : null}
       <section
         aria-labelledby="reward-form-heading"
@@ -610,9 +758,7 @@ export default function GiveReward({ ownerId, adminName, onGiven }: Props) {
               },
             ]}
           />
-          {review.warning ? (
-            <Notice tone="rule">{review.warning}</Notice>
-          ) : null}
+          {reviewWarning ? <Notice tone="rule">{reviewWarning}</Notice> : null}
           {failure ? (
             <p
               ref={failureRef}

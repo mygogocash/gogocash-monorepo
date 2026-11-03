@@ -516,3 +516,30 @@ export async function withRewardGrantCommandLock<T>(
   }
   return locks.request(REWARD_GRANT_LOCK_NAME, { mode: "exclusive" }, task);
 }
+
+const DEFINITE_PRE_WRITE_CONFLICT_CODES = new Set([
+  "ADMIN_ACTOR_PRECONDITION_FAILED",
+  "ADMIN_SESSION_IDENTITY_CHANGED",
+]);
+
+/**
+ * The classic Create Reward rule: a refusal the route gave before it wrote
+ * anything, so the pending command may be released. Moved here unchanged
+ * from `components/reward/CreateRewardForm.tsx` so the redesigned Rewards
+ * page (#4373) builds on it instead of a copy.
+ */
+export function isDefiniteRewardGrantRefusal(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const failure = error as { status?: unknown; code?: unknown };
+  if (
+    typeof failure.status === "number" &&
+    [400, 401, 403, 404, 422].includes(failure.status)
+  ) {
+    return true;
+  }
+  return (
+    failure.status === 409 &&
+    typeof failure.code === "string" &&
+    DEFINITE_PRE_WRITE_CONFLICT_CODES.has(failure.code)
+  );
+}

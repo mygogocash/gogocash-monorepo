@@ -77,6 +77,9 @@ export default function GivenRewards({
   // included (#4373), without an effect.
   const filterKey = `${kind}|${givenBy}|${dateFilter}|${q ?? ""}`;
   const [paging, setPaging] = useState({ key: filterKey, page: 1 });
+  if (paging.key !== filterKey) {
+    setPaging({ key: filterKey, page: 1 });
+  }
   const page = paging.key === filterKey ? paging.page : 1;
   const setPage = (next: number) => setPaging({ key: filterKey, page: next });
 

@@ -26,6 +26,7 @@ import type {
   RewardHistoryKind,
   RewardHistoryRow,
 } from "@/lib/api/adminModulesApi";
+import { isDefiniteRewardGrantRefusal } from "@/lib/rewardGrantCommand";
 import type { RewardGrantPayload } from "@/lib/rewardGrantCommand";
 
 import { formatDateTimeLine } from "../format";
@@ -185,7 +186,6 @@ export type RewardReview = {
   currency: RewardCurrency;
   amount: string;
   reason: string;
-  warning: string | null;
 };
 
 /**
@@ -219,31 +219,118 @@ export function payoutLine(review: RewardReview): string {
   return review.reference ? `${kind} · ${review.reference}` : kind;
 }
 
-const DEFINITE_PRE_WRITE_CONFLICT_CODES = new Set([
-  "ADMIN_ACTOR_PRECONDITION_FAILED",
-  "ADMIN_SESSION_IDENTITY_CHANGED",
-]);
+/**
+ * Statuses a retry keeps its key on: they can answer before the route reads
+ * the key (sign-in, the role and money-approval guards, the actor check,
+ * head office), so they say nothing about the send that went first.
+ */
+const RETRY_KEEPS: readonly number[] = [401, 404, 409];
 
 /**
- * A refusal that wrote nothing, so its key is released and the question
- * closes: the classic form's rule, unchanged. A 409 MEMBER_ACCOUNT_MERGED
- * stays unresolved on purpose: the reward record path checks the merge
- * before it reads the key, so a reward paid before a merge answers it too.
+ * Whether a refused send releases its key (#4373 fix round, built on the
+ * classic Create Reward rule, `isDefiniteRewardGrantRefusal`):
+ * - a first send, whose key this press staged, follows the classic rule,
+ *   plus 409 MEMBER_ACCOUNT_MERGED: the reward record path refuses a merge
+ *   before it reads the key, so a key never sent before cannot have paid;
+ * - a retry of a key already sent keeps it on 401, a 403 without a code,
+ *   404 and every 409. A 400 or a 422 refuses the same body the first send
+ *   carried, and a coded 403 (a frozen wallet, a closed account) comes after
+ *   the route read the key, so those release it.
  */
-export function isDefiniteRewardGrantRefusal(error: unknown): boolean {
-  if (!error || typeof error !== "object") return false;
-  const failure = error as { status?: unknown; code?: unknown };
-  if (
-    typeof failure.status === "number" &&
-    [400, 401, 403, 404, 422].includes(failure.status)
-  ) {
-    return true;
+export function rewardKeyReleased(error: unknown, retry: boolean): boolean {
+  const failure = (error && typeof error === "object" ? error : {}) as {
+    status?: unknown;
+    code?: unknown;
+  };
+  if (!retry) {
+    return (
+      isDefiniteRewardGrantRefusal(error) ||
+      (failure.status === 409 && failure.code === "MEMBER_ACCOUNT_MERGED")
+    );
   }
-  return (
-    failure.status === 409 &&
-    typeof failure.code === "string" &&
-    DEFINITE_PRE_WRITE_CONFLICT_CODES.has(failure.code)
-  );
+  if (!isDefiniteRewardGrantRefusal(error)) return false;
+  if (RETRY_KEEPS.includes(Number(failure.status))) return false;
+  return !(failure.status === 403 && typeof failure.code !== "string");
+}
+
+/** A reward this browser sent with no proven answer, read from its stored intent. */
+export type PendingReward = {
+  memberId: string;
+  amount: string;
+  currency: string;
+  kind: RewardHistoryKind | null;
+  reference: string;
+  reason: string;
+  /** Set only when this page can send the very same intent again (same key). */
+  review: Omit<RewardReview, "id"> | null;
+};
+
+/**
+ * A pending command's stored intent (`rewardGrantCommand.ts`, versions 2
+ * and 3), or null when it cannot be read. Only the member ID is kept, never
+ * a name, an email or a phone. `review` rebuilds exactly that intent, so
+ * Retry that exact reward reuses the stored key.
+ */
+export function pendingRewardOf(intent: string): PendingReward | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(intent);
+  } catch {
+    return null;
+  }
+  if (!parsed || typeof parsed !== "object") return null;
+  const value = parsed as Record<string, unknown>;
+  const user = value.user;
+  const rewardType = value.reward_type;
+  const rewardAmount = value.reward_amount;
+  const currency = value.reward_currency;
+  const rawKind = value.reward_kind;
+  const rawReason = value.reason;
+  const rawReference = value.reference;
+  if (
+    typeof user !== "string" ||
+    typeof rewardType !== "string" ||
+    typeof rewardAmount !== "number" ||
+    !Number.isFinite(rewardAmount) ||
+    typeof currency !== "string"
+  ) {
+    return null;
+  }
+  const kind: RewardHistoryKind | null =
+    rawKind === "giveaway" || rawKind === "prize" || rawKind === "compensation"
+      ? rawKind
+      : null;
+  const amount = String(rewardAmount);
+  const reason = typeof rawReason === "string" ? rawReason : rewardType;
+  const reference = typeof rawReference === "string" ? rawReference : "";
+  const review: PendingReward["review"] =
+    (kind === "giveaway" || kind === "prize") &&
+    reason === rewardType &&
+    (currency === "THB" || currency === "USD") &&
+    adminV2RewardAmountMinor(amount) !== null
+      ? {
+          memberId: user,
+          memberName: null,
+          kind,
+          reference,
+          currency,
+          amount,
+          reason,
+        }
+      : null;
+  return { memberId: user, amount, currency, kind, reference, reason, review };
+}
+
+const PENDING_KIND_WORD: Record<RewardHistoryKind, string> = {
+  giveaway: "Giveaway",
+  prize: "Prize",
+  compensation: "Compensation",
+};
+
+/** A pending reward's Payout line, "Giveaway · Campaign LINE-1014", or "No type". */
+export function pendingPayoutLine(pending: PendingReward): string {
+  const kind = pending.kind ? PENDING_KIND_WORD[pending.kind] : "No type";
+  return pending.reference ? `${kind} · ${pending.reference}` : kind;
 }
 
 /** A read the server refused: its words, never "Could not load" with Try again. */

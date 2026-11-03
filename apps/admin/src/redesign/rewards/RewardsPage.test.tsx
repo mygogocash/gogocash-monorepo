@@ -275,6 +275,34 @@ const ROLES: ReadonlyArray<[string, string, string, boolean, boolean]> = [
   ["a head-office Accountant", "accountant", "accountant", true, true],
 ];
 
+const MERGED =
+  "This account was merged into another account, so nothing was changed. Use the account it was merged into.";
+const HQ_ONLY = "Minting stays HQ-only.";
+const ACTOR =
+  "The signed-in admin changed after this reward was reviewed. Review it again before submitting.";
+const SIGNED_OUT = "Your session has ended. Sign in again.";
+const MORE_MEMBERS = "More members in one list, given with one tick.";
+
+/** A refusal as `apiClient` throws it: the server's words, the status, a code when sent. */
+function refused(words: string, status: number, code?: string) {
+  return Object.assign(new Error(words), code ? { status, code } : { status });
+}
+
+const RETRY_KEEPS_CASES: ReadonlyArray<[string, Error]> = [
+  ["401", refused(SIGNED_OUT, 401)],
+  ["403 with no code", refused(HQ_ONLY, 403)],
+  [
+    "409 ADMIN_ACTOR_PRECONDITION_FAILED",
+    refused(ACTOR, 409, "ADMIN_ACTOR_PRECONDITION_FAILED"),
+  ],
+  ["409 MEMBER_ACCOUNT_MERGED", refused(MERGED, 409, "MEMBER_ACCOUNT_MERGED")],
+];
+
+const FIRST_SURE_CASES: ReadonlyArray<[string, Error]> = [
+  ["401", refused(SIGNED_OUT, 401)],
+  ["403 with no code", refused(HQ_ONLY, 403)],
+];
+
 describe("RewardsPage (#4373 slice 1)", () => {
   beforeEach(() => {
     session.status = "authenticated";
@@ -790,5 +818,328 @@ describe("RewardsPage (#4373 slice 1)", () => {
       ),
     ).toBeInTheDocument();
     expect(mocks.createConversionReward).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(RETRY_KEEPS_CASES)(
+    "a retry refused %s keeps the key and the card, and the next Give replays the same key",
+    async (_name, refusal) => {
+      mocks.createConversionReward
+        .mockRejectedValueOnce(refused(NO_ANSWER, 0))
+        .mockRejectedValueOnce(refusal)
+        .mockImplementationOnce(async (_payload: unknown, key: string) =>
+          recordAnswer(key),
+        );
+      const user = userEvent.setup();
+      renderPage();
+      await readyToGive(user);
+      await user.click(giveButton());
+      expect(await within(card()).findByRole("alert")).toHaveTextContent(
+        "It may have been given.",
+      );
+      await user.click(tick());
+      await user.click(giveButton());
+      await waitFor(() =>
+        expect(within(card()).getByRole("alert")).toHaveTextContent(
+          refusal.message,
+        ),
+      );
+      expect(within(card()).getByRole("alert")).toHaveTextContent(
+        "It may have been given.",
+      );
+      expect(
+        JSON.parse(window.localStorage.getItem(PENDING_KEY) ?? "{}"),
+      ).toEqual(expect.objectContaining({ status: "pending" }));
+      await user.click(tick());
+      await user.click(giveButton());
+      expect(await screen.findByText(DONE_RECORD)).toBeInTheDocument();
+      const keys = mocks.createConversionReward.mock.calls.map(
+        (call) => call[1],
+      );
+      expect(keys).toHaveLength(3);
+      expect(new Set(keys).size).toBe(1);
+    },
+  );
+
+  it("a first send to a merged member releases the key and closes the card, so another reward can be given", async () => {
+    mocks.createConversionReward
+      .mockRejectedValueOnce(refused(MERGED, 409, "MEMBER_ACCOUNT_MERGED"))
+      .mockImplementationOnce(async (_payload: unknown, key: string) =>
+        recordAnswer(key, { amount: 31 }),
+      );
+    const user = userEvent.setup();
+    renderPage();
+    await readyToGive(user);
+    await user.click(giveButton());
+    expect(await screen.findByText(MERGED)).toHaveAttribute("role", "alert");
+    expect(screen.queryByRole("region", { name: "Ready to give" })).toBeNull();
+    expect(window.localStorage.getItem(PENDING_KEY)).toBeNull();
+    await typeMember(user, MEMBER_A);
+    await within(form()).findByText("Member found by member ID.");
+    const amount = within(form()).getByRole("textbox", { name: "Amount" });
+    await user.clear(amount);
+    await user.type(amount, "31");
+    await waitFor(() => expect(reviewButton()).toBeEnabled());
+    await user.click(reviewButton());
+    await user.click(tick());
+    await user.click(giveButton());
+    expect(
+      await screen.findByText(
+        "Given. 1 reward (31.00 THB) is in the member's wallet now. Logged as given by admin.ad.",
+      ),
+    ).toBeInTheDocument();
+    expect(mocks.createConversionReward).toHaveBeenCalledTimes(2);
+    expect(mocks.createConversionReward.mock.calls[1][1]).not.toBe(
+      mocks.createConversionReward.mock.calls[0][1],
+    );
+  });
+
+  it.each(FIRST_SURE_CASES)(
+    "a first send refused %s releases the key and closes the card with the server's words",
+    async (_name, refusal) => {
+      mocks.createConversionReward.mockRejectedValueOnce(refusal);
+      const user = userEvent.setup();
+      renderPage();
+      await readyToGive(user);
+      await user.click(giveButton());
+      expect(await screen.findByText(refusal.message)).toHaveAttribute(
+        "role",
+        "alert",
+      );
+      expect(
+        screen.queryByRole("region", { name: "Ready to give" }),
+      ).toBeNull();
+      expect(window.localStorage.getItem(PENDING_KEY)).toBeNull();
+    },
+  );
+
+  it("Give sends the reviewed type, reference, amount, currency and reason, not the live form", async () => {
+    mocks.createConversionReward.mockImplementation(
+      async (_payload: unknown, key: string) => recordAnswer(key),
+    );
+    const user = userEvent.setup();
+    renderPage();
+    await typeMember(user, MEMBER_A);
+    await within(form()).findByText("Member found by member ID.");
+    await fillSettings(user);
+    await waitFor(() => expect(reviewButton()).toBeEnabled());
+    await user.click(reviewButton());
+    await user.selectOptions(
+      within(form()).getByRole("combobox", { name: "Type" }),
+      "prize",
+    );
+    await user.selectOptions(
+      within(form()).getByRole("combobox", { name: "Currency" }),
+      "USD",
+    );
+    for (const [name, text] of [
+      ["Amount", "31"],
+      ["Reference (optional)", "Changed reference"],
+      ["Reason", "Changed reason"],
+    ] as const) {
+      const box = within(form()).getByRole("textbox", { name });
+      await user.clear(box);
+      await user.type(box, text);
+    }
+    expect(
+      within(card()).getByText("Giveaway · Campaign LINE-1014"),
+    ).toBeInTheDocument();
+    expect(within(card()).getAllByText("30.00 THB").length).toBeGreaterThan(0);
+    await user.click(tick());
+    await user.click(giveButton());
+    expect(await screen.findByText(DONE_RECORD)).toBeInTheDocument();
+    expect(mocks.createConversionReward.mock.calls[0][0]).toEqual({
+      reward_type: REASON,
+      reward_amount: 30,
+      reward_currency: "THB",
+      user: MEMBER_A,
+      reward_kind: "giveaway",
+      reason: REASON,
+      reference: REFERENCE,
+    });
+  });
+
+  it("Clear list does nothing while a send is open, so its outcome still shows on the card", async () => {
+    let answer: (error: Error) => void = () => undefined;
+    mocks.createConversionReward.mockImplementation(
+      () =>
+        new Promise((_resolve, reject) => {
+          answer = reject;
+        }),
+    );
+    const user = userEvent.setup();
+    renderPage();
+    await readyToGive(user);
+    await user.click(giveButton());
+    await waitFor(() =>
+      expect(mocks.createConversionReward).toHaveBeenCalledTimes(1),
+    );
+    await user.click(
+      within(card()).getByRole("button", { name: "Clear list" }),
+    );
+    expect(card()).toBeInTheDocument();
+    await act(async () => {
+      answer(refused(NO_ANSWER, 0));
+    });
+    expect(await within(card()).findByRole("alert")).toHaveTextContent(
+      "It may have been given.",
+    );
+  });
+
+  it("done shows only after Given rewards has been read again", async () => {
+    const held: Array<() => void> = [];
+    let holdList = false;
+    mocks.getRewardHistory.mockImplementation((params?: { user?: string }) =>
+      holdList && !params?.user
+        ? new Promise((resolve) => {
+            held.push(() => resolve(EMPTY_LIST));
+          })
+        : Promise.resolve(EMPTY_LIST),
+    );
+    mocks.createConversionReward.mockImplementation(
+      async (_payload: unknown, key: string) => recordAnswer(key),
+    );
+    const user = userEvent.setup();
+    renderPage();
+    await readyToGive(user);
+    holdList = true;
+    await user.click(giveButton());
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("region", { name: "Ready to give" }),
+      ).toBeNull(),
+    );
+    expect(screen.queryByText(DONE_RECORD)).toBeNull();
+    await act(async () => {
+      for (const release of held) release();
+    });
+    expect(await screen.findByText(DONE_RECORD)).toBeInTheDocument();
+  });
+
+  it("the greyed list of several members cannot be used: inert, hidden from assistive tech, and waiting on the server", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await readyToGive(user);
+    const more = within(card()).getByText(MORE_MEMBERS);
+    expect(more.closest("[inert]")).not.toBeNull();
+    expect(more.closest('[aria-hidden="true"]')).not.toBeNull();
+    expect(
+      within(card()).getByText("Waiting on the server"),
+    ).toBeInTheDocument();
+  });
+
+  it("after a reload, the pending reward shows its details, and Retry that exact reward replays the same key", async () => {
+    mocks.createConversionReward
+      .mockRejectedValueOnce(refused(NO_ANSWER, 0))
+      .mockImplementationOnce(async (_payload: unknown, key: string) =>
+        recordAnswer(key),
+      );
+    const user = userEvent.setup();
+    const first = renderPage();
+    await readyToGive(user);
+    await user.click(giveButton());
+    await within(card()).findByRole("alert");
+    first.unmount();
+    renderPage();
+    const pending = await screen.findByRole("region", {
+      name: "Waiting for an answer",
+    });
+    expect(within(pending).getByText(MEMBER_A)).toBeInTheDocument();
+    expect(
+      within(pending).getByText("Giveaway · Campaign LINE-1014"),
+    ).toBeInTheDocument();
+    expect(within(pending).getByText("30.00 THB")).toBeInTheDocument();
+    expect(within(pending).getByText(REASON)).toBeInTheDocument();
+    expect(pending.textContent ?? "").not.toMatch(/@/);
+    await user.click(
+      within(pending).getByRole("button", { name: "Retry that exact reward" }),
+    );
+    expect(within(card()).getAllByText(MEMBER_A).length).toBeGreaterThan(0);
+    expect(
+      screen.queryByRole("region", { name: "Waiting for an answer" }),
+    ).toBeNull();
+    await user.click(tick());
+    await user.click(giveButton());
+    expect(await screen.findByText(DONE_RECORD)).toBeInTheDocument();
+    expect(mocks.createConversionReward).toHaveBeenCalledTimes(2);
+    expect(mocks.createConversionReward.mock.calls[1][1]).toBe(
+      mocks.createConversionReward.mock.calls[0][1],
+    );
+  });
+
+  it("a Review pressed before the same-reference check answers still warns on the card when the answer lands", async () => {
+    const waiting: Array<() => void> = [];
+    mocks.getRewardHistory.mockImplementation((params?: { user?: string }) =>
+      params?.user
+        ? new Promise((resolve) => {
+            waiting.push(() =>
+              resolve({
+                data: [
+                  historyRow({ reference: REFERENCE, given_at: EARLIER_AT }),
+                ],
+                meta: { total: 1, page: 1, limit: 100, totalPages: 1 },
+              }),
+            );
+          })
+        : Promise.resolve(EMPTY_LIST),
+    );
+    const user = userEvent.setup();
+    renderPage();
+    await typeMember(user, MEMBER_A);
+    await within(form()).findByText("Member found by member ID.");
+    await fillSettings(user);
+    await waitFor(() => expect(waiting.length).toBeGreaterThan(0));
+    await waitFor(() => expect(reviewButton()).toBeEnabled());
+    await user.click(reviewButton());
+    const words = `somchai.k already got ${REFERENCE} on ${formatDateTimeLine(EARLIER_AT)}. Check before giving it again.`;
+    expect(within(card()).queryByText(words)).toBeNull();
+    await act(async () => {
+      for (const answer of waiting) answer();
+    });
+    expect(await within(card()).findByText(words)).toBeInTheDocument();
+    expect(tick()).toBeEnabled();
+  });
+
+  it("turning a type frame on and off brings Given rewards back to page 1", async () => {
+    const rows = Array.from({ length: 20 }, (_, index) =>
+      historyRow({
+        source_id: `665f0c0ffee0f000000001${String(index).padStart(2, "0")}`,
+      }),
+    );
+    mocks.getRewardHistory.mockImplementation(
+      async (params?: { page?: number }) => ({
+        data: rows,
+        meta: { total: 45, page: params?.page ?? 1, limit: 20, totalPages: 3 },
+      }),
+    );
+    const user = userEvent.setup();
+    renderPage();
+    const pages = await screen.findByRole("navigation", {
+      name: "Given rewards pages",
+    });
+    await user.click(within(pages).getByRole("button", { name: "Next" }));
+    await waitFor(() =>
+      expect(mocks.getRewardHistory.mock.calls.at(-1)?.[0]).toMatchObject({
+        page: 2,
+      }),
+    );
+    await user.click(screen.getByRole("button", { name: /^Prizes/ }));
+    await waitFor(() =>
+      expect(mocks.getRewardHistory.mock.calls.at(-1)?.[0]).toMatchObject({
+        kind: "prize",
+        page: 1,
+      }),
+    );
+    await user.click(screen.getByRole("button", { name: /^Prizes/ }));
+    // The all-types page 1 may come from the query cache with no new request
+    // (staleTime), so read the page the pager shows, not the last request.
+    await waitFor(() => {
+      const nav = screen.getByRole("navigation", {
+        name: "Given rewards pages",
+      });
+      expect(nav.querySelector('[aria-current="page"]')?.textContent).toBe("1");
+      expect(
+        within(nav).getByRole("button", { name: "Previous" }),
+      ).toBeDisabled();
+    });
   });
 });

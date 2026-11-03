@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
 
+import { normalizeRewardGrantIntent } from "@/lib/rewardGrantCommand";
+
 import { formatDateTimeLine } from "../format";
 import {
   MEMBER_A,
+  MEMBER_B,
   REWARDS_SUMMARY,
   historyRow,
   lookupHit,
@@ -13,14 +16,16 @@ import {
   draftProblem,
   duplicateWords,
   earlierSameReference,
-  isDefiniteRewardGrantRefusal,
   isRefusal,
   mayGiveReward,
   memberIdNote,
   moneyText,
   payoutLine,
+  pendingPayoutLine,
+  pendingRewardOf,
   readyMember,
   rewardFrames,
+  rewardKeyReleased,
   rewardPayload,
   typedMoneyText,
   unsureWords,
@@ -38,7 +43,6 @@ const REVIEW: RewardReview = {
   currency: "THB",
   amount: "30",
   reason: REASON,
-  warning: null,
 };
 
 describe("rewardsModel (#4373)", () => {
@@ -211,29 +215,110 @@ describe("rewardsModel (#4373)", () => {
     expect(november.totals[0]?.label).toBe("Given in November 2026");
   });
 
-  it("releases the key only for a refusal that wrote nothing", () => {
+  it("releases a first send's key on the classic sure refusals and a merge, and keeps a retry's key on any refusal that can come before the route reads it", () => {
+    const first = (error: unknown) => rewardKeyReleased(error, false);
+    const retry = (error: unknown) => rewardKeyReleased(error, true);
     for (const status of [400, 401, 403, 404, 422]) {
-      expect(isDefiniteRewardGrantRefusal({ status })).toBe(true);
+      expect(first({ status })).toBe(true);
     }
     expect(
-      isDefiniteRewardGrantRefusal({
-        status: 409,
-        code: "ADMIN_ACTOR_PRECONDITION_FAILED",
-      }),
+      first({ status: 409, code: "ADMIN_ACTOR_PRECONDITION_FAILED" }),
     ).toBe(true);
+    expect(first({ status: 409, code: "MEMBER_ACCOUNT_MERGED" })).toBe(true);
+    expect(first({ status: 409 })).toBe(false);
+    expect(first({ status: 0 })).toBe(false);
+    expect(first({ status: 503 })).toBe(false);
+    expect(first(new Error("lost"))).toBe(false);
+    expect(retry({ status: 400 })).toBe(true);
+    expect(retry({ status: 422 })).toBe(true);
+    expect(retry({ status: 403, code: "MEMBER_WALLET_FROZEN" })).toBe(true);
+    expect(retry({ status: 403 })).toBe(false);
+    expect(retry({ status: 401 })).toBe(false);
+    expect(retry({ status: 404 })).toBe(false);
     expect(
-      isDefiniteRewardGrantRefusal({
-        status: 409,
-        code: "MEMBER_ACCOUNT_MERGED",
-      }),
+      retry({ status: 409, code: "ADMIN_ACTOR_PRECONDITION_FAILED" }),
     ).toBe(false);
-    expect(isDefiniteRewardGrantRefusal({ status: 409 })).toBe(false);
-    expect(isDefiniteRewardGrantRefusal({ status: 0 })).toBe(false);
-    expect(isDefiniteRewardGrantRefusal({ status: 503 })).toBe(false);
-    expect(isDefiniteRewardGrantRefusal(new Error("lost"))).toBe(false);
+    expect(retry({ status: 409, code: "MEMBER_ACCOUNT_MERGED" })).toBe(false);
+    expect(retry({ status: 0 })).toBe(false);
     expect(isRefusal({ status: 403 })).toBe(true);
     expect(isRefusal({ status: 500 })).toBe(false);
     expect(isRefusal(null)).toBe(false);
+  });
+
+  it("never lets a lookup hit for another member ID enable Review", () => {
+    expect(
+      readyMember(
+        { text: MEMBER_B, member: lookupHit(MEMBER_A, "somchai.k") },
+        MEMBER_B,
+      ),
+    ).toBeNull();
+  });
+
+  it("reads a pending reward from its stored intent, and replays only what this page can send again", () => {
+    const stored = normalizeRewardGrantIntent(rewardPayload(REVIEW));
+    const pending = pendingRewardOf(stored);
+    expect(pending).toEqual({
+      memberId: MEMBER_A,
+      amount: "30",
+      currency: "THB",
+      kind: "giveaway",
+      reference: "Campaign LINE-1014",
+      reason: REASON,
+      review: {
+        memberId: MEMBER_A,
+        memberName: null,
+        kind: "giveaway",
+        reference: "Campaign LINE-1014",
+        currency: "THB",
+        amount: "30",
+        reason: REASON,
+      },
+    });
+    expect(
+      normalizeRewardGrantIntent(
+        rewardPayload({
+          id: 9,
+          ...(pending?.review ?? { ...REVIEW, amount: "0" }),
+        }),
+      ),
+    ).toBe(stored);
+    expect(pending && pendingPayoutLine(pending)).toBe(
+      "Giveaway · Campaign LINE-1014",
+    );
+    const compensation = pendingRewardOf(
+      normalizeRewardGrantIntent({
+        reward_type: "Order not tracked",
+        reward_amount: 75,
+        reward_currency: "THB",
+        user: MEMBER_A,
+        reward_kind: "compensation",
+        reason: "Order not tracked",
+        reference: "Ticket 4855",
+      }),
+    );
+    expect(compensation).toMatchObject({
+      kind: "compensation",
+      amount: "75",
+      review: null,
+    });
+    expect(compensation && pendingPayoutLine(compensation)).toBe(
+      "Compensation · Ticket 4855",
+    );
+    const untyped = pendingRewardOf(
+      normalizeRewardGrantIntent({
+        reward_type: "Manual quest grant",
+        reward_amount: 75,
+        reward_currency: "THB",
+        user: MEMBER_A,
+      }),
+    );
+    expect(untyped).toMatchObject({
+      kind: null,
+      reason: "Manual quest grant",
+      review: null,
+    });
+    expect(untyped && pendingPayoutLine(untyped)).toBe("No type");
+    expect(pendingRewardOf("not json")).toBeNull();
   });
 
   it("words the outcome from the server's answer only", () => {
