@@ -586,7 +586,8 @@ export interface AdminV2CountriesWithRegionsResponse {
  * other brand writes. Replaces the brand's country list. An empty list means
  * worldwide (today's `is_global`). Each code is ISO-2; unknown codes are 400.
  * A save whose list changed since it was read is 409
- * (ADMIN_V2_BRAND_COUNTRIES_CHANGED_MESSAGE). Path confirmed on #4365.
+ * (ADMIN_V2_BRAND_COUNTRIES_CHANGED_MESSAGE), unless the list is already the
+ * one sent (a double click, a retry), which is 200. Path confirmed on #4365.
  */
 export function adminV2BrandCountriesPath(brandId: string): string {
   return `/brand/${encodeURIComponent(brandId)}/countries`;
@@ -730,8 +731,9 @@ export type AdminV2UpsizeMaxCapCurrencyCheck =
  * #4365: the one check the API (`PATCH /admin/update-offer/:id`) and the
  * admin mock apply to a sent upsize Max cap currency. Nothing is stored.
  *
- * - A write that does not send `upsize_max_cap_currency` passes (today's
- *   forms send only the cap).
+ * - A write that does not send `upsize_max_cap_currency` passes (a writer
+ *   that sends only the cap, such as an admin build from before #4365; both
+ *   admin upsize saves send it with a positive cap).
  * - A sent currency must be three letters in any case, else refused with
  *   ADMIN_V2_UPSIZE_MAX_CAP_CURRENCY_MESSAGE.
  * - No positive upsize Max cap after the write (null, 0 or none): passes.

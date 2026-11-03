@@ -31,6 +31,7 @@ import { CountriesService } from 'src/countries/countries.service';
 import { CategoryIntegrityService } from 'src/policy/category-integrity.service';
 import { Offer, OfferDocument } from '../offer/schemas/offer.schema';
 import {
+  brandCountriesNotAppliedSummary,
   brandCountriesSummary,
   changedBrandCountries,
   normalizeBrandCountryCodes,
@@ -44,6 +45,9 @@ import { Brand, BrandDocument } from './schemas/brand.schema';
 
 const COUNTRY_LIST_UNAVAILABLE =
   'The country list cannot be read right now. Try again.';
+
+/** The guarded write missed: the stored list is not the one read. */
+class BrandCountriesChangedSinceRead extends Error {}
 
 /** The same rule as `BrandService`'s brand writes: a signed-in admin. */
 function requireMutationActor(actor: BrandMutationActor): BrandMutationActor {
@@ -83,7 +87,11 @@ export class BrandCountriesService {
    * removed in them, and worldwide (either side) only for head office or a
    * region. One Platform activity event per change, recorded before the
    * write and in its transaction once integrity v2 is on. The write lands
-   * only while the stored list is still the one read; otherwise 409.
+   * only while the stored list is still the one read. When it misses, the
+   * list is read again: already the one sent (a double click, a retry) is
+   * 200, anything else 409. A missed write keeps no event of its own: the
+   * integrity v2 transaction drops it, and before integrity v2 a second
+   * event (`brand.countries.update_not_applied`) says it did not land.
    *
    * Expand phase: `is_global` and `default_country` are not touched, and
    * nothing customer-facing reads the list yet. Nor do the other brand writes
@@ -181,9 +189,9 @@ export class BrandCountriesService {
         : ({ _id: brandId, countries: brand.countries } as QueryFilter<Brand>);
     const write = async (session?: ClientSession) => {
       // The event first: before integrity v2 there is no transaction, and a
-      // change must never land unrecorded. On that legacy path a save that
-      // loses the race below leaves its event behind; with integrity v2 the
-      // transaction drops it.
+      // change must never land unrecorded. A write that misses below throws,
+      // so the integrity v2 transaction drops its event; on the legacy path
+      // the event stays, and the miss is recorded after it.
       await this.adminActivity.appendRequired(event, session);
       const updated = await this.brandModel
         .findOneAndUpdate(
@@ -192,17 +200,46 @@ export class BrandCountriesService {
           { returnDocument: 'after', ...(session ? { session } : {}) },
         )
         .lean();
-      if (!updated) {
-        throw new ConflictException(ADMIN_V2_BRAND_COUNTRIES_CHANGED_MESSAGE);
-      }
+      if (!updated) throw new BrandCountriesChangedSinceRead();
     };
-    await this.categoryIntegrity.withNormalWrite({
-      legacy: () => write(),
-      enforced: () =>
-        this.categoryIntegrity.withIntegrityMutation((session) =>
-          write(session),
-        ),
-    });
+    let legacyEventStands = false;
+    try {
+      await this.categoryIntegrity.withNormalWrite({
+        legacy: async () => {
+          try {
+            await write();
+          } catch (error) {
+            if (error instanceof BrandCountriesChangedSinceRead) {
+              legacyEventStands = true;
+            }
+            throw error;
+          }
+        },
+        enforced: () =>
+          this.categoryIntegrity.withIntegrityMutation((session) =>
+            write(session),
+          ),
+      });
+    } catch (error) {
+      if (!(error instanceof BrandCountriesChangedSinceRead)) throw error;
+      // Another save changed the list since the read. Read it again: when it
+      // is already the one sent (a double click, a retry), this save's
+      // outcome stands.
+      const stored = (await this.brandModel
+        .findById(brandId, 'countries')
+        .lean()) as { countries?: unknown } | null;
+      const now = stored ? storedBrandCountries(stored.countries) : null;
+      if (legacyEventStands) {
+        await this.adminActivity.appendRequired({
+          ...event,
+          action: 'brand.countries.update_not_applied',
+          summary: brandCountriesNotAppliedSummary(next, now),
+          metadata: { ...event.metadata, countries_now: now },
+        });
+      }
+      if (sameBrandCountries(now, next)) return response;
+      throw new ConflictException(ADMIN_V2_BRAND_COUNTRIES_CHANGED_MESSAGE);
+    }
     return response;
   }
 

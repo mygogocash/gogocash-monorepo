@@ -28,7 +28,7 @@ import type {
   BrandProgramme,
 } from "@/types/brandPages";
 
-import { formatDateTimeLine } from "../../format";
+import { formatDateTimeLine, formatMoney } from "../../format";
 import PageHeader from "../../PageHeader";
 import { ButtonLink } from "../../ui/Button";
 import DetailPanelDock from "../../ui/DetailPanelDock";
@@ -185,12 +185,10 @@ export default function BrandPage({
   const memberShare = Math.max(0, 100 - feePercent);
   // #2849, #4365: the cap is in the currency the payout counts it in (USD on
   // a non-THB program); `max_cap_currency` is the main program's currency.
+  // Cut to 2 decimals, never rounded (#3106), as on the program page.
   const maxCapLine =
     page.max_cap != null && page.max_cap > 0
-      ? `max ${page.max_cap.toLocaleString("en-US", {
-          minimumFractionDigits: 2,
-          maximumFractionDigits: 2,
-        })} ${maxCapCurrency(page.max_cap_currency)}`
+      ? `max ${formatMoney(page.max_cap, maxCapCurrency(page.max_cap_currency))}`
       : null;
   const economicsSub =
     page.partner_rate != null

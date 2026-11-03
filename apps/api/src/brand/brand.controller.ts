@@ -115,7 +115,7 @@ export class BrandController {
   }
 
   /**
-   * #4365 (BE-26) — whether Create brand / the brand save would take this
+   * #4365 (BE-26): whether Create brand / the brand save would take this
    * shop slug, asked while the admin types. `viewer`, like the catalog's
    * shop slug check. Declared before `GET :id` so the path is not read as
    * a brand id. Reads one `_id`; no personal data.
@@ -225,9 +225,11 @@ export class BrandController {
   }
 
   /**
-   * #4365 (BE-26) — replace the brand's country list (empty = worldwide).
+   * #4365 (BE-26): replace the brand's country list (empty = worldwide).
    * Same bar as the brand save (`support` + brands:manage) and market-scoped
-   * in the service; each change is one Platform activity event.
+   * in the service; each change is one Platform activity event. A save whose
+   * list changed since it was read is 409, unless the list is already the
+   * one sent (a double click, a retry), which is 200.
    */
   @UseGuards(AuthAdminGuard, RolesGuard)
   @ApiBearerAuth()

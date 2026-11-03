@@ -252,6 +252,48 @@ describe('Create brand categories come from the category list (#4365)', () => {
     expect(brandModel.create).toHaveBeenCalledTimes(1);
   });
 
+  // Review round 4, finding L1 (mutant R4-24): the list is read only for a
+  // category the brand does not have yet. A save with none to look up never
+  // waits on the list, so it still works while the list cannot be read.
+  it('creates a brand with an empty category list without reading the list, even while it cannot be read', async () => {
+    const { service, brandModel, categoryModel } = harness({
+      categoriesReadFails: true,
+    });
+
+    await service.create(
+      { brand_name: 'Acme', categories: ['', '  '] },
+      undefined,
+      ACTOR,
+    );
+
+    expect(categoryModel.find).not.toHaveBeenCalled();
+    expect(brandModel.create).toHaveBeenCalledTimes(1);
+    expect(brandModel.create.mock.calls[0][0]).toMatchObject({
+      categories: [],
+    });
+  });
+
+  it('saves a brand that sends back only its own categories without reading the list, even while it cannot be read', async () => {
+    const { service, brandModel, categoryModel, brandId } = harness({
+      categoriesReadFails: true,
+      stored: { categories: ['Old free text', 'Shopping'] },
+    });
+
+    await service.update(
+      String(brandId),
+      { categories: [' old free text', 'SHOPPING'] },
+      undefined,
+      ACTOR,
+    );
+
+    expect(categoryModel.find).not.toHaveBeenCalled();
+    const [, update] = brandModel.findByIdAndUpdate.mock.calls[0] as [
+      unknown,
+      { $set: Record<string, unknown> },
+    ];
+    expect(update.$set.categories).toEqual(['Old free text', 'Shopping']);
+  });
+
   it('fails closed when the category list cannot be read', async () => {
     const { service, brandModel } = harness({ categories: null });
 

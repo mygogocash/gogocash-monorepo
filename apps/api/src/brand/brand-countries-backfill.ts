@@ -10,7 +10,7 @@
  *   `globalOrCountryIsoClause`), so the list keeps it in every market.
  * - Any other brand gets its default country first, then its programs'
  *   countries in code order. Only codes the country registry holds are kept;
- *   unknown codes are dropped and counted.
+ *   unknown codes (a default country too) are dropped and counted.
  * - A brand with no country to give is skipped: the empty list would make it
  *   worldwide.
  *
@@ -83,7 +83,8 @@ function programSoldEverywhere(program: BackfillProgram): boolean {
 
 /**
  * The list a brand gets, or `countries: null` when it has none to give.
- * `dropped` names the program tokens left out, for the report.
+ * `dropped` names the codes left out (program tokens and the default
+ * country), for the report.
  */
 export function brandCountriesFromPrograms(
   brand: BackfillBrand,
@@ -106,6 +107,9 @@ export function brandCountriesFromPrograms(
     typeof brand.default_country === 'string'
       ? toIso2Server(brand.default_country)
       : '';
+  // A default country the registry does not hold is left out and counted,
+  // like an unknown program code, so the dry run shows it (review round 4).
+  if (first && !registry.has(first)) dropped.add(first);
   const countries = [
     ...(registry.has(first) ? [first] : []),
     ...[...fromPrograms].filter((code) => code !== first).sort(),
@@ -168,7 +172,7 @@ export type BrandCountriesBackfillReport = {
   skipped_no_country: number;
   /** Set by someone else between the read and the write: left alone. */
   raced: number;
-  /** Program tokens left out, with how many brands had each. */
+  /** Codes left out (program tokens, default countries), with how many brands had each. */
   dropped: Record<string, number>;
   /** The first 20 lists found. */
   samples: Array<{ brand_id: string; brand_name: string; countries: string[] }>;

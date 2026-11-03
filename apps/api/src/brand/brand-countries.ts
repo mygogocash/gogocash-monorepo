@@ -48,6 +48,22 @@ export function brandCountriesSummary(
   return `Set the brand countries to ${describe(after)} (was ${describe(before)})`;
 }
 
+/**
+ * The second event of a save whose guarded write missed before integrity v2
+ * (#4365, review round 4): its first event names a change that did not land.
+ * `now` is the list as read after the miss. "Did not set the brand countries
+ * to TH, VN: another save changed them first (now TH, SG)".
+ */
+export function brandCountriesNotAppliedSummary(
+  sent: readonly string[],
+  now: readonly string[] | null,
+): string {
+  const reason = sameBrandCountries(now, sent)
+    ? 'an earlier save had already set them'
+    : `another save changed them first (now ${describe(now)})`;
+  return `Did not set the brand countries to ${describe(sent)}: ${reason}`;
+}
+
 /** Codes in one list and not the other, both ways. */
 export function changedBrandCountries(
   before: readonly string[],

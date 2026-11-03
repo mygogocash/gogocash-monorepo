@@ -209,9 +209,10 @@ export function cashbackBody(input: {
 /**
  * The upsize save. `capCurrency` is the currency the payout counts the upsize
  * Max cap in (`maxCapCurrency` of the program currency), the one the section
- * shows. It goes with a positive cap, so the API checks the currency the
- * admin was shown (#4365, `checkAdminV2UpsizeMaxCapCurrency`). No cap, no
- * currency: the API needs none to clear one.
+ * shows. `appendUpsizePatchFields` sends it with a positive cap, so the API
+ * checks the currency the admin was shown (#4365,
+ * `checkAdminV2UpsizeMaxCapCurrency`). No cap, no currency: the API needs
+ * none to clear one.
  */
 export function upsizeBody(
   fields: Pick<
@@ -228,11 +229,7 @@ export function upsizeBody(
   capCurrency: MaxCapCurrency,
 ): FormData {
   const body = new FormData();
-  appendUpsizePatchFields(body, fields);
-  const cap = fields.upsize_max_cap;
-  if (typeof cap === "number" && Number.isFinite(cap) && cap > 0) {
-    body.append("upsize_max_cap_currency", capCurrency);
-  }
+  appendUpsizePatchFields(body, fields, capCurrency);
   return body;
 }
 

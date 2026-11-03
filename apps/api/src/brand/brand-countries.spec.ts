@@ -87,7 +87,14 @@ function harness(
     );
   };
   const brandModel = {
-    findById: jest.fn(() => ({ lean: jest.fn().mockResolvedValue(row) })),
+    // The save's read sees the brand as it was opened; a read after a missed
+    // write sees it as stored then (`live`).
+    findById: jest
+      .fn()
+      .mockImplementationOnce(() => ({
+        lean: jest.fn().mockResolvedValue(row),
+      }))
+      .mockImplementation(() => ({ lean: jest.fn().mockResolvedValue(live) })),
     findOneAndUpdate: jest.fn(
       (
         filter: Record<string, unknown>,
@@ -118,8 +125,17 @@ function harness(
         enforced: () => Promise<unknown>;
       }) => (options.enforced ? enforced() : legacy()),
     ),
+    // A transaction: a throw rolls back the events written in it.
     withIntegrityMutation: jest.fn(
-      (work: (session: unknown) => Promise<unknown>) => work(INTEGRITY_SESSION),
+      async (work: (session: unknown) => Promise<unknown>) => {
+        const kept = events.length;
+        try {
+          return await work(INTEGRITY_SESSION);
+        } catch (error) {
+          events.splice(kept);
+          throw error;
+        }
+      },
     ),
   };
   const adminActivity = {
@@ -412,6 +428,149 @@ describe('Brand country list (#4365)', () => {
       await expect(
         service.setCountries(String(brandId), ['TH'], HQ_ACCESS, ACTOR),
       ).rejects.toThrow(ConflictException);
+    });
+
+    // Review round 4, finding L2: a double click or a retry sends the same
+    // list twice. The second save misses its guarded write, but the list is
+    // already the one it sent, so it answers 200 like the first.
+    it.each([
+      ['before integrity v2', false],
+      ['with integrity v2', true],
+    ])(
+      '%s, answers 200 when the list is already the one sent since it was read',
+      async (_path, enforced) => {
+        const { service, brandModel, brandId } = harness(
+          { brand_name: 'Shopee', countries: ['TH', 'VN'] },
+          { changedTo: ['TH', 'VN', 'LA'], enforced },
+        );
+
+        await expect(
+          service.setCountries(
+            String(brandId),
+            ['TH', 'VN', 'LA'],
+            HQ_ACCESS,
+            ACTOR,
+          ),
+        ).resolves.toEqual({
+          id: String(brandId),
+          countries: ['TH', 'VN', 'LA'],
+          worldwide: false,
+        });
+        expect(brandModel.findOneAndUpdate).toHaveBeenCalledTimes(1);
+      },
+    );
+
+    it.each([
+      ['a repeated save', ['TH', 'VN', 'LA']],
+      ['a lost race', ['TH', 'VN', 'SG']],
+    ])(
+      'with integrity v2, %s leaves no event: the transaction drops it',
+      async (_case, changedTo) => {
+        const { service, events, brandId } = harness(
+          { brand_name: 'Shopee', countries: ['TH', 'VN'] },
+          { changedTo, enforced: true },
+        );
+
+        await service
+          .setCountries(String(brandId), ['TH', 'VN', 'LA'], HQ_ACCESS, ACTOR)
+          .catch(() => undefined);
+
+        expect(events).toHaveLength(0);
+      },
+    );
+
+    // Before integrity v2 the event is written outside any transaction (so a
+    // change never lands unrecorded), and a save that misses cannot take it
+    // back. A second event says the change did not land.
+    it('before integrity v2, a lost race records that its change did not land, and answers 409', async () => {
+      const { service, events, brandId } = harness(
+        { brand_name: 'Shopee', countries: ['TH', 'VN'] },
+        { changedTo: ['TH', 'VN', 'SG'] },
+      );
+
+      await expect(
+        service.setCountries(
+          String(brandId),
+          ['TH', 'VN', 'LA'],
+          HQ_ACCESS,
+          ACTOR,
+        ),
+      ).rejects.toThrow(ADMIN_V2_BRAND_COUNTRIES_CHANGED_MESSAGE);
+
+      expect(events.map(({ event }) => event.action)).toEqual([
+        'brand.countries.updated',
+        'brand.countries.update_not_applied',
+      ]);
+      expect(events[1]).toEqual({
+        session: undefined,
+        event: {
+          actor_type: 'admin',
+          actor_id: 'admin-1',
+          actor_label: 'ops@gogocash.co',
+          action: 'brand.countries.update_not_applied',
+          entity_type: 'brand',
+          entity_id: String(brandId),
+          summary:
+            'Did not set the brand countries to TH, VN, LA: another save changed them first (now TH, VN, SG)',
+          metadata: {
+            ...(events[0].event.metadata as Record<string, unknown>),
+            countries_now: ['TH', 'VN', 'SG'],
+          },
+        },
+      });
+    });
+
+    it('before integrity v2, a repeated save records that its change did not land, as the list was already set, and answers 200', async () => {
+      const { service, events, brandId } = harness(
+        { brand_name: 'Shopee', countries: ['TH', 'VN'] },
+        { changedTo: ['TH', 'VN', 'LA'] },
+      );
+
+      await service.setCountries(
+        String(brandId),
+        ['TH', 'VN', 'LA'],
+        HQ_ACCESS,
+        ACTOR,
+      );
+
+      expect(events.map(({ event }) => event.action)).toEqual([
+        'brand.countries.updated',
+        'brand.countries.update_not_applied',
+      ]);
+      expect(events[1].event).toMatchObject({
+        summary:
+          'Did not set the brand countries to TH, VN, LA: an earlier save had already set them',
+        metadata: expect.objectContaining({
+          countries_before: ['TH', 'VN'],
+          countries: ['TH', 'VN', 'LA'],
+          countries_now: ['TH', 'VN', 'LA'],
+        }),
+      });
+    });
+
+    it('before integrity v2, a save whose brand was deleted since it was read records that its change did not land, and answers 409', async () => {
+      const { service, brandModel, events, brandId } = harness({
+        brand_name: 'Shopee',
+        countries: ['TH', 'VN'],
+      });
+      // Gone by the time of the write: the guarded update and the re-read
+      // both find nothing.
+      brandModel.findOneAndUpdate.mockReturnValueOnce({
+        lean: jest.fn().mockResolvedValue(null),
+      });
+      brandModel.findById.mockImplementation(() => ({
+        lean: jest.fn().mockResolvedValue(null),
+      }));
+
+      await expect(
+        service.setCountries(String(brandId), ['TH'], HQ_ACCESS, ACTOR),
+      ).rejects.toThrow(ConflictException);
+      expect(events[1]?.event).toMatchObject({
+        action: 'brand.countries.update_not_applied',
+        summary:
+          'Did not set the brand countries to TH: another save changed them first (now not set)',
+        metadata: expect.objectContaining({ countries_now: null }),
+      });
     });
   });
 

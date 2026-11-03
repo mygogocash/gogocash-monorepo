@@ -77,6 +77,36 @@ describe('brandCountriesFromPrograms (#4365)', () => {
     },
   );
 
+  // Review round 4, finding L1 (mutant R4-29): a default country the registry
+  // does not hold is left out like an unknown program code, so the backfill
+  // never writes a code the PUT route refuses and the picker cannot show, and
+  // the report names it.
+  it.each([
+    ['Malaysia', 'MY'],
+    ['Atlantis', 'ATLANTIS'],
+  ])(
+    'leaves out a default country %j the registry does not hold, and says which',
+    (defaultCountry, code) => {
+      expect(
+        brandCountriesFromPrograms(
+          { is_global: false, default_country: defaultCountry },
+          [{ countries_iso: ['VN', 'TH'] }],
+          REGISTRY,
+        ),
+      ).toEqual({ countries: ['TH', 'VN'], dropped: [code] });
+    },
+  );
+
+  it('gives nothing to a brand whose only country is a default the registry does not hold, and says which', () => {
+    expect(
+      brandCountriesFromPrograms(
+        { is_global: false, default_country: 'Malaysia' },
+        [],
+        REGISTRY,
+      ),
+    ).toEqual({ countries: null, dropped: ['MY'] });
+  });
+
   it('gives nothing (not worldwide) to a brand with no country', () => {
     expect(
       brandCountriesFromPrograms(
@@ -382,6 +412,35 @@ describe('runBrandCountriesBackfill (#4365)', () => {
       { $set: { countries: [] } },
       { session: expect.anything() },
     );
+  });
+
+  // Review round 4, finding L1: the dry run shows a default country it
+  // leaves out, as it shows an unknown program code.
+  it('counts a default country the registry does not hold in the dry run report', async () => {
+    const lazada = new Types.ObjectId('665f0c0ffee00000000b1006');
+    const zalora = new Types.ObjectId('665f0c0ffee00000000b1007');
+    const m = models(
+      [
+        { _id: lazada, brand_name: 'Lazada', default_country: 'Malaysia' },
+        { _id: zalora, brand_name: 'Zalora', default_country: 'Malaysia' },
+      ],
+      [
+        { brand_id: lazada, countries_iso: ['TH', 'US'] },
+        { brand_id: zalora, countries_iso: ['MY'] },
+      ],
+    );
+
+    const report = await runBrandCountriesBackfill(deps(m), { apply: false });
+
+    expect(report).toMatchObject({
+      scanned: 2,
+      would_write: 1,
+      skipped_no_country: 1,
+      dropped: { MY: 2, US: 1 },
+    });
+    expect(report.samples).toEqual([
+      { brand_id: String(lazada), brand_name: 'Lazada', countries: ['TH'] },
+    ]);
   });
 
   it('pages through the brands by id', async () => {

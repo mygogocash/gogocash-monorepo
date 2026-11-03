@@ -1,5 +1,5 @@
 /**
- * #4365 (BE-26) — give each brand that never had a country list one from its
+ * #4365 (BE-26): give each brand that never had a country list one from its
  * programs (`Brand.countries`). Expand, backfill, switch readers, contract:
  * this is the backfill. Nothing customer-facing reads the list yet, so a run
  * changes nothing members see. See `src/brand/brand-countries-backfill.ts`
