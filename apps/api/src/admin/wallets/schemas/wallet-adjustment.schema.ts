@@ -178,7 +178,7 @@ export class WalletAdjustment {
    * #3504 S2: on a reward a later payout paid, the payout
    * (`scheduled_rewards`). Absent on every other row. No index.
    */
-  @Prop({ type: Types.ObjectId, required: false })
+  @Prop({ type: MongooseSchema.Types.ObjectId, required: false })
   scheduled_id?: Types.ObjectId;
 
   /** #3504 S2: on a reward a later payout paid, when it was set to pay (UTC). */

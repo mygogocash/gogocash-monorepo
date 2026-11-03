@@ -1,5 +1,5 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
-import { Types } from 'mongoose';
+import { Schema as MongooseSchema, Types } from 'mongoose';
 
 import {
   ADMIN_V2_REWARD_CURRENCIES,
@@ -34,7 +34,7 @@ import type { RewardKind } from '../reward-record';
 })
 export class ScheduledReward {
   /** The member it pays. */
-  @Prop({ type: Types.ObjectId, required: true })
+  @Prop({ type: MongooseSchema.Types.ObjectId, required: true })
   user_id: Types.ObjectId;
 
   /** The list row's key: the paid record's idempotency_key, unique per member here too. */
@@ -101,7 +101,7 @@ export class ScheduledReward {
   lease_expires_at?: Date;
 
   /** Set once paid: the reward record it wrote. */
-  @Prop({ type: Types.ObjectId, required: false })
+  @Prop({ type: MongooseSchema.Types.ObjectId, required: false })
   record_id?: Types.ObjectId;
 
   /** Set once paid: paid more than 5 minutes after pay_at. */

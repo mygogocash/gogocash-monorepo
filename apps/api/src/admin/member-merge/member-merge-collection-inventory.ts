@@ -39,6 +39,7 @@ admin/member-merge/schemas/member-merge.schema.ts::MemberMerge.kept_user_id | ke
 admin/membership/schemas/membership.schema.ts::Membership.provider_app_user_id | forward:C | The RevenueCat app user id is the closed id; its store events land on the kept account (AC 11).
 admin/membership/schemas/membership.schema.ts::Membership.user_id | move:C | A renewing GoGoPass serves the kept account when the outcome is moved (AC 11); one row per user.
 admin/referrals/schemas/referral-attribution-repair.schema.ts::ReferralAttributionRepair.friend_id | keep | Append-only, hash-chained record of past inviter repairs.
+admin/rewards/schemas/scheduled-reward.schema.ts::ScheduledReward.user_id | keep | A later reward payout stays with the account it was kept for; at its time a merged account is not given and nothing is paid (#3504 S2a), so an admin gives it again to the kept account.
 admin/subscriptions/schemas/subscription.schema.ts::Subscription.user_id | keep | Admin plan subscription history; GoGoPass is read from memberships.
 admin/wallets/schemas/wallet-adjustment.schema.ts::WalletAdjustment.user_id | move:B2 | Wallet money: credits and debits are part of the balance that moves (AC 6).
 ads/schemas/rewarded-ad-permit.schema.ts::RewardedAdPermit.user_id | keep | A permit issued for one ad view; points granted move as points.
