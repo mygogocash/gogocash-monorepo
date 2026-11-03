@@ -1,4 +1,4 @@
-import { ConflictException, Injectable } from '@nestjs/common';
+import { ConflictException, Injectable, Logger } from '@nestjs/common';
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { randomUUID } from 'node:crypto';
 import type { ClientSession, Connection, Model } from 'mongoose';
@@ -24,6 +24,7 @@ import {
 import { WalletAdjustment } from '../wallets/schemas/wallet-adjustment.schema';
 import {
   commitWalletAdjustmentWithOutcome,
+  walletAdjustmentEffectHash,
   type WalletAdjustmentEffect,
 } from '../wallets/wallet-adjustment-command';
 import { KEY_HELD_BY_CONVERSION, notGivenCodeOf } from './reward-list.service';
@@ -124,18 +125,32 @@ function notGivenActivity(
   };
 }
 
-function failedActivity(payout: ScheduledRewardRow): AppendActivityInput {
+/**
+ * Why a payout ends `failed`: its tries ran out, or (S2a review INFO-2) the
+ * effect rebuilt from its stored fields no longer hashes to its key's hash.
+ */
+type FailedCause = 'tries' | 'effect_mismatch';
+
+function failedActivity(
+  payout: ScheduledRewardRow,
+  attempts: number,
+  cause: FailedCause,
+): AppendActivityInput {
   return {
     actor_type: 'system',
     actor_id: REWARD_SCHEDULE_ACTOR_ID,
     action: ADMIN_V2_REWARD_ACTIVITY_ACTIONS.failed,
     entity_type: 'scheduled_reward',
     entity_id: String(payout._id),
-    summary: `Scheduled reward failed after ${payout.attempts} tries; it will not pay by itself`,
+    summary:
+      cause === 'effect_mismatch'
+        ? 'Scheduled reward failed: its stored effect no longer matches its key; it will not pay by itself'
+        : `Scheduled reward failed after ${attempts} tries; it will not pay by itself`,
     metadata: {
       scheduled_id: String(payout._id),
       user_id: String(payout.user_id),
-      attempts: payout.attempts,
+      attempts,
+      cause,
       reward_kind: payout.reward_kind,
       amount: fromMinorUnits(payout.amount_minor),
       currency: payout.currency,
@@ -162,6 +177,8 @@ function failedActivity(payout: ScheduledRewardRow): AppendActivityInput {
  */
 @Injectable()
 export class ScheduledRewardPayoutService {
+  private readonly logger = new Logger(ScheduledRewardPayoutService.name);
+
   constructor(
     @InjectModel(ScheduledReward.name)
     private readonly scheduledRewardModel: Model<ScheduledReward>,
@@ -190,19 +207,39 @@ export class ScheduledRewardPayoutService {
       return counts;
     }
     await ensureScheduledRewardIndexes(this.scheduledRewardModel);
+    // S2a review LOW-1: `now` decides which payouts are due. Each lease and
+    // each credit's `late` read `now` moved on by the time this tick has run.
+    const startedMs = Date.now();
+    const clock = () => new Date(now.getTime() + (Date.now() - startedMs));
     const tried: Types.ObjectId[] = [];
     while (tried.length < PAYOUTS_PER_TICK) {
-      const payout = await this.claim(now, tried);
+      const payout = await this.claim(now, clock(), tried);
       if (!payout) break;
       tried.push(payout._id);
-      counts[await this.settle(payout, now)] += 1;
+      try {
+        counts[await this.settle(payout, clock)] += 1;
+      } catch (error) {
+        // S2a review INFO-3: one payout that throws never stops the tick. It
+        // keeps its lease until that runs out and a later tick takes it
+        // again; every claim counts a try, so after the last it is `failed`.
+        this.logger.error({
+          event: 'reward_schedule_payout_failed',
+          scheduled_id: String(payout._id),
+          error: error instanceof Error ? error.name : 'unknown',
+        });
+        counts.retried += 1;
+      }
     }
     return counts;
   }
 
-  /** Takes the oldest due payout no worker holds, with a fresh lease, counting the try. */
+  /**
+   * Takes the oldest payout due at `now` that no worker holds at `at` (the
+   * time of this claim), with a fresh lease from `at`, counting the try.
+   */
   private async claim(
     now: Date,
+    at: Date,
     tried: Types.ObjectId[],
   ): Promise<ScheduledRewardRow | null> {
     return (await this.scheduledRewardModel
@@ -213,13 +250,13 @@ export class ScheduledRewardPayoutService {
           _id: { $nin: tried },
           $or: [
             { lease_expires_at: { $exists: false } },
-            { lease_expires_at: { $lte: now } },
+            { lease_expires_at: { $lte: at } },
           ],
         },
         {
           $set: {
             lease_token: randomUUID(),
-            lease_expires_at: new Date(now.getTime() + LEASE_MS),
+            lease_expires_at: new Date(at.getTime() + LEASE_MS),
           },
           $inc: { attempts: 1 },
         },
@@ -231,21 +268,39 @@ export class ScheduledRewardPayoutService {
 
   private async settle(
     payout: ScheduledRewardRow,
-    now: Date,
+    clock: () => Date,
   ): Promise<TickOutcome> {
     // Taken more often than the tries allow (workers that died holding it):
     // failed, without another try.
+    // S2a review INFO-4(a): that sixth claim tried nothing, so the row counts
+    // the tries that ran.
     if (payout.attempts > ADMIN_V2_REWARD_SCHEDULE_MAX_ATTEMPTS) {
-      return this.failed(payout, now);
+      return this.failed(
+        payout,
+        clock(),
+        Math.min(payout.attempts, ADMIN_V2_REWARD_SCHEDULE_MAX_ATTEMPTS),
+      );
+    }
+    // S2a review INFO-2: the effect rebuilt from the stored fields must hash
+    // to the stored hash, or the record would name another effect under this
+    // key. Failed, nothing credited; it never pays by itself.
+    if (
+      walletAdjustmentEffectHash(payoutEffect(payout)) !==
+      payout.idempotency_effect_hash
+    ) {
+      return this.failed(payout, clock(), payout.attempts, 'effect_mismatch');
     }
     // The contract: a key another reward already holds is key_conflict, read
     // before the member checks, and never taken as this payout's record.
     if (await this.keyHeldElsewhere(payout)) {
-      return this.notGiven(payout, 'key_conflict', now);
+      return this.notGiven(payout, 'key_conflict', clock());
     }
     const recordId = new Types.ObjectId();
+    // S2a review LOW-1: `late` and the paid time read the time of this credit.
+    const paidAt = clock();
     const late =
-      now.getTime() - payout.pay_at.getTime() > ADMIN_V2_REWARD_PAY_WITHIN_MS;
+      paidAt.getTime() - payout.pay_at.getTime() >
+      ADMIN_V2_REWARD_PAY_WITHIN_MS;
     try {
       const { created } = await commitWalletAdjustmentWithOutcome(
         {
@@ -268,7 +323,7 @@ export class ScheduledRewardPayoutService {
           refuseClosedAccount: true,
           beforeWrite: async (session) => {
             await this.refuseConversionKey(payout, session);
-            await this.markPaid(payout, recordId, late, now, session);
+            await this.markPaid(payout, recordId, late, paidAt, session);
           },
           activity: (adjustmentId) => paidActivity(payout, adjustmentId, late),
         },
@@ -276,12 +331,12 @@ export class ScheduledRewardPayoutService {
       // A record under this key and effect was already there: this payout
       // flips to paid only together with its own record, so that one is
       // another writer's. key_conflict, never replayed as this payout's.
-      return created ? 'paid' : this.notGiven(payout, 'key_conflict', now);
+      return created ? 'paid' : this.notGiven(payout, 'key_conflict', clock());
     } catch (error) {
       if (error instanceof PayoutNoLongerOurs) return 'skipped';
       const code = notGivenCodeOf(error);
-      if (code !== null) return this.notGiven(payout, code, now);
-      return this.afterFailedCredit(payout, recordId, now);
+      if (code !== null) return this.notGiven(payout, code, clock());
+      return this.afterFailedCredit(payout, recordId, clock);
     }
   }
 
@@ -361,7 +416,7 @@ export class ScheduledRewardPayoutService {
   private async afterFailedCredit(
     payout: ScheduledRewardRow,
     recordId: Types.ObjectId,
-    now: Date,
+    clock: () => Date,
   ): Promise<TickOutcome> {
     const current = (await this.scheduledRewardModel
       .findOne({ _id: payout._id })
@@ -379,7 +434,7 @@ export class ScheduledRewardPayoutService {
       return 'skipped';
     }
     if (payout.attempts >= ADMIN_V2_REWARD_SCHEDULE_MAX_ATTEMPTS) {
-      return this.failed(payout, now);
+      return this.failed(payout, clock(), payout.attempts);
     }
     await this.scheduledRewardModel
       .updateOne(
@@ -410,11 +465,13 @@ export class ScheduledRewardPayoutService {
   private async failed(
     payout: ScheduledRewardRow,
     now: Date,
+    attempts: number,
+    cause: FailedCause = 'tries',
   ): Promise<TickOutcome> {
     const closed = await this.closeOut(
       payout,
       { status: 'failed', settled_at: now },
-      failedActivity(payout),
+      failedActivity(payout, attempts, cause),
     );
     return closed ? 'failed' : 'skipped';
   }

@@ -253,6 +253,23 @@ describe('kill-switch inventory', () => {
     expect(row).toMatch(/roll back/i);
   });
 
+  it('registers the cancel of a later payout on the REWARD_SCHEDULE_ENABLED row: no switch, its 409s and the status list, and production no longer held back (#3504 S2b)', () => {
+    // BE-12 S2b: decision A says a later payout can be cancelled until it
+    // pays. The cancel ships here, so the row drops the "not in production
+    // before S2b" hold (S2a review INFO-4(b): pinned as its replacement).
+    const row = runbook
+      .split('\n')
+      .find((line) => line.startsWith('| `REWARD_SCHEDULE_ENABLED`'));
+    expect(row).toBeDefined();
+    expect(row).toContain('POST /admin/rewards/scheduled/:id/cancel');
+    expect(row).toContain('reward.schedule_cancelled');
+    expect(row).toContain('REWARD_ALREADY_PAID');
+    expect(row).toContain('REWARD_NOT_SCHEDULED');
+    expect(row).toMatch(/also while this switch is off/);
+    expect(row).toContain('GET /admin/rewards?status=');
+    expect(row).not.toContain('Not in production before #3504 S2b ships');
+  });
+
   it('keeps the mock-auth flag documented as never-on-in-production', () => {
     // TELEGRAM_MOCK_AUTH_ENABLED mints a JWT_SECRET-signed token from an
     // unvalidated, attacker-controlled sessionId, accepted platform-wide by

@@ -8,8 +8,9 @@ import {
 } from '@nestjs/common';
 import { Request } from 'express';
 import { ApiBearerAuth, ApiSecurity, ApiTags } from '@nestjs/swagger';
-import { IsOptional, IsString, MaxLength } from 'class-validator';
+import { Allow, IsOptional, IsString, MaxLength } from 'class-validator';
 import { ApiPropertyOptional } from '@nestjs/swagger';
+import { ADMIN_V2_REWARD_HISTORY_STATUSES } from '@gogocash/contracts';
 
 import { AuthAdminGuard } from '../jwt-auth-admin.guard';
 import { RolesGuard } from '../roles.guard';
@@ -74,6 +75,19 @@ export class RewardHistoryQueryDto {
   @IsString()
   @MaxLength(40)
   to?: string;
+
+  /**
+   * #3504 S2b: allowed as sent and read by the service, so any value that is
+   * not one of the contract's words answers its one 400 message.
+   */
+  @ApiPropertyOptional({
+    enum: [...ADMIN_V2_REWARD_HISTORY_STATUSES],
+    default: 'given',
+    description:
+      'given (the default: the rewards given), the later payouts scheduled, cancelled, not_given or failed, or all',
+  })
+  @Allow()
+  status?: unknown;
 }
 
 /**
