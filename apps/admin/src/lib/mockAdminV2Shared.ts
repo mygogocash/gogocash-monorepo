@@ -714,10 +714,10 @@ const FEATURES: Record<AdminV2FeatureKey, FeatureFixture> = {
       "Quests keep the old task list; the new task types cannot be saved.",
   },
   partner_reread: {
-    label: "Nightly partner re-read",
+    label: "Partner re-read (nightly and admin)",
     enabled: true,
     when_off:
-      "Partner changes are not read again at night until it is back on.",
+      "Partner changes are not read again at night, and the admin pages refuse to read a conversion or a month again, until it is back on.",
   },
   support_chat: {
     label: "In-app chat",

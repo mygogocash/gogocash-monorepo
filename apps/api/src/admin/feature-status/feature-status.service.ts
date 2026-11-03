@@ -86,9 +86,10 @@ const FEATURES: readonly FeatureDefinition[] = [
   },
   {
     key: 'partner_reread',
-    label: 'Nightly partner re-read',
+    // #5211: the switch also stops the admin re-reads on this service.
+    label: 'Partner re-read (nightly and admin)',
     when_off:
-      'Partner changes are not read again at night until it is back on.',
+      'Partner changes are not read again at night, and the admin pages refuse to read a conversion or a month again, until it is back on.',
     isEnabled: () => isInvolveReconciliationEnabled(),
   },
   {

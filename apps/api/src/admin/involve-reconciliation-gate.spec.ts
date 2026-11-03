@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+
 import { ForbiddenException } from '@nestjs/common';
 
 import { assertInvolveReconciliationEnabled } from './involve-reconciliation-gate';
@@ -43,4 +46,40 @@ describe('assertInvolveReconciliationEnabled (#5211)', () => {
       expect(() => assertInvolveReconciliationEnabled()).not.toThrow();
     },
   );
+});
+
+/**
+ * #5211 review M1 and M2: the runbook row is what an operator reads in an
+ * incident, so it must say where the switch is set and which re-reads it does
+ * not stop yet.
+ */
+describe('the runbook row for INVOLVE_RECONCILIATION_ENABLED (#5211)', () => {
+  const row =
+    readFileSync(
+      path.resolve(
+        __dirname,
+        '../../../../knowledge/delivery/kill-switches.md',
+      ),
+      'utf8',
+    )
+      .split('\n')
+      .find((line) =>
+        line.startsWith('| `INVOLVE_RECONCILIATION_ENABLED=false` |'),
+      ) ?? '';
+
+  it('says to set it on both services, each reading its own value', () => {
+    expect(row).toContain('`gogocash-api`');
+    expect(row).toContain('`gogocash-worker`');
+    expect(row).toContain('Each service reads only its own value');
+  });
+
+  it('names every re-read that does not check it yet, and what stops the quest one', () => {
+    expect(row).toContain(
+      '`POST /admin/money-operations/partner-refresh/apply`',
+    );
+    expect(row).toContain(
+      '`GET /tasks/update-status-conversions-is-pending/:id`',
+    );
+    expect(row).toContain('`QUEST_PROVISIONAL_SCORE_CONSUMER_ENABLED=false`');
+  });
 });

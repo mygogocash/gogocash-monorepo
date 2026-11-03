@@ -640,6 +640,17 @@ describe("GET admin/feature-status", () => {
     expect(byKey.auto_brand_card_tags).toBe(false);
   });
 
+  it("words the partner re-read as the API does: nightly and admin (#5211)", () => {
+    const reread = (features(call("admin/feature-status")) ?? []).find(
+      (f) => f.key === "partner_reread",
+    );
+    expect(reread).toMatchObject({
+      label: "Partner re-read (nightly and admin)",
+      when_off:
+        "Partner changes are not read again at night, and the admin pages refuse to read a conversion or a month again, until it is back on.",
+    });
+  });
+
   it("answers every role", () => {
     for (const role of [
       "viewer",

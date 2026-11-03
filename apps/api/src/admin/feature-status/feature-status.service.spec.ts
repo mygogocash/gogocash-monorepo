@@ -184,10 +184,11 @@ describe('FeatureStatusService (#2886)', () => {
       when_off:
         'Quests keep the old task list; the new task types cannot be saved.',
     });
+    // #5211: the switch also stops the admin re-reads, so it is not night-only.
     expect(featureByKey('partner_reread')).toMatchObject({
-      label: 'Nightly partner re-read',
+      label: 'Partner re-read (nightly and admin)',
       when_off:
-        'Partner changes are not read again at night until it is back on.',
+        'Partner changes are not read again at night, and the admin pages refuse to read a conversion or a month again, until it is back on.',
     });
     expect(featureByKey('support_chat')).toMatchObject({
       label: 'In-app chat',
