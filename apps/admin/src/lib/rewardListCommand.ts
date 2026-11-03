@@ -479,16 +479,19 @@ function proveAnswer(
  * - A first send (a key never sent, or only refused before any row was
  *   written) releases every other code: nothing is held under a key the
  *   server never kept.
- * - A retry releases only `wallet_frozen`, which the writer checks after it
- *   reads the key again under the member lock. A merged account
- *   (`account_closed`) and a missing member are refused at that lock, before
- *   the key is read again (#5384), and `key_conflict` may be this row's own
- *   earlier send: those keep it.
+ * - A retry keeps it for every code. The earlier send of the same key had no
+ *   answer and may still be running on the server: a retry answered
+ *   `wallet_frozen` before it, and then an unfreeze, would let that earlier
+ *   send pay under the old key while the page sent a new one (the 2a money
+ *   review, LOW-2). A merged account (`account_closed`) and a missing member
+ *   are also refused before the key is read again (#5384), and `key_conflict`
+ *   may be this row's own earlier send. A kept key that held nothing pays
+ *   once on the next send; one an earlier send paid replays.
  */
 function rowReleased(code: AdminV2RewardNotGivenCode, retry: boolean): boolean {
   if (code === "failed") return false;
   if (!retry) return true;
-  return code === "wallet_frozen";
+  return false;
 }
 
 function openList(input: LockedInput): Opened {

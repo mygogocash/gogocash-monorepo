@@ -158,12 +158,14 @@ const PRE_WRITE: ReadonlyArray<[string, unknown]> = [
 const MAY_HAVE_WRITTEN: ReadonlyArray<[string, unknown]> = [
   ["no answer", new Error("Couldn't reach the server.")],
   ["500", refused(500)],
+  ["502", refused(502)],
   ["503 with no code", refused(503)],
+  ["504", refused(504)],
 ];
 
 /** [code, a first send releases the key, a retry releases the key] */
 const TABLE: ReadonlyArray<[string, boolean, boolean]> = [
-  ["wallet_frozen", true, true],
+  ["wallet_frozen", true, false],
   ["member_not_found", true, false],
   ["account_closed", true, false],
   ["key_conflict", true, false],
@@ -378,6 +380,23 @@ describe("rewardListCommand (#4373 slice 2a)", () => {
       ]);
     },
   );
+
+  it("nothing is sent when this browser cannot save the keys", async () => {
+    const storage = memoryStorage();
+    const full = {
+      ...storage,
+      setItem: () => {
+        throw new Error("QuotaExceededError");
+      },
+    };
+    const request = vi.fn(async (rows: AdminV2RewardGiveRow[]) => answer(rows));
+    expect(await send(full, [draft("r1", MEMBER_A)], request)).toEqual({
+      kind: "blocked",
+      words:
+        "This browser could not save the list's keys, so nothing was sent.",
+    });
+    expect(request).not.toHaveBeenCalled();
+  });
 
   it("a retry refused before any row is written keeps every key, still a retry", async () => {
     const storage = memoryStorage();
