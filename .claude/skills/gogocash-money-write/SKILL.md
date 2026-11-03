@@ -61,6 +61,18 @@ await session.withTransaction(async () => {
   open merge, so it commits around it onto the closed account (#5199 round 3,
   probe E). The `$inc` on the row (which freeze, deletion and merge also
   write) is what makes two writers meet.
+- The replay read above keys on the member the request names
+  (`{ user_id, idempotency_key }`). Merge slice B2 moves that member's
+  records to the kept account (the `move:B2` rows of
+  `member-merge-collection-inventory.ts`, `walletadjustments` and
+  `withdraws` among them). After it, a key spent on the closed account
+  lives on the kept one, the read misses it, and the lock refuses the retry
+  as merged: the 409 then invites a second grant to the kept account.
+  Merges answer 501 until `MEMBER_MERGE_MOVERS` covers every move, so this
+  cannot happen yet. When the lock misses on a merged account, look the key
+  up on the account it was merged into (`merged_into_user_id`) and replay
+  it there before the 409 (noted on #5384, whose fix uses the same
+  per-member read).
 - Writers outside the lock (#5199, #5196): conversion ingest, check-ins,
   referral bonus points, `adminAddRewardConversionForQuest`. Do not add to
   them. If you touch one, take the lock or forward through the pointer.
@@ -71,8 +83,13 @@ await session.withTransaction(async () => {
    included. A paid retry must never hear "nothing was changed": the admin
    would pay the member again.
    - The points grant (`PointService`) and `createConversionReward` read the
-     key first, and #3504's reward list reads it in `planRow` before any row
-     is written. Copy them.
+     key first. Copy them.
+   - #3504's reward list replays first only through `planRow`, a lean read
+     before the transaction. Inside the transaction, `keepPayout` and the
+     row paid now (through `commitWalletAdjustment`) lock and refuse merged
+     before they read the key again: #5384's order. Copy the read before
+     the transaction, not the order inside it. A merge that lands between
+     the two reads still gets the merged 409.
    - `commitWalletAdjustment` (the reward record path, and "Add extra
      cashback") still locks, and refuses merged, before it reads the key.
      So a reward that paid, whose answer was lost, and whose member was then
@@ -92,18 +109,32 @@ await session.withTransaction(async () => {
    who cannot sign in would have stranded points.
 5. Frozen: refused on money paid out and on admin credits. An admin
    take-back still goes through.
-   - Money out: every withdrawal path locks the member through
-     `WithdrawService.runSerializedWithdraw` (`withdraw/withdraw.service.ts`):
-     the member's withdrawal requests (`create`, the MiniPay manual request,
-     the bank transfer), the signature reservation and its
-     expired-reservation reconcile, and the admin's payout approval and
-     mark-paid. Its lock filter is
+   - Money out: the member's withdrawal requests (`create`, the MiniPay
+     manual request, the bank transfer), the signature reservation and its
+     expired-reservation reconcile, and the payout approval and mark-paid
+     (`PATCH /withdraw/:id/approve` and `/withdraw/:id/mark-paid`) lock the
+     member through `WithdrawService.runSerializedWithdraw`
+     (`withdraw/withdraw.service.ts`). Its lock filter is
      `{ _id, wallet_frozen: { $ne: true }, ...NOT_MERGED }`, so a frozen
      wallet gets 403 "Your wallet is frozen. Contact support before
-     withdrawing." (no code) and nothing is reserved or paid. Find the sites
-     with `rg -n 'runSerializedWithdraw\(' apps/api/src -g '!*.spec.ts'`. A
-     new writer that pays money out takes that lock, frozen refusal
-     included; never build one beside it.
+     withdrawing." (no code) and nothing is reserved or paid.
+   - That lock refuses a merged account (409) and a frozen wallet (403)
+     before `work` runs. The three requests that take an `Idempotency-Key`
+     (`create`, `createManualWithdrawRequest`, `createBankTransfer`) read
+     it only inside `work`, after both refusals: item 1's forbidden order
+     (#5440, next to #5384). Copy them for the lock, not for the order. A
+     new keyed writer that pays money out takes that lock, frozen refusal
+     included, and reads its key twice: a lean read that replays (as
+     `planRow` does) before its first `runSerializedWithdraw` call (the
+     expired-reservation reconcile makes one too), and again inside `work`,
+     the read that decides (section 3). Never build a lock beside it.
+   - The classic approval (`PATCH /admin/update-request-withdraw`,
+     `AdminService.updateRequestWithdraw`) is the exception. It locks with
+     its own filter, `{ _id, wallet_frozen: { $ne: true } }`, which has no
+     `NOT_MERGED` (#5441), and its 403 says "This wallet is frozen.
+     Unfreeze it before approving a payout." So a grep for
+     `runSerializedWithdraw(` misses it: find every money-out site with
+     section 1's grep (`withdraw_lock_seq`).
    - Admin credits (`isWalletFrozen`, `frozen-wallet-refusal.ts`): 403
      `MEMBER_WALLET_FROZEN`. An admin take-back (a debit through
      `commitWalletAdjustment`) still goes through on a frozen wallet.
@@ -124,7 +155,8 @@ decided:
 - Any other writer (a debit, a new kind of credit): ask before you add a
   refusal. A new path that pays money out is not that case: it takes
   `runSerializedWithdraw`'s lock (item 5), which already refuses a merged
-  account and a frozen wallet.
+  account and a frozen wallet, and a keyed one replays its key before that
+  lock (item 5).
 
 - All four codes are in `FEATURE_ERROR_CODES`. The closed, disabled and
   frozen checks and refusals live in `frozen-wallet-refusal.ts` (project
@@ -153,9 +185,16 @@ that one (section 2).
   message and never sends a new key for the same intent.
 - On a retry, the client keeps the key on a 401, a 404, any 409 and a 403
   without a code: those can answer before the server reads the key, so they
-  prove nothing about the first send. A 400, a 422 and a coded 403 (closed,
-  frozen) come after the key read, so they release it (`rewardKeyReleased`,
-  `apps/admin/src/lib/rewardGrantCommand.ts`, #5358).
+  prove nothing about the first send. It releases the key on a 400, a 422
+  and a coded 403 (closed, frozen) (`rewardKeyReleased`,
+  `apps/admin/src/lib/rewardGrantCommand.ts`, #5358). That is safe only
+  while every keyed route keeps a rule, which no code enforces: body
+  validation (a DTO's 400 or 422) may answer before the key read, because
+  it refuses the same body the first send carried; any refusal that depends
+  on stored state (a balance, a cap counted over committed rows, the
+  member's state) comes after the replay, and a coded 403 only there. A
+  state-dependent 400 before the replay releases the key of a send that
+  paid.
 - Of the key codes, only `IDEMPOTENCY_KEY_ALREADY_SETTLED` reaches a client.
   `SanitisedExceptionFilter` strips the rest (the withdraw path's
   `IDEMPOTENCY_KEY_EFFECT_MISMATCH`, `REWARD_KEY_ALREADY_GRANTED_AS_RECORD`),
@@ -305,8 +344,8 @@ const suite = MONGO_URI ? describe : describe.skip;
   Promise.all(models.map((m) => m.init()))`, or background index builds flake
   as WriteConflict 112 "catalog changes" (#5199 L3).
 - CI sets none of the three variables, so every family skips there. Run the
-  specs your change touches with the runner, and paste its output into the
-  PR body.
+  specs your change touches with the runner, also under `TZ=UTC`, and paste
+  its output into the PR body.
 
 ```bash
 npm run test:mongo -w gogocash-api        # every spec of the three families it can run
@@ -314,20 +353,28 @@ npm run test:mongo -w gogocash-api -- src/admin/rewards/reward-list.mongo.spec.t
 ```
 
 - It sets `MONGO_TEST_URI`, `QA_LOCAL_MONGO_URI` and `MONGO_URI` to its
-  replica set (over your shell's), and `MONGO_REPLICA_SET=1`.
+  replica set (over your shell's), and `MONGO_REPLICA_SET=1`. It also sets
+  `MISSING_ORDERS_NATIVE_MONGO_URI` to a database of its own there
+  (`missing_orders_native`), over yours: the two missing-orders specs drop
+  the database that variable names in `afterAll`, with no loopback check.
 - It takes spec paths only, relative to apps/api. A `.spec.ts` file under
   `src` runs with `npm test`, and a `.e2e-spec.ts` file under `test` with
   `npm run test:e2e`, each by path, against the same server. A path that is
   not such a file (a typo, a folder, another checkout's spec) is refused
   before anything starts.
 - With no paths, it runs every spec of the three families that reads one of
-  the three variables, and names the ones it leaves out.
-- A skipped spec is not a pass. The runner exits 1, even though jest exits
-  0, when a spec it gave jest is missing from jest's report, when a spec file
-  runs no test, or when no test runs at all. It names the variable that spec
-  file reads but the runner does not set. The runner leaves out the
-  missing-orders specs (`MISSING_ORDERS_NATIVE_MONGO_URI`; the CLI spec also
-  expects MongoDB 8.2.6). `legacy-reward-manifest-resolution.standalone`
+  the three variables, and names the ones it leaves out. Those include the
+  missing-orders specs. Named, they run on its server: the migration spec
+  passes, and the CLI spec fails because it expects MongoDB 8.2.6.
+- A skipped spec is not a pass. The runner reads jest's report after every
+  run that wrote one, a failed run included. It names each spec file that
+  ran no test, with the variable it reads that the runner does not set, and
+  each one that failed to run before any test. It exits 1, even though jest
+  exits 0, when a spec it gave jest is missing from jest's report, when a
+  spec file runs no test or fails to run, or when no test runs at all. A
+  failed run keeps jest's exit code and still names its skipped specs, so a
+  money spec that stopped running shows in a run that is red for another
+  reason (next points). `legacy-reward-manifest-resolution.standalone`
   reads `QA_LOCAL_MONGO_STANDALONE_URI` first, then falls back to the replica
   set.
 - A test skipped inside a spec that ran is named and does not fail the run.
@@ -339,7 +386,8 @@ npm run test:mongo -w gogocash-api -- src/admin/rewards/reward-list.mongo.spec.t
   `src/tasks/legacy-reward-schedulers.mongo.spec.ts` (#5418) and
   `test/quest-task-progress.e2e-spec.ts` (#5419). Before you blame
   your change for a red spec it does not touch, run that spec on
-  `origin/main`.
+  `origin/main`. A red run is not a reason to skip the runner's FAIL lines:
+  read them for a spec that ran no test.
 
 `scripts/mongo-test-replset.mjs` fetches MongoDB 8.3.7 (the restore drill's
 version) only from fastdl.mongodb.org, checks the archive's SHA-256 against

@@ -40,7 +40,9 @@
  *      (loopback only, no unix socket), with its data in the same folder and
  *      a 256 MB WiredTiger cache. It sets MONGO_TEST_URI, QA_LOCAL_MONGO_URI
  *      and MONGO_URI to it (over any the caller set, so no spec reaches
- *      another server through them), and MONGO_REPLICA_SET=1.
+ *      another server through them), MISSING_ORDERS_NATIVE_MONGO_URI to a
+ *      database of its own there (over the caller's too: the missing-orders
+ *      specs drop the database it names), and MONGO_REPLICA_SET=1.
  *   5. Takes spec paths only, relative to apps/api: each must be an existing
  *      `.spec.ts` file under src or `.e2e-spec.ts` file under test, or the
  *      run is refused before anything starts (jest drops a path that matches
@@ -57,7 +59,10 @@
  *      list, a spec file in which no test ran, or a run in which no test ran
  *      at all fails the run (exit 1) even when jest exits 0, because a
  *      skipped spec is not a pass. A test skipped inside a spec that ran is
- *      named.
+ *      named. It reads the report after a failed run too, so a skipped spec
+ *      is named in a run that is red for another reason, and that run keeps
+ *      jest's exit code. A spec file that failed to run before any test is
+ *      named as failed, not as skipped.
  *   8. Always stops mongod and deletes the data folder and any partial
  *      download, on success, on a test failure, and on Ctrl-C or a signal
  *      sent to this runner alone (exit 130). A signal goes to the tests'
@@ -220,17 +225,30 @@ function listOf(names, word) {
 }
 
 /**
+ * The database the missing-orders specs get on the runner's server. They read
+ * MISSING_ORDERS_NATIVE_MONGO_URI and drop the database it names in afterAll,
+ * with no loopback check, so a value from the caller's shell would lose that
+ * database. A database of their own keeps the drop off every other spec's data.
+ */
+const MISSING_ORDERS_DATABASE = "missing_orders_native";
+
+/**
  * The tests' environment: this process's, with the three URI variables set to
  * the runner's replica set (over any the caller set, so a spec never reaches
- * another server through them) and MONGO_REPLICA_SET=1, which the specs that
- * need transactions check (the server is a replica set).
+ * another server through them), MISSING_ORDERS_NATIVE_MONGO_URI set to a
+ * database of its own on that server (over the caller's too), and
+ * MONGO_REPLICA_SET=1, which the specs that need transactions check (the
+ * server is a replica set).
  */
 export function testEnv(uri, base = process.env) {
+  const missingOrders = new URL(uri);
+  missingOrders.pathname = `/${MISSING_ORDERS_DATABASE}`;
   return {
     ...base,
     MONGO_TEST_URI: uri,
     QA_LOCAL_MONGO_URI: uri,
     MONGO_URI: uri,
+    MISSING_ORDERS_NATIVE_MONGO_URI: missingOrders.href,
     MONGO_REPLICA_SET: "1",
   };
 }
@@ -239,8 +257,10 @@ export function testEnv(uri, base = process.env) {
  * The specs a run with no paths takes, as sorted paths relative to apiDir:
  * `unit`, the src families' spec files (`npm test`), and `e2e`, the test/
  * e2e spec files (`npm run test:e2e`), that read one of URI_VARIABLES.
- * `others` read none: they need a server this runner does not start (the
- * missing-orders specs read MISSING_ORDERS_NATIVE_MONGO_URI), or none at all.
+ * `others` read none, and run only when named: the missing-orders specs read
+ * MISSING_ORDERS_NATIVE_MONGO_URI (set to the runner's own database so their
+ * drop stays there; the CLI spec expects MongoDB 8.2.6, so it fails on this
+ * server), and the rest read no MongoDB variable at all.
  */
 export function findMongoSpecs(apiDir) {
   const found = { unit: [], e2e: [], others: [] };
@@ -310,18 +330,22 @@ export function pickSpecs(argv, apiDir) {
 
 /**
  * What a jest `--json` report says ran. `files` lists every spec file in it,
- * and `ran` counts the tests that passed or failed. A spec file in which no
- * test ran is in `skippedFiles` (its gate variable is unset, or its tests are
- * all skipped); a test skipped in a file that ran is in `skippedTests`.
- * Throws on a report that is not jest's.
+ * `ran` counts the tests that passed or failed, and `failed` those that
+ * failed. A spec file in which no test ran is in `failedFiles` when jest
+ * marks it failed (it threw before any test: an import, a compile or a
+ * set-up error), and otherwise in `skippedFiles` (its gate variable is unset,
+ * or its tests are all skipped); a test skipped in a file that ran is in
+ * `skippedTests`. Throws on a report that is not jest's.
  */
 export function summarizeJestReport(report) {
   if (!Array.isArray(report?.testResults)) {
     throw new Error("it has no testResults list");
   }
   let ran = 0;
+  let failed = 0;
   const files = [];
   const skippedFiles = [];
+  const failedFiles = [];
   const skippedTests = [];
   for (const file of report.testResults) {
     files.push(String(file?.name));
@@ -330,8 +354,9 @@ export function summarizeJestReport(report) {
       (test) => test?.status === "passed" || test?.status === "failed",
     );
     ran += done.length;
+    failed += done.filter((test) => test.status === "failed").length;
     if (done.length === 0) {
-      skippedFiles.push(String(file?.name));
+      (file?.status === "failed" ? failedFiles : skippedFiles).push(String(file?.name));
       continue;
     }
     for (const test of tests) {
@@ -343,7 +368,7 @@ export function summarizeJestReport(report) {
       }
     }
   }
-  return { ran, files, skippedFiles, skippedTests };
+  return { ran, failed, files, skippedFiles, failedFiles, skippedTests };
 }
 
 /** The file's real path, so a link or a `/var` -> `/private/var` path compares equal; its absolute path when it cannot be read. */
@@ -363,7 +388,7 @@ function unsetVariablesHint(file) {
   } catch {
     return "";
   }
-  const set = Object.keys(testEnv("", {}));
+  const set = Object.keys(testEnv("mongodb://127.0.0.1/", {}));
   const names = new Set();
   for (const match of text.matchAll(ENV_READ)) {
     const name = match[1] ?? match[2];
@@ -375,12 +400,14 @@ function unsetVariablesHint(file) {
 }
 
 /**
- * A run's exit code from jest's report, once npm exited 0: 1 when the report
+ * What jest's report says about a run, as an exit code: 1 when the report
  * cannot be read, when a spec in `requested` (paths relative to apiDir, the
  * ones jest was given; never empty) is not in it, or when a spec file ran no
- * test. So a run in which no test ran fails too. A skipped spec is never a
- * pass. A test skipped in a file that ran is named, and does not fail the
- * run.
+ * test or failed to run. So a run in which no test ran fails too. A skipped
+ * spec is never a pass. A test skipped in a file that ran is named, and does
+ * not fail the run. The runner reads it after every run that wrote a report,
+ * a failed one included, so its FAIL lines name a skipped spec in a run that
+ * is red for another reason.
  */
 function judgeJestReport(reportFile, apiDir, { report, warn, requested }) {
   let summary;
@@ -410,21 +437,29 @@ function judgeJestReport(reportFile, apiDir, { report, warn, requested }) {
   for (const file of summary.skippedFiles) {
     warn(`FAIL: ${shown(file)} ran no test${unsetVariablesHint(file)}`);
   }
+  // Not a skip: jest printed the error above, and no unset variable explains it.
+  for (const file of summary.failedFiles) {
+    warn(`FAIL: ${shown(file)} failed to run before any test (jest printed why above)`);
+  }
+  let verdict = 0;
   if (summary.skippedFiles.length > 0) {
     warn(
       `FAIL: ${summary.skippedFiles.length} spec file(s) ran no test, and a skipped spec is not a pass. ` +
-        `This runner sets ${listOf(URI_VARIABLES, "and")} to its server, and MONGO_REPLICA_SET=1; ` +
-        "set any other variable yourself.",
+        `This runner sets ${listOf(URI_VARIABLES, "and")} to its server, MISSING_ORDERS_NATIVE_MONGO_URI ` +
+        `to its database ${MISSING_ORDERS_DATABASE} there, and MONGO_REPLICA_SET=1; set any other variable yourself.`,
     );
-    return 1;
+    verdict = 1;
   }
   if (missing.length > 0) {
     warn(`FAIL: ${missing.length} spec file(s) it was given did not run`);
-    return 1;
+    verdict = 1;
   }
+  if (summary.failedFiles.length > 0) verdict = 1;
+  if (verdict !== 0) return verdict;
   const skipped = summary.skippedTests.length;
   report(
     `every spec file ran a test: ${summary.ran} ran` +
+      (summary.failed > 0 ? ` (${summary.failed} failed)` : "") +
       (skipped > 0 ? `, ${skipped} skipped (named above)` : ""),
   );
   return 0;
@@ -1084,10 +1119,23 @@ export async function runMongoTests(argv, deps = {}) {
       }
       testsSignal = signal;
       if (interrupted || signal) return 130;
-      const result =
-        code !== 0
-          ? (code ?? 1)
-          : judgeJestReport(reportFile, apiDir, { report, warn, requested: specs });
+      // The report is judged whenever jest wrote one, so a spec that ran no
+      // test is named in a run that is red for another reason too (on main,
+      // #5418 and #5419 fail every run with no paths). A failed run keeps
+      // jest's code.
+      let result;
+      if (code === 0) {
+        result = judgeJestReport(reportFile, apiDir, { report, warn, requested: specs });
+      } else {
+        if (existsSync(reportFile)) {
+          judgeJestReport(reportFile, apiDir, { report, warn, requested: specs });
+        } else {
+          warn(
+            `npm ${setup.npmArgs.join(" ")} exited ${code} and jest wrote no report, so nothing shows which specs ran`,
+          );
+        }
+        result = code ?? 1;
+      }
       if (exit === 0) exit = result;
     }
     return exit;

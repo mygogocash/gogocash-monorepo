@@ -68,12 +68,15 @@ The e2e set-up does not load the setup file that neutralizes `.env` above.
 
 From the repo root, `npm run test:mongo -w gogocash-api [-- <spec paths>]`
 starts a throwaway local replica set and sets the three variables (and
-`MONGO_REPLICA_SET=1`). It runs the specs by path, those under `src` with
-`npm test` and those under `test` with `npm run test:e2e`, then removes the
-server. Paths are relative to apps/api, and a path that is not an existing
-spec file is refused before anything starts. With no paths it runs every
-spec of the three families that reads one of the variables. It exits 1 when
-a spec it was given did not run or a spec file ran no test, and names the
-variable that spec reads but the runner does not set. A test skipped inside
-a spec that ran is named too: it needs such a variable
-(`gogocash-money-write`, section 10).
+`MONGO_REPLICA_SET=1`), plus `MISSING_ORDERS_NATIVE_MONGO_URI` to a database
+of its own, since the missing-orders specs drop the database it names. It
+runs the specs by path, those under `src` with `npm test` and those under
+`test` with `npm run test:e2e`, then removes the server. Paths are relative
+to apps/api, and a path that is not an existing spec file is refused before
+anything starts. With no paths it runs every spec of the three families
+that reads one of the variables. It exits 1 when a spec it was given did
+not run or a spec file ran no test, and names the variable that spec reads
+but the runner does not set. It reads jest's report after a failed run too,
+so a skipped spec is named even when another spec fails, and the run keeps
+jest's exit code. A test skipped inside a spec that ran is named too: it
+needs such a variable (`gogocash-money-write`, section 10).

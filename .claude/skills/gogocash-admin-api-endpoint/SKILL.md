@@ -16,7 +16,8 @@ description: >
 
 Drawn from the fresh reviews of #5196, #5197, #5199, #5213, #5229, #5282 and
 #5296 (Nov 2026). A route that writes money also needs `gogocash-money-write`.
-Running tests: `gogocash-api-testing`. The page side: `gogocash-admin`.
+Running tests: `gogocash-api-testing`; real-Mongo specs:
+`gogocash-money-write` section 10. The page side: `gogocash-admin`.
 
 ## 0. Before code
 
@@ -84,13 +85,20 @@ helpers in `admin/scope/admin-geo-scope.ts`:
      payouts), scope through the member. Never put `mergeMarketScope` on
      that collection: it counts a row with no market as the home market's
      (`TH`), so a Thai admin sees every country's rows and a Vietnamese
-     admin none. `$lookup` the member
-     by `user_id`, then `$match` `member.market` against
-     `marketScopeFilter(access.countrySet).market` (the filter is null for
-     head office), as `rewardsSummaryPipeline` (`rewards-summary.ts`) and
-     `RewardsService.listHistory` do. That `$lookup` filters, so it comes
-     before the page cut: keep the `$match` before it indexed and bounded
-     (section 10).
+     admin none. Use the four stages of `rewardsSummaryPipeline`
+     (`rewards-summary.ts`), all left out for head office
+     (`marketScopeFilter(access.countrySet)` is null there): `$lookup` the
+     member from `users` by `user_id` into `member`; `$unwind` it with
+     `preserveNullAndEmptyArrays: true`; `$match` `member.market` against
+     `marketScopeFilter(access.countrySet).market`; then `$unset: 'member'`,
+     or project the row's own fields, as `RewardsService.listHistory` maps
+     its rows. Without the `$unset`, every row carries the member's whole
+     `users` document (email, phone and the rest). Without the `$unwind`, a
+     row whose member is gone (an orphan) is hidden from every admin but
+     head office. With it, the orphan counts as the home market's, like a
+     member with no market: a Thai admin sees it, a Vietnamese admin does
+     not. That `$lookup` filters, so it comes before the page cut: keep the
+     `$match` before it indexed and bounded (section 10).
   `{ kind: 'unrestricted' }` only means no market was asked for. For a
   country admin it never means "no filter": a list that skips step 2 shows a
   Thai Super Admin every country's members. Model: the body of
@@ -113,7 +121,11 @@ helpers in `admin/scope/admin-geo-scope.ts`:
 - Specs: with no `?market`, a Thai admin does not find a Vietnamese member;
   an assignment with no country reads nothing; a market outside the set reads
   nothing. On a list of rows with no market field, a Thai admin does not see
-  a Vietnamese member's row, and a Vietnamese admin does.
+  a Vietnamese member's row, and a Vietnamese admin does; an orphan row is
+  seen by a Thai admin and not by a Vietnamese one; and no row carries the
+  member document. Only a real `$lookup` proves these: a `*.mongo.spec.ts`
+  run with `npm run test:mongo -w gogocash-api` (`gogocash-money-write`,
+  section 10).
 
 ## 3. Settings that apply to every country
 
@@ -136,7 +148,13 @@ holds.
   `requireGlobalSettingWrite`, not `assertCanMutateGlobal`: it carries an
   allowlisted code and fails closed. A route that already holds `access`
   calls the check it shares, `assertGlobalSettingWrite(access)` (same file).
-  If the founder has not said who may change it, ask
+  That check is only as closed as the `access` it is given: resolve it with
+  no fallback, and refuse with 403 when there is no `AdminScopeService`
+  (section 2). Do not copy the Fee structure controller here:
+  `AdminController.updateFeeRate` resolves `access` as
+  `this.adminScope ? ... : HQ_ACCESS`, so with the service unwired (it is
+  `@Optional()`) a region lead's change to the referral bonus would pass
+  as head office. If the founder has not said who may change it, ask
   (`gogocash-founder-decisions`) before you pick a rule.
 - **The Fee structure page and brand-wide settings** keep
   `assertCanMutateGlobal(access)` (the fee rate, categories, banners, catalog,
@@ -156,7 +174,8 @@ holds.
   creates the fee record. A save that leaves the bonus out, or sends back
   the stored number, goes ahead on the other fields. A head-office-only
   field inside a wider save follows that model: the field's change is
-  refused, not the route.
+  refused, not the route. Copy the field check, not the controller's
+  `HQ_ACCESS` fallback (the new-setting point above).
 - **The membership tier writes** (`admin/membership/membership.controller.ts`)
   have no global check of their own; #5287 tracks it, with its founder
   question about Thailand-scoped admins and the THB tiers. Grep them before
@@ -285,7 +304,18 @@ account-deletion cancel; #5296 ran a `$lookup` per order in `$facet`, with no
 
 ## Before review
 
-- `cd apps/api && npm run typecheck && npm run lint:ci`, the touched specs
-  with `npm test -- <paths>` (also under `TZ=UTC`), the RBAC and inventory
-  specs, and `npm exec -- knip --no-progress` at the root.
+- `cd apps/api && npm run typecheck && npm run lint:ci`, and
+  `npm exec -- knip --no-progress` at the root.
+- The touched unit specs, plus the RBAC and inventory specs:
+  `npm test -- <paths>` in apps/api, also under `TZ=UTC`. jest drops a path
+  that matches nothing without a word, so give full spec file paths and
+  check that the total on jest's `Test Suites:` line equals the number of
+  paths you gave.
+- The touched real-Mongo and e2e specs (`*.mongo.spec.ts`,
+  `*.mongo.integration.spec.ts`, `test/*.e2e-spec.ts`): `npm test` skips
+  the first two families and exits 0, and never runs the third. From the
+  repo root, run them with `npm run test:mongo -w gogocash-api -- <paths>`
+  (`gogocash-money-write`, section 10), also under `TZ=UTC`, and paste its
+  output into the PR body. The member-scope cases of section 2 are proven
+  only there.
 - Money, personal data or sign-in: open the PR as a Draft (`gogocash-ship-pr`).

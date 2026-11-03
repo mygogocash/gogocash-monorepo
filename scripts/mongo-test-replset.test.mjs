@@ -922,6 +922,8 @@ test("startReplicaSet > a healthy start > initiates rs0 with this one 127.0.0.1 
   const { args } = recorder.spawned[0];
   assert.equal(args[args.indexOf("--port") + 1], String(server.port));
   assert.equal(args[args.indexOf("--replSet") + 1], "rs0");
+  // The 256 MB WiredTiger cache the header promises, not mongod's default.
+  assert.equal(args[args.indexOf("--wiredTigerCacheSizeGB") + 1], "0.25");
   const initiate = driver.commands.find(({ command }) => command.replSetInitiate);
   assert.deepEqual(initiate, {
     db: "admin",
@@ -1214,6 +1216,10 @@ test("runMongoTests > the tests pass > runs npm test in apps/api in its own proc
   assert.equal(options.env.MONGO_TEST_URI, RUNNER_URI);
   assert.equal(options.env.QA_LOCAL_MONGO_URI, RUNNER_URI);
   assert.equal(options.env.MONGO_URI, RUNNER_URI);
+  assert.equal(
+    options.env.MISSING_ORDERS_NATIVE_MONGO_URI,
+    "mongodb://127.0.0.1:27999/missing_orders_native?replicaSet=rs0",
+  );
   assert.equal(options.env.MONGO_REPLICA_SET, "1");
   // Its own group, so one signal reaches npm, jest and every jest worker.
   assert.equal(options.detached, true);
@@ -1403,7 +1409,7 @@ test("runMongoTests > a spec it asked for is missing from jest's report > fails 
   }
 });
 
-test("testEnv > sets the three URI variables and MONGO_REPLICA_SET over the caller's, and keeps the rest", () => {
+test("testEnv > sets the three URI variables, the missing-orders specs' own database and MONGO_REPLICA_SET over the caller's, and keeps the rest", () => {
   assert.deepEqual(URI_VARIABLES, ["MONGO_TEST_URI", "QA_LOCAL_MONGO_URI", "MONGO_URI"]);
   const env = testEnv(RUNNER_URI, {
     PATH: "/usr/bin",
@@ -1412,6 +1418,9 @@ test("testEnv > sets the three URI variables and MONGO_REPLICA_SET over the call
     // The API's own database variable, which the e2e specs read: a value
     // from the caller's shell never reaches a spec.
     MONGO_URI: "mongodb+srv://someone.example.net/production",
+    // The missing-orders specs drop the database this names in afterAll,
+    // with no loopback check: the caller's value never reaches them.
+    MISSING_ORDERS_NATIVE_MONGO_URI: "mongodb+srv://someone.example.net/production",
     MONGO_REPLICA_SET: "0",
   });
   assert.deepEqual(env, {
@@ -1419,6 +1428,9 @@ test("testEnv > sets the three URI variables and MONGO_REPLICA_SET over the call
     QA_LOCAL_MONGO_URI: RUNNER_URI,
     MONGO_TEST_URI: RUNNER_URI,
     MONGO_URI: RUNNER_URI,
+    // A database of its own on the runner's server, so the drop reaches
+    // no other spec's data.
+    MISSING_ORDERS_NATIVE_MONGO_URI: "mongodb://127.0.0.1:27999/missing_orders_native?replicaSet=rs0",
     MONGO_REPLICA_SET: "1",
   });
 });
@@ -1493,6 +1505,10 @@ test("pickSpecs > each path given must be an existing spec file of one jest set-
     "src/admin/rewards/reward-list.mongo.spec.ts": "process.env.QA_LOCAL_MONGO_URI;\n",
     "test/withdraw-balance.e2e-spec.ts": "process.env.QA_LOCAL_MONGO_URI;\n",
     "test/jest-e2e.json": "{}\n",
+    // A folder whose name starts like src, and a test/ helper that is not
+    // an e2e spec: neither jest set-up takes them.
+    "srcx/withdraw/cut-money.mongo.spec.ts": "process.env.QA_LOCAL_MONGO_URI;\n",
+    "test/helper.ts": "export {};\n",
     "package.json": "{}\n",
   });
   // A src spec goes to `npm test`, a test/ e2e spec to `npm run test:e2e`;
@@ -1538,6 +1554,8 @@ test("pickSpecs > each path given must be an existing spec file of one jest set-
     "src/withdraw",
     "src/folder.mongo.spec.ts",
     "test/jest-e2e.json",
+    "srcx/withdraw/cut-money.mongo.spec.ts",
+    "test/helper.ts",
     "package.json",
     otherSpec,
     path.relative(apiDir, otherSpec),
@@ -1589,7 +1607,7 @@ test("runMongoTests > only e2e specs read a URI variable > runs npm run test:e2e
 test("runMongoTests > a spec that ran no test > fails with 1 and names it and the variable it reads", async (t) => {
   const apiDir = writeTree(t, {
     "src/orders/native.mongo.spec.ts":
-      "const uri = process.env.MISSING_ORDERS_NATIVE_MONGO_URI;\n" +
+      "const uri = process.env.OTHER_NATIVE_MONGO_URI;\n" +
       "const ok = optionalLocalMongoUri(process.env.QA_LOCAL_MONGO_URI);\n",
     [FIXTURE_SPEC]: "process.env.QA_LOCAL_MONGO_URI;\n",
   });
@@ -1609,7 +1627,7 @@ test("runMongoTests > a spec that ran no test > fails with 1 and names it and th
   const warnings = run.record.warnings.join("\n");
   assert.match(warnings, /src\/orders\/native\.mongo\.spec\.ts ran no test/);
   // The hint names what the spec reads that this runner does not set.
-  assert.match(warnings, /MISSING_ORDERS_NATIVE_MONGO_URI/);
+  assert.match(warnings, /OTHER_NATIVE_MONGO_URI/);
   assert.doesNotMatch(warnings, /reads[^\n]*QA_LOCAL_MONGO_URI\b/);
   assert.deepEqual(run.record.servers[0].child.kills, ["SIGTERM"]);
   assertCleanedUp(run);
@@ -1621,7 +1639,9 @@ test("runMongoTests > the hint > names a variable read in the bracket form, and 
     // Either quote, and spaces inside the brackets.
     [spec]:
       "const uri = process.env['QA_LOCAL_MONGO_STANDALONE_URI'];\n" +
-      'const also = process.env[ "MONGO_URI" ];\n',
+      'const also = process.env[ "MONGO_URI" ];\n' +
+      // Set by the runner too, to a database of its own.
+      "const native = process.env.MISSING_ORDERS_NATIVE_MONGO_URI;\n",
   });
   const run = runHarness(t, {
     report: jestReport([path.join(apiDir, spec), ["pending", "standalone > one"]]),
@@ -1671,22 +1691,23 @@ test("runMongoTests > a test skipped inside a spec that ran > passes, and the te
   assert.match(run.record.warnings.join("\n"), /needs a fast TTL monitor/);
 });
 
-test("summarizeJestReport > counts what ran, and a file with no test run is skipped", () => {
-  assert.deepEqual(
-    summarizeJestReport(
-      jestReport(
-        ["/a.mongo.spec.ts", ["passed", "a > one"], ["failed", "a > two"], ["pending", "a > three"]],
-        ["/b.mongo.spec.ts", ["pending", "b > one"], ["todo", "b > two"]],
-        ["/c.mongo.spec.ts"],
-      ),
-    ),
-    {
-      ran: 2,
-      files: ["/a.mongo.spec.ts", "/b.mongo.spec.ts", "/c.mongo.spec.ts"],
-      skippedFiles: ["/b.mongo.spec.ts", "/c.mongo.spec.ts"],
-      skippedTests: [{ file: "/a.mongo.spec.ts", name: "a > three" }],
-    },
+test("summarizeJestReport > counts what ran, and a file with no test run is skipped, or failed when jest says it failed to run", () => {
+  const report = jestReport(
+    ["/a.mongo.spec.ts", ["passed", "a > one"], ["failed", "a > two"], ["pending", "a > three"]],
+    ["/b.mongo.spec.ts", ["pending", "b > one"], ["todo", "b > two"]],
+    ["/c.mongo.spec.ts"],
+    ["/d.mongo.spec.ts"],
   );
+  // jest 30's entry for a suite that threw before any test ran.
+  report.testResults[3].status = "failed";
+  assert.deepEqual(summarizeJestReport(report), {
+    ran: 2,
+    failed: 1,
+    files: ["/a.mongo.spec.ts", "/b.mongo.spec.ts", "/c.mongo.spec.ts", "/d.mongo.spec.ts"],
+    skippedFiles: ["/b.mongo.spec.ts", "/c.mongo.spec.ts"],
+    failedFiles: ["/d.mongo.spec.ts"],
+    skippedTests: [{ file: "/a.mongo.spec.ts", name: "a > three" }],
+  });
   assert.throws(() => summarizeJestReport({}), /no testResults list/);
   assert.throws(() => summarizeJestReport(null), /no testResults list/);
   assert.throws(() => summarizeJestReport({ testResults: {} }), /no testResults list/);
@@ -1758,6 +1779,130 @@ test("runMongoTests > the tests fail > returns their exit code, still stops mong
   const run = runHarness(t, { testsExit: { code: 3, signal: null } });
   assert.equal(await runMongoTests([], run.deps), 3);
   assert.deepEqual(run.record.servers[0].child.kills, ["SIGTERM"]);
+  assertCleanedUp(run);
+});
+
+test("runMongoTests > a run in which a test failed > still names a spec file that ran no test, and keeps jest's exit code", async (t) => {
+  // A change that makes a money spec skip, in a run that is red anyway: on
+  // main #5418 and #5419 fail every run with no paths.
+  const skipping = "src/rewards/list.mongo.spec.ts";
+  const apiDir = writeTree(t, {
+    [FIXTURE_SPEC]: "process.env.QA_LOCAL_MONGO_URI;\n",
+    [skipping]: "const uri = process.env.QA_LOCAL_MONGO_URI_RENAMED;\n",
+  });
+  for (const code of [1, 3]) {
+    const run = runHarness(t, {
+      testsExit: { code, signal: null },
+      report: jestReport(
+        [path.join(apiDir, FIXTURE_SPEC), ["passed", "fixture > passes"], ["failed", "fixture > fails on main"]],
+        [path.join(apiDir, skipping), ["pending", "list > pays"]],
+      ),
+    });
+    run.deps.apiDir = apiDir;
+    run.deps.findSpecs = () => ({ unit: [FIXTURE_SPEC, skipping], e2e: [], others: [] });
+    assert.equal(await runMongoTests([], run.deps), code, `jest exited ${code}`);
+    assert.match(
+      run.record.warnings.join("\n"),
+      /FAIL: src\/rewards\/list\.mongo\.spec\.ts ran no test \(it reads QA_LOCAL_MONGO_URI_RENAMED, which this runner does not set\)/,
+      `jest exited ${code}`,
+    );
+    assertCleanedUp(run);
+  }
+});
+
+test("runMongoTests > two runs that each hold a spec that ran no test > names both, and the first failure's code is the exit code", async (t) => {
+  const unitSkip = "src/rewards/list.mongo.spec.ts";
+  const e2eSkip = "test/payout.e2e-spec.ts";
+  const apiDir = writeTree(t, {
+    [FIXTURE_SPEC]: "process.env.QA_LOCAL_MONGO_URI;\n",
+    [unitSkip]: "process.env.QA_LOCAL_MONGO_URI;\n",
+    [FIXTURE_E2E_SPEC]: "process.env.MONGO_URI;\n",
+    [e2eSkip]: "process.env.MONGO_URI;\n",
+  });
+  const run = runHarness(t, {
+    testsExit: [
+      { code: 3, signal: null },
+      { code: 0, signal: null },
+    ],
+    report: (args, index) =>
+      index === 0
+        ? jestReport(
+            [path.join(apiDir, FIXTURE_SPEC), ["failed", "fixture > fails"]],
+            [path.join(apiDir, unitSkip), ["pending", "list > pays"]],
+          )
+        : jestReport(
+            [path.join(apiDir, FIXTURE_E2E_SPEC), ["passed", "e2e > passes"]],
+            [path.join(apiDir, e2eSkip), ["pending", "payout > pays"]],
+          ),
+  });
+  run.deps.apiDir = apiDir;
+  run.deps.findSpecs = () => ({
+    unit: [FIXTURE_SPEC, unitSkip],
+    e2e: [FIXTURE_E2E_SPEC, e2eSkip],
+    others: [],
+  });
+  assert.equal(await runMongoTests([], run.deps), 3);
+  const warnings = run.record.warnings.join("\n");
+  assert.match(warnings, /FAIL: src\/rewards\/list\.mongo\.spec\.ts ran no test/);
+  assert.match(warnings, /FAIL: test\/payout\.e2e-spec\.ts ran no test/);
+  assertCleanedUp(run);
+});
+
+test("runMongoTests > a spec file that failed to run > is named as failed, never as one that ran no test", async (t) => {
+  const broken = "src/orders/broken.mongo.spec.ts";
+  const apiDir = writeTree(t, {
+    [FIXTURE_SPEC]: "process.env.QA_LOCAL_MONGO_URI;\n",
+    [broken]: "process.env.QA_LOCAL_MONGO_URI;\nprocess.env.OTHER_MONGO_URI;\n",
+  });
+  // What jest 30 writes for a suite that threw before any test ran (an
+  // import or compile error): status "failed", and no test in it.
+  const report = {
+    testResults: [
+      {
+        name: path.join(apiDir, FIXTURE_SPEC),
+        status: "passed",
+        assertionResults: [{ status: "passed", fullName: "fixture > passes" }],
+      },
+      {
+        name: path.join(apiDir, broken),
+        status: "failed",
+        message: "Test suite failed to run",
+        assertionResults: [],
+      },
+    ],
+  };
+  // jest exits 1 on it; a report that holds it fails the run even with 0.
+  for (const code of [1, 0]) {
+    const run = runHarness(t, { testsExit: { code, signal: null }, report });
+    run.deps.apiDir = apiDir;
+    run.deps.findSpecs = () => ({ unit: [FIXTURE_SPEC, broken], e2e: [], others: [] });
+    assert.equal(await runMongoTests([], run.deps), 1, `jest exited ${code}`);
+    const warnings = run.record.warnings.join("\n");
+    assert.match(warnings, /FAIL: src\/orders\/broken\.mongo\.spec\.ts failed to run/, `jest exited ${code}`);
+    assert.doesNotMatch(warnings, /ran no test/, `jest exited ${code}`);
+    assertCleanedUp(run);
+  }
+});
+
+test("runMongoTests > jest fails before it writes a report > keeps its exit code and says nothing shows which specs ran", async (t) => {
+  const run = runHarness(t, { testsExit: { code: 2, signal: null }, report: null });
+  assert.equal(await runMongoTests([], run.deps), 2);
+  assert.match(run.record.warnings.join("\n"), /npm test exited 2 and jest wrote no report/);
+  assertCleanedUp(run);
+});
+
+test("runMongoTests > a run in which a test failed and every spec file ran > keeps jest's code, and the summary counts the failed test", async (t) => {
+  const run = runHarness(t, {
+    testsExit: { code: 1, signal: null },
+    report: jestReport([
+      `/repo/apps/api/${FIXTURE_SPEC}`,
+      ["passed", "fixture > passes"],
+      ["failed", "fixture > fails"],
+    ]),
+  });
+  assert.equal(await runMongoTests([], run.deps), 1);
+  assert.match(run.record.reports.join("\n"), /every spec file ran a test: 2 ran \(1 failed\)/);
+  assert.deepEqual(run.record.warnings, []);
   assertCleanedUp(run);
 });
 
