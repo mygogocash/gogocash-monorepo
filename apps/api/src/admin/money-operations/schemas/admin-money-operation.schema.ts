@@ -32,6 +32,8 @@ export const ADMIN_MONEY_OPERATION_KINDS = [
   'partner.refresh',
   // #3103: give a held untagged Involve order the member who filed the claim.
   'conversion.claim_attach',
+  // #5211: page 22's "Refresh these conversion IDs", up to 20 Involve IDs.
+  'involve.reread_ids',
 ] as const;
 export type AdminMoneyOperationKind =
   (typeof ADMIN_MONEY_OPERATION_KINDS)[number];
@@ -42,6 +44,7 @@ export const ADMIN_MONEY_PREVIEW_KINDS = [
   'involve.refresh',
   'partner.refresh',
   'conversion.claim_attach',
+  'involve.reread_ids',
 ] as const;
 export type AdminMoneyPreviewKind = (typeof ADMIN_MONEY_PREVIEW_KINDS)[number];
 

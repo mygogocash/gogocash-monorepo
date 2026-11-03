@@ -111,7 +111,11 @@ import {
   type ClaimMatch,
   type ClaimRef,
 } from './unclaimed-claims';
-import type { PartnerRefreshPartner } from './dto/money-operation.dto';
+import {
+  INVOLVE_CONVERSION_ID,
+  INVOLVE_REREAD_MAX_IDS,
+  type PartnerRefreshPartner,
+} from './dto/money-operation.dto';
 
 export const MONEY_OPERATIONS_HQ_ONLY =
   'Money and attribution decisions are HQ-only.';
@@ -219,6 +223,16 @@ type ApplyOutcome = {
 };
 
 /**
+ * #5211: how one ID of an Involve re-read batch ended. `not_found`: Involve
+ * did not send exactly one row for the ID (the per-ID re-read's
+ * `INVOLVE_CONVERSION_SYNC_CARDINALITY_MISMATCH`, which an unknown ID gets).
+ * `read_failed`: any other failure, reading Involve or storing its row.
+ */
+type InvolveIdReread =
+  | { conversion_id: string; ok: true }
+  | { conversion_id: string; ok: false; reason: 'not_found' | 'read_failed' };
+
+/**
  * The claims the fence read for one order, and the refusal it gave, if any. A
  * refusal may carry no claims (the read failed, or the order names no number).
  */
@@ -292,6 +306,35 @@ function claimAttachState(
 /** `member_claim` when a member claimed the order, otherwise `no_claim`. */
 function evidenceKindOf(match: ClaimMatch): 'member_claim' | 'no_claim' {
   return match.claimant_ids.length === 0 ? 'no_claim' : 'member_claim';
+}
+
+/** #5211: which per-row reason an Involve re-read failure gets. */
+function involveRereadFailure(error: unknown): 'not_found' | 'read_failed' {
+  return error instanceof Error &&
+    error.message === 'INVOLVE_CONVERSION_SYNC_CARDINALITY_MISMATCH'
+    ? 'not_found'
+    : 'read_failed';
+}
+
+/**
+ * #5211: the IDs of one re-read batch, each once, in the order typed: 1 to 20
+ * Involve conversion IDs, digits only. The DTO refuses the same; this is the
+ * service's own fence for any other caller.
+ */
+function involveRereadIds(raw: readonly string[] | undefined): string[] {
+  const ids = [...new Set(raw ?? [])];
+  if (ids.length === 0) {
+    throw new BadRequestException('Send at least one Involve conversion ID.');
+  }
+  if (ids.length > INVOLVE_REREAD_MAX_IDS) {
+    throw new BadRequestException(
+      `Send at most ${INVOLVE_REREAD_MAX_IDS} Involve conversion IDs at a time.`,
+    );
+  }
+  if (!ids.every((id) => INVOLVE_CONVERSION_ID.test(id))) {
+    throw new BadRequestException('Involve conversion IDs are digits only.');
+  }
+  return ids;
 }
 
 function isDuplicateKeyError(error: unknown): boolean {
@@ -1574,6 +1617,123 @@ export class AdminMoneyOperationsService {
     );
   }
 
+  // ---------------------------------------------------------------------------
+  // Refresh these conversion IDs: an audited Involve re-read by ID (#5211)
+  // ---------------------------------------------------------------------------
+
+  /**
+   * #5211: page 22's "Refresh these conversion IDs". Head office only, then
+   * the reconciliation switch, then the IDs, in the month Apply's order. It
+   * reads nothing from Involve: it saves the preview the apply must name.
+   */
+  async previewInvolveRereadIds(
+    input: { conversion_ids: string[] },
+    actor: AdminActor,
+    access: AdminGeoAccess,
+  ) {
+    this.assertHq(access);
+    assertInvolveReconciliationEnabled();
+    const ids = involveRereadIds(input.conversion_ids);
+    const params = { conversion_ids: ids };
+    return this.savePreview('involve.reread_ids', actor, params, params, {
+      partner: 'involve' as const,
+      conversion_ids: ids,
+      count: ids.length,
+      note: [
+        'Apply asks Involve for each ID again, one at a time, and stores what it reports through the ingest, as the single-ID re-read does: statuses only move forward.',
+        'An ID Involve does not hold is reported on its own row.',
+      ].join(' '),
+    });
+  }
+
+  /**
+   * #5211: reads each ID again from Involve with the admin's reason and
+   * request id, through runApply: the same request id replays the first
+   * answer and never reads twice, and the same id for other IDs is refused.
+   * Head office, the switch and the IDs are checked before anything is
+   * written. One Platform activity entry names the actor, the reason and
+   * every ID; each ID's result is its own row.
+   */
+  async applyInvolveRereadIds(
+    input: ConfirmFields & { conversion_ids: string[] },
+    actor: AdminActor,
+    access: AdminGeoAccess,
+  ) {
+    this.assertHq(access);
+    assertInvolveReconciliationEnabled();
+    const ids = involveRereadIds(input.conversion_ids);
+    const params = { conversion_ids: ids };
+    return this.runApply(
+      {
+        operation: 'involve.reread_ids',
+        // The same IDs in any order are the same target.
+        lockKey: `involve-ids:${[...ids].sort().join(',')}`,
+        params,
+        actor,
+        input,
+        requirePreview: () =>
+          this.requirePreview(
+            'involve.reread_ids',
+            actor,
+            params,
+            input.preview_token,
+          ),
+      },
+      async () => {
+        const results = await this.rereadInvolveIds(ids);
+        const read = results.filter((row) => row.ok).length;
+        const result = { results, read };
+        await this.adminActivity.append({
+          actor_type: 'admin',
+          actor_id: actor.id,
+          actor_label: actor.label,
+          action: 'conversion.partner_refresh',
+          entity_type: 'conversion_ids',
+          // Every ID is in subject_ids, so a search by any one of them finds
+          // this entry.
+          entity_id: ids[0],
+          summary: `Read ${read} of ${ids.length} Involve conversion IDs again`,
+          metadata: {
+            idempotency_key: input.idempotency_key,
+            reason: String(input.reason).trim(),
+            conversion_ids: ids,
+            subject_ids: ids,
+            result,
+          },
+        });
+        return { status: 'completed', result, before: {}, after: {} };
+      },
+    );
+  }
+
+  /**
+   * #5211: the one Involve re-read by ID, shared by the IDs box's apply and
+   * partner refresh's ID batch. One ID at a time, in order, through the
+   * per-ID re-read (`JobService.syncConversionByConversionId`, which stores
+   * what Involve reports through the ingest). Each caller checks head office
+   * and the reconciliation switch before anything is written. An ID Involve
+   * does not hold, or any other failure, is its own row: the other IDs still
+   * run, and the batch never answers 500 for one ID.
+   */
+  private async rereadInvolveIds(
+    ids: readonly string[],
+  ): Promise<InvolveIdReread[]> {
+    const results: InvolveIdReread[] = [];
+    for (const conversionId of ids) {
+      try {
+        await this.jobService.syncConversionByConversionId(conversionId);
+        results.push({ conversion_id: conversionId, ok: true });
+      } catch (error) {
+        const reason = involveRereadFailure(error);
+        this.logger.warn(
+          `involve_id_reread_failed conversion_id=${conversionId} reason=${reason} error=${(error instanceof Error ? error.message : String(error)).slice(0, 200)}`,
+        );
+        results.push({ conversion_id: conversionId, ok: false, reason });
+      }
+    }
+    return results;
+  }
+
   /**
    * #4955 — generalised partner refresh preview. Involve reuses the Involve
    * cohort re-read; other networks get a local cohort plan (apply pulls the
@@ -1736,6 +1896,9 @@ export class AdminMoneyOperationsService {
         'Partner refresh apply is switched off (ADMIN_PARTNER_REFRESH_APPLY_ENABLED is not 1).',
       );
     }
+    // #5211 (founder, 2 Nov 2026): one switch stops every partner re-read,
+    // every mode of this one too, before anything is written.
+    assertInvolveReconciliationEnabled();
     const mode = this.partnerRefreshMode(input);
     const params =
       mode.kind === 'ids'
@@ -1769,15 +1932,8 @@ export class AdminMoneyOperationsService {
               'Per-conversion-id refresh is Involve-only.',
             );
           }
-          const results: Array<{ conversion_id: string; ok: boolean }> = [];
-          for (const conversionId of mode.conversion_ids) {
-            try {
-              await this.jobService.syncConversionByConversionId(conversionId);
-              results.push({ conversion_id: conversionId, ok: true });
-            } catch {
-              results.push({ conversion_id: conversionId, ok: false });
-            }
-          }
+          // #5211: the IDs box's loop, so each ID's result is its own row.
+          const results = await this.rereadInvolveIds(mode.conversion_ids);
           const result = {
             partner: 'involve' as const,
             mode: 'conversion_ids' as const,

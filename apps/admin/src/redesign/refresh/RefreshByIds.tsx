@@ -9,20 +9,30 @@ import {
   type FormEvent,
 } from "react";
 
+import { newIdempotencyKey } from "@/lib/api/moneyOperationsApi";
+
 import Button from "../ui/Button";
+import ConfirmDialog from "../ui/ConfirmDialog";
 import DataTable, { type DataTableColumn } from "../ui/DataTable";
 import FormField from "../ui/FormField";
 import IdCopy from "../ui/IdCopy";
 import StateBlock from "../ui/StateBlock";
 import StatusPill from "../ui/StatusPill";
-import { rereadConversion } from "./refreshApi";
+import { applyIdsReread, previewIdsReread } from "./refreshApi";
 import {
   MAX_REREAD_IDS,
   PARTNER_NAME,
-  batchDoneWords,
   batchStoppedWords,
-  idFailureWords,
+  countWords,
+  idsApplyFailure,
+  idsConfirm,
+  idsDoneWords,
+  idsPreviewFailure,
+  idsResultRows,
   parseConversionIds,
+  plural,
+  reasonProblem,
+  refusedAttempt,
   switchOffReason,
 } from "./refreshModel";
 
@@ -30,6 +40,15 @@ type IdResult = { id: string; ok: boolean; words: string };
 
 /** The switch that keeps Apply off, as the page names it, and its reason. */
 type SwitchedOff = { switchName: string; reason: string };
+
+/**
+ * One batch waiting on its reason: the IDs, the preview the server saved for
+ * them, and the request id every press of Read again sends.
+ */
+type Attempt = { ids: string[]; previewToken: string; key: string };
+
+/** Where focus goes once an outcome has been drawn. */
+type FocusTarget = "status" | "alert" | "button";
 
 const COLUMNS: readonly DataTableColumn<IdResult>[] = [
   {
@@ -53,27 +72,36 @@ const COLUMNS: readonly DataTableColumn<IdResult>[] = [
   },
 ];
 
+function sameIds(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((id, index) => id === b[index]);
+}
+
 /**
  * Page 22's second way in (board 1A, bottom): read a few conversions again
- * right now, one request per ID, in the order typed. An ID the server refuses
- * shows the server's own words, an ID it cannot read says so in the page's
- * words, and the rest still run. The page keeps this box mounted in every
- * state, so a running batch is never cut short by a preview.
+ * right now. Since #5211 it is a money operation, like the month's Apply: the
+ * box checks the IDs with the server (a preview that reads nothing from the
+ * partner), asks for a reason (board 1A draws none; the reason goes to
+ * Platform activity), then the server reads the IDs again in one batch, in
+ * the order typed, with one request id. An ID the server could not read says
+ * why on its own row. The page keeps this box mounted in every state, so a
+ * batch and its results survive a preview.
  *
- * One live region, always mounted, says how far a batch has got and then how
- * it ended, so the end is announced. The pressed button is disabled while the
- * batch runs, so focus moves to that line rather than to the page body.
+ * The request id: every press of Read again in the dialog sends the same
+ * one. When no clear answer came back, the batch may have run, so sending
+ * the same IDs again (after Cancel) keeps that id and the server replays it
+ * instead of reading twice. A refusal or a finished batch ends the id.
+ *
+ * One live region, always mounted, says the box is checking the IDs and then
+ * how the batch ended, so the end is announced and focus lands there. A
+ * failure to get ready is an alert in the server's words, with no Try again:
+ * Read these again is still there.
  *
  * The switch that keeps Apply off greys this box too, with the same reason,
- * because one switch stops every partner re-read (founder, 2 Nov). A batch
- * that is running when the switch goes off stops before its next ID.
- *
- * Greyed, the box stays usable without sight (review round 1, L3). The reason
- * sits in a second live region, always mounted, so greying is announced even
- * when nothing else changes. It is the description of the disabled field and
- * button, so a screen reader that reaches them says why. When the field or
- * button held focus as it went grey, focus moves to the reason, because a
- * disabled control drops focus to the page body.
+ * because one switch stops every partner re-read (founder, 2 Nov); the
+ * server refuses it as well. Greyed, the box stays usable without sight
+ * (review round 1, L3): the reason sits in a second live region, always
+ * mounted, and is the description of the disabled field and button. When the
+ * field or button held focus as it went grey, focus moves to the reason.
  */
 export default function RefreshByIds({
   switchedOff,
@@ -85,18 +113,27 @@ export default function RefreshByIds({
   const reasonId = useId();
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const [running, setRunning] = useState<{
-    done: number;
-    total: number;
-  } | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
+  const [checking, setChecking] = useState<number | null>(null);
+  const [attempt, setAttempt] = useState<Attempt | null>(null);
+  const [applying, setApplying] = useState(false);
+  const [confirmError, setConfirmError] = useState<string | null>(null);
   const [results, setResults] = useState<IdResult[]>([]);
   const [finished, setFinished] = useState("");
+  const [focusTo, setFocusTo] = useState<{
+    target: FocusTarget;
+    n: number;
+  } | null>(null);
+  // A batch with no clear answer: its IDs and the request id it carried.
+  const unsettled = useRef<{ ids: string[]; key: string } | null>(null);
+  const focusCount = useRef(0);
   const alive = useRef(true);
   const buttonRef = useRef<HTMLButtonElement | null>(null);
   const statusRef = useRef<HTMLParagraphElement | null>(null);
+  const alertRef = useRef<HTMLParagraphElement | null>(null);
   const formRef = useRef<HTMLFormElement | null>(null);
   const reasonRef = useRef<HTMLDivElement | null>(null);
-  // Read by the running batch between IDs, so it sees the switch go off.
+  // Read when the server answers, so the box sees the switch go off.
   const offRef = useRef(switchedOff);
   useEffect(() => {
     offRef.current = switchedOff;
@@ -121,43 +158,110 @@ export default function RefreshByIds({
     };
   }, []);
 
+  // After the outcome is drawn, and after the dialog (if it just closed) has
+  // handed focus back to whatever opened it.
+  useEffect(() => {
+    if (!focusTo) return;
+    if (focusTo.target === "status") {
+      statusRef.current?.focus();
+    } else if (focusTo.target === "alert") {
+      alertRef.current?.focus();
+    } else if (buttonRef.current && !buttonRef.current.disabled) {
+      buttonRef.current.focus();
+    } else {
+      reasonRef.current?.focus();
+    }
+  }, [focusTo]);
+
+  function moveFocus(target: FocusTarget) {
+    focusCount.current += 1;
+    setFocusTo({ target, n: focusCount.current });
+  }
+
   async function readAgain(event: FormEvent) {
     event.preventDefault();
-    if (running) return;
+    if (checking !== null || attempt !== null) return;
     const { ids, error: problem } = parseConversionIds(text);
     setError(problem);
+    setFailure(null);
     if (problem) return;
-    const answered: IdResult[] = [];
     setResults([]);
     setFinished("");
-    setRunning({ done: 0, total: ids.length });
+    setChecking(ids.length);
     if (document.activeElement === buttonRef.current) {
       statusRef.current?.focus();
     }
-    for (const id of ids) {
-      const off = offRef.current;
-      if (off) {
-        setRunning(null);
-        setFinished(batchStoppedWords(answered, ids.length, off.switchName));
-        return;
-      }
-      try {
-        await rereadConversion(id);
-        answered.push({ id, ok: true, words: "" });
-      } catch (failure) {
-        answered.push({ id, ok: false, words: idFailureWords(failure) });
-      }
+    let previewToken: string;
+    try {
+      previewToken = await previewIdsReread(ids);
+    } catch (refusal) {
       if (!alive.current) return;
-      setResults([...answered]);
-      setRunning({ done: answered.length, total: ids.length });
+      setChecking(null);
+      setFailure(idsPreviewFailure(refusal));
+      moveFocus("alert");
+      return;
     }
-    setRunning(null);
-    setFinished(batchDoneWords(answered));
+    if (!alive.current) return;
+    setChecking(null);
+    const off = offRef.current;
+    if (off) {
+      setFinished(batchStoppedWords([], ids.length, off.switchName));
+      moveFocus("status");
+      return;
+    }
+    const held = unsettled.current;
+    const key = held && sameIds(held.ids, ids) ? held.key : newIdempotencyKey();
+    setConfirmError(null);
+    setAttempt({ ids, previewToken, key });
   }
 
-  const statusWords = running
-    ? `Reading ${running.done} of ${running.total}…`
-    : finished;
+  async function confirm(reason: string) {
+    if (!attempt || applying) return;
+    const problem = reasonProblem(reason);
+    if (problem) {
+      setConfirmError(problem);
+      return;
+    }
+    const sent = attempt;
+    setConfirmError(null);
+    setApplying(true);
+    try {
+      const answer = await applyIdsReread({
+        conversion_ids: sent.ids,
+        reason,
+        confirm: true,
+        preview_token: sent.previewToken,
+        idempotency_key: sent.key,
+      });
+      if (!alive.current) return;
+      unsettled.current = null;
+      setResults(idsResultRows(answer));
+      setFinished(idsDoneWords(answer));
+      setApplying(false);
+      setAttempt(null);
+      moveFocus("status");
+    } catch (refusal) {
+      if (!alive.current) return;
+      unsettled.current = refusedAttempt(refusal)
+        ? null
+        : { ids: sent.ids, key: sent.key };
+      setApplying(false);
+      setConfirmError(idsApplyFailure(refusal));
+    }
+  }
+
+  function cancel() {
+    if (applying) return;
+    setAttempt(null);
+    setConfirmError(null);
+    moveFocus("button");
+  }
+
+  const statusWords =
+    checking !== null
+      ? `Checking ${countWords(checking)} ${plural(checking, "ID", "IDs")}…`
+      : finished;
+  const confirmWords = idsConfirm(attempt?.ids.length ?? 0);
 
   return (
     <section
@@ -221,12 +325,22 @@ export default function RefreshByIds({
           type="submit"
           variant="secondary"
           className="mt-[26px]"
-          disabled={running !== null || isOff}
+          disabled={checking !== null || attempt !== null || isOff}
           aria-describedby={isOff ? reasonId : undefined}
         >
           Read these again
         </Button>
       </form>
+      {failure ? (
+        <p
+          ref={alertRef}
+          role="alert"
+          tabIndex={-1}
+          className="text-ggc-body text-ggc-danger m-0 outline-none"
+        >
+          {failure}
+        </p>
+      ) : null}
       {/* Always mounted, so screen readers hear every change to it; empty,
           it takes no room. */}
       <p
@@ -251,6 +365,17 @@ export default function RefreshByIds({
           density="compact"
         />
       ) : null}
+      <ConfirmDialog
+        open={attempt !== null}
+        title={confirmWords.title}
+        consequence={confirmWords.consequence}
+        confirmLabel="Read again"
+        reason={{ required: true }}
+        busy={applying}
+        error={confirmError}
+        onConfirm={confirm}
+        onCancel={cancel}
+      />
     </section>
   );
 }

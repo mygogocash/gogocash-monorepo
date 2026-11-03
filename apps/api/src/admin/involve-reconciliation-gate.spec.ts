@@ -74,12 +74,27 @@ describe('the runbook row for INVOLVE_RECONCILIATION_ENABLED (#5211)', () => {
   });
 
   it('names every re-read that does not check it yet, and what stops the quest one', () => {
-    expect(row).toContain(
-      '`POST /admin/money-operations/partner-refresh/apply`',
-    );
-    expect(row).toContain(
+    const [, notYet = ''] = row.split('**It does not stop yet:**');
+    expect(notYet).toContain(
       '`GET /tasks/update-status-conversions-is-pending/:id`',
     );
-    expect(row).toContain('`QUEST_PROVISIONAL_SCORE_CONSUMER_ENABLED=false`');
+    expect(notYet).toContain(
+      '`QUEST_PROVISIONAL_SCORE_CONSUMER_ENABLED=false`',
+    );
+  });
+
+  // #5211 PR 2: page 22's IDs box and every mode of partner refresh check
+  // the switch now, so the row names them among what it stops, and never
+  // among what it does not stop yet.
+  it('names the IDs box and partner refresh among what it stops (#5211)', () => {
+    const [stops = '', notYet = ''] = row.split('**It does not stop yet:**');
+    expect(stops).toContain(
+      '`POST /admin/money-operations/involve-reread-ids/apply`',
+    );
+    expect(stops).toContain(
+      'every mode of `POST /admin/money-operations/partner-refresh/apply`',
+    );
+    expect(notYet).not.toContain('involve-reread-ids');
+    expect(notYet).not.toContain('partner-refresh');
   });
 });
