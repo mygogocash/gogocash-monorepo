@@ -953,6 +953,41 @@ export class AdminController {
   }
 
   /**
+   * #4361 (BE-02, page 20): the Pending, Approved and Rejected counts above
+   * the conversion list, for the list's search, search field and market. Its
+   * `status`, page and size are not read: each frame sets its own status, so
+   * picking one never zeroes the others. The list's guards exactly: `viewer`
+   * and readable through the admin MCP, with no permission, no rate limit
+   * and no read row, as the list has none. Counts only. Stricter than the
+   * list in two ways: a session with no admin identity is refused first, and
+   * without the scope service nothing is counted as head office.
+   */
+  @UseGuards(AuthAdminGuard, RolesGuard)
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @Roles('viewer')
+  @AdminMcpRead()
+  @Get('conversion-all/summary')
+  async getConversionAllSummary(
+    @Query('search') search?: string,
+    @Query('key') key?: string,
+    @Query('market') market?: string,
+    @Req() req?: Request,
+  ) {
+    requireAdminActor(req);
+    if (!this.adminScope) {
+      throw new ForbiddenException(
+        'The conversion counts are unavailable right now.',
+      );
+    }
+    const access = await this.adminScope.resolveFromRequest(req ?? {});
+    return this.adminService.conversionListSummary(
+      { search, key, market },
+      access,
+    );
+  }
+
+  /**
    * The conversion list as a CSV file (#4364, BE-23), page 20's "Export
    * (CSV)". `support` and up, like the transactions and Platform activity
    * exports: a bulk file of member-linked rows is not a read-only viewer's

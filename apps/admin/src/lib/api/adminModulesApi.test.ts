@@ -190,6 +190,30 @@ describe("adminModulesApi", () => {
     ]);
   });
 
+  it("getMembershipUsers__given_a_source__then_keeps_who_manages_the_row", async () => {
+    // The API changes or cancels only an admin row (#4212 review): the
+    // redesign panel reads `source` to offer a RevenueCat row no change.
+    mockClient.get.mockResolvedValueOnce({
+      data: {
+        data: [
+          { _id: "m1", user_id: "u1", status: "active", source: "revenuecat" },
+          { _id: "m2", user_id: "u2", status: "active", source: "admin" },
+          { _id: "m3", user_id: "u3", status: "active", source: null },
+        ],
+        meta: { total: 3, page: 1, limit: 10, totalPages: 1 },
+      },
+    });
+
+    const page = await getMembershipUsers({ page: 1, limit: 10 });
+
+    expect(page.data.map((row) => row.source)).toEqual([
+      "revenuecat",
+      "admin",
+      undefined,
+    ]);
+    expect("source" in page.data[2]).toBe(false);
+  });
+
   it("getTrackingLinks__given_the_real_list_contract__then_maps_rows_and_forwards_filters", async () => {
     mockClient.get.mockResolvedValueOnce({
       data: {

@@ -21,6 +21,7 @@ import { escapeRegexLiteral } from 'src/common/escape-regex';
 import { GLOBAL_VALIDATION_PIPE_OPTIONS } from 'src/common/validation-pipe.options';
 
 import { dashboardRange } from '../dashboard/dashboard-range';
+import { AdminActivityService } from '../activity/admin-activity.service';
 import { AdminScopeService } from '../scope/admin-scope.service';
 import { HQ_ACCESS, type AdminGeoAccess } from '../scope/admin-geo-scope';
 import { TransactionsController } from './transactions.controller';
@@ -404,6 +405,9 @@ function fieldMatches(value: unknown, condition: unknown): boolean {
         );
       case '$options':
         return true;
+      case '$not':
+        // Mongo: a value the condition does not match, or no value at all.
+        return !fieldMatches(value, operand);
       case '$gte':
       case '$gt':
       case '$lte':
@@ -428,7 +432,9 @@ function matches(doc: Doc, filter: Filter): boolean {
   return Object.entries(filter).every(([key, condition]) =>
     key === '$or'
       ? (condition as Filter[]).some((branch) => matches(doc, branch))
-      : fieldMatches(doc[key], condition),
+      : key === '$and'
+        ? (condition as Filter[]).every((branch) => matches(doc, branch))
+        : fieldMatches(doc[key], condition),
   );
 }
 
@@ -661,7 +667,12 @@ describe('Transactions range and flagged filters (#4195 BE-31)', () => {
       conversion_status: 'pending',
       $or: [
         { offer_name: { $regex: 'Lazada', $options: 'i' } },
-        { aff_sub1: { $regex: 'Lazada', $options: 'i' } },
+        {
+          $and: [
+            { aff_sub1: { $regex: 'Lazada', $options: 'i' } },
+            { aff_sub1: { $not: /[0-9a-f]{24}/i } },
+          ],
+        },
       ],
       datetime_conversion: window,
       flagged: true,
@@ -784,6 +795,12 @@ describe('TransactionsController scope for the list and the export (#4195 BE-31)
       asked === req ? TH_ACCESS : HQ_ACCESS,
     ),
   });
+  /** No query here searches by a User ID, so none writes a read (#5303). */
+  const noReads = () => ({
+    appendRead: jest.fn(async () => {
+      throw new Error('no read entry expected');
+    }),
+  });
 
   it('the list reads the scope from this request and gives the service that scope and the query as sent', async () => {
     const service = {
@@ -792,6 +809,7 @@ describe('TransactionsController scope for the list and the export (#4195 BE-31)
     const adminScope = scopeAnswering();
     const controller = new TransactionsController(
       service as never,
+      noReads() as never,
       adminScope as never,
     );
     const query = { range: '7d', flagged: 'true' };
@@ -812,6 +830,7 @@ describe('TransactionsController scope for the list and the export (#4195 BE-31)
     const adminScope = scopeAnswering();
     const controller = new TransactionsController(
       service as never,
+      noReads() as never,
       adminScope as never,
     );
     const res = { setHeader: jest.fn(), send: jest.fn() };
@@ -833,6 +852,7 @@ describe('TransactionsController scope for the list and the export (#4195 BE-31)
     );
     const controller = new TransactionsController(
       service,
+      noReads() as never,
       scopeAnswering() as never,
     );
     const page = await controller.findAll(
@@ -887,6 +907,8 @@ describe('GET /admin/transactions and /export HTTP boundary (#4195 BE-31)', () =
         Reflector,
         { provide: TransactionsService, useValue: service },
         { provide: AdminScopeService, useValue: scope },
+        // #5303: these probes never search by a User ID, so none writes a read.
+        { provide: AdminActivityService, useValue: { appendRead: jest.fn() } },
       ],
     })
       .overrideGuard(AuthAdminGuard)
@@ -1191,8 +1213,14 @@ describe('Transactions flag note and User ID search (#4195 BE-31b)', () => {
       {
         $or: [
           { offer_name: { $regex: text, $options: 'i' } },
-          { aff_sub1: { $regex: text, $options: 'i' } },
+          {
+            $and: [
+              { aff_sub1: { $regex: text, $options: 'i' } },
+              { aff_sub1: { $not: /[0-9a-f]{24}/i } },
+            ],
+          },
           { user_id: oid('003') },
+          { aff_sub1: { $regex: member(3), $options: 'i' } },
         ],
       },
     ]);
@@ -1261,4 +1289,174 @@ describe('Transactions flag note and User ID search (#4195 BE-31b)', () => {
     ).service.exportCsv({ search: member(3) }, HQ_ACCESS, NOW);
     expect(csvIds(csv)).toEqual([id('c07'), id('d01')]);
   });
+});
+
+describe('Transactions search through the stored affiliate sub (#5303 review round 1)', () => {
+  /**
+   * Conversions as the partners' rows store them: the member is in
+   * `aff_sub1` as `user_id:<id>` (`affSub1ForUserId`). c12 is a legacy row
+   * known only by that tag, with no `user_id`; c16 is one whose tag holds
+   * the id in upper case. c14 and c15 carry an affiliate sub that names no
+   * member: a MyCashback buyer and the guest sentinel.
+   */
+  const tagged = (
+    tail: string,
+    days: number,
+    owner: string | null,
+    affSub1: string,
+    offerName: string,
+  ): Doc => {
+    const row: Doc = {
+      ...storedConversion(tail, daysAgo(days)),
+      aff_sub1: affSub1,
+      offer_name: offerName,
+    };
+    if (owner === null) delete row.user_id;
+    else row.user_id = new Types.ObjectId(owner);
+    return row;
+  };
+  const TAGGED: Doc[] = [
+    tagged('c11', 1, member(3), `user_id:${member(3)}`, 'Shopee TH'),
+    tagged('c12', 2, null, `user_id:${member(3)}`, 'Lazada TH'),
+    tagged('c13', 3, member(9), `user_id:${member(9)}`, 'Agoda'),
+    tagged('c14', 4, null, 'tmn.0812345678', 'Grab'),
+    tagged('c15', 5, null, 'user_id:guest', 'Klook'),
+    tagged('c16', 6, null, `user_id:${member(3).toUpperCase()}`, 'Traveloka'),
+  ];
+  /** The rows whose affiliate sub names a member. */
+  const MEMBER_ROWS = [id('c11'), id('c12'), id('c13'), id('c16')];
+  const conversionsFor = (search: string) =>
+    list({ search, type: 'conversion' }, TAGGED, []);
+
+  it.each([
+    ['part of the id', member(3).slice(0, 23)],
+    ['the last 12 characters of the id', member(3).slice(12)],
+    ['part of the id in upper case', member(3).slice(1).toUpperCase()],
+    ['a colon and the id', `:${member(3)}`],
+    [
+      'the stored form with part of the id',
+      `user_id:${member(3).slice(0, 23)}`,
+    ],
+    ['the tag prefix alone', 'user_id:'],
+  ])(
+    '%s lists no row whose affiliate sub names a member',
+    async (_label, search) => {
+      const answer = await conversionsFor(search);
+      expect(
+        ids(answer).filter((rowId) => MEMBER_ROWS.includes(rowId)),
+      ).toEqual([]);
+      expect(answer.meta.total).toBe(answer.data.length);
+    },
+  );
+
+  it.each([
+    ['the whole id', member(3)],
+    ['the stored form', `user_id:${member(3)}`],
+    [
+      'the stored form in upper case, spaces around',
+      `  USER_ID:${member(3).toUpperCase()}  `,
+    ],
+  ])(
+    '%s finds every row tagged for that member, the legacy rows with no user_id included',
+    async (_label, search) => {
+      const answer = await conversionsFor(search);
+      expect(ids(answer)).toEqual([id('c11'), id('c12'), id('c16')]);
+      expect(answer.meta.total).toBe(3);
+    },
+  );
+
+  it("the stored form finds the member's withdrawals too, by user_id", async () => {
+    const answer = await list({ search: `user_id:${member(3)}` }, TAGGED);
+    expect(ids(answer)).toEqual([id('c11'), id('c12'), id('d01'), id('c16')]);
+  });
+
+  it.each([
+    ['a MyCashback buyer', 'tmn.0812', id('c14')],
+    ['the guest sentinel', 'guest', id('c15')],
+  ])(
+    'part of an affiliate sub that names no member still finds its row: %s',
+    async (_label, search, rowId) => {
+      const answer = await conversionsFor(search);
+      expect(ids(answer)).toEqual([rowId]);
+    },
+  );
+
+  /**
+   * #5303: the real list behind the real controller. The read entry is
+   * written exactly when the list can answer a member's rows by who they
+   * are, so no search lists them unlogged.
+   */
+  const ADMIN_REQ = {
+    user: { sub: 'admin-1', email: 'ops@gogocash.co', role: 'viewer' },
+  };
+  const searchedBy = async (search: string) => {
+    const appendRead = jest.fn(async (_entry: unknown) => undefined);
+    const controller = new TransactionsController(
+      harness(TAGGED, WITHDRAWS).service,
+      { appendRead } as never,
+      { resolveFromRequest: async () => HQ_ACCESS } as never,
+    );
+    const answer = await controller.findAll(
+      { search } as never,
+      ADMIN_REQ as never,
+    );
+    return { answer, entries: appendRead.mock.calls.map(([entry]) => entry) };
+  };
+
+  it.each([
+    ['part of the id', member(3).slice(0, 23)],
+    ['part of the id in upper case', member(3).slice(1).toUpperCase()],
+    ['a colon and the id', `:${member(3)}`],
+    [
+      'the stored form with part of the id',
+      `user_id:${member(3).slice(0, 23)}`,
+    ],
+    ['the tag prefix alone', 'user_id:'],
+  ])(
+    "%s lists none of the member's rows and writes no entry",
+    async (_label, search) => {
+      const { answer, entries } = await searchedBy(search);
+      expect(answer.data.filter((row) => row.user_id === member(3))).toEqual(
+        [],
+      );
+      // c12 and c16 name the member only in their tag.
+      expect(
+        ids(answer).filter((rowId) => MEMBER_ROWS.includes(rowId)),
+      ).toEqual([]);
+      expect(entries).toEqual([]);
+    },
+  );
+
+  it.each([
+    ['the whole id', member(3)],
+    ['the stored form', `user_id:${member(3)}`],
+    [
+      'the stored form in upper case, spaces around',
+      `  USER_ID:${member(3).toUpperCase()}  `,
+    ],
+  ])(
+    "%s lists the member's rows and writes exactly one entry naming the member",
+    async (_label, search) => {
+      const { answer, entries } = await searchedBy(search);
+      expect(ids(answer)).toEqual([id('c11'), id('c12'), id('d01'), id('c16')]);
+      expect(entries).toEqual([
+        {
+          actor_id: 'admin-1',
+          actor_label: 'ops@gogocash.co',
+          action: 'transaction.member_searched',
+          entity_type: 'user',
+          entity_id: member(3),
+          summary: 'Searched transactions by User ID',
+          metadata: {
+            result_count: 4,
+            page: 1,
+            limit: 20,
+            query_kind: 'objectid',
+            query_len: 24,
+            subject_ids: [],
+          },
+        },
+      ]);
+    },
+  );
 });

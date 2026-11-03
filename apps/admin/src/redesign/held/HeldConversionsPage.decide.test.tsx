@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { act, cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -41,9 +41,12 @@ vi.mock("@/hooks/usePermissions", () => ({
 
 import { formatDateTimeLine } from "../format";
 import HeldConversionsPage from "./HeldConversionsPage";
-import { BOARD_ROWS, boardList, heldPreview } from "./heldFixtures";
+import { BOARD_ROWS, boardList, heldPreview, heldRow } from "./heldFixtures";
 
 const REASON = "Matched the order in the partner export";
+const TICK = "I read the click proof above";
+const STALE =
+  "This record changed after you previewed it. Nothing was written. Preview it again.";
 
 function board(id: string): HeldConversionRow {
   const row = BOARD_ROWS.find((candidate) => candidate.conversion_id === id);
@@ -161,6 +164,160 @@ describe("Held conversions, page 17 decisions (#4202 slice 2)", () => {
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(document.activeElement).toBe(review);
+  });
+
+  it("Esc while a Keep runs: its answer still re-reads the list and shows on the page, and focus stays on Review (#5218)", async () => {
+    const refetch = answerBoard();
+    let answer: (value: unknown) => void = () => {};
+    h.decideHeldConversion.mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    const user = userEvent.setup();
+    renderPage();
+    const review = screen.getByRole("button", {
+      name: "Review held conversion 90452",
+    });
+    await user.click(review);
+    const panel = screen.getByRole("dialog", { name: "Agoda · 141.00 THB" });
+    await user.type(
+      await within(panel).findByRole("textbox", { name: "Reason" }),
+      REASON,
+    );
+    await user.click(within(panel).getByRole("checkbox", { name: TICK }));
+    await user.click(
+      within(panel).getByRole("button", { name: "Keep on hold" }),
+    );
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await act(async () => {
+      answer({
+        kept: true,
+        conversion_id: "90452",
+        operation_status: "completed",
+        idempotency_key: "server-echo-0000008",
+        replayed: false,
+      });
+    });
+    expect(
+      await screen.findByText(
+        "You kept conversion 90452 on hold. Saved in Platform activity.",
+      ),
+    ).toHaveAttribute("role", "status");
+    expect(refetch).toHaveBeenCalledTimes(1);
+    expect(document.activeElement).toBe(review);
+  });
+
+  it("a 409 whose re-read drops the row: the panel closes, and the page keeps the server's words with focus on them (#5218)", async () => {
+    const refetch = answerBoard();
+    refetch.mockImplementation(() => {
+      h.useHeldConversions.mockReturnValue({
+        data: {
+          ...boardList,
+          rows: BOARD_ROWS.filter((row) => row.conversion_id !== "90452"),
+        },
+        isPending: false,
+        isError: false,
+        error: null,
+        refetch,
+      });
+      return Promise.resolve(undefined);
+    });
+    h.decideHeldConversion.mockRejectedValue({
+      status: 409,
+      data: { statusCode: 409, message: STALE },
+    });
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(
+      screen.getByRole("button", { name: "Review held conversion 90452" }),
+    );
+    const panel = screen.getByRole("dialog", { name: "Agoda · 141.00 THB" });
+    await user.type(
+      await within(panel).findByRole("textbox", { name: "Reason" }),
+      REASON,
+    );
+    await user.click(within(panel).getByRole("checkbox", { name: TICK }));
+    await user.click(
+      within(panel).getByRole("button", { name: "Keep on hold" }),
+    );
+    const line = await screen.findByText(`Conversion 90452. ${STALE}`);
+    expect(line).toHaveAttribute("role", "alert");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(refetch).toHaveBeenCalledTimes(1);
+    expect(line.parentElement).toHaveFocus();
+  });
+
+  it("reopening a row while its decision runs offers no second decision, and the late answer shows on the page (#5218)", async () => {
+    answerBoard();
+    let answer: (value: unknown) => void = () => {};
+    h.decideHeldConversion.mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    const user = userEvent.setup();
+    renderPage();
+    const review = screen.getByRole("button", {
+      name: "Review held conversion 90452",
+    });
+    await user.click(review);
+    const first = screen.getByRole("dialog", { name: "Agoda · 141.00 THB" });
+    await user.type(
+      await within(first).findByRole("textbox", { name: "Reason" }),
+      REASON,
+    );
+    await user.click(within(first).getByRole("checkbox", { name: TICK }));
+    await user.click(
+      within(first).getByRole("button", { name: "Keep on hold" }),
+    );
+    await user.keyboard("{Escape}");
+    await user.click(review);
+    const again = screen.getByRole("dialog", { name: "Agoda · 141.00 THB" });
+    expect(
+      await within(again).findByRole("textbox", { name: "Reason" }),
+    ).toBeDisabled();
+    expect(
+      within(again).getByRole("radio", { name: "Keep on hold" }),
+    ).toBeDisabled();
+    expect(within(again).getByRole("checkbox", { name: TICK })).toBeDisabled();
+    await act(async () => {
+      answer({
+        kept: false,
+        reason: "not_an_open_hold",
+        operation_status: "refused",
+        idempotency_key: "server-echo-0000009",
+        replayed: false,
+      });
+    });
+    expect(
+      await screen.findByText(
+        "Conversion 90452. Not done: It is no longer an open hold.",
+      ),
+    ).toHaveAttribute("role", "alert");
+    expect(h.decideHeldConversion).toHaveBeenCalledTimes(1);
+  });
+
+  it("once the preview loads, the facts and the click proof come from it, not the cached list (#5218)", async () => {
+    answerBoard();
+    h.previewHeldConversion.mockImplementation((id: string) =>
+      Promise.resolve(
+        heldPreview(heldRow({ ...board(id), evidence: "no_deeplink" })),
+      ),
+    );
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(
+      screen.getByRole("button", { name: "Review held conversion 90401" }),
+    );
+    const panel = screen.getByRole("dialog", {
+      name: "Shopee TH · 1,290.00 THB",
+    });
+    await within(panel).findByRole("radio", { name: "Release" });
+    expect(within(panel).getByText("No recorded click")).toBeInTheDocument();
+    expect(within(panel).queryByText("Clicked this shop")).toBeNull();
+    expect(h.previewHeldConversion).toHaveBeenCalledTimes(1);
   });
 
   it("Decision so far: a kept row says who kept it, when, and their reason (saved with the Keep)", async () => {

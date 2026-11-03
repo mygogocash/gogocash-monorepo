@@ -15,8 +15,9 @@ import { Types } from 'mongoose';
  *   `withTransaction` retries as the driver does;
  * - unique indexes: an insert that collides with a committed row is E11000;
  *   one that collides with another open transaction's row is a WriteConflict;
- * - `$set`, `$inc`, `$in` and `field: null` (matches a missing field), with
- *   Mongo's strict equality: an ObjectId never equals its hex string.
+ * - `$set`, `$inc`, `$addToSet`, `$in` and `field: null` (matches a missing
+ *   field), with Mongo's strict equality: an ObjectId never equals its hex
+ *   string.
  *
  * Anything else throws. Every operation is recorded. Used only by specs.
  */
@@ -244,7 +245,9 @@ export class FakeTxCollection {
     );
     if (!target) return null;
     const ops = Object.keys(update);
-    if (ops.some((op) => op !== '$set' && op !== '$inc')) {
+    if (
+      ops.some((op) => op !== '$set' && op !== '$inc' && op !== '$addToSet')
+    ) {
       throw new Error(`fake tx: update ${ops.join(',')}`);
     }
     const { row } = target;
@@ -262,6 +265,20 @@ export class FakeTxCollection {
       (update.$inc as Doc | undefined) ?? {},
     )) {
       after[key] = (Number(after[key]) || 0) + Number(by);
+    }
+    for (const [key, value] of Object.entries(
+      (update.$addToSet as Doc | undefined) ?? {},
+    )) {
+      const list = Array.isArray(after[key])
+        ? [...(after[key] as unknown[])]
+        : [];
+      const held = list.some((item) =>
+        item instanceof Types.ObjectId && value instanceof Types.ObjectId
+          ? item.equals(value)
+          : item === value,
+      );
+      if (!held) list.push(value);
+      after[key] = list;
     }
     if (session?.inTransaction()) {
       const mine = session.staged.find(

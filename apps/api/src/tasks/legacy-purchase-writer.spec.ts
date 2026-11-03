@@ -258,6 +258,8 @@ describe('awardReconciledPurchaseConversion', () => {
     expect(referralBonus).toHaveBeenCalledTimes(1);
     expect(referralBonus).toHaveBeenCalledWith({
       refereeUserId: conversion.user_id,
+      // #4336: the order's owner is the friend too (self_referral).
+      refereeSameAs: [conversion.user_id],
       sourceRawPayout: 100,
       // Handed over unresolved: the hook asks only once payouts are on.
       sourceMaxCap: expect.any(Function),
@@ -274,6 +276,44 @@ describe('awardReconciledPurchaseConversion', () => {
     expect(referralBonus.mock.calls[0][0].sourceMaxCap?.()).toBeNull();
     // referee credited before the referrer bonus hook fires
     expect(pointService.addPointsToUser).toHaveBeenCalledTimes(1);
+  });
+
+  // #4336 review round 1 money M3: a merge pays or takes back no referral
+  // bonus. A purchase a merge moved to the kept account is the closed
+  // account's purchase for the inviter bonus.
+  it('given a purchase a merge moved to the kept account > then the hook is asked about the account whose tag or click made it', async () => {
+    const closed = new Types.ObjectId().toHexString();
+    const conversion = readyConversion({ merged_from_user_id: closed });
+    const state = { ...conversion } as Record<string, unknown>;
+    const conversionModel = {
+      updateOne: jest.fn(async (_filter: unknown, update: { $set: any }) => {
+        Object.assign(state, update.$set);
+        return { modifiedCount: 1, matchedCount: 1 };
+      }),
+      findOne: jest.fn(),
+    };
+    const referralBonus = jest.fn(
+      async (_input: Parameters<ReferralBonusHook>[0]) => ({
+        status: 'paid' as const,
+      }),
+    );
+
+    await awardReconciledPurchaseConversion(conversion, {
+      conversionModel: conversionModel as never,
+      pointService: {
+        addPointsToUser: jest.fn(async () => ({})),
+        hasOtherPurchaseCredit: jest.fn().mockResolvedValue(false),
+      },
+      thbPerUsd: 35,
+      referralBonus,
+      offerMaxCaps: new Map(),
+    });
+
+    expect(referralBonus).toHaveBeenCalledTimes(1);
+    expect(referralBonus.mock.calls[0][0]).toMatchObject({
+      refereeUserId: closed,
+      refereeSameAs: [conversion.user_id],
+    });
   });
 
   /*

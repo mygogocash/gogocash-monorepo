@@ -20,6 +20,11 @@ import {
   type LinkedBrandNames,
 } from 'src/offer/customer-offer-names';
 import { User } from 'src/user/schemas/user.schema';
+import {
+  MergedAccountUnresolvedError,
+  rawMergeLinkLoader,
+  resolveMergedUserId,
+} from 'src/user/merged-account';
 import { ReferralClaim } from 'src/user/schemas/referral-claim.schema';
 import { attributionRestsOnInviterWord } from 'src/user/referral-claim-settle';
 import {
@@ -1179,15 +1184,56 @@ export class QuestTaskProgressService {
     // cannot widen the access and break tsc.
     if (task.task_type !== 'friend_referral') return null;
     if (task.completion_rule !== 'first_earning_conversion') return null;
-    const referee = (await this.userModel.findById(userId, null, {
+    // #4336 review round 2 (MR2-2): the friend is the account whose tag or
+    // click made the order, the `merged_from_user_id` pin on an order a merge
+    // moved or forwarded, never the kept account it now sits on. The same
+    // friend as the cash bonus (`referralFriendOf`), so a merge pays or takes
+    // back no referral half: C's inviter is paid as with no merge.
+    const pin = (current as { merged_from_user_id?: unknown })
+      .merged_from_user_id;
+    const pinnedFriend = pin == null ? null : objectId(pin);
+    if (pin != null && !pinnedFriend) return null;
+    const friendId = pinnedFriend ?? userId;
+    const referee = (await this.userModel.findById(friendId, null, {
       session,
     })) as unknown as {
       referred_by?: string;
       createdAt?: unknown;
       referral_window_days?: number;
     } | null;
-    const beneficiaryId = objectId(referee?.referred_by);
-    if (!beneficiaryId || beneficiaryId.equals(userId)) return null;
+    const inviterId = objectId(referee?.referred_by);
+    if (!inviterId) return null;
+    // #4336 review round 1 money L3: an inviter merged into another account
+    // is that account (read raw), before the self check: a kept account
+    // invited by its own closed account earns nothing on its own purchase,
+    // and no points land on an account nobody can sign in to. A merge link
+    // that cannot be followed pays no half (fail closed).
+    let beneficiaryId: Types.ObjectId;
+    let friendKeptId = friendId;
+    try {
+      beneficiaryId = await resolveMergedUserId(
+        inviterId,
+        rawMergeLinkLoader(this.userModel, session),
+      );
+      if (pinnedFriend) {
+        friendKeptId = await resolveMergedUserId(
+          pinnedFriend,
+          rawMergeLinkLoader(this.userModel, session),
+        );
+      }
+    } catch (error) {
+      if (error instanceof MergedAccountUnresolvedError) return null;
+      throw error;
+    }
+    // The friend, the order's owner and the friend's kept account are one
+    // person: an inviter that is any of them is a self-referral.
+    if (
+      beneficiaryId.equals(friendId) ||
+      beneficiaryId.equals(userId) ||
+      beneficiaryId.equals(friendKeptId)
+    ) {
+      return null;
+    }
     // The friend has REFERRAL_PURCHASE_WINDOW_DAYS from signing up to buy
     // something that counts. Measured signup → purchase, not signup → cashback
     // approval: a shop can sit on an approval for two months, and the referrer
@@ -1210,7 +1256,7 @@ export class QuestTaskProgressService {
     ) {
       return null;
     }
-    const scopeKey = referralScopeKey(beneficiaryId, userId, 'purchased');
+    const scopeKey = referralScopeKey(beneficiaryId, friendId, 'purchased');
     // #2586 rule 1 — under the approved rules the purchased half, like the
     // joined half, pays once per friend across every quest. Two overlapping
     // quests both contain the join date, and each would otherwise pay it. A
@@ -1244,7 +1290,7 @@ export class QuestTaskProgressService {
     // A half already paid before this check stays reversible: while it is
     // active the only ledger move left to it is a removal.
     if (
-      (await this.restsOnInviterWord(userId, beneficiaryId, session)) &&
+      (await this.restsOnInviterWord(friendId, beneficiaryId, session)) &&
       !(await this.holdsActiveAward(
         quest._id,
         task.task_key,
@@ -1258,7 +1304,7 @@ export class QuestTaskProgressService {
       quest,
       task,
       beneficiaryId,
-      refereeId: userId,
+      refereeId: friendId,
       scopeKey,
       target: 1,
       awardPoints: referralStageAwardPoints(task, 'purchased'),

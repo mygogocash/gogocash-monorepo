@@ -34,6 +34,10 @@ describe('support chat error codes', () => {
       'support-chat-enabled.ts',
     );
     expect(emitted.get('SUPPORT_THREAD_GONE')).toBe('support-chat.service.ts');
+    // #4273: the v2 inbox's block, refused on LINE and Messenger chats.
+    expect(emitted.get('THREAD_BLOCK_FORBIDDEN')).toBe(
+      'support-inbox.service.ts',
+    );
   });
 
   it('lists every one of them in the shared contract', () => {

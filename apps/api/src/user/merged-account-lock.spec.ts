@@ -40,11 +40,15 @@ describe('merged-account lock (#4336)', () => {
     expect(hasMergePointer(undefined)).toBe(false);
   });
 
-  it('the refusal is a 409 with a plain message', () => {
+  it('the refusal is a 409 with a plain message and the allowlisted code (#4336 review round 3 MR3-5)', () => {
     const refusal = mergedAccountRefusal();
     expect(refusal).toBeInstanceOf(ConflictException);
     expect(refusal.getStatus()).toBe(409);
     expect(refusal.message).toBe(MERGED_ACCOUNT_REFUSED_MESSAGE);
+    expect(refusal.getResponse()).toEqual({
+      code: 'MEMBER_ACCOUNT_MERGED',
+      message: MERGED_ACCOUNT_REFUSED_MESSAGE,
+    });
   });
 
   describe('refuseIfMerged, after a lock that matched nothing', () => {

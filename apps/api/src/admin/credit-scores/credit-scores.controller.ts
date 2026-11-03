@@ -16,6 +16,7 @@ import { RolesGuard } from '../roles.guard';
 import { Roles } from '../roles.decorator';
 import { AdminScopeService } from '../scope/admin-scope.service';
 import { HQ_ACCESS } from '../scope/admin-geo-scope';
+import { requireGlobalSettingWrite } from '../scope/global-setting-write';
 import { CreditScoresService } from './credit-scores.service';
 import {
   CreditScoreHistoryQueryDto,
@@ -120,10 +121,20 @@ export class CreditScoresController {
     return this.creditScoresService.getConfig();
   }
 
+  /**
+   * #5301 and #5326: the weights and tiers score members in every country,
+   * so they are head office's: a region lead or a country-scoped Super Admin
+   * is refused (403, nothing stored). The read above is unchanged.
+   */
   @Roles('superadmin')
   @Put('config')
-  updateConfig(@Body() dto: UpdateCreditScoreConfigDto, @Req() req: Request) {
-    return this.creditScoresService.updateConfig(dto, requireAdminActor(req));
+  async updateConfig(
+    @Body() dto: UpdateCreditScoreConfigDto,
+    @Req() req: Request,
+  ) {
+    const actor = requireAdminActor(req);
+    await requireGlobalSettingWrite(this.adminScope, req);
+    return this.creditScoresService.updateConfig(dto, actor);
   }
 
   @Roles('viewer')

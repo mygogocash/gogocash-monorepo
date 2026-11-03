@@ -1,0 +1,1548 @@
+// @vitest-environment happy-dom
+/**
+ * Membership, redesign page 26 (#4212): one render test per drawn board, 1A
+ * to 1G, the Super Admin rule for every change, the server's words for a
+ * refusal, the parts with no server yet drawn greyed, accessible names and
+ * Escape.
+ *
+ * The HTTP layer is faked at the admin client, so the classic reads
+ * (stats, members), the #4361 summary, the member billing read and this
+ * page's own tier calls all run as they do in the app.
+ */
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { ComponentProps } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const h = vi.hoisted(() => ({
+  get: vi.fn(),
+  post: vi.fn(),
+  put: vi.fn(),
+  delete: vi.fn(),
+  perms: {
+    apiRole: "superadmin" as string | undefined,
+    isHq: true,
+    canMutateGlobal: true,
+  },
+}));
+
+vi.mock("@/lib/axios/client", () => ({
+  default: { get: h.get, post: h.post, put: h.put, delete: h.delete },
+  fetcherPost: vi.fn(),
+}));
+
+vi.mock("@/hooks/usePermissions", () => ({
+  usePermissions: () => ({
+    apiRole: h.perms.apiRole,
+    isHq: h.perms.isHq,
+    canMutateGlobal: h.perms.canMutateGlobal,
+  }),
+}));
+
+vi.mock("next/link", () => ({
+  default: ({ children, href, ...props }: ComponentProps<"a">) => (
+    <a href={String(href)} {...props}>
+      {children}
+    </a>
+  ),
+}));
+
+import MembershipPage from "./MembershipPage";
+
+const PLUS_ID = "64f2a1c9e3b07d5a1c2e9f99";
+const MAX_ID = "64f2a1c9e3b07d5a1c2e9f98";
+const SOMCHAI = "64a8d27f1b9c03e5d6a7f812";
+const PLOY = "6498f03c2d7e5a1b9c40e6d3";
+const IN_USE =
+  "3 members are on this tier. Move them to another tier before you delete it.";
+const FORBIDDEN =
+  "You don't have permission for this action. Ask an administrator if you need access.";
+const REVENUECAT =
+  "This membership is managed by RevenueCat and must be changed through the billing provider.";
+const TURN_OFF_RULE =
+  "Turn the tier Off instead: nobody new can buy it, and members already on it keep it until their period ends. While it is Off, store renewals are not applied. Delete opens once no member is on it.";
+const OFF_OPTION =
+  "Off: nobody new can buy it, and store renewals are not applied";
+const COUNTRY_TEAM_TIERS =
+  "Country teams cannot change tiers: one tier list serves every country.";
+
+/** GET /admin/membership/tiers as the API answers: raw documents, no count. */
+const TIERS = [
+  {
+    _id: PLUS_ID,
+    name: "GoGoPass Plus",
+    price: 49,
+    currency: "THB",
+    benefits: ["More cashback on every order"],
+    cashback_bonus_percent: 20,
+    is_active: true,
+    sort_order: 0,
+  },
+  {
+    _id: MAX_ID,
+    name: "GoGoPass Max",
+    price: 99,
+    currency: "THB",
+    benefits: [],
+    cashback_bonus_percent: 30,
+    is_active: true,
+    sort_order: 1,
+  },
+];
+
+/** GET /admin/membership/users rows as the API answers: populated refs. */
+function apiMember(over: Record<string, unknown> = {}) {
+  return {
+    _id: `m-${String(over.userKey ?? SOMCHAI)}`,
+    user_id: {
+      _id: SOMCHAI,
+      username: "somchai.j",
+      email: "somchai@example.com",
+    },
+    tier_id: {
+      _id: PLUS_ID,
+      name: "GoGoPass Plus",
+      price: 49,
+      currency: "THB",
+    },
+    status: "active",
+    start_date: "2026-10-14T02:12:00.000Z",
+    end_date: "2099-11-14T02:12:00.000Z",
+    will_renew: true,
+    source: "admin",
+    ...over,
+  };
+}
+
+const PLOY_ROW = apiMember({
+  userKey: PLOY,
+  user_id: { _id: PLOY, username: "ploy.k", email: "ploy@example.com" },
+  status: "cancelled",
+  will_renew: false,
+  end_date: "2026-11-01T00:00:00.000Z",
+});
+
+type Route = { status?: number; body: unknown } | "pending";
+
+type Routes = {
+  stats: Route;
+  tiers: Route;
+  members: Route;
+  summary: Route;
+  billing: Route;
+};
+
+let routes: Routes;
+
+function ok(body: unknown): Route {
+  return { body };
+}
+
+function fail(status: number, message: string): Route {
+  return { status, body: { statusCode: status, message } };
+}
+
+function answer(route: Route) {
+  if (route === "pending") return new Promise(() => {});
+  if (route.status && route.status >= 400) {
+    return Promise.reject({ status: route.status, data: route.body });
+  }
+  return Promise.resolve({ data: route.body });
+}
+
+function membersPage(rows: unknown[], total = rows.length) {
+  return { data: rows, meta: { total, page: 1, limit: 20, totalPages: 1 } };
+}
+
+function summary(paid: number | null = 41) {
+  return {
+    summary: {
+      counts: { left_this_month: 31, paid_this_month: paid },
+      totals: {},
+      items: {},
+      asOf: "2026-11-02T05:00:00.000Z",
+    },
+  };
+}
+
+const BILLING = {
+  data: [
+    {
+      id: "b1",
+      user_id: SOMCHAI,
+      event_type: "renewal",
+      occurred_at: "2026-10-14T02:12:00.000Z",
+      price_minor: 4900,
+      currency: "THB",
+      store: "app_store",
+      product_id: "gogopass_plus_monthly",
+      environment: "production",
+    },
+  ],
+  recording: true,
+};
+
+function route(url: string): Route {
+  if (url === "/admin/membership/stats") return routes.stats;
+  if (url === "/admin/membership/tiers") return routes.tiers;
+  if (url === "/admin/membership/users/summary") return routes.summary;
+  if (url === "/admin/membership/users") return routes.members;
+  if (url.startsWith("/admin/members/")) return routes.billing;
+  return fail(404, `Cannot GET ${url}`);
+}
+
+function paramsOf(config: unknown): Record<string, string> {
+  const params = (config as { params?: unknown } | undefined)?.params;
+  if (params instanceof URLSearchParams) return Object.fromEntries(params);
+  return Object.fromEntries(
+    Object.entries((params ?? {}) as Record<string, unknown>).map(
+      ([key, value]) => [key, String(value)],
+    ),
+  );
+}
+
+function callsTo(url: string) {
+  return h.get.mock.calls.filter(([called]) => called === url);
+}
+
+function newClient() {
+  return new QueryClient({ defaultOptions: { queries: { retry: false } } });
+}
+
+function renderPage(client = newClient()) {
+  return render(
+    <QueryClientProvider client={client}>
+      <MembershipPage />
+    </QueryClientProvider>,
+  );
+}
+
+beforeEach(() => {
+  h.get.mockReset();
+  h.post.mockReset();
+  h.put.mockReset();
+  h.delete.mockReset();
+  h.perms.apiRole = "superadmin";
+  h.perms.isHq = true;
+  h.perms.canMutateGlobal = true;
+  routes = {
+    stats: ok({ active_memberships: 1284, new_this_month: 96 }),
+    tiers: ok(TIERS),
+    members: ok(membersPage([apiMember(), PLOY_ROW], 2)),
+    summary: ok(summary()),
+    billing: ok(BILLING),
+  };
+  h.get.mockImplementation((url: string) => answer(route(url)));
+  h.post.mockResolvedValue({ data: {} });
+  h.put.mockResolvedValue({ data: {} });
+  h.delete.mockResolvedValue({ data: { deleted: true } });
+});
+
+afterEach(() => {
+  cleanup();
+});
+
+async function tiersTable() {
+  return screen.findByRole("table", { name: "Tiers" });
+}
+
+async function membersTable() {
+  return screen.findByRole("table", { name: "Members on a paid tier" });
+}
+
+function frame(label: string): HTMLElement {
+  const node = screen.getByText(label).parentElement;
+  if (!node) throw new Error(`no frame ${label}`);
+  return node;
+}
+
+describe("1A Membership", () => {
+  it("draws the four frames, the tiers and the members on a paid tier", async () => {
+    renderPage();
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Membership" }),
+    ).toBeTruthy();
+    const tiers = await tiersTable();
+    await membersTable();
+
+    expect(frame("Active members").textContent).toContain("1,284");
+    expect(frame("Active members").textContent).toContain(
+      "On a paid tier today",
+    );
+    expect(frame("New this month").textContent).toContain("96");
+    // The stats count from the server's month start, not the Bangkok 1st.
+    expect(frame("New this month").textContent).toContain(
+      "Joined this month, still active",
+    );
+    expect(frame("Left this month").textContent).toContain("31");
+    expect(frame("Left this month").textContent).toContain(
+      "Cancelled or expired",
+    );
+    expect(frame("Paid this month").textContent).toContain("41");
+    expect(frame("Paid this month").textContent).toContain(
+      "Charged since 01/11/2026",
+    );
+
+    const plus = within(tiers).getAllByRole("row")[1];
+    expect(within(plus).getByText("GoGoPass Plus")).toBeTruthy();
+    expect(within(plus).getByText("On")).toBeTruthy();
+    expect(within(plus).getByText("More cashback on every order")).toBeTruthy();
+    expect(within(plus).getByText("49.00 THB a month")).toBeTruthy();
+    expect(within(plus).getByText("+20%")).toBeTruthy();
+    expect(
+      within(plus).getByRole("button", { name: "Edit GoGoPass Plus" }),
+    ).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Add a tier" })).toBeTruthy();
+
+    const members = await membersTable();
+    const somchai = within(members).getAllByRole("row")[1];
+    expect(within(somchai).getByText("somchai.j")).toBeTruthy();
+    expect(within(somchai).getByText(SOMCHAI)).toBeTruthy();
+    expect(within(somchai).getByText("GoGoPass Plus")).toBeTruthy();
+    expect(within(somchai).getByText("14/10/2026")).toBeTruthy();
+    expect(within(somchai).getByText("Renews 14/11/2099")).toBeTruthy();
+    expect(within(somchai).getByText("Active")).toBeTruthy();
+    expect(within(somchai).getByText("Auto-renew on")).toBeTruthy();
+    const ploy = within(members).getAllByRole("row")[2];
+    expect(within(ploy).getByText("Cancelled")).toBeTruthy();
+    expect(within(ploy).getByText("Ended 01/11/2026")).toBeTruthy();
+    expect(within(ploy).getByText("Auto-renew off")).toBeTruthy();
+  });
+
+  it("shows the user ID alone for a member with no username (D3), never the email", async () => {
+    routes.members = ok(
+      membersPage([
+        apiMember({
+          user_id: { _id: SOMCHAI, username: "", email: "somchai@example.com" },
+        }),
+      ]),
+    );
+    renderPage();
+    const members = await membersTable();
+    const row = within(members).getAllByRole("row")[1];
+    expect(within(row).getByText(SOMCHAI)).toBeTruthy();
+    expect(
+      within(row).getByRole("button", { name: "Copy user ID" }),
+    ).toBeTruthy();
+    expect(
+      within(row).getByRole("button", { name: `View ${SOMCHAI}` }),
+    ).toBeTruthy();
+    expect(within(row).queryByText("somchai@example.com")).toBeNull();
+  });
+
+  it("greys a year price, a monthly cap and a member count the server does not send", async () => {
+    renderPage();
+    const tiers = await tiersTable();
+    const plus = within(tiers).getAllByRole("row")[1];
+    const waiting = within(plus).getAllByText("Waiting on the server");
+    // A year, Monthly cap, Members: never 0, never hidden.
+    expect(waiting).toHaveLength(3);
+    expect(within(plus).queryByText("0")).toBeNull();
+  });
+
+  it("shows a tier's member count when the read carries one (the admin mock)", async () => {
+    routes.tiers = ok({
+      data: [
+        {
+          id: "tier_plus",
+          name: "GoGoPass Plus",
+          monthlyPrice: 149,
+          cashbackRate: 8,
+          isActive: true,
+          memberCount: 1284,
+        },
+      ],
+    });
+    renderPage();
+    const tiers = await tiersTable();
+    const plus = within(tiers).getAllByRole("row")[1];
+    expect(within(plus).getByText("1,284")).toBeTruthy();
+    expect(within(plus).getAllByText("Waiting on the server")).toHaveLength(2);
+  });
+
+  it("says Not recorded yet for Paid this month while the billing record is off (R114)", async () => {
+    routes.summary = ok(summary(null));
+    renderPage();
+    await membersTable();
+    await waitFor(() =>
+      expect(frame("Paid this month").textContent).toContain(
+        "Not recorded yet",
+      ),
+    );
+    expect(frame("Paid this month").textContent).not.toMatch(/\b0\b/);
+  });
+
+  it("greys Left and Paid this month with Waiting on the server while the summary route is not live", async () => {
+    routes.summary = fail(404, "Cannot GET /admin/membership/users/summary");
+    renderPage();
+    await membersTable();
+    await waitFor(() =>
+      expect(
+        screen.getByText("Left this month").closest("[inert]"),
+      ).not.toBeNull(),
+    );
+    expect(
+      screen.getByText("Paid this month").closest("[inert]"),
+    ).not.toBeNull();
+    expect(screen.getByText("Active members").closest("[inert]")).toBeNull();
+    expect(screen.getAllByText("Waiting on the server").length).toBeGreaterThan(
+      0,
+    );
+  });
+
+  it("shows any other summary failure as an error with the server's words, never as Waiting", async () => {
+    routes.summary = fail(500, "Internal server error");
+    renderPage();
+    await membersTable();
+    const alert = await screen.findByRole("alert");
+    expect(
+      within(alert).getByText("Could not load this month's counts"),
+    ).toBeTruthy();
+    expect(within(alert).getByText("Internal server error")).toBeTruthy();
+    // Not drawn greyed as if the route were only not live yet.
+    expect(screen.queryByText("Left this month")).toBeNull();
+    expect(screen.queryByText("Paid this month")).toBeNull();
+  });
+
+  it("greys Active members and New this month for a country-scoped admin: the stats count every country", async () => {
+    h.perms.isHq = false;
+    renderPage();
+    await membersTable();
+    // Left and Paid follow the admin's country scope, as the list does.
+    await waitFor(() =>
+      expect(frame("Left this month").textContent).toContain("31"),
+    );
+    expect(screen.getByText("Left this month").closest("[inert]")).toBeNull();
+    for (const label of ["Active members", "New this month"]) {
+      expect(screen.getByText(label).closest("[inert]")).not.toBeNull();
+    }
+    expect(screen.queryByText("1,284")).toBeNull();
+    expect(screen.queryByText("96")).toBeNull();
+    // Another country's counts are never read for this admin.
+    expect(callsTo("/admin/membership/stats")).toHaveLength(0);
+  });
+
+  it("goes back to page 1 when the status changes", async () => {
+    routes.members = ok(membersPage([apiMember(), PLOY_ROW], 60));
+    const user = userEvent.setup();
+    renderPage();
+    await membersTable();
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    await waitFor(() =>
+      expect(
+        callsTo("/admin/membership/users").some(
+          ([, config]) => paramsOf(config).page === "2",
+        ),
+      ).toBe(true),
+    );
+    await user.selectOptions(
+      screen.getByRole("combobox", { name: "Status" }),
+      "cancelled",
+    );
+    await waitFor(() =>
+      expect(
+        callsTo("/admin/membership/users").some(
+          ([, config]) => paramsOf(config).status === "cancelled",
+        ),
+      ).toBe(true),
+    );
+    const cancelledReads = callsTo("/admin/membership/users").filter(
+      ([, config]) => paramsOf(config).status === "cancelled",
+    );
+    expect(
+      cancelledReads.every(([, config]) => paramsOf(config).page === "1"),
+    ).toBe(true);
+  });
+
+  it("filters the list and the summary by status and search", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await membersTable();
+    await user.selectOptions(
+      screen.getByRole("combobox", { name: "Status" }),
+      "cancelled",
+    );
+    await waitFor(() =>
+      expect(
+        callsTo("/admin/membership/users").some(
+          ([, config]) => paramsOf(config).status === "cancelled",
+        ),
+      ).toBe(true),
+    );
+    await waitFor(() =>
+      expect(
+        callsTo("/admin/membership/users/summary").some(
+          ([, config]) => paramsOf(config).status === "cancelled",
+        ),
+      ).toBe(true),
+    );
+    await user.type(
+      screen.getByRole("searchbox", { name: "Search members" }),
+      "ploy",
+    );
+    await waitFor(() =>
+      expect(
+        callsTo("/admin/membership/users").some(
+          ([, config]) => paramsOf(config).search === "ploy",
+        ),
+      ).toBe(true),
+    );
+  });
+});
+
+describe("1A Membership, round 2", () => {
+  it("never shows every country's counts to a scoped admin, even from the cache", async () => {
+    h.perms.isHq = false;
+    const client = newClient();
+    client.setQueryData(["admin", "membership", "stats"], {
+      totalActiveMembers: 1284,
+      newThisMonth: 96,
+    });
+    renderPage(client);
+    await membersTable();
+    for (const label of ["Active members", "New this month"]) {
+      expect(screen.getByText(label).closest("[inert]")).not.toBeNull();
+    }
+    expect(screen.queryByText("1,284")).toBeNull();
+    expect(screen.queryByText("96")).toBeNull();
+  });
+
+  it("greys a member's billing period in the list: the server sends none", async () => {
+    renderPage();
+    const members = await membersTable();
+    const tierCell = within(
+      within(members).getAllByRole("row")[1],
+    ).getAllByRole("cell")[1];
+    expect(within(tierCell).getByText("GoGoPass Plus")).toBeTruthy();
+    expect(within(tierCell).getByText("Waiting on the server")).toBeTruthy();
+    expect(tierCell.querySelector("[inert]")?.textContent).toBe(
+      "Billing period —",
+    );
+  });
+
+  it("greys the share that left this month: the server sends a count only", async () => {
+    renderPage();
+    await membersTable();
+    await waitFor(() =>
+      expect(frame("Left this month").textContent).toContain("31"),
+    );
+    const greyed = frame("Left this month").querySelector("[inert]");
+    expect(greyed?.textContent).toBe("—% of members");
+    expect(
+      within(frame("Left this month")).getByText("Waiting on the server"),
+    ).toBeTruthy();
+  });
+
+  it("draws a dash and offers no View for a membership whose account is gone", async () => {
+    routes.members = ok(
+      membersPage([
+        apiMember({ _id: "m-gone-1", user_id: null }),
+        apiMember({ _id: "m-gone-2", user_id: null }),
+        apiMember(),
+      ]),
+    );
+    const consoleError = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => undefined);
+    try {
+      renderPage();
+      const members = await membersTable();
+      const rows = within(members).getAllByRole("row");
+      expect(rows).toHaveLength(4);
+      for (const row of rows.slice(1, 3)) {
+        expect(within(row).getAllByRole("cell")[0].textContent).toBe("—");
+        expect(within(row).queryByRole("button", { name: /^View/ })).toBeNull();
+      }
+      expect(
+        within(rows[3]).getByRole("button", { name: "View somchai.j" }),
+      ).toBeTruthy();
+      // Two rows with no account still get their own keys.
+      expect(consoleError.mock.calls.flat().join(" ")).not.toContain(
+        "same key",
+      );
+    } finally {
+      consoleError.mockRestore();
+    }
+  });
+});
+
+describe("1B A tier on edit mode", () => {
+  it("edits a tier and sends the API's own fields only", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const tiers = await tiersTable();
+    const edit = within(tiers).getByRole("button", {
+      name: "Edit GoGoPass Plus",
+    });
+    await user.click(edit);
+    const dialog = screen.getByRole("dialog", {
+      name: "Edit tier: GoGoPass Plus",
+    });
+    expect(
+      (
+        within(dialog).getByRole("textbox", {
+          name: "Tier name",
+        }) as HTMLInputElement
+      ).value,
+    ).toBe("GoGoPass Plus");
+    // The price notice says what the server does (founder, 2 Nov 2026): it
+    // keeps one price per tier, changed in place, and no price per member;
+    // nothing it charges reads that price (billing comes from the provider).
+    expect(
+      within(dialog).getByText(
+        "A saved price shows at once for everyone on this tier, current members included: the server keeps no price per member. It changes no charge; what members pay is set with the billing provider.",
+      ),
+    ).toBeTruthy();
+    // No renewal rule the server does not apply (#4212 round-1 L2).
+    expect(dialog.textContent).not.toMatch(/next renewal|mid-period/);
+    // Drawn, greyed: the API has no yearly price, cap or colour.
+    for (const label of ["Price a year", "Monthly cap", "Colour"]) {
+      expect(within(dialog).getByText(label).closest("[inert]")).not.toBeNull();
+    }
+
+    const price = within(dialog).getByRole("textbox", {
+      name: "Price a month",
+    });
+    await user.clear(price);
+    await user.type(price, "59");
+    await user.click(within(dialog).getByRole("button", { name: "Save tier" }));
+
+    await waitFor(() => expect(h.put).toHaveBeenCalledTimes(1));
+    expect(h.put).toHaveBeenCalledWith(`/admin/membership/tiers/${PLUS_ID}`, {
+      name: "GoGoPass Plus",
+      price: 59,
+      benefits: ["More cashback on every order"],
+      cashback_bonus_percent: 20,
+      is_active: true,
+    });
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: /Edit tier/ })).toBeNull(),
+    );
+    expect(await screen.findByText("You saved GoGoPass Plus.")).toBeTruthy();
+    await waitFor(() =>
+      expect(callsTo("/admin/membership/tiers").length).toBeGreaterThan(1),
+    );
+  });
+
+  it("keeps Save from sending a blank name or a price that is not money", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const tiers = await tiersTable();
+    await user.click(
+      within(tiers).getByRole("button", { name: "Edit GoGoPass Plus" }),
+    );
+    const dialog = screen.getByRole("dialog", {
+      name: "Edit tier: GoGoPass Plus",
+    });
+    await user.clear(
+      within(dialog).getByRole("textbox", { name: "Tier name" }),
+    );
+    const price = within(dialog).getByRole("textbox", {
+      name: "Price a month",
+    });
+    await user.clear(price);
+    await user.type(price, "49.999");
+    await user.click(within(dialog).getByRole("button", { name: "Save tier" }));
+    expect(within(dialog).getByText("Enter the tier name.")).toBeTruthy();
+    expect(
+      within(dialog).getByText(
+        "Enter a price like 49 or 49.50, or 0 for free.",
+      ),
+    ).toBeTruthy();
+    expect(h.put).not.toHaveBeenCalled();
+  });
+
+  it("shows the server's refusal in the pop-up and keeps it open", async () => {
+    h.put.mockRejectedValueOnce({
+      status: 400,
+      data: {
+        statusCode: 400,
+        message: "property monthlyPrice should not exist",
+      },
+    });
+    const user = userEvent.setup();
+    renderPage();
+    const tiers = await tiersTable();
+    await user.click(
+      within(tiers).getByRole("button", { name: "Edit GoGoPass Plus" }),
+    );
+    const dialog = screen.getByRole("dialog", {
+      name: "Edit tier: GoGoPass Plus",
+    });
+    await user.click(within(dialog).getByRole("button", { name: "Save tier" }));
+    expect(
+      await within(dialog).findByText("property monthlyPrice should not exist"),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("dialog", { name: "Edit tier: GoGoPass Plus" }),
+    ).toBeTruthy();
+  });
+
+  it("opens the same pop-up empty for Add a tier and sends THB", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await tiersTable();
+    await user.click(screen.getByRole("button", { name: "Add a tier" }));
+    const dialog = screen.getByRole("dialog", { name: "Add a tier" });
+    const name = within(dialog).getByRole("textbox", {
+      name: "Tier name",
+    }) as HTMLInputElement;
+    expect(name.value).toBe("");
+    await user.type(name, "GoGoPass Lite");
+    await user.type(
+      within(dialog).getByRole("textbox", { name: "What it gives (optional)" }),
+      "5% more cashback",
+    );
+    await user.type(
+      within(dialog).getByRole("textbox", { name: "Price a month" }),
+      "19",
+    );
+    await user.type(
+      within(dialog).getByRole("textbox", { name: "Extra cashback" }),
+      "5",
+    );
+    await user.selectOptions(
+      within(dialog).getByRole("combobox", { name: "On or off" }),
+      "off",
+    );
+    await user.click(within(dialog).getByRole("button", { name: "Save tier" }));
+    await waitFor(() => expect(h.post).toHaveBeenCalledTimes(1));
+    expect(h.post).toHaveBeenCalledWith("/admin/membership/tiers", {
+      name: "GoGoPass Lite",
+      price: 19,
+      currency: "THB",
+      benefits: ["5% more cashback"],
+      cashback_bonus_percent: 5,
+      is_active: false,
+    });
+    expect(await screen.findByText("You added GoGoPass Lite.")).toBeTruthy();
+  });
+
+  it("closes on Escape and gives focus back to Edit", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const tiers = await tiersTable();
+    const edit = within(tiers).getByRole("button", {
+      name: "Edit GoGoPass Plus",
+    });
+    await user.click(edit);
+    const dialog = screen.getByRole("dialog", {
+      name: "Edit tier: GoGoPass Plus",
+    });
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog", { name: /Edit tier/ })).toBeNull();
+    expect(document.activeElement).toBe(edit);
+    expect(h.put).not.toHaveBeenCalled();
+  });
+
+  it("keeps Tab inside the pop-up", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const tiers = await tiersTable();
+    await user.click(
+      within(tiers).getByRole("button", { name: "Edit GoGoPass Plus" }),
+    );
+    const dialog = screen.getByRole("dialog", {
+      name: "Edit tier: GoGoPass Plus",
+    });
+    within(dialog).getByRole("button", { name: "Save tier" }).focus();
+    await user.tab();
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    await user.tab({ shift: true });
+    expect(dialog.contains(document.activeElement)).toBe(true);
+  });
+
+  it("says what Off does to store renewals", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const tiers = await tiersTable();
+    await user.click(
+      within(tiers).getByRole("button", { name: "Edit GoGoPass Plus" }),
+    );
+    const dialog = screen.getByRole("dialog", {
+      name: "Edit tier: GoGoPass Plus",
+    });
+    expect(
+      within(dialog).getByRole("option", { name: OFF_OPTION }),
+    ).toBeTruthy();
+  });
+
+  it("names the tier's member count in the pop-up when the read carries one", async () => {
+    routes.tiers = ok({
+      data: [
+        {
+          id: "tier_plus",
+          name: "GoGoPass Plus",
+          monthlyPrice: 149,
+          cashbackRate: 8,
+          isActive: true,
+          memberCount: 1284,
+        },
+      ],
+    });
+    const user = userEvent.setup();
+    renderPage();
+    const tiers = await tiersTable();
+    await user.click(
+      within(tiers).getByRole("button", { name: "Edit GoGoPass Plus" }),
+    );
+    const dialog = screen.getByRole("dialog", {
+      name: "Edit tier: GoGoPass Plus",
+    });
+    expect(
+      within(dialog).getByText(
+        "1,284 members are on this tier. Only a Super Admin can change prices.",
+      ),
+    ).toBeTruthy();
+    expect(within(dialog).queryByText("Members on this tier —")).toBeNull();
+  });
+
+  it("greys the member count in the pop-up when the read has none (the API)", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const tiers = await tiersTable();
+    await user.click(
+      within(tiers).getByRole("button", { name: "Edit GoGoPass Plus" }),
+    );
+    const dialog = screen.getByRole("dialog", {
+      name: "Edit tier: GoGoPass Plus",
+    });
+    expect(
+      within(dialog).getByText("Members on this tier —").closest("[inert]"),
+    ).not.toBeNull();
+  });
+
+  it("moves focus to the message once a save closes the pop-up", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const tiers = await tiersTable();
+    await user.click(
+      within(tiers).getByRole("button", { name: "Edit GoGoPass Plus" }),
+    );
+    await user.click(
+      within(
+        screen.getByRole("dialog", { name: "Edit tier: GoGoPass Plus" }),
+      ).getByRole("button", { name: "Save tier" }),
+    );
+    const message = await screen.findByText("You saved GoGoPass Plus.");
+    await waitFor(() => expect(document.activeElement).toBe(message));
+    expect(message.getAttribute("role")).toBe("status");
+  });
+
+  it("stays open on Escape while a save is running", async () => {
+    h.put.mockReturnValueOnce(new Promise(() => {}));
+    const user = userEvent.setup();
+    renderPage();
+    const tiers = await tiersTable();
+    await user.click(
+      within(tiers).getByRole("button", { name: "Edit GoGoPass Plus" }),
+    );
+    const dialog = screen.getByRole("dialog", {
+      name: "Edit tier: GoGoPass Plus",
+    });
+    await user.click(within(dialog).getByRole("button", { name: "Save tier" }));
+    await waitFor(() => expect(h.put).toHaveBeenCalledTimes(1));
+    await user.keyboard("{Escape}");
+    expect(
+      screen.getByRole("dialog", { name: "Edit tier: GoGoPass Plus" }),
+    ).toBeTruthy();
+  });
+});
+
+describe("1D Delete blocked", () => {
+  it("shows the API's refusal and offers Turn tier off instead", async () => {
+    h.delete.mockRejectedValueOnce({
+      status: 409,
+      data: { statusCode: 409, message: IN_USE },
+    });
+    const user = userEvent.setup();
+    renderPage();
+    const tiers = await tiersTable();
+    await user.click(
+      within(tiers).getByRole("button", { name: "Delete GoGoPass Plus" }),
+    );
+    const confirm = screen.getByRole("dialog", {
+      name: "Delete GoGoPass Plus?",
+    });
+    await user.click(
+      within(confirm).getByRole("button", { name: "Delete tier" }),
+    );
+    expect(h.delete).toHaveBeenCalledWith(`/admin/membership/tiers/${PLUS_ID}`);
+
+    const blocked = await screen.findByRole("dialog", {
+      name: "GoGoPass Plus cannot be deleted",
+    });
+    expect(within(blocked).getByText(IN_USE)).toBeTruthy();
+    expect(within(blocked).getByText(TURN_OFF_RULE)).toBeTruthy();
+    await user.click(
+      within(blocked).getByRole("button", { name: "Turn tier off" }),
+    );
+    await waitFor(() =>
+      expect(h.put).toHaveBeenCalledWith(`/admin/membership/tiers/${PLUS_ID}`, {
+        is_active: false,
+      }),
+    );
+    expect(
+      await screen.findByText("You turned GoGoPass Plus off."),
+    ).toBeTruthy();
+    expect(
+      screen.queryByRole("dialog", { name: /cannot be deleted/ }),
+    ).toBeNull();
+  });
+
+  it("gives the pop-up the API's reason as its description, for a screen reader", async () => {
+    h.delete.mockRejectedValueOnce({
+      status: 409,
+      data: { statusCode: 409, message: IN_USE },
+    });
+    const user = userEvent.setup();
+    renderPage();
+    const tiers = await tiersTable();
+    await user.click(
+      within(tiers).getByRole("button", { name: "Delete GoGoPass Plus" }),
+    );
+    await user.click(
+      within(
+        screen.getByRole("dialog", { name: "Delete GoGoPass Plus?" }),
+      ).getByRole("button", { name: "Delete tier" }),
+    );
+    const blocked = await screen.findByRole("dialog", {
+      name: "GoGoPass Plus cannot be deleted",
+    });
+    const describedBy = blocked.getAttribute("aria-describedby");
+    expect(describedBy).toBeTruthy();
+    expect(document.getElementById(describedBy ?? "")?.textContent).toBe(
+      IN_USE,
+    );
+  });
+
+  it("offers only Close for a tier that is already off", async () => {
+    routes.tiers = ok([{ ...TIERS[0], is_active: false }]);
+    h.delete.mockRejectedValueOnce({
+      status: 409,
+      data: { statusCode: 409, message: IN_USE },
+    });
+    const user = userEvent.setup();
+    renderPage();
+    const tiers = await tiersTable();
+    expect(within(tiers).getByText("Off")).toBeTruthy();
+    await user.click(
+      within(tiers).getByRole("button", { name: "Delete GoGoPass Plus" }),
+    );
+    await user.click(
+      within(
+        screen.getByRole("dialog", { name: "Delete GoGoPass Plus?" }),
+      ).getByRole("button", { name: "Delete tier" }),
+    );
+    const blocked = await screen.findByRole("dialog", {
+      name: "GoGoPass Plus cannot be deleted",
+    });
+    expect(
+      within(blocked).queryByRole("button", { name: "Turn tier off" }),
+    ).toBeNull();
+    await user.click(within(blocked).getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("deletes a tier with no members", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const tiers = await tiersTable();
+    await user.click(
+      within(tiers).getByRole("button", { name: "Delete GoGoPass Max" }),
+    );
+    await user.click(
+      within(
+        screen.getByRole("dialog", { name: "Delete GoGoPass Max?" }),
+      ).getByRole("button", { name: "Delete tier" }),
+    );
+    expect(await screen.findByText("You deleted GoGoPass Max.")).toBeTruthy();
+    expect(h.delete).toHaveBeenCalledWith(`/admin/membership/tiers/${MAX_ID}`);
+  });
+
+  it("reads the tiers again after a delete", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const tiers = await tiersTable();
+    const before = callsTo("/admin/membership/tiers").length;
+    await user.click(
+      within(tiers).getByRole("button", { name: "Delete GoGoPass Max" }),
+    );
+    await user.click(
+      within(
+        screen.getByRole("dialog", { name: "Delete GoGoPass Max?" }),
+      ).getByRole("button", { name: "Delete tier" }),
+    );
+    await screen.findByText("You deleted GoGoPass Max.");
+    await waitFor(() =>
+      expect(callsTo("/admin/membership/tiers").length).toBeGreaterThan(before),
+    );
+  });
+
+  it("reads the tiers again after Turn tier off", async () => {
+    h.delete.mockRejectedValueOnce({
+      status: 409,
+      data: { statusCode: 409, message: IN_USE },
+    });
+    const user = userEvent.setup();
+    renderPage();
+    const tiers = await tiersTable();
+    await user.click(
+      within(tiers).getByRole("button", { name: "Delete GoGoPass Plus" }),
+    );
+    await user.click(
+      within(
+        screen.getByRole("dialog", { name: "Delete GoGoPass Plus?" }),
+      ).getByRole("button", { name: "Delete tier" }),
+    );
+    const blocked = await screen.findByRole("dialog", {
+      name: "GoGoPass Plus cannot be deleted",
+    });
+    const before = callsTo("/admin/membership/tiers").length;
+    await user.click(
+      within(blocked).getByRole("button", { name: "Turn tier off" }),
+    );
+    await screen.findByText("You turned GoGoPass Plus off.");
+    await waitFor(() =>
+      expect(callsTo("/admin/membership/tiers").length).toBeGreaterThan(before),
+    );
+  });
+
+  it("shows any other refusal inside the delete question", async () => {
+    h.delete.mockRejectedValueOnce({
+      status: 404,
+      data: { statusCode: 404, message: `Tier ${PLUS_ID} not found` },
+    });
+    const user = userEvent.setup();
+    renderPage();
+    const tiers = await tiersTable();
+    await user.click(
+      within(tiers).getByRole("button", { name: "Delete GoGoPass Plus" }),
+    );
+    const confirm = screen.getByRole("dialog", {
+      name: "Delete GoGoPass Plus?",
+    });
+    await user.click(
+      within(confirm).getByRole("button", { name: "Delete tier" }),
+    );
+    expect(
+      await within(confirm).findByText(`Tier ${PLUS_ID} not found`),
+    ).toBeTruthy();
+  });
+});
+
+describe("1C One member opened", () => {
+  async function openSomchai(user: ReturnType<typeof userEvent.setup>) {
+    const members = await membersTable();
+    const view = within(members).getByRole("button", {
+      name: "View somchai.j",
+    });
+    await user.click(view);
+    return { view, panel: screen.getByRole("dialog", { name: "somchai.j" }) };
+  }
+
+  it("shows the plan, the payments and the changes", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const { panel } = await openSomchai(user);
+    expect(within(panel).getByText(SOMCHAI)).toBeTruthy();
+    expect(within(panel).getByText("Tier")).toBeTruthy();
+    expect(within(panel).getAllByText("GoGoPass Plus").length).toBeGreaterThan(
+      0,
+    );
+    expect(within(panel).getByText("14/11/2099 · auto-renew on")).toBeTruthy();
+    expect(await within(panel).findByText("49.00 THB · Renewal")).toBeTruthy();
+    expect(
+      within(panel).getByRole("combobox", { name: "Move to tier" }),
+    ).toBeTruthy();
+    expect(
+      within(panel).getByRole("button", { name: "Change tier" }),
+    ).toBeTruthy();
+    expect(
+      within(panel).getByRole("button", { name: "Cancel membership" }),
+    ).toBeTruthy();
+    expect(
+      within(panel)
+        .getByRole("link", { name: "Open member" })
+        .getAttribute("href"),
+    ).toBe(`/withdraw/${SOMCHAI}`);
+  });
+
+  it("moves the member to another tier", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const { panel } = await openSomchai(user);
+    await user.selectOptions(
+      within(panel).getByRole("combobox", { name: "Move to tier" }),
+      MAX_ID,
+    );
+    await user.click(
+      within(panel).getByRole("button", { name: "Change tier" }),
+    );
+    await waitFor(() =>
+      expect(h.put).toHaveBeenCalledWith(
+        `/admin/membership/users/${SOMCHAI}/tier`,
+        {
+          tierId: MAX_ID,
+        },
+      ),
+    );
+    expect(
+      await screen.findByText("You moved somchai.j to GoGoPass Max."),
+    ).toBeTruthy();
+  });
+
+  it("shows the server's words when the billing provider manages the membership", async () => {
+    h.put.mockRejectedValueOnce({
+      status: 409,
+      data: { statusCode: 409, message: REVENUECAT },
+    });
+    const user = userEvent.setup();
+    renderPage();
+    const { panel } = await openSomchai(user);
+    await user.selectOptions(
+      within(panel).getByRole("combobox", { name: "Move to tier" }),
+      MAX_ID,
+    );
+    await user.click(
+      within(panel).getByRole("button", { name: "Change tier" }),
+    );
+    expect(await within(panel).findByText(REVENUECAT)).toBeTruthy();
+  });
+
+  it("cancels with the reason the API requires", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const { panel } = await openSomchai(user);
+    await user.click(
+      within(panel).getByRole("button", { name: "Cancel membership" }),
+    );
+    const confirm = screen.getByRole("dialog", {
+      name: "Cancel somchai.j's membership?",
+    });
+    const go = within(confirm).getByRole("button", {
+      name: "Cancel membership",
+    }) as HTMLButtonElement;
+    expect(go.disabled).toBe(true);
+    await user.type(
+      within(confirm).getByRole("textbox", { name: "Reason" }),
+      "Asked by the member",
+    );
+    await user.click(go);
+    await waitFor(() =>
+      expect(h.put).toHaveBeenCalledWith(
+        `/admin/membership/users/${SOMCHAI}/cancel`,
+        {
+          reason: "Asked by the member",
+        },
+      ),
+    );
+    expect(
+      await screen.findByText("You cancelled somchai.j's membership."),
+    ).toBeTruthy();
+    // The open panel shows the cancel at once and offers it no more.
+    const after = screen.getByRole("dialog", { name: "somchai.j" });
+    expect(within(after).getAllByText("Cancelled").length).toBeGreaterThan(0);
+    expect(
+      screen.queryByRole("button", { name: "Cancel membership" }),
+    ).toBeNull();
+  });
+
+  it("offers no change to a membership the billing provider manages, and says why", async () => {
+    routes.members = ok(membersPage([apiMember({ source: "revenuecat" })]));
+    const user = userEvent.setup();
+    renderPage();
+    const { panel } = await openSomchai(user);
+    expect(
+      within(panel).getByText(
+        "The billing provider manages this membership, so it cannot be changed here.",
+      ),
+    ).toBeTruthy();
+    expect(
+      within(panel).queryByRole("combobox", { name: "Move to tier" }),
+    ).toBeNull();
+    expect(
+      within(panel).queryByRole("button", { name: "Change tier" }),
+    ).toBeNull();
+    expect(
+      within(panel).queryByRole("button", { name: "Cancel membership" }),
+    ).toBeNull();
+  });
+
+  it("shows a payments failure as an error with the server's words, never as Waiting", async () => {
+    routes.billing = fail(500, "Internal server error");
+    const user = userEvent.setup();
+    renderPage();
+    const { panel } = await openSomchai(user);
+    const alert = await within(panel).findByRole("alert");
+    expect(within(alert).getByText("Could not load payments")).toBeTruthy();
+    expect(within(alert).getByText("Internal server error")).toBeTruthy();
+  });
+
+  it("closes on Escape and gives focus back to View", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const { view } = await openSomchai(user);
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog", { name: "somchai.j" })).toBeNull();
+    expect(document.activeElement).toBe(view);
+  });
+
+  it("greys the billing period: the server sends none", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const { panel } = await openSomchai(user);
+    const row = within(panel).getByText("Billing period").parentElement;
+    if (!row) throw new Error("no Billing period row");
+    expect(within(row).getByText("Waiting on the server")).toBeTruthy();
+    expect(row.querySelector("[inert]")).not.toBeNull();
+  });
+
+  it("greys the payments while the billing read is not live (404), never as an error", async () => {
+    routes.billing = fail(404, `Cannot GET /admin/members/${SOMCHAI}/billing`);
+    const user = userEvent.setup();
+    renderPage();
+    const { panel } = await openSomchai(user);
+    const payments = within(panel).getByText("Payments").closest("section");
+    if (!payments) throw new Error("no Payments section");
+    expect(
+      await within(payments).findByText("Waiting on the server"),
+    ).toBeTruthy();
+    expect(within(panel).queryByRole("alert")).toBeNull();
+  });
+
+  it("marks the open member's row in the list", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await openSomchai(user);
+    const rows = within(await membersTable()).getAllByRole("row");
+    expect(rows[1].getAttribute("aria-current")).toBe("true");
+    expect(rows[2].getAttribute("aria-current")).toBeNull();
+  });
+
+  it("never offers the member's own tier in Move to tier", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const { panel } = await openSomchai(user);
+    const select = within(panel).getByRole("combobox", {
+      name: "Move to tier",
+    }) as HTMLSelectElement;
+    expect(Array.from(select.options).map((option) => option.text)).toEqual([
+      "Pick a tier",
+      "GoGoPass Max",
+    ]);
+  });
+
+  it("marks a tier that is Off in Move to tier", async () => {
+    routes.tiers = ok([TIERS[0], { ...TIERS[1], is_active: false }]);
+    const user = userEvent.setup();
+    renderPage();
+    const { panel } = await openSomchai(user);
+    const select = within(panel).getByRole("combobox", {
+      name: "Move to tier",
+    }) as HTMLSelectElement;
+    expect(Array.from(select.options).map((option) => option.text)).toEqual([
+      "Pick a tier",
+      "GoGoPass Max (Off)",
+    ]);
+  });
+
+  it("offers no change to a cancelled or expired membership, and says why", async () => {
+    const NOK = "64b1c2d3e4f5a6b7c8d9e0f1";
+    routes.members = ok(
+      membersPage([
+        PLOY_ROW,
+        apiMember({
+          userKey: NOK,
+          user_id: { _id: NOK, username: "nok.s", email: "nok@example.com" },
+          status: "expired",
+          will_renew: false,
+        }),
+      ]),
+    );
+    const user = userEvent.setup();
+    renderPage();
+    const members = await membersTable();
+    for (const name of ["ploy.k", "nok.s"]) {
+      await user.click(
+        within(members).getByRole("button", { name: `View ${name}` }),
+      );
+      const panel = screen.getByRole("dialog", { name });
+      expect(
+        within(panel).getByText(
+          "Only an active membership can be moved or cancelled.",
+        ),
+      ).toBeTruthy();
+      expect(
+        within(panel).queryByRole("combobox", { name: "Move to tier" }),
+      ).toBeNull();
+      expect(
+        within(panel).queryByRole("button", { name: "Change tier" }),
+      ).toBeNull();
+    }
+  });
+
+  it("keeps focus in the open panel after a cancel, and reads the list again", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const { panel } = await openSomchai(user);
+    const before = callsTo("/admin/membership/users").length;
+    await user.click(
+      within(panel).getByRole("button", { name: "Cancel membership" }),
+    );
+    const confirm = screen.getByRole("dialog", {
+      name: "Cancel somchai.j's membership?",
+    });
+    await user.type(
+      within(confirm).getByRole("textbox", { name: "Reason" }),
+      "Asked by the member",
+    );
+    await user.click(
+      within(confirm).getByRole("button", { name: "Cancel membership" }),
+    );
+    await screen.findByText("You cancelled somchai.j's membership.");
+    const after = screen.getByRole("dialog", { name: "somchai.j" });
+    await waitFor(() =>
+      expect(after.contains(document.activeElement)).toBe(true),
+    );
+    await waitFor(() =>
+      expect(callsTo("/admin/membership/users").length).toBeGreaterThan(before),
+    );
+  });
+
+  it("keeps focus in the open panel after a move", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const { panel } = await openSomchai(user);
+    await user.selectOptions(
+      within(panel).getByRole("combobox", { name: "Move to tier" }),
+      MAX_ID,
+    );
+    await user.click(
+      within(panel).getByRole("button", { name: "Change tier" }),
+    );
+    await screen.findByText("You moved somchai.j to GoGoPass Max.");
+    const after = screen.getByRole("dialog", { name: "somchai.j" });
+    await waitFor(() =>
+      expect(after.contains(document.activeElement)).toBe(true),
+    );
+  });
+
+  it("says Not recorded yet when the billing record is not recording", async () => {
+    routes.billing = ok({ data: [], recording: false });
+    const user = userEvent.setup();
+    renderPage();
+    const { panel } = await openSomchai(user);
+    expect(await within(panel).findByText("Not recorded yet")).toBeTruthy();
+  });
+});
+
+describe("1E No members yet", () => {
+  it("says no member is on a paid tier yet", async () => {
+    routes.members = ok(membersPage([], 0));
+    renderPage();
+    expect(
+      await screen.findByText("No member is on a paid tier yet"),
+    ).toBeTruthy();
+    expect(
+      screen.getByText(
+        "Members buy a tier in the app. They show here from their first payment.",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("offers Clear filters when a search finds nobody", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await membersTable();
+    routes.members = ok(membersPage([], 0));
+    await user.type(
+      screen.getByRole("searchbox", { name: "Search members" }),
+      "nobody",
+    );
+    expect(
+      await screen.findByText("No members match this search"),
+    ).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Clear filters" })).toBeTruthy();
+  });
+});
+
+describe("1F Loading", () => {
+  it("draws grey blocks in the shape of the frames, the tiers and the rows", () => {
+    routes = {
+      stats: "pending",
+      tiers: "pending",
+      members: "pending",
+      summary: "pending",
+      billing: "pending",
+    };
+    renderPage();
+    expect(screen.getByText("Loading the membership frames")).toBeTruthy();
+    expect(screen.getByText("Loading the tiers")).toBeTruthy();
+    expect(screen.getByText("Loading members")).toBeTruthy();
+    expect(screen.queryByRole("table")).toBeNull();
+  });
+});
+
+describe("1G Could not load", () => {
+  it("says what did not load with the server's words, and tries again", async () => {
+    routes.tiers = fail(500, "Internal server error");
+    const user = userEvent.setup();
+    renderPage();
+    const alert = await screen.findByRole("alert");
+    expect(
+      within(alert).getByText(
+        "Could not load the membership tiers and members",
+      ),
+    ).toBeTruthy();
+    expect(within(alert).getByText("Internal server error")).toBeTruthy();
+    routes.tiers = ok(TIERS);
+    await user.click(within(alert).getByRole("button", { name: "Try again" }));
+    expect(await tiersTable()).toBeTruthy();
+  });
+
+  it("never reads every country's counts on Try again for a scoped admin", async () => {
+    h.perms.isHq = false;
+    routes.tiers = fail(500, "Internal server error");
+    const user = userEvent.setup();
+    renderPage();
+    const alert = await screen.findByRole("alert");
+    routes.tiers = ok(TIERS);
+    await user.click(within(alert).getByRole("button", { name: "Try again" }));
+    await tiersTable();
+    expect(callsTo("/admin/membership/stats")).toHaveLength(0);
+  });
+
+  it("says when only the members did not load, and tries them again", async () => {
+    routes.members = fail(500, "Internal server error");
+    const user = userEvent.setup();
+    renderPage();
+    await tiersTable();
+    const alert = await screen.findByRole("alert");
+    expect(within(alert).getByText("Could not load members")).toBeTruthy();
+    routes.members = ok(membersPage([apiMember()]));
+    await user.click(within(alert).getByRole("button", { name: "Try again" }));
+    expect(await membersTable()).toBeTruthy();
+  });
+});
+
+describe("Who can change what", () => {
+  it("gives a viewer no edit or decision control, and the page still loads", async () => {
+    h.perms.apiRole = "viewer";
+    const user = userEvent.setup();
+    renderPage();
+    const tiers = await tiersTable();
+    expect(screen.queryByRole("button", { name: "Add a tier" })).toBeNull();
+    expect(within(tiers).queryByRole("button", { name: /^Edit/ })).toBeNull();
+    expect(within(tiers).queryByRole("button", { name: /^Delete/ })).toBeNull();
+    const members = await membersTable();
+    await user.click(
+      within(members).getByRole("button", { name: "View somchai.j" }),
+    );
+    const panel = screen.getByRole("dialog", { name: "somchai.j" });
+    expect(
+      within(panel).queryByRole("button", { name: "Change tier" }),
+    ).toBeNull();
+    expect(
+      within(panel).queryByRole("button", { name: "Cancel membership" }),
+    ).toBeNull();
+    expect(
+      within(panel).queryByRole("combobox", { name: "Move to tier" }),
+    ).toBeNull();
+  });
+
+  // The routes are `@Roles('superadmin')`. In MOCK mode every read succeeds
+  // for any role, so the gate is what keeps these roles from a change.
+  it.each(["admin", "approver", "support"])(
+    "gives the %s role no change control when its reads succeed (Super Admin only)",
+    async (role) => {
+      h.perms.apiRole = role;
+      const user = userEvent.setup();
+      renderPage();
+      const tiers = await tiersTable();
+      expect(within(tiers).getByText("GoGoPass Plus")).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Add a tier" })).toBeNull();
+      expect(within(tiers).queryByRole("button", { name: /^Edit/ })).toBeNull();
+      expect(
+        within(tiers).queryByRole("button", { name: /^Delete/ }),
+      ).toBeNull();
+      const members = await membersTable();
+      await user.click(
+        within(members).getByRole("button", { name: "View somchai.j" }),
+      );
+      const panel = screen.getByRole("dialog", { name: "somchai.j" });
+      expect(
+        within(panel).queryByRole("combobox", { name: "Move to tier" }),
+      ).toBeNull();
+      expect(
+        within(panel).queryByRole("button", { name: "Change tier" }),
+      ).toBeNull();
+      expect(
+        within(panel).queryByRole("button", { name: "Cancel membership" }),
+      ).toBeNull();
+    },
+  );
+
+  it("gives a Super Admin by the API's other spelling the change controls", async () => {
+    h.perms.apiRole = "super_admin";
+    renderPage();
+    const tiers = await tiersTable();
+    expect(screen.getByRole("button", { name: "Add a tier" })).toBeTruthy();
+    expect(
+      within(tiers).getByRole("button", { name: "Edit GoGoPass Plus" }),
+    ).toBeTruthy();
+  });
+
+  it("shows the server's refusal words to a role the API refuses", async () => {
+    h.perms.apiRole = "admin";
+    routes.stats = fail(403, FORBIDDEN);
+    routes.tiers = fail(403, FORBIDDEN);
+    routes.members = fail(403, FORBIDDEN);
+    routes.summary = fail(403, FORBIDDEN);
+    renderPage();
+    const alert = await screen.findByRole("alert");
+    expect(within(alert).getByText(FORBIDDEN)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Add a tier" })).toBeNull();
+  });
+
+  // Tiers have no country: one THB list for every market, and the API's
+  // tier writes check the role only. A country team must not turn a tier
+  // Off for every country.
+  it("gives a Super Admin scoped to some countries no tier change, and keeps the member changes", async () => {
+    h.perms.isHq = false;
+    h.perms.canMutateGlobal = false;
+    const user = userEvent.setup();
+    renderPage();
+    const tiers = await tiersTable();
+    expect(screen.queryByRole("button", { name: "Add a tier" })).toBeNull();
+    expect(within(tiers).queryByRole("button", { name: /^Edit/ })).toBeNull();
+    expect(within(tiers).queryByRole("button", { name: /^Delete/ })).toBeNull();
+    expect(screen.getByText(COUNTRY_TEAM_TIERS)).toBeTruthy();
+    // The members list is scoped by the server: Move and Cancel stay.
+    const members = await membersTable();
+    await user.click(
+      within(members).getByRole("button", { name: "View somchai.j" }),
+    );
+    const panel = screen.getByRole("dialog", { name: "somchai.j" });
+    expect(
+      within(panel).getByRole("combobox", { name: "Move to tier" }),
+    ).toBeTruthy();
+    expect(
+      within(panel).getByRole("button", { name: "Cancel membership" }),
+    ).toBeTruthy();
+  });
+
+  it("says nothing about country teams to a Super Admin who may change tiers", async () => {
+    renderPage();
+    await tiersTable();
+    expect(screen.queryByText(COUNTRY_TEAM_TIERS)).toBeNull();
+  });
+});

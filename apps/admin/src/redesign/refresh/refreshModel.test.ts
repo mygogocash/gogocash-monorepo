@@ -18,6 +18,7 @@ import {
   applyFailure,
   applyOutcome,
   batchDoneWords,
+  batchStoppedWords,
   changeRows,
   confirmConsequence,
   heldFoot,
@@ -34,6 +35,7 @@ import {
   refreshGates,
   sameAsPartner,
   statusWords,
+  switchOffReason,
   utcMonth,
 } from "./refreshModel";
 
@@ -772,5 +774,32 @@ describe("refreshModel: review round 3 (#4207)", () => {
         { id: "671101377", ok: false },
       ]),
     ).toBe("Finished: 0 of 2 IDs read again. Not read: 670041412, 671101377.");
+  });
+
+  it("batchStoppedWords > then where the batch stopped, and which IDs were not read (founder, 2 Nov)", () => {
+    expect(
+      batchStoppedWords(
+        [
+          { id: "670041412", ok: false },
+          { id: "671101377", ok: true },
+        ],
+        5,
+        "Nightly partner re-read",
+      ),
+    ).toBe(
+      "Stopped: Nightly partner re-read is switched off. 1 of 5 IDs read again; the rest were not read. Not read: 670041412.",
+    );
+    expect(batchStoppedWords([], 1, "Involve reconciliation")).toBe(
+      "Stopped: Involve reconciliation is switched off. 0 of 1 ID read again; the rest were not read.",
+    );
+  });
+
+  it("switchOffReason > then the switch read's words, or the page's own", () => {
+    expect(switchOffReason("Partner changes wait.")).toBe(
+      "Partner changes wait.",
+    );
+    expect(switchOffReason("")).toBe(
+      "Involve reconciliation is switched off on this server.",
+    );
   });
 });

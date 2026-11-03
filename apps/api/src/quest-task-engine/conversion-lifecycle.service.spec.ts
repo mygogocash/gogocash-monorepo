@@ -917,6 +917,48 @@ describe('QuestConversionLifecycleService', () => {
     );
   });
 
+  // #4336 review round 2 (MR2-2): the quest referral half reads the friend
+  // from the journalled snapshot, so the merge pin travels with it. It is
+  // not part of the payload hash.
+  it('carries the merge pin of a moved or forwarded order in the journalled snapshot, and only there', async () => {
+    const pin = '68bf99fed9667685c1637aaa';
+    const journal = async (row: Record<string, unknown>) => {
+      const mocks = makeService(
+        current({
+          conversion_status: 'pending',
+          lifecycle_transition_version: 2,
+        }),
+      );
+      mocks.transactions.enabled = false;
+      mocks.transactions.durableJournalRequired.mockResolvedValue(true);
+      await mocks.service.ingest(row, {
+        provider_transition_version: 3,
+        occurred_at: new Date('2026-07-17T03:00:00.000Z'),
+      });
+      const [[outbox]] = mocks.outboxModel.create.mock.calls[0] as [
+        [{ payload: { current: Record<string, unknown> } }],
+      ];
+      return outbox.payload.current;
+    };
+
+    const pinned = await journal(
+      conversion({ conversion_status: 'approved', merged_from_user_id: pin }),
+    );
+    expect(pinned.merged_from_user_id).toBe(pin);
+
+    const plain = await journal(conversion({ conversion_status: 'approved' }));
+    expect(plain).not.toHaveProperty('merged_from_user_id');
+
+    const mocks = makeService();
+    expect(
+      mocks.service.payloadHash(
+        conversion({ conversion_status: 'approved', merged_from_user_id: pin }),
+      ),
+    ).toBe(
+      mocks.service.payloadHash(conversion({ conversion_status: 'approved' })),
+    );
+  });
+
   it('journals a reversal while evaluation is disabled after task-v2 preparation', async () => {
     const mocks = makeService(
       current({

@@ -39,9 +39,20 @@ export const NOT_MERGED = { merged_into_user_id: null } as const;
 export const MERGED_ACCOUNT_REFUSED_MESSAGE =
   'This account was merged into another account, so nothing was changed. Use the account it was merged into.';
 
+/**
+ * The code a client branches on (allowlisted in `feature-error-codes.ts`).
+ * #4336 review round 3 (MR3-5): the one refusal of a money write to a closed
+ * (merged) account. Slice C's own 403 for admin credits was unreachable
+ * behind this lock and is gone.
+ */
+const MEMBER_ACCOUNT_MERGED = 'MEMBER_ACCOUNT_MERGED';
+
 /** 409: the account is closed by a merge; the money belongs on the kept account. */
 export function mergedAccountRefusal(): ConflictException {
-  return new ConflictException(MERGED_ACCOUNT_REFUSED_MESSAGE);
+  return new ConflictException({
+    code: MEMBER_ACCOUNT_MERGED,
+    message: MERGED_ACCOUNT_REFUSED_MESSAGE,
+  });
 }
 
 /** True for any stored pointer: an id, or a malformed value (fails closed). */

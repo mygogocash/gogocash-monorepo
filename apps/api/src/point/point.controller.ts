@@ -60,6 +60,7 @@ import {
 } from '../admin/activity/admin-activity.actor';
 import { AdminScopeService } from 'src/admin/scope/admin-scope.service';
 import { HQ_ACCESS } from 'src/admin/scope/admin-geo-scope';
+import { requireGlobalSettingWrite } from 'src/admin/scope/global-setting-write';
 
 interface AuthenticatedCustomerRequest extends Request {
   user: { sub: string };
@@ -730,6 +731,10 @@ export class PointController {
    * resolved from the session rather than taken from the body: this text is
    * quoted to members as the terms of a payout, so the one thing that must not
    * be forgeable is who changed it.
+   *
+   * #5301 and #5326: the card and its rules are one offer for every country,
+   * so they are head office's: a region lead or a country-scoped Super Admin
+   * is refused (403, nothing stored). Both reads are unchanged.
    */
   @UseGuards(AuthAdminGuard, RolesGuard)
   @ApiBearerAuth()
@@ -741,6 +746,7 @@ export class PointController {
     @Req() req?: Request,
   ) {
     const actor = requireAdminActor(req ?? {});
+    await requireGlobalSettingWrite(this.adminScope, req ?? {});
     return this.referralProgramme.save(dto, actor);
   }
 }

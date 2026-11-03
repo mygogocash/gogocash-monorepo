@@ -64,6 +64,7 @@ involve/schemas/affiliate-mint-reservation.schema.ts::AffiliateMintReservation.u
 involve/schemas/deeplink.schema.ts::Deeplink.user_id | forward:C | A tracked link of the closed account; a re-pull or postback lands on the kept account (AC 7).
 legal-documents/schemas/terms-acceptance.schema.ts::TermsAcceptance.user_id | keep | Legal evidence of what this account accepted, kept as written.
 legal-documents/schemas/terms-decision.schema.ts::TermsDecision.user_id | keep | Legal decision evidence, kept on purpose after erasure too.
+member-sign-in/schemas/member-sign-in-event.schema.ts::MemberSignInEvent.user_id | keep | Security log of the closed account's own sign-ins as they happened; sign-ins forwarded after the merge are logged on the kept account. Expires after 90 days.
 notification-campaign/schemas/campaign-inbox-cursor.schema.ts::CampaignInboxCursor.user_id | keep | Read position of the closed account's own feed.
 notification-campaign/schemas/campaign-inbox-item.schema.ts::CampaignInboxItem.user_id | keep | Messages delivered to the closed account.
 notification-campaign/schemas/campaign-recipient.schema.ts::CampaignRecipient.user_id | keep | Who a past campaign was sent to.
@@ -116,9 +117,11 @@ user/schemas/referral-share.schema.ts::ReferralShare.referrer_id | keep | Invite
 user/schemas/referral-visit.schema.ts::ReferralVisit.converted_user_id | keep | Invite funnel analytics.
 user/schemas/user-identity.schema.ts::UserIdentity.external_user_id | keep | The provider's subject id, not a member id; the row moves by user_id.
 user/schemas/user-identity.schema.ts::UserIdentity.user_id | move:C | Live sign-in identities open the kept account (AC 12, 14).
+user/schemas/user.schema.ts::User.deletion_follows_user_id | keep | On a closed account, the kept account whose deletion its own follows (slice C); written by erasure, not moved.
 user/schemas/user.schema.ts::User.merged_into_user_id | forward:C | The pointer itself, written by the merge; every forward reads it and follows chains (AC 16).
 user/schemas/user.schema.ts::User.referred_by | move:B2 | Friends of the closed account move to the kept account; the kept account keeps its inviter (AC 10).
 user/schemas/user.schema.ts::User.revenuecat_app_user_id | forward:C | Unique and written once; store events for the closed id forward instead of re-pointing it.
+withdraw/schemas/conversion.schema.ts::Conversion.merged_from_user_id | keep | The account whose tag or click made a moved or forwarded order; the referral bonus reads it, so it never moves (slice C).
 withdraw/schemas/conversion.schema.ts::Conversion.user_id | move:B2 | Every conversion moves unchanged, string ids and aff_sub1-only rows included (AC 7).
 withdraw/schemas/gogopass-benefit-redemption.schema.ts::GoGoPassBenefitRedemption.user_id | move:B2 | Benefit slots used this month count once for the member (unique monthly slot).
 withdraw/schemas/payout-record.schema.ts::PayoutRecord.user_id | move:B2 | Payout records follow the money they record (spec step 4).

@@ -72,6 +72,13 @@ export interface ReferralBonusInput {
   /** The referred friend who just earned cashback. */
   refereeUserId: string;
   /**
+   * #4336 review round 1 money M3: the other ids the friend is the same
+   * person as: the kept account their account was merged into, and the
+   * order's current owner. An inviter that is one of them is the friend
+   * themself (`self_referral`), as when it is `refereeUserId`.
+   */
+  refereeSameAs?: readonly string[];
+  /**
    * The BRAND's raw cashback on the friend's purchase, before GoGoCash's fee —
    * a conversion's `payout`. No longer the base for the bonus; kept because the
    * audit row records it, and a payout nobody can re-derive is not a trail.
@@ -256,7 +263,15 @@ export async function awardReferralBonusForConversion(
     ?.toString()
     .trim();
   if (!referrerId) return { status: 'no_referrer' };
-  if (referrerId === input.refereeUserId.toString().trim()) {
+  const friend = new Set(
+    [input.refereeUserId, ...(input.refereeSameAs ?? [])].map((id) =>
+      id.toString().trim().toLowerCase(),
+    ),
+  );
+  if (
+    referrerId === input.refereeUserId.toString().trim() ||
+    friend.has(referrerId.toLowerCase())
+  ) {
     return { status: 'self_referral' };
   }
 

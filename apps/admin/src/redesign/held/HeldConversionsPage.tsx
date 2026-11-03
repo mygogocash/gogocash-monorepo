@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { usePermissions } from "@/hooks/usePermissions";
 import { isAdminApiConfigured } from "@/lib/adminApiMode";
@@ -23,6 +23,7 @@ import HeldPanel from "./HeldPanel";
 import {
   canDecideHeld,
   countLine,
+  decisionPageLine,
   evidenceWords,
   filterHeld,
   heldFrames,
@@ -60,7 +61,14 @@ export default function HeldConversionsPage() {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [done, setDone] = useState<string | null>(null);
+  /** The last decision's outcome, kept on the page so it outlives the panel (#5218). */
+  const [outcome, setOutcome] = useState<{
+    id: string;
+    tone: "done" | "problem";
+    words: string;
+    inPanel: boolean;
+  } | null>(null);
+  const outcomeRef = useRef<HTMLDivElement>(null);
 
   const list = query.data;
   const sorted = useMemo(
@@ -76,6 +84,26 @@ export default function HeldConversionsPage() {
   const pageRows = visible.slice((current - 1) * pageSize, current * pageSize);
   const selected =
     sorted.find((row) => String(row.conversion_id) === selectedId) ?? null;
+  // A problem shows in the panel that sent it while that panel shows the row;
+  // otherwise here, so a re-read that drops the row keeps the server's words.
+  const shown =
+    outcome &&
+    !(
+      outcome.tone === "problem" &&
+      outcome.inPanel &&
+      selected !== null &&
+      String(selected.conversion_id) === outcome.id
+    )
+      ? outcome
+      : null;
+
+  // The panel closed under the admin (its row left the list): the outcome
+  // takes focus, so focus never drops to the page body (#5218).
+  useEffect(() => {
+    if (shown && document.activeElement === document.body) {
+      outcomeRef.current?.focus();
+    }
+  }, [shown]);
 
   function clearFilters() {
     setSearch("");
@@ -183,7 +211,7 @@ export default function HeldConversionsPage() {
             <DataTable
               title="Held conversions"
               columns={heldColumns((id) => {
-                setDone(null);
+                setOutcome(null);
                 setSelectedId(id);
               }, canDecide)}
               rows={pageRows}
@@ -210,17 +238,30 @@ export default function HeldConversionsPage() {
   return (
     <div className="relative flex min-w-0 flex-col gap-6">
       {header}
-      {done ? <Notice tone="confirmation">{done}</Notice> : null}
+      {shown ? (
+        <div ref={outcomeRef} tabIndex={-1}>
+          {shown.tone === "done" ? (
+            <Notice tone="confirmation">{shown.words}</Notice>
+          ) : (
+            <p role="alert" className="text-ggc-body text-ggc-danger m-0">
+              {decisionPageLine(shown.id, shown.words)}
+            </p>
+          )}
+        </div>
+      ) : null}
       {body}
       <DetailPanelDock>
         <HeldPanel
           row={selected}
           canDecide={canDecide}
           onClose={() => setSelectedId(null)}
-          onDecided={(message) => {
-            setDone(message);
-            setSelectedId(null);
+          onDecided={(id, message) => {
+            setOutcome({ id, tone: "done", words: message, inPanel: false });
+            setSelectedId((now) => (now === id ? null : now));
           }}
+          onProblem={(id, words, inPanel) =>
+            setOutcome({ id, tone: "problem", words, inPanel })
+          }
           onListChanged={() => void query.refetch()}
         />
       </DetailPanelDock>

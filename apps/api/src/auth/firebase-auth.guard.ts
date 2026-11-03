@@ -17,7 +17,12 @@ import {
   secondaryLoginRefused,
 } from './firebase-secondary-login';
 import { firebaseLoginPredatesRevocation } from './firebase-session-revocation';
+import {
+  followMergedAccount,
+  readMergedPointer,
+} from 'src/user/merged-account';
 import { firebaseSocialIdentityField } from './social-link-policy';
+import { forwardedLoginRefusal } from './forwarded-login';
 import { passwordSignInRetired } from './retired-password-login';
 import {
   phoneSignInNumberReplaced,
@@ -133,15 +138,28 @@ export class FirebaseAuthGuard implements CanActivate {
     let version: number | null = null;
     try {
       const stored = (await this.userModel
-        .findOne({ _id: subject }, { disabled: 1, session_version: 1 })
+        .findOne(
+          { _id: subject },
+          { disabled: 1, session_version: 1, merged_into_user_id: 1 },
+        )
         .lean()
-        .exec()) as { disabled?: unknown; session_version?: unknown } | null;
+        .exec()) as {
+        disabled?: unknown;
+        session_version?: unknown;
+        merged_into_user_id?: unknown;
+      } | null;
       // A disabled account is refused on the same read. `disabled` used to be
       // checked only at refresh, so disabling an account left its live access
       // tokens working for up to 24 hours; null here means "refuse", which is
       // exactly the treatment a missing account already gets.
+      // #4336 slice C: so is a closed (merged) account, whatever its pointer
+      // holds. Its money moved to the kept account, and every sign-in opens
+      // that one, so no session may act on the closed one even if a path
+      // ever minted it one.
       version =
-        stored && stored.disabled !== true
+        stored &&
+        stored.disabled !== true &&
+        readMergedPointer(stored.merged_into_user_id).state === 'none'
           ? readSessionVersion(stored.session_version)
           : null;
     } catch (error) {
@@ -162,6 +180,83 @@ export class FirebaseAuthGuard implements CanActivate {
       version,
     });
     return version;
+  }
+
+  /**
+   * #4336 slice C: the account a Firebase login acts as. Its own account when
+   * that was never merged (no read); otherwise the end of the merge chain.
+   * Throws (and the caller refuses) when the chain cannot be followed, or the
+   * kept account is disabled or signed out everywhere after this login, or
+   * the login fails the kept account's own #2816 or #3664 check (review round
+   * 1 F1, founder answer 1 A of 1 Nov 2026; see forwarded-login.ts).
+   */
+  private async forwardMergedLogin(
+    user: { _id: unknown; merged_into_user_id?: unknown },
+    decoded: {
+      uid?: unknown;
+      auth_time?: unknown;
+      phone_number?: unknown;
+      firebase?: { sign_in_provider?: unknown };
+    },
+  ): Promise<string> {
+    if (readMergedPointer(user.merged_into_user_id).state === 'none') {
+      return String(user._id);
+    }
+    const { account: kept } = await followMergedAccount<{
+      _id: unknown;
+      merged_into_user_id?: unknown;
+      disabled?: unknown;
+      anonymized_at?: unknown;
+      sessions_revoked_at?: unknown;
+      verified_phone_e164?: unknown;
+      id_firebase?: unknown;
+      id_password?: unknown;
+      id_google?: unknown;
+      id_facebook?: unknown;
+      provider?: unknown;
+      retired_password_uids?: unknown;
+    }>(user, async (id) =>
+      this.userModel
+        .findOne(
+          { _id: id },
+          {
+            _id: 1,
+            merged_into_user_id: 1,
+            disabled: 1,
+            anonymized_at: 1,
+            sessions_revoked_at: 1,
+            verified_phone_e164: 1,
+            id_firebase: 1,
+            id_password: 1,
+            id_google: 1,
+            id_facebook: 1,
+            provider: 1,
+            retired_password_uids: 1,
+          },
+        )
+        .lean(),
+    );
+    if (
+      forwardedLoginRefusal(kept, {
+        uid: decoded.uid,
+        provider: decoded.firebase?.sign_in_provider,
+        phoneNumber: decoded.phone_number,
+      })
+    ) {
+      throw new UnauthorizedException('Login is not one of the kept account');
+    }
+    if (kept.disabled === true || kept.anonymized_at) {
+      throw new UnauthorizedException('Account is disabled');
+    }
+    if (
+      firebaseLoginPredatesRevocation(
+        decoded.auth_time,
+        kept.sessions_revoked_at,
+      )
+    ) {
+      throw new UnauthorizedException('Firebase login predates sign out');
+    }
+    return String(kept._id);
   }
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -293,29 +388,36 @@ export class FirebaseAuthGuard implements CanActivate {
       const linkedSocialFallback = linkedSocialField
         ? [{ [linkedSocialField]: decoded.uid }]
         : [];
-      const user = await this.userModel
+      const projection = {
+        _id: 1,
+        id_firebase: 1,
+        id_google: 1,
+        id_facebook: 1,
+        id_password: 1,
+        retired_password_uids: 1,
+        disabled: 1,
+        sessions_revoked_at: 1,
+        verified_phone_e164: 1,
+        provider: 1,
+        merged_into_user_id: 1,
+      };
+      // #4336 review round 3 (R3-1): the token's own uid first (its main or
+      // linked login). The verified-email fallback is asked only when no row
+      // holds the uid, so one `$or` can never answer an email row while
+      // another row holds the token's own login.
+      let user = await this.userModel
         .findOne(
-          {
-            $or: [
-              { id_firebase: decoded.uid },
-              ...linkedSocialFallback,
-              ...emailFallback,
-            ],
-          },
-          {
-            _id: 1,
-            id_firebase: 1,
-            id_google: 1,
-            id_facebook: 1,
-            id_password: 1,
-            retired_password_uids: 1,
-            disabled: 1,
-            sessions_revoked_at: 1,
-            verified_phone_e164: 1,
-            provider: 1,
-          },
+          { $or: [{ id_firebase: decoded.uid }, ...linkedSocialFallback] },
+          projection,
         )
         .lean();
+      let foundByEmail = false;
+      if (!user && emailFallback.length > 0) {
+        user = await this.userModel
+          .findOne(emailFallback[0], projection)
+          .lean();
+        foundByEmail = Boolean(user);
+      }
 
       if (!user) {
         if (viaSecondary) {
@@ -329,6 +431,20 @@ export class FirebaseAuthGuard implements CanActivate {
           );
         }
         throw new UnauthorizedException('User not found');
+      }
+      // #4336 review round 3 (R3-1): an account merged into another one and
+      // found ONLY by its verified email is refused, never forwarded. The
+      // token's uid is none of its logins; it proves the closed account's
+      // inbox, which is no way into the kept account (founder answer 1 A; the
+      // same rule as LINE by email, round 2 R2-1). Read raw (`lean`), so a
+      // broken pointer refuses too. Found by its own uid, it still forwards.
+      if (
+        foundByEmail &&
+        readMergedPointer(
+          (user as { merged_into_user_id?: unknown }).merged_into_user_id,
+        ).state !== 'none'
+      ) {
+        throw new UnauthorizedException('Merged account found by email');
       }
       // Same account-state rule as Path 1 (`resolveSessionVersion`): a disabled
       // account is refused. Erasure sets `disabled` in the same write as
@@ -414,7 +530,12 @@ export class FirebaseAuthGuard implements CanActivate {
         );
       }
 
-      const sub = String(user._id);
+      // #4336 slice C: a login of an account merged into another one acts as
+      // the kept account (AC 12), after every refusal above that belongs to
+      // this login. The kept account's own state is checked on its row:
+      // disabled or erased, and SEC-7 against its sign-out-everywhere time. A
+      // pointer that cannot be followed throws, and the catch below refuses.
+      const sub = await this.forwardMergedLogin(user, decoded);
       cacheSet(token, {
         sub,
         firebaseId: decoded.uid,

@@ -3,10 +3,12 @@ import ConversionSubNav from "@/components/conversion/ConversionSubNav";
 import PageBreadcrumb from "@/components/common/PageBreadCrumb";
 import { Metadata } from "next";
 import { Suspense } from "react";
+import { isAdminDesignMixOn } from "@/config/adminDesignMix";
 import {
   awaitPageDynamicProps,
   type DefaultAppPageProps,
 } from "@/lib/nextAppPageProps";
+import ReferralPayoutsRoute from "@/redesign/referral-payouts/ReferralPayoutsPage";
 
 export const metadata: Metadata = {
   title: "Referral payouts | GoGoCash Admin",
@@ -14,6 +16,8 @@ export const metadata: Metadata = {
 
 export default async function ReferralPayoutsPage(props: DefaultAppPageProps) {
   await awaitPageDynamicProps(props);
+  // Redesign page 13 (#4196), behind NEXT_PUBLIC_ADMIN_DESIGN_MIX=referral-payouts.
+  if (isAdminDesignMixOn("referral-payouts")) return <ReferralPayoutsRoute />;
   return (
     <div className="min-w-0">
       <PageBreadcrumb
