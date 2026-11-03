@@ -6,9 +6,9 @@ description: >
   or changing code that credits, debits, reserves, schedules or moves a
   member's money or points; an idempotency key or effect hash; a per-member
   lock (withdraw_lock_seq, quest_task_award_lock_seq, NOT_MERGED); a merged,
-  closed or frozen refusal; a Mongo transaction on a money path; or a
-  *.mongo.integration.spec.ts. Also how to run those specs on a real replica
-  set with `npm run test:mongo -w gogocash-api`.
+  closed, disabled or frozen refusal; a Mongo transaction on a money path;
+  or a *.mongo.integration.spec.ts. Also how to run those specs on a real
+  replica set with `npm run test:mongo -w gogocash-api`.
 ---
 
 # Money writes: lock, refuse, key, cut, prove on real Mongo
@@ -51,7 +51,7 @@ if (!member) {
   referral bonus points, `adminAddRewardConversionForQuest`. Do not add to
   them. If you touch one, take the lock or forward through the pointer.
 
-## 2. Refuse in a fixed order: missing, closed, frozen
+## 2. Refuse in a fixed order: missing, closed, disabled, frozen
 
 On the locked row, before any write:
 1. The lock matched nothing. Merged: 409 `MEMBER_ACCOUNT_MERGED`, thrown by
@@ -59,15 +59,25 @@ On the locked row, before any write:
 2. Closed (`isAccountClosed`: anonymized or deletion scheduled): 403
    `MEMBER_ACCOUNT_CLOSED`. The reward contract's `adminV2RewardAccountClosed`
    also counts the merge pointer.
-3. Frozen (`isWalletFrozen`): 403 `MEMBER_WALLET_FROZEN`, for credits only. A
+3. Disabled (`isAccountDisabled`: `disabled === true`): 403
+   `MEMBER_ACCOUNT_DISABLED`, on the points grant only
+   (`PointService.assertAdminPointRecipientOpen`, #5325, founder R136): a
+   member who cannot sign in would have stranded points. It comes after
+   closed, because anonymizing also sets `disabled`. Refusing a disabled
+   account on another writer (Create Reward, extra cashback) is the founder's
+   call: ask (`gogocash-founder-decisions`) before you add it.
+4. Frozen (`isWalletFrozen`): 403 `MEMBER_WALLET_FROZEN`, for credits only. A
    debit (a take-back) still goes through. Quest rank prizes skip only this
    check until founder batch question 5 is answered.
 
-- All three codes are in `FEATURE_ERROR_CODES`. Every refusal writes nothing,
-  and any stored pointer (`''`, `0`, `{}` included) reads as merged.
-- A replay of a paid key wins over closed and frozen: run the key check
-  (section 3) first, so a paid retry never gets a 403 (#5137 LOW-1).
-- Pin the order with a member both closed and frozen (#5197 round 2 L1).
+- All four codes are in `FEATURE_ERROR_CODES`, and the checks and refusals
+  live in `frozen-wallet-refusal.ts` (project `MEMBER_CREDIT_STATE_PROJECTION`
+  so `disabled` is read). Every refusal writes nothing, and any stored
+  pointer (`''`, `0`, `{}` included) reads as merged.
+- A replay of a paid key wins over closed, disabled and frozen: run the key
+  check (section 3) first, so a paid retry never gets a 403 (#5137 LOW-1).
+- Pin the order with a member both closed and frozen (#5197 round 2 L1), and
+  on the points grant one both closed and disabled.
 
 ## 3. Idempotency key and stored effect hash
 
@@ -197,7 +207,10 @@ MongoDB's published file and the script's pin before extracting only
 worktrees: give an absolute path, because `npm -w` runs the script from
 apps/api and a relative one resolves there. A folder other users can write
 to is refused, and so is a build folder without its `mongod` (delete the
-folder it names). The runner starts a single-node replica set on a free
-127.0.0.1 port, runs `npm test -- --no-watchman <args>` in apps/api with
+folder it names). The runner copies the verified `mongod` into its own
+private data folder, checks the copy's hash, and starts that copy as a
+single-node replica set on a free 127.0.0.1 port (no auth, no unix socket),
+so a cache path through a symlink or a shared folder cannot swap the binary
+before it starts. It runs `npm test -- --no-watchman <args>` in apps/api with
 `MONGO_TEST_URI` set, and always stops mongod and deletes its data. Hosts:
 macOS, Ubuntu 24.04. Its unit test runs in CI's `test:delivery-scripts`.

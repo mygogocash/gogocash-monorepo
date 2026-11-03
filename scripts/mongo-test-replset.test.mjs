@@ -24,6 +24,7 @@ import {
   PINNED_MONGOD_SHA256,
   PINNED_SHA256,
   assertArchiveHash,
+  assertBinary,
   assertPrivateDir,
   buildPathFor,
   ensureMongod,
@@ -32,6 +33,8 @@ import {
   parsePublishedSha256,
   sha256OfFile,
   startReplicaSet,
+  stopReplicaSet,
+  waitForExit,
 } from "./mongo-test-replset.mjs";
 
 // The runner downloads and executes a database server, so the property that
@@ -252,9 +255,10 @@ test("ensureMongod > verified archive > extracts only bin/mongod, then re-checks
   const { bytes, archiveSha, mongodSha } = buildArchive(dir);
   const cacheRoot = path.join(dir, "cache");
   const tar = spyTar();
+  const fetcher = fakeFetch(bytes, archiveSha);
   const deps = {
     cacheRoot,
-    fetchImpl: fakeFetch(bytes, archiveSha).impl,
+    fetchImpl: fetcher.impl,
     runTar: tar.run,
     archivePins: { [BUILD]: archiveSha },
     mongodPins: { [BUILD]: mongodSha },
@@ -262,6 +266,11 @@ test("ensureMongod > verified archive > extracts only bin/mongod, then re-checks
   };
 
   const mongod = await ensureMongod(BUILD, deps);
+  // Only the pinned https origin is read: the archive, then its .sha256.
+  assert.deepEqual(
+    fetcher.calls.map((call) => call.url),
+    [`https://fastdl.mongodb.org/${BUILD}`, `https://fastdl.mongodb.org/${BUILD}.sha256`],
+  );
   assert.equal(readFileSync(mongod, "utf8"), "fake mongod\n");
   assert.deepEqual(readdirSync(path.dirname(mongod)).sort(), ["SOURCE.txt", "mongod"]);
   assert.deepEqual(tar.calls[1].slice(-1), ["mongodb-test-1/bin/mongod"]);
@@ -311,6 +320,68 @@ test("assertPrivateDir > a cache folder others can write to > is refused", (t) =
   chmodSync(dir, 0o770);
   assert.throws(() => assertPrivateDir(dir), /writable by other users/);
   chmodSync(dir, 0o700);
+});
+
+/**
+ * Runs `fn` while `process.getuid` reports another user, so the ownership
+ * checks can be tested by one user: the files on disk stay this user's.
+ */
+async function asAnotherUser(fn) {
+  const realGetuid = process.getuid;
+  const otherUid = realGetuid() + 1;
+  process.getuid = () => otherUid;
+  try {
+    await fn();
+  } finally {
+    process.getuid = realGetuid;
+  }
+}
+
+const noUid = typeof process.getuid !== "function";
+
+test("assertPrivateDir > a folder another user owns > is refused", { skip: noUid }, async (t) => {
+  const dir = tempDir(t);
+  chmodSync(dir, 0o700);
+  await asAnotherUser(() => {
+    assert.throws(() => assertPrivateDir(dir), /belongs to another user/);
+  });
+  assert.doesNotThrow(() => assertPrivateDir(dir));
+});
+
+test("assertBinary > a mongod another user owns > is refused even with the pinned hash", { skip: noUid }, async (t) => {
+  const file = path.join(tempDir(t), "mongod");
+  writeFileSync(file, "fake mongod\n");
+  const pin = sha("fake mongod\n");
+  await asAnotherUser(() =>
+    assert.rejects(assertBinary(file, pin, "the test mongod"), /the test mongod belongs to another user/),
+  );
+  await assertBinary(file, pin, "the test mongod");
+});
+
+test("ensureMongod > a download that does not finish in time > is aborted and leaves nothing", { timeout: 10_000 }, async (t) => {
+  const cacheRoot = path.join(tempDir(t), "cache");
+  const signals = [];
+  // A server that never answers: only the time limit can end the request.
+  const fetchImpl = (url, { signal }) => {
+    signals.push(signal);
+    return new Promise((_resolve, reject) => {
+      signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+    });
+  };
+  await assert.rejects(
+    ensureMongod(BUILD, {
+      cacheRoot,
+      fetchImpl,
+      archivePins: { [BUILD]: "1".repeat(64) },
+      mongodPins: { [BUILD]: "2".repeat(64) },
+      downloadTimeoutMs: 50,
+      report: quiet,
+    }),
+    (error) => error?.name === "TimeoutError",
+  );
+  assert.equal(signals.length, 1);
+  assert.equal(signals[0].aborted, true);
+  assert.deepEqual(readdirSync(cacheRoot), []);
 });
 
 test("ensureMongod > a world-writable cache root > is refused before any download", async (t) => {
@@ -620,4 +691,226 @@ test("startReplicaSet > the mongodb driver cannot be loaded > is refused before 
     [],
   );
   assert.match(String(outcome?.message), /mongodb driver/);
+});
+
+/**
+ * A stand-in for the `mongodb` driver: records every client and command.
+ * `connect` decides how the start goes.
+ */
+function fakeDriver({ connect = async () => {} } = {}) {
+  const clients = [];
+  const commands = [];
+  class MongoClient {
+    constructor(uri, options) {
+      this.uri = uri;
+      this.options = options;
+      this.closed = false;
+      clients.push(this);
+    }
+    connect() {
+      return connect();
+    }
+    db(name) {
+      return {
+        command: async (command) => {
+          commands.push({ db: name, command });
+          if (command.buildInfo) return { version: "8.3.7-fake" };
+          if (command.hello) return { isWritablePrimary: true };
+          return { ok: 1 };
+        },
+      };
+    }
+    async close() {
+      this.closed = true;
+    }
+  }
+  return { loadDriver: () => ({ MongoClient }), clients, commands };
+}
+
+/**
+ * A spawn stand-in that records what was started and the SHA-256 of the file
+ * at the moment it was started. With `exitAtOnce`, the child exits with code 1
+ * right away, as a mongod that cannot start does.
+ */
+function spawnRecorder({ exitAtOnce = false } = {}) {
+  const spawned = [];
+  const spawnImpl = (file, args, options) => {
+    const child = new FakeChild();
+    spawned.push({
+      file,
+      args,
+      options,
+      child,
+      sha: existsSync(file) ? sha(readFileSync(file)) : null,
+    });
+    if (exitAtOnce) {
+      queueMicrotask(() => {
+        child.exitCode = 1;
+        child.emit("exit", 1, null);
+      });
+    }
+    return child;
+  };
+  return { spawnImpl, spawned };
+}
+
+test("startReplicaSet > starts a private copy of the verified mongod, never the cached path", async (t) => {
+  const { mongod, deps } = await cachedBuild(t);
+  const pin = deps.mongodPins[BUILD];
+  const dataDir = tempDir(t);
+  const driver = fakeDriver();
+  const recorder = spawnRecorder();
+  const server = await startReplicaSet(mongod, dataDir, {
+    mongodPin: pin,
+    spawnImpl: recorder.spawnImpl,
+    loadDriver: driver.loadDriver,
+  });
+  assert.equal(recorder.spawned.length, 1);
+  const [{ file, sha: startedSha, child }] = recorder.spawned;
+  // The copy lives in this run's own folder (mkdtemp, 0700), so a cache path
+  // that goes through a symlink or another user's folder cannot be swapped
+  // between the hash check and the start.
+  assert.equal(file, path.join(dataDir, "mongod"));
+  assert.notEqual(file, mongod);
+  assert.equal(startedSha, pin);
+  assert.equal(statSync(file).mode & 0o077, 0);
+  // Planting another binary in the cache now changes nothing that runs.
+  writeFileSync(mongod, "planted\n");
+  assert.equal(sha(readFileSync(file)), pin);
+
+  await stopReplicaSet(server);
+  assert.deepEqual(child.kills, ["SIGTERM"]);
+});
+
+test("startReplicaSet > a mongod that is not the pinned binary > is refused and nothing is started", async (t) => {
+  const dir = tempDir(t);
+  const planted = path.join(dir, "mongod-planted");
+  writeFileSync(planted, "planted\n");
+  const dataDir = tempDir(t);
+  const recorder = spawnRecorder();
+  await assert.rejects(
+    startReplicaSet(planted, dataDir, {
+      mongodPin: sha("fake mongod\n"),
+      spawnImpl: recorder.spawnImpl,
+      loadDriver: fakeDriver().loadDriver,
+    }),
+    /SHA-256/,
+  );
+  assert.deepEqual(recorder.spawned, []);
+});
+
+test("startReplicaSet > a data folder others can write to, or one that already holds a mongod > is refused and nothing is started", async (t) => {
+  const { mongod, deps } = await cachedBuild(t);
+  const options = (recorder) => ({
+    mongodPin: deps.mongodPins[BUILD],
+    spawnImpl: recorder.spawnImpl,
+    loadDriver: fakeDriver().loadDriver,
+  });
+
+  const shared = tempDir(t);
+  chmodSync(shared, 0o777);
+  const first = spawnRecorder();
+  await assert.rejects(startReplicaSet(mongod, shared, options(first)), /writable by other users/);
+  assert.deepEqual(first.spawned, []);
+  chmodSync(shared, 0o700);
+
+  // The copy is always a new file: one already there is never reused.
+  const used = tempDir(t);
+  writeFileSync(path.join(used, "mongod"), "fake mongod\n");
+  const second = spawnRecorder();
+  await assert.rejects(startReplicaSet(mongod, used, options(second)), { code: "EEXIST" });
+  assert.deepEqual(second.spawned, []);
+});
+
+test("startReplicaSet > no pinned mongod hash > is refused and nothing is started", async (t) => {
+  const { mongod } = await cachedBuild(t);
+  const recorder = spawnRecorder();
+  await assert.rejects(
+    startReplicaSet(mongod, tempDir(t), {
+      spawnImpl: recorder.spawnImpl,
+      loadDriver: fakeDriver().loadDriver,
+    }),
+    /no SHA-256 is pinned/,
+  );
+  assert.deepEqual(recorder.spawned, []);
+});
+
+test("startReplicaSet > binds 127.0.0.1 only, and a start that fails stops mongod", async (t) => {
+  const { mongod, deps } = await cachedBuild(t);
+  const driver = fakeDriver({
+    connect: async () => {
+      throw new Error("connect ECONNREFUSED");
+    },
+  });
+  const recorder = spawnRecorder();
+  await assert.rejects(
+    startReplicaSet(mongod, tempDir(t), {
+      mongodPin: deps.mongodPins[BUILD],
+      spawnImpl: recorder.spawnImpl,
+      loadDriver: driver.loadDriver,
+    }),
+    /ECONNREFUSED/,
+  );
+  assert.equal(recorder.spawned.length, 1);
+  const [{ args, child }] = recorder.spawned;
+  // No auth, so it must never listen beyond loopback or on a unix socket.
+  assert.equal(args.filter((arg) => arg.startsWith("--bind_ip")).length, 1);
+  assert.equal(args[args.indexOf("--bind_ip") + 1], "127.0.0.1");
+  assert.ok(args.includes("--nounixsocket"), args.join(" "));
+  // main() has no server to stop yet, so startReplicaSet must stop it.
+  assert.deepEqual(child.kills, ["SIGTERM"]);
+  assert.ok(driver.clients.every((client) => client.closed));
+  assert.ok(driver.clients.every((client) => client.uri.startsWith("mongodb://127.0.0.1:")));
+});
+
+test("startReplicaSet > mongod exits while starting > fails at once instead of waiting", { timeout: 10_000 }, async (t) => {
+  const { mongod, deps } = await cachedBuild(t);
+  const recorder = spawnRecorder({ exitAtOnce: true });
+  await assert.rejects(
+    startReplicaSet(mongod, tempDir(t), {
+      mongodPin: deps.mongodPins[BUILD],
+      spawnImpl: recorder.spawnImpl,
+      // The driver never answers: only mongod's exit can end the start.
+      loadDriver: fakeDriver({ connect: () => new Promise(() => {}) }).loadDriver,
+    }),
+    /mongod stopped while starting \(code 1/,
+  );
+  assert.deepEqual(recorder.spawned[0].child.kills, []);
+});
+
+test("startReplicaSet > a healthy start > initiates rs0 with this one 127.0.0.1 member", async (t) => {
+  const { mongod, deps } = await cachedBuild(t);
+  const driver = fakeDriver();
+  const recorder = spawnRecorder();
+  const server = await startReplicaSet(mongod, tempDir(t), {
+    mongodPin: deps.mongodPins[BUILD],
+    spawnImpl: recorder.spawnImpl,
+    loadDriver: driver.loadDriver,
+  });
+  t.after(() => stopReplicaSet(server));
+  assert.equal(server.version, "8.3.7-fake");
+  const { args } = recorder.spawned[0];
+  assert.equal(args[args.indexOf("--port") + 1], String(server.port));
+  assert.equal(args[args.indexOf("--replSet") + 1], "rs0");
+  const initiate = driver.commands.find(({ command }) => command.replSetInitiate);
+  assert.deepEqual(initiate, {
+    db: "admin",
+    command: {
+      replSetInitiate: { _id: "rs0", members: [{ _id: 0, host: `127.0.0.1:${server.port}` }] },
+    },
+  });
+});
+
+test("waitForExit > a child that cannot be started > settles with the error instead of crashing", async () => {
+  const child = new FakeChild();
+  const settled = waitForExit(child);
+  child.emit("error", Object.assign(new Error("spawn npm ENOENT"), { code: "ENOENT" }));
+  const outcome = await settled;
+  assert.equal(outcome.code, null);
+  assert.match(outcome.error?.message, /ENOENT/);
+
+  const exiting = new FakeChild();
+  const exited = waitForExit(exiting);
+  exiting.emit("exit", 3, null);
+  assert.deepEqual(await exited, { code: 3, signal: null });
 });

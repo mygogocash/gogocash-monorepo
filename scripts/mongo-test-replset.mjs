@@ -25,9 +25,12 @@
  *      writable by nobody else, and the cached binary's hash is checked again
  *      on every run, before it is started. A build folder without its
  *      `mongod` is refused before any download, naming the folder to delete.
- *   4. Starts a single-node replica set `rs0` on a free 127.0.0.1 port, no
- *      auth (loopback only), with a temporary data folder and a 256 MB
- *      WiredTiger cache, and exports MONGO_TEST_URI.
+ *   4. Copies the verified `mongod` into a new private temporary folder
+ *      (mode 0700), checks the copy's hash, and starts that copy, so the
+ *      binary cannot be swapped between the check and the start. It runs a
+ *      single-node replica set `rs0` on a free 127.0.0.1 port, no auth
+ *      (loopback only, no unix socket), with its data in the same folder and
+ *      a 256 MB WiredTiger cache, and exports MONGO_TEST_URI.
  *   5. Runs `npm test -- --no-watchman <args>` in apps/api (the canonical
  *      invocation). With no args it runs every `*.mongo.integration.spec.ts`.
  *   6. Always stops mongod and deletes the data folder and any partial
@@ -44,6 +47,9 @@
 import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
+  chmodSync,
+  constants as fsConstants,
+  copyFileSync,
   createReadStream,
   createWriteStream,
   existsSync,
@@ -250,7 +256,16 @@ function sweepAbandonedDownloads(cacheRoot) {
   }
 }
 
-async function assertBinary(file, pinned, label) {
+/**
+ * Throws unless `file` is a regular file (not a symlink) owned by this user
+ * whose SHA-256 equals `pinned`. `fix` is the advice added to a hash refusal.
+ */
+export async function assertBinary(
+  file,
+  pinned,
+  label,
+  fix = `Delete ${path.dirname(file)} to download it again.`,
+) {
   const stat = lstatSync(file);
   const uid = process.getuid?.();
   if (!stat.isFile()) throw new Error(`refused: ${label} is not a regular file`);
@@ -260,10 +275,17 @@ async function assertBinary(file, pinned, label) {
   const actual = await sha256OfFile(file);
   if (actual !== pinned) {
     throw new Error(
-      `refused: ${label} SHA-256 is ${actual}, the script pins ${pinned}. ` +
-        `Delete ${path.dirname(file)} to download it again.`,
+      `refused: ${label} SHA-256 is ${actual}, the script pins ${pinned}. ${fix}`,
     );
   }
+}
+
+/** Settles when the child exits, or with the error when it cannot be started. */
+export function waitForExit(child) {
+  return new Promise((resolve) => {
+    child.once("exit", (code, signal) => resolve({ code, signal }));
+    child.once("error", (error) => resolve({ code: null, signal: null, error }));
+  });
 }
 
 function defaultTar(args) {
@@ -291,6 +313,7 @@ export async function ensureMongod(buildPath, deps = {}) {
     archivePins = PINNED_SHA256,
     mongodPins = PINNED_MONGOD_SHA256,
     maxBytes = MAX_DOWNLOAD_BYTES,
+    downloadTimeoutMs = DOWNLOAD_TIMEOUT_MS,
     signal,
     report = log,
   } = deps;
@@ -329,7 +352,7 @@ export async function ensureMongod(buildPath, deps = {}) {
   try {
     const url = `${DOWNLOAD_ORIGIN}${buildPath}`;
     const archive = path.join(work, archiveName);
-    const timed = AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS);
+    const timed = AbortSignal.timeout(downloadTimeoutMs);
     const fetchSignal = signal ? AbortSignal.any([signal, timed]) : timed;
     report(`downloading ${url}`);
     await downloadTo(url, archive, { fetchImpl, signal: fetchSignal, maxBytes });
@@ -415,13 +438,46 @@ function loadMongoDriver() {
 }
 
 /**
+ * Copies the verified `mongod` into this run's own folder and checks the
+ * copy's hash; returns the copy's path, which is the one that is started.
+ *
+ * The cache path can pass through a symlink or a folder another user
+ * controls (MONGO_TEST_CACHE_DIR=/tmp/...), and it is resolved again at
+ * spawn time, so a binary checked there could be swapped before it starts.
+ * The data folder is this run's own `mkdtemp` folder (mode 0700): nobody else
+ * can change what is in it between this check and the spawn.
+ */
+export async function stageMongod(mongodPath, dataDir, mongodPin) {
+  if (!mongodPin) {
+    throw new Error("no SHA-256 is pinned for this mongod in the script");
+  }
+  assertPrivateDir(dataDir);
+  const staged = path.join(dataDir, "mongod");
+  copyFileSync(
+    mongodPath,
+    staged,
+    fsConstants.COPYFILE_EXCL | fsConstants.COPYFILE_FICLONE,
+  );
+  chmodSync(staged, 0o700);
+  await assertBinary(
+    staged,
+    mongodPin,
+    "the copy of mongod",
+    `The cached mongod changed while it was copied; delete ${path.dirname(mongodPath)} to download it again.`,
+  );
+  return staged;
+}
+
+/**
  * Starts mongod and waits until the replica set has a writable primary.
- * `spawnImpl` and `loadDriver` are injectable for the unit test.
+ * `mongodPin` is the pinned SHA-256 of `mongodPath`; a private copy is started
+ * (see `stageMongod`). `spawnImpl` and `loadDriver` are injectable for the
+ * unit test.
  */
 export async function startReplicaSet(
   mongodPath,
   dataDir,
-  { spawnImpl = spawn, loadDriver = loadMongoDriver } = {},
+  { mongodPin, spawnImpl = spawn, loadDriver = loadMongoDriver } = {},
 ) {
   // Everything that can fail before mongod runs is done first, so a failure
   // here never leaves a mongod that nothing will stop.
@@ -433,6 +489,7 @@ export async function startReplicaSet(
       `the mongodb driver could not be loaded from apps/api (run npm ci at the repo root): ${error?.message ?? error}`,
     );
   }
+  const binary = await stageMongod(mongodPath, dataDir, mongodPin);
   const port = await freePort();
   const client = new MongoClient(
     `mongodb://127.0.0.1:${port}/?directConnection=true`,
@@ -442,7 +499,7 @@ export async function startReplicaSet(
   const dbPath = path.join(dataDir, "db");
   mkdirSync(dbPath);
   const child = spawnImpl(
-    mongodPath,
+    binary,
     [
       "--replSet", REPLICA_SET,
       "--bind_ip", "127.0.0.1",
@@ -455,10 +512,7 @@ export async function startReplicaSet(
     ],
     { stdio: ["ignore", "ignore", "inherit"] },
   );
-  const exited = new Promise((resolve) => {
-    child.once("exit", (code, signal) => resolve({ code, signal }));
-    child.once("error", (error) => resolve({ code: null, signal: null, error }));
-  });
+  const exited = waitForExit(child);
   const server = { child, exited, port, logFile };
 
   const died = exited.then(({ code, signal, error }) => {
@@ -500,12 +554,20 @@ export async function startReplicaSet(
   return server;
 }
 
-async function stopReplicaSet(server) {
+/** SIGTERM, then SIGKILL if mongod has not exited within STOP_TIMEOUT_MS. */
+export async function stopReplicaSet(server) {
   if (!server) return;
   const { child, exited } = server;
   if (child.exitCode === null && child.signalCode === null) {
     child.kill("SIGTERM");
-    const stopped = await Promise.race([exited.then(() => true), sleep(STOP_TIMEOUT_MS).then(() => false)]);
+    let timer;
+    const stopped = await Promise.race([
+      exited.then(() => true),
+      new Promise((resolve) => {
+        timer = setTimeout(() => resolve(false), STOP_TIMEOUT_MS);
+      }),
+    ]);
+    clearTimeout(timer);
     if (!stopped) {
       child.kill("SIGKILL");
       await exited;
@@ -558,7 +620,9 @@ async function main(argv) {
     const mongodPath = await ensureMongod(buildPath, { signal: abort.signal });
     if (interrupted) return 130;
     dataDir = mkdtempSync(path.join(os.tmpdir(), "gogocash-mongo-test-"));
-    server = await startReplicaSet(mongodPath, dataDir);
+    server = await startReplicaSet(mongodPath, dataDir, {
+      mongodPin: PINNED_MONGOD_SHA256[buildPath],
+    });
     const uri = `mongodb://127.0.0.1:${server.port}/?replicaSet=${REPLICA_SET}`;
     log(`MongoDB ${server.version} replica set ${REPLICA_SET} is primary at ${uri}`);
     if (interrupted) return 130;
@@ -570,11 +634,12 @@ async function main(argv) {
       stdio: "inherit",
       env: { ...process.env, MONGO_TEST_URI: uri },
     });
-    const { code, signal } = await new Promise((resolve) => {
-      tests.once("exit", (exitCode, exitSignal) =>
-        resolve({ code: exitCode, signal: exitSignal }),
-      );
-    });
+    const { code, signal, error } = await waitForExit(tests);
+    if (error) {
+      // npm could not be started; `finally` still stops mongod.
+      console.error(`[mongo-test] could not run npm test in apps/api: ${error.message}`);
+      return 1;
+    }
     if (interrupted || signal) return 130;
     return code ?? 1;
   } catch (error) {

@@ -2,13 +2,14 @@
 name: gogocash-admin-api-endpoint
 description: >
   Add or change a GoGoCash admin API route without the findings reviewers keep
-  raising: a wrong role or country gate, a global setting a country admin can
-  change, unpinned RBAC and route-inventory counts, an error code the client
-  never sees, an unlogged personal-data read, no rate limit, a mock that
-  disagrees with the server, or a shared read that scans. Use when adding or
-  changing a route in apps/api/src/admin/** or any admin-facing controller
-  (AuthAdminGuard, @Roles), an admin-v2 contract, or the route-inventory and
-  RBAC specs, and when resolving a route-count conflict with main.
+  raising: a wrong role or country gate, a global setting a region lead or
+  country admin can change, unpinned RBAC and route-inventory counts, an
+  error code the client never sees, an unlogged personal-data read, no rate
+  limit, a mock that disagrees with the server, or a shared read that scans.
+  Use when adding or changing a route in apps/api/src/admin/** or any
+  admin-facing controller (AuthAdminGuard, @Roles), an admin-v2 contract, or
+  the route-inventory and RBAC specs, and when resolving a route-count
+  conflict with main.
 ---
 
 # Admin API endpoint: what reviewers check
@@ -79,42 +80,45 @@ helpers in `admin/scope/admin-geo-scope.ts`:
 ## 3. Settings that apply to every country
 
 Who may change which setting is the founder's call: rule 25 in
-`gogocash-founder-decisions` ("Decided invariants"; R130, R138). Cite it; do
-not restate or widen it in a PR. What main does (3 Nov 2026):
+`gogocash-founder-decisions/references/precedents.md` (R130, R138). Cite it;
+do not restate or widen it in a PR. Read the helpers below before you
+describe them: their code, not an issue's open or closed state, is what
+holds.
 
 - **The three global settings** (the referral offer card
   `PATCH /point/admin-referral-programme`, product access
   `PATCH /admin/product-access/:product`, the credit-score set-up
   `PUT /admin/credit-scores/config`): right after `requireAdminActor(req)`,
   `await requireGlobalSettingWrite(this.adminScope, req)`
-  (`admin/scope/global-setting-write.ts`, #5321). A country scope gets 403
-  `GLOBAL_SETTING_COUNTRY_SCOPED` (allowlisted, section 5) and nothing is
+  (`admin/scope/global-setting-write.ts`). It admits head office only
+  (`access.scope.kind === 'hq'`): a region lead and a country scope both get
+  403 `GLOBAL_SETTING_COUNTRY_SCOPED` (allowlisted, section 5) and nothing is
   stored. No scope service, or a scope read that throws, refuses too.
-- **Region leads still pass those three.** The helper reuses
-  `canMutateGlobalBrand`, which counts `region` as global. Rule 25 makes them
-  head office only; the region-lead refusal is #5326 (open). Until it merges,
-  never say in a PR or a page that region leads are refused.
 - **A new setting that applies to every country** uses
   `requireGlobalSettingWrite`, not `assertCanMutateGlobal`: it carries an
   allowlisted code and fails closed. If the founder has not said who may
   change it, ask (`gogocash-founder-decisions`) before you pick a rule.
 - **The Fee structure page and brand-wide settings** keep
   `assertCanMutateGlobal(access)` (the fee rate, categories, banners, catalog,
-  legal documents and the other sites a grep finds). There a region lead
-  counts as global, which rule 25 keeps for Fee structure. Its 403 has no
-  code ("Country teams cannot change worldwide brand settings."), so a client
-  cannot branch on it. Do not change it or `canMutateGlobalBrand` in a
-  feature PR.
-- **No check yet:** the membership tier writes (#5287, open, with its own open
-  founder question about Thailand-scoped admins and the THB tiers). Do not
-  claim they are guarded.
-- Admin: the redesign hides the control with `usePermissions().canMutateGlobal`
-  (head office or region). The page is never the only guard.
+  legal documents and the other sites a grep finds), built on
+  `canMutateGlobalBrand`. There a region lead counts as global, which rule 25
+  keeps for Fee structure. Its 403 has no code ("Country teams cannot change
+  worldwide brand settings."), so a client cannot branch on it. Do not change
+  it or `canMutateGlobalBrand` in a feature PR.
+- **The membership tier writes** have no global check of their own (#5287
+  tracks it, with an open founder question about Thailand-scoped admins and
+  the THB tiers). Grep them before you claim they are guarded.
+- Admin, for a global setting: hide the control with
+  `usePermissions().canChangeGlobalSetting` (head office only,
+  `lib/rbac/geoScope.ts`), as the three redesign pages do. Keep
+  `usePermissions().canMutateGlobal` (head office or region) for Fee
+  structure and brand-wide pages only. The page is never the only guard.
 - Minting quests, rewards or points: `assertMintingIsHq(access)`.
-- One HTTP spec per write, through the real filter, modelled on #5321's
-  `*.global-write.http.spec.ts`: head office passes; a country-scoped Super
-  Admin gets 403 with the code and nothing is stored; reads are unchanged.
-  The fail-closed cases live in `global-setting-write.spec.ts`.
+- One HTTP spec per write, through the real filter, modelled on the
+  `*.global-write.http.spec.ts` files: head office passes; a region lead and
+  a country-scoped Super Admin each get 403 with the code and nothing is
+  stored; reads are unchanged. The fail-closed cases live in
+  `global-setting-write.spec.ts`.
 
 ## 4. RBAC and route-inventory pins
 
