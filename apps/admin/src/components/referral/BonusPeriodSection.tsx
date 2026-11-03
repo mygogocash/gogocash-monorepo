@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useId, useMemo, useState } from "react";
 import toast from "react-hot-toast";
 
 import Badge from "@/components/ui/badge/Badge";
@@ -113,9 +113,19 @@ function draftFrom(reward: ProgrammeResponse["reward"]): PeriodDraft {
   };
 }
 
+/** In place of Edit, or beside the greyed Launch, for an admin who may manage fees but is not head office (#5367). */
+const HEAD_OFFICE_NOTE =
+  "The special bonus period is set by head office for every country, so it is read only here.";
+
 export default function BonusPeriodSection() {
-  const { can } = usePermissions();
-  const canManage = can("fee:manage");
+  const { can, canChangeGlobalSetting } = usePermissions();
+  const roleCanManage = can("fee:manage");
+  // #5326 and #5367: the programme is one offer for every country, so only
+  // head office launches or changes a period, and the API refuses anyone
+  // else (403 GLOBAL_SETTING_COUNTRY_SCOPED).
+  const canManage = roleCanManage && canChangeGlobalSetting;
+  const headOfficeOnly = roleCanManage && !canChangeGlobalSetting;
+  const headOfficeNoteId = useId();
 
   const [saved, setSaved] = useState<PeriodDraft>(EMPTY);
   const [stored, setStored] = useState<StoredInstants>(NO_INSTANTS);
@@ -298,6 +308,14 @@ export default function BonusPeriodSection() {
             Special-period promotion — temporarily overrides the inviter reward
             above with its own conversion limit and max cap for a set window.
           </p>
+          {headOfficeOnly ? (
+            <p
+              id={headOfficeNoteId}
+              className="text-head-sm max-w-2xl text-gray-600 dark:text-gray-400"
+            >
+              {HEAD_OFFICE_NOTE}
+            </p>
+          ) : null}
 
           {!editing && !launched ? (
             /*
@@ -310,6 +328,7 @@ export default function BonusPeriodSection() {
                 variant="blue"
                 onClick={() => setEditing(true)}
                 disabled={loading || !canManage}
+                aria-describedby={headOfficeOnly ? headOfficeNoteId : undefined}
               >
                 Launch special bonus period
               </SecondaryButton>
