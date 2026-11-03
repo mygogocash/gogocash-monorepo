@@ -1,6 +1,13 @@
 // @vitest-environment happy-dom
 import { QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, render, screen, within } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -11,6 +18,7 @@ import { ROLE_PERMISSIONS } from "@/lib/rbac/permissions";
 
 const h = vi.hoisted(() => ({
   useHeldConversions: vi.fn(),
+  listHeldConversions: vi.fn(),
   previewHeldConversion: vi.fn(),
   decideHeldConversion: vi.fn(),
   perms: {
@@ -25,6 +33,7 @@ vi.mock("./useHeldConversions", () => ({
 }));
 vi.mock("@/lib/api/moneyOperationsApi", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/api/moneyOperationsApi")>()),
+  listHeldConversions: h.listHeldConversions,
   previewHeldConversion: h.previewHeldConversion,
   decideHeldConversion: h.decideHeldConversion,
 }));
@@ -42,7 +51,13 @@ vi.mock("@/hooks/usePermissions", () => ({
 
 import { formatDateTimeLine } from "../format";
 import HeldConversionsPage from "./HeldConversionsPage";
-import { BOARD_ROWS, boardList, heldPreview, heldRow } from "./heldFixtures";
+import {
+  BOARD_ROWS,
+  boardList,
+  emptyList,
+  heldPreview,
+  heldRow,
+} from "./heldFixtures";
 
 const REASON = "Matched the order in the partner export";
 const TICK = "I read the click proof above";
@@ -149,6 +164,50 @@ describe("Held conversions, page 17 decisions (#4202 slice 2)", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(refetch).toHaveBeenCalledTimes(1);
     expect(document.activeElement).toBe(review);
+  });
+
+  it("an answered decision also re-reads the classic panel's held list, which no longer shares page 17's key (#5185)", async () => {
+    const refetch = answerBoard();
+    h.listHeldConversions.mockResolvedValue(emptyList);
+    h.decideHeldConversion.mockResolvedValue({
+      kept: true,
+      conversion_id: "90452",
+      operation_status: "completed",
+      idempotency_key: "server-echo-0000010",
+      replayed: false,
+    });
+    const client = makeTestQueryClient();
+    // The classic panel read its plain list earlier in this session.
+    await client.prefetchQuery({
+      queryKey: ["money-operations", "held-conversions"],
+      queryFn: h.listHeldConversions,
+    });
+    expect(h.listHeldConversions).toHaveBeenCalledTimes(1);
+    const user = userEvent.setup();
+    render(
+      <QueryClientProvider client={client}>
+        <HeldConversionsPage />
+      </QueryClientProvider>,
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Review held conversion 90452" }),
+    );
+    const panel = screen.getByRole("dialog", { name: "Agoda · 141.00 THB" });
+    await user.type(
+      await within(panel).findByRole("textbox", { name: "Reason" }),
+      REASON,
+    );
+    await user.click(within(panel).getByRole("checkbox", { name: TICK }));
+    await user.click(
+      within(panel).getByRole("button", { name: "Keep on hold" }),
+    );
+    expect(
+      await screen.findByText(
+        "You kept conversion 90452 on hold. Saved in Platform activity.",
+      ),
+    ).toBeInTheDocument();
+    expect(refetch).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(h.listHeldConversions).toHaveBeenCalledTimes(2));
   });
 
   it("Esc closes a decider's panel and focus goes back to Review", async () => {

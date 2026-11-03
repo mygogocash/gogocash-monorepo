@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { EMPTY_VALUE, formatDateTimeLine } from "../format";
 import { BOARD_ROWS, boardList, heldRow } from "./heldFixtures";
 import {
+  clickProofItems,
   compareDecimal,
   countLine,
   filterHeld,
@@ -10,6 +11,7 @@ import {
   isHeldReason,
   keptLine,
   listLine,
+  orderedFact,
   partnerCheckLine,
   partnerStatusWords,
   payoutText,
@@ -233,6 +235,105 @@ describe("heldModel (#4202)", () => {
     expect(countLine(10, { total: 10, truncated: false })).toBe("10 of 10");
     expect(countLine(3, { total: 500, truncated: true })).toBe(
       "3 of the 500 oldest",
+    );
+  });
+});
+
+describe("heldModel, the Review panel's facts (#5185)", () => {
+  const AT = "2026-10-19T06:40:00.000Z";
+  const INVOLVE_NOTE =
+    "Involve sends this time with no time zone, so it can be a few hours off.";
+  const NOT_COUNTED = "Not counted: the order date could not be read";
+
+  it("Ordered: the kit's date and time; an Involve time, or one stored with no network, carries the no-zone note; no date is Not recorded", () => {
+    const text = formatDateTimeLine(AT);
+    expect(orderedFact(AT, null)).toEqual({
+      text,
+      note: INVOLVE_NOTE,
+      muted: false,
+    });
+    expect(orderedFact(AT, "involve")).toEqual({
+      text,
+      note: INVOLVE_NOTE,
+      muted: false,
+    });
+    for (const source of ["optimise", "accesstrade", "impact"]) {
+      expect(orderedFact(AT, source)).toEqual({
+        text,
+        note: null,
+        muted: false,
+      });
+    }
+    for (const value of [null, "not a date"]) {
+      expect(orderedFact(value, "involve")).toEqual({
+        text: "Not recorded",
+        note: null,
+        muted: true,
+      });
+    }
+  });
+
+  it("the click proof in board 1B's words: the counts over the server's window, the first link, and why a value is missing", () => {
+    expect(
+      clickProofItems({
+        window_days: 30,
+        this_shop_clicks: 2,
+        other_clicks: 1,
+        first_link_at: AT,
+      }),
+    ).toEqual([
+      {
+        label: "Clicks on this shop",
+        value: "2 in the 30 days before the order",
+      },
+      { label: "Other clicks", value: "1 on another shop in the same 30 days" },
+      { label: "First link", value: formatDateTimeLine(AT) },
+    ]);
+    expect(
+      clickProofItems({
+        window_days: 7,
+        this_shop_clicks: 0,
+        other_clicks: 4,
+        first_link_at: null,
+      }),
+    ).toEqual([
+      {
+        label: "Clicks on this shop",
+        value: "0 in the 7 days before the order",
+      },
+      { label: "Other clicks", value: "4 on other shops in the same 7 days" },
+      { label: "First link", value: "No link for this shop", tone: "muted" },
+    ]);
+    expect(
+      clickProofItems({
+        window_days: 1,
+        this_shop_clicks: null,
+        other_clicks: null,
+        first_link_at: AT,
+      }),
+    ).toEqual([
+      { label: "Clicks on this shop", value: NOT_COUNTED, tone: "muted" },
+      { label: "Other clicks", value: NOT_COUNTED, tone: "muted" },
+      { label: "First link", value: formatDateTimeLine(AT) },
+    ]);
+    expect(
+      clickProofItems({
+        window_days: 1,
+        this_shop_clicks: 1,
+        other_clicks: 0,
+        first_link_at: AT,
+      }).map((item) => item.value),
+    ).toEqual([
+      "1 in the 1 day before the order",
+      "0 on other shops in the same 1 day",
+      formatDateTimeLine(AT),
+    ]);
+    expect(clickProofItems(null)).toEqual(
+      ["Clicks on this shop", "Other clicks", "First link"].map((label) => ({
+        label,
+        value: "No member on the row",
+        tone: "muted",
+      })),
     );
   });
 });

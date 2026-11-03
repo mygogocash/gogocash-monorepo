@@ -7,6 +7,12 @@
  * returns null and mockApiCore's own four-row list answers, which the Platform
  * dashboard reads and mockApiCore.test.ts pins (THB only).
  *
+ * Every row carries its order date and network (#5185). Asked with
+ * `include_review=true` (page 17), the list also sends each row's member, D3
+ * name and click proof (HELD_BOARD_REVIEW), as the API does, and so does the
+ * preview asked with `include_review: true`; any other value is a plain
+ * answer, as the API's DTOs read only true.
+ *
  * The decision (slice 2): POST .../held-conversions/preview and .../decide
  * always answer here, for the boards' ten rows (which hold mockApiCore's four
  * rows too). They mirror the API: the DTO's checks and words first (unknown
@@ -46,6 +52,9 @@ export const HELD_ROW_DEFAULTS = {
   flag_reason: "unmatched_attribution",
   awaiting_fx: false,
   held_since: "2026-10-20T03:15:00.000Z",
+  ordered_at: "2026-10-19T06:40:00.000Z",
+  // #5185: stored before networks were recorded; null means Involve.
+  source: null,
   evidence: "same_offer",
   open_hold: true,
   original_conversion_status: "approved",
@@ -61,6 +70,8 @@ export const HELD_BOARD_ROW_OVERRIDES = [
     member_ref: "...7c1d03",
     payout: "1290.00",
     held_since: "2026-10-12T02:00:00.000Z",
+    ordered_at: "2026-10-11T08:30:00.000Z",
+    source: "involve",
   },
   { conversion_id: "90411" },
   {
@@ -70,6 +81,8 @@ export const HELD_BOARD_ROW_OVERRIDES = [
     member_ref: "...b83e10",
     payout: "96.20",
     held_since: "2026-10-22T05:30:00.000Z",
+    ordered_at: "2026-10-21T11:05:00.000Z",
+    source: "involve",
   },
   {
     conversion_id: "90433",
@@ -79,6 +92,8 @@ export const HELD_BOARD_ROW_OVERRIDES = [
     payout: "312.75",
     flag_reason: "unconfirmed_first_approval",
     held_since: "2026-10-24T07:45:00.000Z",
+    ordered_at: "2026-10-23T13:20:00.000Z",
+    source: "optimise",
     original_conversion_status: "rejected",
     release: {
       possible: false,
@@ -93,6 +108,8 @@ export const HELD_BOARD_ROW_OVERRIDES = [
     member_ref: "...d2e7b5",
     payout: "141.00",
     held_since: "2026-10-26T09:00:00.000Z",
+    ordered_at: "2026-10-25T02:10:00.000Z",
+    source: "accesstrade",
   },
   {
     conversion_id: "90455",
@@ -102,6 +119,8 @@ export const HELD_BOARD_ROW_OVERRIDES = [
     payout: "64.00",
     evidence: "no_deeplink",
     held_since: "2026-10-27T10:20:00.000Z",
+    ordered_at: "2026-10-26T15:45:00.000Z",
+    source: "involve",
     kept: {
       at: "2026-10-30T04:10:00.000Z",
       by: "ploy.k",
@@ -117,6 +136,8 @@ export const HELD_BOARD_ROW_OVERRIDES = [
     flag_reason: "predates_mint",
     evidence: "other_brand_only",
     held_since: "2026-10-28T11:40:00.000Z",
+    ordered_at: "2026-10-25T10:00:00.000Z",
+    source: "involve",
     original_conversion_status: "pending",
     release: { possible: true, restores_to: "pending", refusal: null },
   },
@@ -127,6 +148,8 @@ export const HELD_BOARD_ROW_OVERRIDES = [
     member_ref: "...3b7d6f",
     payout: "47.00",
     held_since: "2026-10-29T12:05:00.000Z",
+    ordered_at: "2026-10-28T09:25:00.000Z",
+    source: "impact",
   },
   {
     conversion_id: "90488",
@@ -137,6 +160,8 @@ export const HELD_BOARD_ROW_OVERRIDES = [
     flag_reason: "unconfirmed_first_approval",
     evidence: "same_brand_other_offer",
     held_since: "2026-10-30T13:30:00.000Z",
+    ordered_at: "2026-10-29T14:10:00.000Z",
+    source: "involve",
   },
   {
     conversion_id: "90480",
@@ -147,9 +172,104 @@ export const HELD_BOARD_ROW_OVERRIDES = [
     currency: "USD",
     awaiting_fx: true,
     held_since: "2026-10-31T14:50:00.000Z",
+    ordered_at: "2026-10-30T16:35:00.000Z",
+    source: "optimise",
     release: { possible: false, restores_to: null, refusal: "fx_pending" },
   },
 ] as const;
+
+/**
+ * #5185: one board row's review facts, as the API builds them: the member
+ * (24 hex, lower case), D3's name (the username, or a null name) and board
+ * 1B's click proof over the 30 days up to the order.
+ */
+function reviewOf(
+  userId: string,
+  username: string | null,
+  thisShopClicks: number,
+  otherClicks: number,
+  firstLinkAt: string | null,
+) {
+  return {
+    user_id: userId,
+    memberName: username
+      ? { displayName: username, source: "username" as const }
+      : { displayName: null, source: null },
+    click_proof: {
+      window_days: 30,
+      this_shop_clicks: thisShopClicks,
+      other_clicks: otherClicks,
+      first_link_at: firstLinkAt,
+    },
+  };
+}
+
+/**
+ * #5185: what each board row adds when the list or the preview is asked with
+ * include_review. 90418's member has no username. 90455 has no recorded click
+ * (no first link); 90472's first link comes after its order, the reason it is
+ * held; 90488's member clicked only another link of the brand.
+ */
+export const HELD_BOARD_REVIEW: Record<string, ReturnType<typeof reviewOf>> = {
+  "90401": reviewOf(
+    "6650a1b2c3d4e5f6a77c1d03",
+    "somchai.p",
+    2,
+    1,
+    "2026-10-02T03:15:00.000Z",
+  ),
+  "90411": reviewOf(
+    "6650a1b2c3d4e5f6a74f2a91",
+    "nok_sirin",
+    1,
+    0,
+    "2026-10-05T09:10:00.000Z",
+  ),
+  "90418": reviewOf(
+    "6650a1b2c3d4e5f6a7b83e10",
+    null,
+    3,
+    2,
+    "2026-09-28T04:00:00.000Z",
+  ),
+  "90433": reviewOf(
+    "6650a1b2c3d4e5f6a719af4c",
+    "travel.kai",
+    1,
+    0,
+    "2026-10-23T12:58:00.000Z",
+  ),
+  "90452": reviewOf(
+    "6650a1b2c3d4e5f6a7d2e7b5",
+    "mint.j",
+    1,
+    4,
+    "2026-10-20T07:30:00.000Z",
+  ),
+  "90455": reviewOf("6650a1b2c3d4e5f6a760c9e2", "beam.t", 0, 0, null),
+  "90472": reviewOf(
+    "6650a1b2c3d4e5f6a7a5f318",
+    "arthit99",
+    0,
+    3,
+    "2026-10-27T08:15:00.000Z",
+  ),
+  "90467": reviewOf(
+    "6650a1b2c3d4e5f6a73b7d6f",
+    "fern_w",
+    1,
+    0,
+    "2026-10-28T09:01:00.000Z",
+  ),
+  "90488": reviewOf("6650a1b2c3d4e5f6a7e41c27", "pim.r", 0, 2, null),
+  "90480": reviewOf(
+    "6650a1b2c3d4e5f6a78d0a54",
+    "joe.b",
+    2,
+    1,
+    "2026-10-15T10:00:00.000Z",
+  ),
+};
 
 /** The list answer's totals for the ten board rows. */
 export const HELD_BOARD_SUMMARY = {
@@ -193,15 +313,21 @@ export const HELD_EMPTY_SUMMARY = {
 export const HELD_KEEP_EFFECT =
   "Stays held and unpaid. A later reviewed release is still possible.";
 
-function heldListBody(state: "board" | "empty") {
+function heldListBody(state: "board" | "empty", review: boolean) {
   if (state === "empty") return { ...HELD_EMPTY_SUMMARY, rows: [] };
   return {
     ...HELD_BOARD_SUMMARY,
     rows: HELD_BOARD_ROW_OVERRIDES.map((row) => ({
       ...HELD_ROW_DEFAULTS,
       ...row,
+      ...(review ? HELD_BOARD_REVIEW[row.conversion_id] : {}),
     })),
   };
+}
+
+/** #5185: the API's DTOs read `include_review` as true or "true", else no. */
+function asksForReview(value: unknown): boolean {
+  return value === true || value === "true";
 }
 
 type MockApiInput = {
@@ -225,7 +351,7 @@ const DECIDE_ROUTE = `${ROUTE}/decide`;
 /** The DTO's token and key shape (dto/money-operation.dto.ts). */
 const TOKEN = /^[A-Za-z0-9_-]{16,128}$/;
 const PREVIEW_TTL_MS = 15 * 60 * 1000;
-const PREVIEW_FIELDS = ["conversion_id"];
+const PREVIEW_FIELDS = ["conversion_id", "include_review"];
 const DECIDE_FIELDS = [
   "conversion_id",
   "decision",
@@ -341,6 +467,7 @@ function previewAnswer(
       expires_at: new Date(now + PREVIEW_TTL_MS).toISOString(),
       summary: {
         ...row,
+        ...(asksForReview(body.include_review) ? HELD_BOARD_REVIEW[id] : {}),
         keep: { possible: row.open_hold, effect: HELD_KEEP_EFFECT },
       },
     },
@@ -460,7 +587,10 @@ export function tryMockHeldConversionsRequest(
     if (state === "refused") return envelope(ROUTE, 403, HQ_ONLY);
     return {
       status: 200,
-      body: heldListBody(state === "empty" ? "empty" : "board"),
+      body: heldListBody(
+        state === "empty" ? "empty" : "board",
+        asksForReview(input.searchParams.get("include_review")),
+      ),
     };
   }
   if (method !== "POST" || (path !== PREVIEW_ROUTE && path !== DECIDE_ROUTE)) {

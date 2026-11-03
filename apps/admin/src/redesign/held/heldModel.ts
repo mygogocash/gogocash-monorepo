@@ -1,5 +1,6 @@
 import type {
   EvidenceBucket,
+  HeldClickProof,
   HeldConversionList,
   HeldConversionPreview,
   HeldConversionRow,
@@ -10,6 +11,7 @@ import type { Permission } from "@/lib/rbac";
 import { meetsApiRoleFloor } from "@/lib/rbac/roles";
 
 import { EMPTY_VALUE, formatDateTimeLine, formatMoney } from "../format";
+import type { KeyValueItem } from "../ui/KeyValueList";
 import type { ChartColor, SummaryType } from "../ui/SummaryFrames";
 
 /*
@@ -164,6 +166,96 @@ export function partnerCheckLine(reason: string | null): string | null {
   return reason === "predates_mint" || reason === "unconfirmed_first_approval"
     ? PARTNER_CHECK
     : null;
+}
+
+/**
+ * The classic Held panel's list key (`HeldConversionsPanel`, #2889). Since
+ * #5185 page 17 keeps its own list under a longer key that starts with this
+ * one (`useHeldConversions`), so the classic panel's cached list never holds
+ * usernames; a decision on page 17 re-reads both lists.
+ */
+export const CLASSIC_HELD_LIST_KEY = [
+  "money-operations",
+  "held-conversions",
+] as const;
+
+/** A row that names no member (#5185): its Member fact and each proof line. */
+export const NO_MEMBER = "No member on the row";
+
+/** Board 1B's three click-proof lines, in its order (#5185). */
+export const CLICK_PROOF_LABELS = [
+  "Clicks on this shop",
+  "Other clicks",
+  "First link",
+] as const;
+
+const INVOLVE_NOTE =
+  "Involve sends this time with no time zone, so it can be a few hours off.";
+
+const NOT_COUNTED = "Not counted: the order date could not be read";
+
+/**
+ * Board 1B's Ordered fact (#5185): the order date the partner sent, on the
+ * kit's clock like Held since. Involve's time, and a row stored with no
+ * network (Involve, the schema's default), came with no time zone and the
+ * API read it in its own zone, so it carries a note. No readable date is
+ * "Not recorded", in muted ink.
+ */
+export function orderedFact(
+  orderedAt: string | null | undefined,
+  source: string | null | undefined,
+): { text: string; note: string | null; muted: boolean } {
+  const text = formatDateTimeLine(orderedAt);
+  if (text === EMPTY_VALUE) {
+    return { text: "Not recorded", note: null, muted: true };
+  }
+  const involve = (source ?? "involve") === "involve";
+  return { text, note: involve ? INVOLVE_NOTE : null, muted: false };
+}
+
+function countItem(
+  label: string,
+  count: number | null,
+  words: (count: number) => string,
+): KeyValueItem {
+  return count === null
+    ? { label, value: NOT_COUNTED, tone: "muted" }
+    : { label, value: words(count) };
+}
+
+/**
+ * Board 1B's click proof (#5185), from the server's `click_proof`: both
+ * counts cover the server's window up to the order. A count the server could
+ * not make (no readable order date) and a missing first link say why, in
+ * muted ink, never 0 or a dash. A row that names no member (null) says so on
+ * each line.
+ */
+export function clickProofItems(proof: HeldClickProof | null): KeyValueItem[] {
+  if (proof === null) {
+    return CLICK_PROOF_LABELS.map((label): KeyValueItem => ({
+      label,
+      value: NO_MEMBER,
+      tone: "muted",
+    }));
+  }
+  const days = `${proof.window_days} ${proof.window_days === 1 ? "day" : "days"}`;
+  const firstLink = formatDateTimeLine(proof.first_link_at);
+  return [
+    countItem(
+      "Clicks on this shop",
+      proof.this_shop_clicks,
+      (count) => `${count} in the ${days} before the order`,
+    ),
+    countItem(
+      "Other clicks",
+      proof.other_clicks,
+      (count) =>
+        `${count} on ${count === 1 ? "another shop" : "other shops"} in the same ${days}`,
+    ),
+    firstLink === EMPTY_VALUE
+      ? { label: "First link", value: "No link for this shop", tone: "muted" }
+      : { label: "First link", value: firstLink },
+  ];
 }
 
 const DECIMAL = /^(-?)(\d+)(?:\.(\d+))?$/;
