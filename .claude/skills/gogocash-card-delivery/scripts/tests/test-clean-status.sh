@@ -25,6 +25,11 @@ echo y > "$W/other.txt"; want dirty ".local/ plus an untracked file"; rm "$W/oth
 echo b >> "$W/f"; want dirty ".local/ plus a tracked edit"; git -C "$W" checkout -q -- f
 mkdir -p "$W/x.local" && echo z > "$W/x.local/a"; want dirty "untracked x.local/"; rm -rf "$W/x.local"
 mkdir -p "$W/apps/.local" && echo z > "$W/apps/.local/a"; want dirty "untracked apps/.local/"; rm -rf "$W/apps"
+# Round 5 L1: only the .local/ folder is excused, not other dotfiles. A worktree holding an
+# untracked .env.local must never be removed with worktree remove -f.
+echo s > "$W/.env.local"; want dirty "untracked .env.local"; rm "$W/.env.local"
+echo s > "$W/.localrc"; want dirty "untracked .localrc"; rm "$W/.localrc"
+mkdir -p "$W/.local-x" && echo z > "$W/.local-x/a"; want dirty "untracked .local-x/"; rm -rf "$W/.local-x"
 want clean "back to only .local/"
 want unreadable "missing folder" "$T/nope"
 echo "clean-status tests: $pass passed, $failn failed"

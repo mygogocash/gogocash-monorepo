@@ -9,14 +9,20 @@ upd() { jq "$2" "$S/$1" > "$S/$1.tmp" && mv "$S/$1.tmp" "$S/$1"; }
 behaviour() { cat "$S/$1" 2>/dev/null || echo ok; }
 case "$1 $2" in
   "auth token") echo stubtoken ;;
-  "pr view") [ "$(behaviour view)" = ok ] || { echo "HTTP 502" >&2; exit 1; }; jq -r "$jqexpr" "$S/pr.json" ;;
+  "pr view")
+    [ "$(behaviour view)" = ok ] || { echo "HTTP 502" >&2; exit 1; }
+    case " $* " in *closingIssuesReferences*) [ "$(behaviour refs)" = ok ] || { echo "HTTP 502" >&2; exit 1; } ;; esac
+    jq -r "$jqexpr" "$S/pr.json" ;;
   "pr list")
+    [ "$(behaviour list)" = ok ] || { echo "HTTP 502" >&2; exit 1; }
     # GitHub search lags new PRs: with --search, a PR marked "indexed": false is not found.
     case " $* " in
       *" --search "*) jq '[.[] | select(.indexed != false)]' "$S/prs.json" | jq -r "$jqexpr" ;;
       *) jq -r "$jqexpr" "$S/prs.json" ;;
     esac ;;
-  "issue view") jq -r "$jqexpr" "$S/issue.json" ;;
+  "issue view")
+    case " $* " in *" --json state "*) [ "$(behaviour stateread)" = ok ] || { echo "HTTP 502" >&2; exit 1; } ;; esac
+    jq -r "$jqexpr" "$S/issue.json" ;;
   "pr ready")
     case " $* " in
       *" --undo "*)
@@ -32,6 +38,12 @@ case "$1 $2" in
     want=""; prev=""; for a in "$@"; do [ "$prev" = "--match-head-commit" ] && want=$a; prev=$a; done
     if [ "$(behaviour merge)" = ok ] && [ "$want" = "$(jq -r .headRefOid "$S/pr.json")" ]; then
       upd pr.json '.state = "MERGED" | .mergeCommit = {oid: "abcdef1234567890abcdef1234567890abcdef12"}'
+      # GitHub closes the card that a merged PR closes (a closing keyword or a Development
+      # link). "mergecloses" stands for one that closeout.sh could not see before the merge.
+      u="https://github.com/mygogocash/gogocash-monorepo/issues/$(jq -r .number "$S/issue.json")"
+      if [ -e "$S/mergecloses" ] || jq -e --arg u "$u" 'any((.closingIssuesReferences // [])[]; .url == $u)' "$S/pr.json" >/dev/null; then
+        upd issue.json '.state = "CLOSED"'
+      fi
       echo "merged"
     else echo "GraphQL: Head branch was modified" >&2; exit 1; fi ;;
   "issue comment")
@@ -42,6 +54,7 @@ case "$1 $2" in
     l=""; prev=""; for a in "$@"; do [ "$prev" = "--remove-label" ] && l=$a; prev=$a; done
     jq --arg l "$l" '.labels |= map(select(.name != $l))' "$S/issue.json" > "$S/i.tmp" && mv "$S/i.tmp" "$S/issue.json" ;;
   "issue close") upd issue.json '.state = "CLOSED"' ;;
+  "issue reopen") [ "$(behaviour reopen)" = ok ] || { echo "HTTP 502" >&2; exit 1; }; upd issue.json '.state = "OPEN"' ;;
   "project item-edit") [ "$(behaviour project)" = ok ] || exit 1 ;;
   "api -X")
     case "$(behaviour delete)" in

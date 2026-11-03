@@ -49,6 +49,17 @@ if [ -f "$S/env.sh" ]; then
 else
   bad "step 0 writes no env.sh to set the variables again"
 fi
+
+# Round 5 L4: the default gh account cannot see the repo, so every gh command in SKILL.md's
+# bash blocks carries the KunanonJ token. Trailing comments are skipped.
+GHK='GH_TOKEN="$(gh auth token --user KunanonJ)" gh '
+bare=""
+while IFS= read -r l; do
+  l=${l%%[[:space:]]#*}
+  l=${l//"$GHK"/}
+  case " $l" in *[[:space:]\;\&\|\(]gh\ *) bare="$bare$l"$'\n' ;; esac
+done < <(awk '/^```(bash|sh)$/ { f = 1; next } f && /^```$/ { f = 0 } f' "$SKILL")
+[ -z "$bare" ] && ok "every gh call in SKILL.md's bash blocks carries the KunanonJ token" || bad "gh calls without the token: $bare"
 echo "step0 tests: $pass passed, $failn failed"
 rm -rf "$T"
 [ "$failn" = 0 ]

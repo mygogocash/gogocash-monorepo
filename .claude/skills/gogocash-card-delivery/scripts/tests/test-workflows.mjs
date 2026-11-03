@@ -38,7 +38,10 @@ async function dryRun(file, scenario, extra) {
       for (const n of extra.avoid || []) if (!prompt.includes('#' + n)) problems.push(`${opts.label} lacks avoid #${n}`)
       const r = opts.label.split(' ')[2]
       if (r !== lastRound) { round++; lastRound = r }
-      const ok = scenario === 'pass' || (scenario === 'fail-then-pass' && round > 1)
+      // Round 5 M2: 'mixed' passes the auth lens and fails the money lens; 'mixed-rev' the other way.
+      const lens = opts.label.split(' ')[3]
+      const ok = scenario === 'pass' || (scenario === 'fail-then-pass' && round > 1) ||
+        (scenario === 'mixed' && lens === 'auth') || (scenario === 'mixed-rev' && lens === 'money')
       let head = sha(`beef${round}`)
       if (opts.label.endsWith('money')) {
         if (scenario === 'mismatch') head = sha('cafe2')
@@ -51,6 +54,10 @@ async function dryRun(file, scenario, extra) {
     if (opts.label.startsWith('fix') && !prompt.includes('HEAD:refs/heads/')) problems.push(`${opts.label} lacks the explicit push target`)
     // Round 3 M1: after pushed false the main session pushes from the agent's worktree.
     if (!opts.label.startsWith('review') && !prompt.includes('the commit sha, your worktree path')) problems.push(`${opts.label} does not ask for the worktree path`)
+    // Round 5 L3: cursor[bot] merges a green ready PR, so every PR opens as a Draft and no
+    // build, finish or fix agent marks one ready.
+    if (!opts.label.startsWith('review') && !prompt.includes('Never merge, never mark a PR ready, and never run gh pr merge')) problems.push(`${opts.label} lacks the never-ready rule`)
+    if ((opts.label.startsWith('build') || opts.label.startsWith('finish')) && !prompt.includes('`gh pr create --draft` (ALWAYS Draft')) problems.push(`${opts.label} does not open the PR as a Draft`)
     if (opts.label.startsWith('build') || opts.label.startsWith('finish')) {
       return { status: 'pr_open', reason: '', pr: 9999, branch: 'feat/x-1', head: 'abc', worktree: '/wt', summary: 's' }
     }
@@ -108,6 +115,14 @@ const cases = [
   ['card-build.js', 'pass', { ownPrs: [] }, (r) => r.out.final === 'PASS' && !(r.prompts['build #4365'] || '').includes('CARD_OWN_PRS=')],
   ['card-build.js', 'pass', { claimLabel: 'claimed:Claude X' }, (r) => /needs args.card/.test(r.error || '')],
   ['card-build.js', 'pass', { card: '43x' }, (r) => /must be an issue number/.test(r.error || '')],
+  // Round 5 M2: PASS needs every lens. One lens passing and another failing is a FAIL with no
+  // reviewedHead, and a fix round starts.
+  ['card-build.js', 'mixed', { lenses: ['auth', 'money'] }, (r) => failedRun(r) && r.out.rounds[0].verdict === 'FAIL' && fixes(r) === 2 && reviews(r) === 6],
+  ['card-build.js', 'mixed-rev', { lenses: ['auth', 'money'] }, (r) => failedRun(r) && r.out.rounds[0].verdict === 'FAIL' && fixes(r) === 2 && reviews(r) === 6],
+  ['card-finish.js', 'mixed', { ...finish, lenses: ['auth', 'money'] }, (r) => failedRun(r) && r.out.rounds[0].verdict === 'FAIL' && fixes(r) === 2 && reviews(r) === 6],
+  ['card-fix.js', 'mixed', { ...fixArgs, round: 2, lenses: ['auth', 'money'] }, (r) => failedRun(r) && r.out.rounds[0].verdict === 'FAIL' && fixes(r) === 2 && reviews(r) === 4],
+  ['card-fix.js', 'mixed', { pr: 9999, round: 3, startWithReview: true, lenses: ['auth', 'money'] }, (r) => failedRun(r)
+    && r.calls.filter((c) => !c.startsWith('LOG')).join() === 'review #4365 r3 auth,review #4365 r3 money,fix #4365 r3,review #4365 r4 auth,review #4365 r4 money'],
 ]
 for (const [file, scenario, extra, ok] of cases) {
   const r = await dryRun(file, scenario, extra)

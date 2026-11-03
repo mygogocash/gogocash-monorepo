@@ -12,7 +12,12 @@
 #     with "(#<card>)";
 #   - the card carries $CARD_CLAIM_LABEL and no other claimed:* label;
 #   - the PR head is <reviewed-head>, the PR is not CONFLICTING, and `CI / CI gate` is
-#     "completed success" on that head.
+#     "completed success" on that head;
+#   - merging it does not close the card. GitHub closes a card that the merged PR names with
+#     a closing keyword ("Closes", "Fixes" or "Resolves #<card>", in its body, its title or a
+#     commit message, which the squash message carries) or links in Development. Such a PR is
+#     refused ("use Part of #<card>") unless --close-card is passed, no proof is pending and
+#     no other open PR cites the card.
 # Merge: mark ready, then squash-merge with --match-head-commit. Once the guards have
 # passed, every path that does not end MERGED puts the PR back to Draft (checked, retried
 # once), so cursor[bot] cannot merge an unreviewed head. If that fails, it says so loudly
@@ -30,7 +35,7 @@
 #     cheap and closing it by mistake is not, so no comment counts as settled: once the
 #     check is done, a human closes the card;
 #   - a card left open gets Status In review, plus awaiting-founder-proof when a proof is
-#     pending;
+#     pending. If the merge closed it anyway, it is reopened and the step reports FAILED;
 #   - delete the remote branch, and the local one only when it holds nothing past the head.
 # A rerun after the merge (this script's note is on the card) skips the claim guard; if
 # another session has claimed the card since, it skips the card writes and only cleans up.
@@ -45,7 +50,9 @@
 #       5 guard refused, 6 merged but a later step failed (fix it and rerun; done steps skip),
 #       7 not merged AND the PR could not be put back to Draft (act now).
 # Env: CARD_CLAIM_LABEL (required), CARD_REPO, CARD_PROJECT (17), CARD_PROJECT_OWNER,
-#      CARD_GH_USER (KunanonJ), CARD_MAIN (primary checkout; default from the current repo).
+#      CARD_GH_USER (KunanonJ), CARD_MAIN (primary checkout; default from the current repo),
+#      CARD_CLOSE_SETTLE (5: seconds after the merge before the card's state is read, since
+#      GitHub closes a card a few seconds after the merge that closes it).
 [ -n "${BASH_VERSION:-}" ] || exec bash "$0" "$@"   # zsh and sh: rerun under bash
 set -uo pipefail
 
@@ -72,6 +79,7 @@ case "$CLAIM" in claimed:?*) ;; *) echo "set CARD_CLAIM_LABEL=claimed:<session>"
 R=${CARD_REPO:-mygogocash/gogocash-monorepo}
 P=${CARD_PROJECT:-17}
 PO=${CARD_PROJECT_OWNER:-${R%%/*}}
+settle=${CARD_CLOSE_SETTLE:-5}; is_num "$settle" || settle=5
 M=${CARD_MAIN:-}
 if [ -z "$M" ]; then
   common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || { echo "run inside the repo or set CARD_MAIN" >&2; exit 2; }
@@ -84,8 +92,13 @@ ghk() { if [ -n "$TOK" ]; then GH_TOKEN="$TOK" gh "$@"; else gh "$@"; fi; }
 # too (tests/citations.json pins both): the body says "Part of #<card>" or "Closes", "Fixes"
 # or "Resolves #<card>" (any case, an optional colon), or the title ends with "(#<card>)".
 # Plain mentions, links, branch names and longer numbers do not count. <card> is digits
-# only, so it is safe inside the filter.
-CITES='(((.body // "") | test("(?i)\\b(part of|close[sd]?|fix(e[sd])?|resolve[sd]?):?\\s*#'"$card"'(?![0-9])")) or ((.title // "") | test("\\(#'"$card"'\\)\\s*$")))'
+# only, so it is safe inside the filter. gh's --jq is gojq, whose regular expressions are Go
+# RE2: no lookaround, so the number ends with ([^0-9]|$), not a lookahead.
+CITES='(((.body // "") | test("(?i)\\b(part of|close[sd]?|fix(e[sd])?|resolve[sd]?):?\\s*#'"$card"'([^0-9]|$)")) or ((.title // "") | test("\\(#'"$card"'\\)\\s*$")))'
+# CLOSES: grep -Ei test for a GitHub closing keyword that names the card, as #<card>,
+# <repo>#<card> or the card's URL. It errs towards a match: a false match only refuses.
+RE_R=$(printf '%s' "$R" | sed 's/[.]/\\./g')
+CLOSES="(^|[^[:alnum:]_])(close[sd]?|fix(e[sd])?|resolve[sd]?):?[[:space:]]*(#|$RE_R#|https?://github\\.com/$RE_R/issues/)$card([^0-9]|\$)"
 MARK="<!-- card-closeout pr=$pr -->"
 
 pr_open=0; merged=0
@@ -101,7 +114,7 @@ back_to_draft() {
     esac
     [ "$try" = 3 ] || ghk pr ready "$pr" --repo "$R" --undo >/dev/null 2>&1
   done
-  echo "!!! PR $pr IS STILL READY and not merged: run 'gh pr ready $pr --undo' NOW (cursor[bot] merges green ready PRs)" >&2
+  echo "!!! PR $pr IS STILL READY and not merged: run 'GH_TOKEN=\"\$(gh auth token --user ${CARD_GH_USER:-KunanonJ})\" gh pr ready $pr --repo $R --undo' NOW (cursor[bot] merges green ready PRs)" >&2
   exit 7
 }
 trap back_to_draft EXIT
@@ -131,29 +144,6 @@ else
   [ "$ours" = 1 ] || refuse "#$card does not carry $CLAIM"
 fi
 
-[ "$STATE" = "OPEN" ] && pr_open=1
-case "$H" in "$reviewed"*) ;; *) echo "head $H is not the reviewed head $reviewed; review again" >&2; exit 3;; esac
-
-if [ "$STATE" = "MERGED" ]; then
-  echo "PR $pr already merged at the reviewed head $H; closing out"
-else
-  [ "$STATE" = "OPEN" ] || { echo "PR $pr is $STATE"; exit 4; }
-  [ "$MERGEABLE" != "CONFLICTING" ] || { echo "PR $pr conflicts with main; merge main and review again"; exit 3; }
-  G=$(ghk api "repos/$R/commits/$H/check-runs?filter=latest&per_page=100" \
-    --jq '.check_runs[] | select(.name=="CI / CI gate") | "\(.status) \(.conclusion)"') \
-    || { echo "cannot read the CI gate on $H; GATE NOT GREEN"; exit 3; }
-  G=$(printf '%s\n' "$G" | head -1)
-  echo "head $H branch $BR gate: ${G:-none}"
-  [ "$G" = "completed success" ] || { echo "GATE NOT GREEN"; exit 3; }
-  if [ "$DRAFT" = "true" ]; then ghk pr ready "$pr" --repo "$R" >/dev/null || { echo "could not mark ready"; exit 4; }; fi
-  ghk pr merge "$pr" --repo "$R" --squash --match-head-commit "$H" 2>&1 | tail -1
-fi
-
-ST=$(ghk pr view "$pr" --repo "$R" --json state,mergeCommit --jq '"\(.state) \(.mergeCommit.oid)"')
-echo "$ST"
-case "$ST" in MERGED\ ?*) merged=1;; *) echo "NOT MERGED"; exit 4;; esac
-MS=${ST#MERGED }; MS=${MS:0:9}
-
 fail=0
 failed() { echo "FAILED: $*" >&2; fail=1; }
 # proof_lines <text>: print the lines that owe a founder or device check. A "Not done /
@@ -163,6 +153,73 @@ proof_lines() {
     | awk '{ l = tolower($0) } l !~ /not done[[:space:]]*\/[[:space:]]*needs a human[*_:"[:space:]]*(nothing|none|n\/a)[*_."[:space:]]*$/' \
     | grep -Ei 'needs a human|awaiting[- ](founder|device)|device[- ](check|test|proof)|founder[- ](proof|check|sign-?off|approval)'
 }
+# A proof is pending: the label, or a line in ANY comment on the card or in this note. No
+# comment counts as settled.
+proof=0
+printf '%s\n' "$labels" | grep -qx 'awaiting-founder-proof' && proof=1
+owed=$(proof_lines "$comments
+$(cat "$note")")
+[ -z "$owed" ] || proof=1
+# list_others: set others to every other open PR that cites the card. Every open PR is listed
+# and filtered here: GitHub search lags new PRs, so a sibling opened a moment ago would be
+# missed with --search.
+list_others() {
+  others=$(ghk pr list --repo "$R" --state open --limit 500 --json number,title,body \
+    --jq ".[] | select(.number != $pr) | select($CITES) | .number" | tr '\n' ' ') || return 1
+  others=${others% }
+}
+# closes_card: 0 when merging the PR closes the card (a Development link or closing keyword
+# GitHub reports, or a closing keyword in the title, body or a commit message), 1 when it does
+# not, 2 when it cannot tell.
+closes_card() {
+  local refs text
+  refs=$(ghk pr view "$pr" --repo "$R" --json closingIssuesReferences --jq '(.closingIssuesReferences // [])[].url') || return 2
+  printf '%s\n' "$refs" | grep -qixF "https://github.com/$R/issues/$card" && return 0
+  text=$(ghk pr view "$pr" --repo "$R" --json title,body,commits \
+    --jq '.title // "", .body // "", ((.commits // [])[] | .messageHeadline // "", .messageBody // "")') || return 2
+  printf '%s\n' "$text" | grep -Eiq -- "$CLOSES" && return 0
+  return 1
+}
+
+[ "$STATE" = "OPEN" ] && pr_open=1
+case "$H" in "$reviewed"*) ;; *) echo "head $H is not the reviewed head $reviewed; review again" >&2; exit 3;; esac
+
+merged_at=""
+if [ "$STATE" = "MERGED" ]; then
+  echo "PR $pr already merged at the reviewed head $H; closing out"
+else
+  [ "$STATE" = "OPEN" ] || { echo "PR $pr is $STATE"; exit 4; }
+  [ "$MERGEABLE" != "CONFLICTING" ] || { echo "PR $pr conflicts with main; merge main and review again"; exit 3; }
+  # The card stays open unless this PR finishes it, so a PR whose merge would close it is
+  # refused before it is marked ready.
+  closes_card; ac=$?
+  [ "$ac" != 2 ] || refuse "cannot read PR $pr closing references and commit messages"
+  if [ "$ac" = 0 ]; then
+    keep=""
+    [ "$close_card" = 1 ] || keep="--close-card was not passed"
+    [ "$proof" = 1 ] && keep="${keep:+$keep; }a founder or device proof is pending"
+    if [ "$close_card" = 1 ]; then
+      list_others || refuse "cannot list open PRs for #$card, so PR $pr may not close it"
+      [ -n "$others" ] && keep="${keep:+$keep; }open PRs $others cite it"
+    fi
+    [ -z "$keep" ] || refuse "PR $pr closes #$card when it merges (a closing keyword in its body, title or a commit message, or a Development link), but the card must stay open: $keep. Change it to 'Part of #$card' (rewording a commit moves the head, so review again)"
+    echo "PR $pr closes #$card when it merges: --close-card, no proof pending, no other open PR cites it"
+  fi
+  G=$(ghk api "repos/$R/commits/$H/check-runs?filter=latest&per_page=100" \
+    --jq '.check_runs[] | select(.name=="CI / CI gate") | "\(.status) \(.conclusion)"') \
+    || { echo "cannot read the CI gate on $H; GATE NOT GREEN"; exit 3; }
+  G=$(printf '%s\n' "$G" | head -1)
+  echo "head $H branch $BR gate: ${G:-none}"
+  [ "$G" = "completed success" ] || { echo "GATE NOT GREEN"; exit 3; }
+  if [ "$DRAFT" = "true" ]; then ghk pr ready "$pr" --repo "$R" >/dev/null || { echo "could not mark ready"; exit 4; }; fi
+  ghk pr merge "$pr" --repo "$R" --squash --match-head-commit "$H" 2>&1 | tail -1
+  merged_at=$SECONDS
+fi
+
+ST=$(ghk pr view "$pr" --repo "$R" --json state,mergeCommit --jq '"\(.state) \(.mergeCommit.oid)"')
+echo "$ST"
+case "$ST" in MERGED\ ?*) merged=1;; *) echo "NOT MERGED"; exit 4;; esac
+MS=${ST#MERGED }; MS=${MS:0:9}
 
 if [ "$card_writes" = 1 ]; then
   if [ "$noted" = 1 ]; then
@@ -172,23 +229,8 @@ if [ "$card_writes" = 1 ]; then
     ghk issue comment "$card" --repo "$R" --body-file "$note.final" >/dev/null && echo "note posted on #$card" || failed "note on #$card"
   fi
 
-  # Every open PR, filtered here: GitHub search lags new PRs, so a sibling opened a moment
-  # ago would be missed with --search.
-  if others=$(ghk pr list --repo "$R" --state open --limit 500 --json number,title,body \
-      --jq ".[] | select(.number != $pr) | select($CITES) | .number" | tr '\n' ' '); then
-    others=${others% }
-  else
-    failed "list open PRs for #$card"; others="(unknown)"
-  fi
-  proof=0
-  printf '%s\n' "$labels" | grep -qx 'awaiting-founder-proof' && proof=1
-  # Every comment on the card, and this note: no comment counts as settled.
-  owed=$(proof_lines "$comments
-$(cat "$note")")
-  if [ -n "$owed" ]; then
-    proof=1
-    printf '%s\n' "$owed" | head -5 | sed 's/^[[:space:]]*/proof owed: /'
-  fi
+  list_others || { failed "list open PRs for #$card"; others="(unknown)"; }
+  [ -z "$owed" ] || printf '%s\n' "$owed" | head -5 | sed 's/^[[:space:]]*/proof owed: /'
 
   closing=0
   if [ "$close_card" = 1 ]; then
@@ -211,7 +253,23 @@ $(cat "$note")")
       ghk issue edit "$card" --repo "$R" --add-label awaiting-founder-proof >/dev/null \
         && echo "#$card labelled awaiting-founder-proof" || failed "label #$card awaiting-founder-proof"
     fi
-    [ "$close_card" = 1 ] || echo "#$card left open (pass --close-card when this PR finishes it)"
+    # The card must stay open. The merge closes it anyway when a closing keyword or a
+    # Development link got past the guard; GitHub does that a few seconds after the merge.
+    if [ -n "$merged_at" ]; then
+      w=$((settle - (SECONDS - merged_at)))
+      [ "$w" -le 0 ] || sleep "$w"
+    fi
+    cstate=$(ghk issue view "$card" --repo "$R" --json state --jq .state) || cstate=unknown
+    case "$cstate" in
+      OPEN) [ "$close_card" = 1 ] || echo "#$card left open (pass --close-card when this PR finishes it)" ;;
+      CLOSED)
+        if ghk issue reopen "$card" --repo "$R" >/dev/null; then
+          failed "#$card was closed (most likely by a closing keyword or a Development link on PR $pr) and is reopened: it must stay open. Cite cards with 'Part of #$card'"
+        else
+          failed "could not reopen #$card, which the merge closed: run 'GH_TOKEN=\"\$(gh auth token --user ${CARD_GH_USER:-KunanonJ})\" gh issue reopen $card --repo $R' now"
+        fi ;;
+      *) failed "read the state of #$card (it must stay open)" ;;
+    esac
   fi
 
   # Keep the claim while another open PR cites the card, and until the note is posted.

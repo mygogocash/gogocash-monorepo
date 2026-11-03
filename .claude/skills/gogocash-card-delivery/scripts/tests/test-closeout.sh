@@ -8,7 +8,7 @@ CO=${1:-$HERE/../closeout.sh}; STUB=$HERE/stub-gh
 RUNSH=${CARD_TEST_SHELL:-bash}
 T=$(mktemp -d "${TMPDIR:-/tmp}/closeout-test-XXXXXX"); T=$(cd "$T" && pwd -P)
 mkdir -p "$T/bin" "$T/state"; cp "$STUB" "$T/bin/gh"; chmod +x "$T/bin/gh"
-export PATH="$T/bin:$PATH" STUB_STATE="$T/state" CARD_MAIN="$T/main" CARD_CLAIM_LABEL="claimed:test-session"
+export PATH="$T/bin:$PATH" STUB_STATE="$T/state" CARD_MAIN="$T/main" CARD_CLAIM_LABEL="claimed:test-session" CARD_CLOSE_SETTLE=0
 pass=0; failn=0
 ok() { echo "PASS  $1"; pass=$((pass + 1)); }
 bad() { echo "FAIL  $1"; failn=$((failn + 1)); }
@@ -59,8 +59,9 @@ printf 'Merged in #5313 (`@MERGE@`). Lows: none.\n' > "$T/note.md"
 reset() { # reset [jq edits for pr.json] ; fresh state for one case
   rm -f "$T/state/"*
   jq -n --arg h "$H" '{headRefOid: $h, headRefName: "feat/x-4365", isDraft: true, state: "OPEN", baseRefName: "main",
-    isCrossRepository: false, mergeable: "MERGEABLE", title: "feat(x): thing (#4365)", body: "Part of #4365", mergeCommit: null}' > "$T/state/pr.json"
-  jq -n '{labels: [{name: "claimed:test-session"}, {name: "admin"}], comments: [{body: "spec"}], state: "OPEN"}' > "$T/state/issue.json"
+    isCrossRepository: false, mergeable: "MERGEABLE", title: "feat(x): thing (#4365)", body: "Part of #4365", mergeCommit: null,
+    closingIssuesReferences: [], commits: [{messageHeadline: "feat(x): thing (#4365)", messageBody: "Part of #4365"}]}' > "$T/state/pr.json"
+  jq -n '{number: 4365, labels: [{name: "claimed:test-session"}, {name: "admin"}], comments: [{body: "spec"}], state: "OPEN"}' > "$T/state/issue.json"
   jq -n '{check_runs: [{name: "CI / CI gate", status: "completed", conclusion: "success"}]}' > "$T/state/checks.json"
   jq -n '[]' > "$T/state/prs.json"
   : > "$T/state/calls.log"
@@ -82,6 +83,11 @@ reset; expect "reviewed head with a newline -> usage" 2 "$(run 5313 4365 "$SH"$'
 # --- Round 4 L3: one citation rule. The same table runs against card-check.py's pr_claims in
 # test_card_check.py, so the two scripts cannot drift apart.
 grep -c '^CITES=' "$CO" | grep -qx 1 || bad "closeout.sh must define CITES on exactly one line"
+# Round 5 H1: gh's --jq is gojq, whose regular expressions are Go RE2: no lookaround, no
+# backreferences, no atomic groups and no possessive quantifiers. The table below runs through
+# the system jq (Oniguruma), which accepts all of them, so the syntax is pinned here.
+re2=$(grep -nE -- '--jq|^CITES=' "$CO" | grep -E '\(\?([=!<>]|P=)|\\\\[1-9]|[*+?}][+]')
+[ -z "$re2" ] && ok "every --jq filter is RE2 syntax (gh runs gojq)" || bad "gh's gojq (RE2) rejects: $re2"
 while IFS= read -r c; do
   card=$(printf '%s' "$c" | jq -r .card); want=$(printf '%s' "$c" | jq -r .cites); name=$(printf '%s' "$c" | jq -r .name)
   eval "$(grep '^CITES=' "$CO")"
@@ -201,6 +207,55 @@ reset; jq -n '[{number: 5316, title: "part C (#4365)", body: "Part of #4365", in
 expect "--close-card, sibling PR not yet in search -> kept open, claim kept" 0 "$(run --close-card 5313 4365 "$SH" "$T/note.md")" 'open PRs 5316' 'claim kept' '!issue close' '!removed claimed'
 # Round 3 L6: the kept claim says what to do when none of the citing PRs is this session's.
 grep -qF 'remove claimed:test-session from #4365 by hand' "$T/out" && ok "  ...it names the manual unclaim" || bad "  ...no manual-unclaim line"
+# Round 5 L2: a failed open-PR listing keeps the card open and the claim on, and exits 6.
+reset; echo fail > "$T/state/list"
+expect "--close-card, open-PR listing fails -> exit 6, card open, claim kept" 6 "$(run --close-card 5313 4365 "$SH" "$T/note.md")" 'FAILED: list open PRs' 'CARD KEPT OPEN' 'claim kept' '!issue close' '!--remove-label' 'CLOSEOUT INCOMPLETE'
+# --- Round 5 M1: GitHub closes the card when the merged PR names it with a closing keyword (in
+# its body, its title or a commit message, which the squash message carries) or links it in
+# Development. Such a PR is refused before it is marked ready, unless --close-card is passed, no
+# proof is owed and no other open PR cites the card. The stub merge closes the card as GitHub does.
+CLOSES_REF="{number: 4365, url: \"https://github.com/mygogocash/gogocash-monorepo/issues/4365\"}"
+reset; edit pr.json ".body = \"Closes #4365\" | .closingIssuesReferences = [$CLOSES_REF]"
+edit issue.json '.comments += [{body: "- Not done / needs a human: device check on the Pixel"}]'
+jq -n '[{number: 5400, title: "y", body: "Part of #4365"}]' > "$T/state/prs.json"
+expect "body 'Closes #N', default mode -> refused before ready" 5 "$(run 5313 4365 "$SH" "$T/note.md")" "closes #4365 when it merges" "'Part of #4365'" '!pr ready' '!pr merge' '!issue comment' '!issue edit' '!CLOSEOUT DONE'
+[ "$(jq -r .state "$T/state/issue.json")" = OPEN ] && ok "  ...the card is still open" || bad "  ...the card was closed"
+for msg in "Fixes #4365" "closes: #4365" "Resolved mygogocash/gogocash-monorepo#4365" "fix https://github.com/mygogocash/gogocash-monorepo/issues/4365."; do
+  reset; edit pr.json ".commits += [{messageHeadline: \"chore: y\", messageBody: \"$msg\"}]"
+  expect "a commit says '$msg' -> refused before ready" 5 "$(run 5313 4365 "$SH" "$T/note.md")" "closes #4365 when it merges" '!pr ready' '!pr merge'
+done
+reset; edit pr.json ".closingIssuesReferences = [$CLOSES_REF]"
+expect "Development link only (no keyword in the text) -> refused before ready" 5 "$(run 5313 4365 "$SH" "$T/note.md")" "closes #4365 when it merges" '!pr ready' '!pr merge'
+reset; edit pr.json '.closingIssuesReferences = [{number: 4365, url: "https://github.com/other/repo/issues/4365"}, {number: 43650, url: "https://github.com/mygogocash/gogocash-monorepo/issues/43650"}]'
+expect "closes other/repo#N and #N0 only -> merged" 0 "$(run 5313 4365 "$SH" "$T/note.md")" 'CLOSEOUT DONE' '!issue reopen'
+reset; edit pr.json '.title = "fix(x): resolves #4365 (#4365)"'
+expect "title 'resolves #N' -> refused before ready" 5 "$(run 5313 4365 "$SH" "$T/note.md")" "closes #4365 when it merges" '!pr ready' '!pr merge'
+reset; edit pr.json '.body = "Part of #4365. Fixes #43650, Prefixes #4365, see #4365." | .commits += [{messageHeadline: "fix(x): thing (#4365)", messageBody: "Closes other/repo#4365\nFixes https://github.com/mygogocash/gogocash-monorepo/issues/43650\nPart of #4365"}]'
+expect "no closing keyword naming #N -> merged" 0 "$(run 5313 4365 "$SH" "$T/note.md")" 'CLOSEOUT DONE' 'left open' '!issue reopen'
+reset; echo fail > "$T/state/refs"
+expect "closing references unreadable -> refused before ready" 5 "$(run 5313 4365 "$SH" "$T/note.md")" 'cannot read PR 5313 closing' '!pr ready' '!pr merge'
+reset; edit pr.json ".body = \"Closes #4365\" | .closingIssuesReferences = [$CLOSES_REF]"; edit issue.json '.labels += [{name: "awaiting-founder-proof"}]'
+expect "--close-card, 'Closes #N', proof pending -> refused" 5 "$(run --close-card 5313 4365 "$SH" "$T/note.md")" 'proof is pending' '!pr ready' '!pr merge'
+reset; edit pr.json ".body = \"Closes #4365\" | .closingIssuesReferences = [$CLOSES_REF]"
+jq -n '[{number: 5400, title: "y", body: "Part of #4365"}]' > "$T/state/prs.json"
+expect "--close-card, 'Closes #N', another open PR -> refused" 5 "$(run --close-card 5313 4365 "$SH" "$T/note.md")" 'open PRs 5400' '!pr ready' '!pr merge'
+reset; edit pr.json ".body = \"Closes #4365\" | .closingIssuesReferences = [$CLOSES_REF]"; echo fail > "$T/state/list"
+expect "--close-card, 'Closes #N', open PRs unreadable -> refused" 5 "$(run --close-card 5313 4365 "$SH" "$T/note.md")" 'cannot list open PRs' '!pr ready' '!pr merge'
+reset; edit pr.json ".body = \"Closes #4365\" | .closingIssuesReferences = [$CLOSES_REF]"
+expect "--close-card, 'Closes #N', nothing pending -> merged, the merge closes the card" 0 "$(run --close-card 5313 4365 "$SH" "$T/note.md")" 'already closed' 'Status Done' 'removed claimed:test-session' 'CLOSEOUT DONE' '!issue reopen'
+# The backstop: the merge closed the card although nothing showed it beforehand (a Development
+# link added meanwhile, say). A card that must stay open is reopened, and the run says FAILED.
+reset; : > "$T/state/mergecloses"
+expect "merge closed the card unseen, default mode -> reopened, exit 6, claim kept" 6 "$(run 5313 4365 "$SH" "$T/note.md")" 'issue reopen 4365' 'FAILED: #4365 was closed' '!--remove-label' '!left open' 'CLOSEOUT INCOMPLETE'
+[ "$(jq -r .state "$T/state/issue.json")" = OPEN ] && ok "  ...the card is open again" || bad "  ...the card is still closed"
+rm -f "$T/state/mergecloses"; : > "$T/state/calls.log"
+expect "  ...rerun -> claim removed, done" 0 "$(run 5313 4365 "$SH" "$T/note.md")" 'removed claimed:test-session' 'left open' 'CLOSEOUT DONE' '!issue reopen'
+reset; : > "$T/state/mergecloses"; echo fail > "$T/state/reopen"
+expect "merge closed the card, reopen fails -> exit 6, says how" 6 "$(run 5313 4365 "$SH" "$T/note.md")" 'could not reopen #4365' '!--remove-label' 'CLOSEOUT INCOMPLETE'
+reset; echo fail > "$T/state/stateread"
+expect "card state unreadable after the merge -> exit 6, claim kept" 6 "$(run 5313 4365 "$SH" "$T/note.md")" 'FAILED: read the state of #4365' '!--remove-label' 'CLOSEOUT INCOMPLETE'
+reset; : > "$T/state/mergecloses"; edit issue.json '.labels += [{name: "awaiting-founder-proof"}]'
+expect "--close-card kept open by a proof, merge closed it -> reopened, exit 6" 6 "$(run --close-card 5313 4365 "$SH" "$T/note.md")" 'CARD KEPT OPEN' 'issue reopen 4365' 'CLOSEOUT INCOMPLETE'
 # --- proof pending, in the house wording or only in this run's note (M2)
 reset; edit issue.json '.comments += [{body: "**Status: Draft PR open #5313**\n- Not done / needs a human: device check on the Pixel, founder sign-off"}]'
 expect "--close-card, 'Not done / needs a human: device check' -> kept, labelled" 0 "$(run --close-card 5313 4365 "$SH" "$T/note.md")" 'CARD KEPT OPEN' 'Status In review' '--add-label awaiting-founder-proof' '!issue close'

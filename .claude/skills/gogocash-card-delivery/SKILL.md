@@ -52,9 +52,9 @@ run map. Log every launch in the run map (card, version and mode such as
 Cards in view N: read the view's filter, then list its Ready items.
 
 ```bash
-gh api graphql -F o=mygogocash -F p=17 -F v=<N> --jq .data.organization.projectV2.view \
+GH_TOKEN="$(gh auth token --user KunanonJ)" gh api graphql -F o=mygogocash -F p=17 -F v=<N> --jq .data.organization.projectV2.view \
   -f query='query($o:String!,$p:Int!,$v:Int!){organization(login:$o){projectV2(number:$p){view(number:$v){name filter}}}}'
-gh project item-list 17 --owner mygogocash --limit 200 --format json --query '<filter> status:Ready' \
+GH_TOKEN="$(gh auth token --user KunanonJ)" gh project item-list 17 --owner mygogocash --limit 200 --format json --query '<filter> status:Ready' \
   --jq '.items[] | [.content.number, .status, .content.title] | @tsv'
 ```
 
@@ -106,12 +106,20 @@ proof check looks for the last one), then run
 - `reviewedHead` is required. The workflows return it only for a PASS (`null`
   with `final: FAIL`); a head that moved after the PASS needs another review.
   Any refusal after the guards puts the PR back to Draft; if that fails, the
-  script says `IS STILL READY` and exits 7: run `gh pr ready <pr> --undo` at once.
+  script says `IS STILL READY` and exits 7: run
+  `GH_TOKEN="$(gh auth token --user KunanonJ)" gh pr ready <pr> --repo mygogocash/gogocash-monorepo --undo` at once.
 - The PR must cite the card by the one rule `closeout.sh` and `card-check.py`
   share (`scripts/tests/citations.json` pins both): its body says
   `Part of #<card>` or a closing keyword (`Closes`, `Fixes` or
   `Resolves #<card>`), or its title ends with `(#<card>)`. A plain mention, a
   link or a branch name does not count.
+- Cite with `Part of #<card>`. GitHub closes the card when the merged PR names
+  it with a closing keyword (in its body, its title or a commit message, which
+  the squash message carries) or links it under Development. `closeout.sh`
+  refuses such a PR before marking it ready (exit 5), unless `--close-card` is
+  passed, no proof is pending and no other open PR cites the card. If a card
+  that must stay open is closed after the merge anyway, the script reopens it
+  and reports the step FAILED (exit 6).
 - Each `<run>` is a returned run's worktree prefix (`wf_124b419f-dde`) or one
   `agent-<id>`. Dirty, unpushed, locked or busy worktrees are kept.
 - The card stays open by default with Status In review, as the board rule after
