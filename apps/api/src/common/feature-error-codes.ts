@@ -62,4 +62,9 @@ export const FEATURE_ERROR_CODES = [
   // product's access mode and the credit-score set-up. The admin shows the
   // message as written.
   'GLOBAL_SETTING_COUNTRY_SCOPED',
+  // A product access grant add or remove for a member outside the admin's
+  // countries, or a member id nobody holds: one 404 for both, so it does not
+  // reveal the member (#5342, src/product-access/product-access.service.ts).
+  // The admin shows the message as written.
+  'USER_NOT_FOUND',
 ] as const;

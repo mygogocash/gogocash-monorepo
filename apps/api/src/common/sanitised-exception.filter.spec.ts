@@ -173,6 +173,7 @@ const PINNED_FEATURE_ERROR_CODES = [
   'MEMBER_RATE_ABOVE_PARTNER',
   'REWARD_OVER_CAP',
   'GLOBAL_SETTING_COUNTRY_SCOPED',
+  'USER_NOT_FOUND',
 ] as const;
 
 /** Non-spec TypeScript files under apps/api/src, found recursively. */
