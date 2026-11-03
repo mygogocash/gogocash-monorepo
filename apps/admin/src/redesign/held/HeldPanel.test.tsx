@@ -26,7 +26,24 @@ const ORDERED_AT = "2026-10-19T06:40:00.000Z";
 const FIRST_LINK_AT = "2026-10-05T09:10:00.000Z";
 const MEMBER_ID = "6650a1b2c3d4e5f6a74f2a91";
 const INVOLVE_NOTE =
-  "Involve sends this time with no time zone, so it can be a few hours off.";
+  "Involve sends this time with no time zone (or none at all), so it can be hours or days late.";
+const COUNTS_NOTE =
+  "Involve's order time can be hours or days late, so these counts can include clicks made after the order.";
+const FIRST_LINK_NOTE =
+  "These lines disagree: clicks on this shop were counted, but its first link is dated after the order.";
+const OTHER_OFFERS_NOTE =
+  "These lines disagree: the sentence above checks this offer only, while the counts also take this shop's other offers.";
+const AFTER_ORDER = "2026-10-21T08:00:00.000Z";
+const ZONED = ["optimise", "accesstrade", "impact"];
+
+/** The panel's Click proof section: its sentence, its three lines and their notes. */
+function proofSection(): HTMLElement {
+  const section = screen
+    .getByRole("heading", { name: "Click proof" })
+    .closest("section");
+  if (!section) throw new Error("no Click proof section");
+  return section;
+}
 
 /** Row 90411 as page 17's review list sends it (include_review). */
 function reviewed(overrides: Partial<HeldConversionRow> = {}) {
@@ -279,10 +296,11 @@ describe("Held conversions side panel, the Review panel's facts (#5185)", () => 
     );
   });
 
-  it("the click proof draws the server's counts in board 1B's words, and the first link", () => {
+  it("the click proof draws the server's counts in board 1B's words, and the first link, for a network that sends its time zone", () => {
     render(
       <HeldPanel
         row={reviewed({
+          source: "optimise",
           click_proof: {
             window_days: 30,
             this_shop_clicks: 0,
@@ -302,6 +320,104 @@ describe("Held conversions side panel, the Review panel's facts (#5185)", () => 
     );
     expect(factLine(panel, "First link")).toBe(
       `First link${formatDateTimeLine(FIRST_LINK_AT)}`,
+    );
+    expect(
+      within(proofSection()).queryByText(/^These lines disagree/),
+    ).toBeNull();
+    expect(screen.queryByText(COUNTS_NOTE)).toBeNull();
+  });
+
+  it("on an Involve row, or one stored with no network, the counts say they run up to the order time above, and the late-time caveat sits right under them (M1)", () => {
+    for (const source of [null, "involve"]) {
+      render(<HeldPanel row={reviewed({ source })} onClose={vi.fn()} />);
+      const panel = screen.getByRole("dialog");
+      expect(factLine(panel, "Clicks on this shop")).toBe(
+        "Clicks on this shop1 in the 30 days up to the order time above",
+      );
+      expect(factLine(panel, "Other clicks")).toBe(
+        "Other clicks0 on other shops in the same 30 days",
+      );
+      expect(proofSection().textContent).toContain(
+        `First link${formatDateTimeLine(FIRST_LINK_AT)}${COUNTS_NOTE}`,
+      );
+      cleanup();
+    }
+    for (const source of ZONED) {
+      render(<HeldPanel row={reviewed({ source })} onClose={vi.fn()} />);
+      expect(factLine(screen.getByRole("dialog"), "Clicks on this shop")).toBe(
+        "Clicks on this shop1 in the 30 days before the order",
+      );
+      expect(screen.queryByText(COUNTS_NOTE)).toBeNull();
+      cleanup();
+    }
+  });
+
+  it("a first link dated after the order, under clicks counted on this shop: the panel says the lines disagree (L2)", () => {
+    const counted = {
+      window_days: 30,
+      this_shop_clicks: 2,
+      other_clicks: 0,
+      first_link_at: AFTER_ORDER,
+    };
+    render(
+      <HeldPanel
+        row={reviewed({ source: "optimise", click_proof: counted })}
+        onClose={vi.fn()}
+      />,
+    );
+    expect(
+      within(proofSection()).getByText(FIRST_LINK_NOTE),
+    ).toBeInTheDocument();
+    cleanup();
+    render(
+      <HeldPanel
+        row={reviewed({
+          source: "optimise",
+          click_proof: { ...counted, first_link_at: FIRST_LINK_AT },
+        })}
+        onClose={vi.fn()}
+      />,
+    );
+    expect(screen.queryByText(FIRST_LINK_NOTE)).toBeNull();
+  });
+
+  it("clicks counted on this shop under a sentence that found no click on this offer: the panel says why they disagree (L2)", () => {
+    render(
+      <HeldPanel
+        row={reviewed({
+          source: "optimise",
+          evidence: "same_brand_other_offer",
+          click_proof: {
+            window_days: 30,
+            this_shop_clicks: 2,
+            other_clicks: 0,
+            first_link_at: FIRST_LINK_AT,
+          },
+        })}
+        onClose={vi.fn()}
+      />,
+    );
+    const section = proofSection();
+    expect(
+      within(section).getByText("Clicked another link of this brand"),
+    ).toBeInTheDocument();
+    expect(within(section).getByText(OTHER_OFFERS_NOTE)).toBeInTheDocument();
+  });
+
+  it("a member ID the server could not read, beside the counts it made: Member says so, not that the row names no member (L2)", () => {
+    render(
+      <HeldPanel
+        row={reviewed({
+          user_id: null,
+          memberName: { displayName: null, source: null },
+        })}
+        onClose={vi.fn()}
+      />,
+    );
+    const panel = screen.getByRole("dialog");
+    expect(factLine(panel, "Member")).toBe("MemberMember ID not readable");
+    expect(factLine(panel, "Clicks on this shop")).toBe(
+      "Clicks on this shop1 in the 30 days up to the order time above",
     );
   });
 

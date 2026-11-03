@@ -10,8 +10,10 @@ import Notice from "../ui/Notice";
 import StateBlock from "../ui/StateBlock";
 import {
   CLICK_PROOF_LABELS,
+  MEMBER_NOT_READABLE,
   NO_MEMBER,
   clickProofItems,
+  clickProofNotes,
   evidenceWords,
   orderedFact,
   partnerCheckLine,
@@ -52,7 +54,8 @@ type Props = {
  * member (D3: the kit's MemberCell), the order date and the click proof come
  * from the server's review facts (#5185). A part whose key the server did not
  * send (an API before #5370) is greyed with "Waiting on the server", never
- * hidden or invented; a null it sent has words. Release and Keep
+ * hidden or invented; a null it sent has words. Under the click proof, notes
+ * say what its lines cannot (`clickProofNotes`). Release and Keep
  * (HeldDecision) show only for an admin who may decide (`canDecide`) on an
  * open hold; their facts then come from the decision's preview once it loads
  * (#5218). Escape and the close button close it; focus goes back to the row's
@@ -187,7 +190,16 @@ function HeldFacts({ row }: { row: HeldConversionRow }) {
             />
           </StateBlock>
         ) : (
-          <KeyValueList parts={[{ items: clickProofItems(row.click_proof) }]} />
+          <>
+            <KeyValueList
+              parts={[{ items: clickProofItems(row.click_proof, row.source) }]}
+            />
+            {clickProofNotes(row).map((note) => (
+              <p key={note} className="text-ggc-body text-ggc-ink-muted m-0">
+                {note}
+              </p>
+            ))}
+          </>
         )}
       </DetailPanelSection>
       <KeyValueList
@@ -229,8 +241,10 @@ function HeldFacts({ row }: { row: HeldConversionRow }) {
 /**
  * Board 1B's Member fact (D3, #4348). With the review facts (#5185): the
  * kit's MemberCell, the username over the full user ID, or the ID alone with
- * "Copy user ID"; a row that names no member says so. Without them (an API
- * before #5370): the masked reference, as the classic panel shows it.
+ * "Copy user ID"; a row that names no member says so, and a row whose member
+ * ID the server could not read, though it counted that ID's clicks, says
+ * that. Without them (an API before #5370): the masked reference, as the
+ * classic panel shows it.
  */
 function memberItem(row: HeldConversionRow): KeyValueItem {
   if (row.user_id === undefined) {
@@ -240,7 +254,11 @@ function memberItem(row: HeldConversionRow): KeyValueItem {
       mono: true,
     };
   }
-  if (!row.user_id) return { label: "Member", value: NO_MEMBER, tone: "muted" };
+  if (!row.user_id) {
+    // L2: the server counted links for an ID it could not read as a member.
+    const words = row.click_proof ? MEMBER_NOT_READABLE : NO_MEMBER;
+    return { label: "Member", value: words, tone: "muted" };
+  }
   return {
     label: "Member",
     value: <MemberCell name={row.memberName?.displayName} id={row.user_id} />,

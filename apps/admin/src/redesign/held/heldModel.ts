@@ -189,17 +189,37 @@ export const CLICK_PROOF_LABELS = [
   "First link",
 ] as const;
 
+/** A row that names a member the server could not read as an account (#5185). */
+export const MEMBER_NOT_READABLE = "Member ID not readable";
+
 const INVOLVE_NOTE =
-  "Involve sends this time with no time zone, so it can be a few hours off.";
+  "Involve sends this time with no time zone (or none at all), so it can be hours or days late.";
+
+const INVOLVE_COUNTS_NOTE =
+  "Involve's order time can be hours or days late, so these counts can include clicks made after the order.";
+
+const FIRST_LINK_AFTER_ORDER =
+  "These lines disagree: clicks on this shop were counted, but its first link is dated after the order.";
+
+const OTHER_OFFERS_COUNTED =
+  "These lines disagree: the sentence above checks this offer only, while the counts also take this shop's other offers.";
 
 const NOT_COUNTED = "Not counted: the order date could not be read";
 
 /**
+ * True when the order time is Involve's (#5185): Involve, or a row stored
+ * with no network (null, the schema's default). Involve sends it with no
+ * time zone, read in the API's own zone, and a missing one is stored as the
+ * time the order came in, so it can be hours or days late.
+ */
+function isInvolveTime(source: string | null | undefined): boolean {
+  return (source ?? "involve") === "involve";
+}
+
+/**
  * Board 1B's Ordered fact (#5185): the order date the partner sent, on the
- * kit's clock like Held since. Involve's time, and a row stored with no
- * network (Involve, the schema's default), came with no time zone and the
- * API read it in its own zone, so it carries a note. No readable date is
- * "Not recorded", in muted ink.
+ * kit's clock like Held since. An Involve time carries a note. No readable
+ * date is "Not recorded", in muted ink.
  */
 export function orderedFact(
   orderedAt: string | null | undefined,
@@ -209,7 +229,7 @@ export function orderedFact(
   if (text === EMPTY_VALUE) {
     return { text: "Not recorded", note: null, muted: true };
   }
-  const involve = (source ?? "involve") === "involve";
+  const involve = isInvolveTime(source);
   return { text, note: involve ? INVOLVE_NOTE : null, muted: false };
 }
 
@@ -225,12 +245,17 @@ function countItem(
 
 /**
  * Board 1B's click proof (#5185), from the server's `click_proof`: both
- * counts cover the server's window up to the order. A count the server could
- * not make (no readable order date) and a missing first link say why, in
- * muted ink, never 0 or a dash. A row that names no member (null) says so on
- * each line.
+ * counts cover the server's window, which ends at the stored order time. For
+ * an Involve time (M1) the lines say so ("up to the order time above"),
+ * since that time can be late; board 1B's "before the order" stays for a
+ * network that sends its zone. A count the server could not make (no
+ * readable order date) and a missing first link say why, in muted ink, never
+ * 0 or a dash. A row that names no member (null) says so on each line.
  */
-export function clickProofItems(proof: HeldClickProof | null): KeyValueItem[] {
+export function clickProofItems(
+  proof: HeldClickProof | null,
+  source: string | null | undefined,
+): KeyValueItem[] {
   if (proof === null) {
     return CLICK_PROOF_LABELS.map((label): KeyValueItem => ({
       label,
@@ -239,12 +264,15 @@ export function clickProofItems(proof: HeldClickProof | null): KeyValueItem[] {
     }));
   }
   const days = `${proof.window_days} ${proof.window_days === 1 ? "day" : "days"}`;
+  const window = isInvolveTime(source)
+    ? `in the ${days} up to the order time above`
+    : `in the ${days} before the order`;
   const firstLink = formatDateTimeLine(proof.first_link_at);
   return [
     countItem(
       "Clicks on this shop",
       proof.this_shop_clicks,
-      (count) => `${count} in the ${days} before the order`,
+      (count) => `${count} ${window}`,
     ),
     countItem(
       "Other clicks",
@@ -256,6 +284,36 @@ export function clickProofItems(proof: HeldClickProof | null): KeyValueItem[] {
       ? { label: "First link", value: "No link for this shop", tone: "muted" }
       : { label: "First link", value: firstLink },
   ];
+}
+
+/**
+ * What the click-proof lines cannot show on their own (#5185), said right
+ * under them, where the approver reads them before ticking "I read the click
+ * proof above". M1: an Involve order time can be late, so its counts can
+ * take in clicks made after the order. L2: lines that disagree are said to:
+ * clicks counted on this shop although its first link is dated after the
+ * order (an Involve card that was relinked), or clicks counted on this shop
+ * although the sentence above, which checks this offer only, found none.
+ */
+export function clickProofNotes(
+  row: Pick<
+    HeldConversionRow,
+    "click_proof" | "source" | "ordered_at" | "evidence"
+  >,
+): string[] {
+  const proof = row.click_proof;
+  if (!proof) return [];
+  const notes: string[] = [];
+  const counted =
+    proof.this_shop_clicks !== null || proof.other_clicks !== null;
+  if (counted && isInvolveTime(row.source)) notes.push(INVOLVE_COUNTS_NOTE);
+  if ((proof.this_shop_clicks ?? 0) > 0) {
+    const ordered = Date.parse(row.ordered_at ?? "");
+    const firstLink = Date.parse(proof.first_link_at ?? "");
+    if (firstLink > ordered) notes.push(FIRST_LINK_AFTER_ORDER);
+    if (row.evidence !== "same_offer") notes.push(OTHER_OFFERS_COUNTED);
+  }
+  return notes;
 }
 
 const DECIMAL = /^(-?)(\d+)(?:\.(\d+))?$/;

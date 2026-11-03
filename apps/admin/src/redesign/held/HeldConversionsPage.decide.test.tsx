@@ -378,6 +378,109 @@ describe("Held conversions, page 17 decisions (#4202 slice 2)", () => {
     expect(h.previewHeldConversion).toHaveBeenCalledTimes(1);
   });
 
+  it("once the preview loads, the member, Ordered and the click-proof lines are the preview's, not the cached list row's (#5185)", async () => {
+    const listRow = heldRow({
+      ...board("90401"),
+      source: "optimise",
+      user_id: "6650a1b2c3d4e5f6a77c1d03",
+      memberName: { displayName: "somchai.p", source: "username" },
+      click_proof: {
+        window_days: 30,
+        this_shop_clicks: 2,
+        other_clicks: 1,
+        first_link_at: "2026-10-02T03:15:00.000Z",
+      },
+    });
+    const previewRow = heldRow({
+      ...listRow,
+      ordered_at: "2026-10-11T09:45:00.000Z",
+      user_id: "6650a1b2c3d4e5f6a700ab12",
+      memberName: { displayName: "somchai.q", source: "username" },
+      click_proof: {
+        window_days: 30,
+        this_shop_clicks: 0,
+        other_clicks: 3,
+        first_link_at: "2026-10-03T04:00:00.000Z",
+      },
+    });
+    h.useHeldConversions.mockReturnValue({
+      data: {
+        ...boardList,
+        rows: BOARD_ROWS.map((row) =>
+          row.conversion_id === "90401" ? listRow : row,
+        ),
+      },
+      isPending: false,
+      isError: false,
+      error: null,
+      refetch: vi.fn().mockResolvedValue(undefined),
+    });
+    h.previewHeldConversion.mockResolvedValue(heldPreview(previewRow));
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(
+      screen.getByRole("button", { name: "Review held conversion 90401" }),
+    );
+    const panel = screen.getByRole("dialog", {
+      name: "Shopee TH · 1,290.00 THB",
+    });
+    await within(panel).findByRole("radio", { name: "Release" });
+    expect(factLine(panel, "Member")).toBe(
+      "Membersomchai.q6650a1b2c3d4e5f6a700ab12",
+    );
+    expect(factLine(panel, "Ordered")).toBe(
+      `Ordered${formatDateTimeLine("2026-10-11T09:45:00.000Z")}`,
+    );
+    expect(factLine(panel, "Clicks on this shop")).toBe(
+      "Clicks on this shop0 in the 30 days before the order",
+    );
+    expect(factLine(panel, "Other clicks")).toBe(
+      "Other clicks3 on other shops in the same 30 days",
+    );
+    expect(factLine(panel, "First link")).toBe(
+      `First link${formatDateTimeLine("2026-10-03T04:00:00.000Z")}`,
+    );
+  });
+
+  it("closing a decider's panel drops its preview, with the member's username and user ID, from memory (#5185)", async () => {
+    answerBoard();
+    h.previewHeldConversion.mockImplementation((id: string) =>
+      Promise.resolve(
+        heldPreview(
+          heldRow({
+            ...board(id),
+            user_id: "6650a1b2c3d4e5f6a77c1d03",
+            memberName: { displayName: "somchai.p", source: "username" },
+            click_proof: {
+              window_days: 30,
+              this_shop_clicks: 2,
+              other_clicks: 1,
+              first_link_at: "2026-10-02T03:15:00.000Z",
+            },
+          }),
+        ),
+      ),
+    );
+    const client = makeTestQueryClient();
+    const user = userEvent.setup();
+    render(
+      <QueryClientProvider client={client}>
+        <HeldConversionsPage />
+      </QueryClientProvider>,
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Review held conversion 90401" }),
+    );
+    await screen.findByRole("radio", { name: "Release" });
+    const key = ["held-decision-preview", "90401"];
+    expect(client.getQueryCache().find({ queryKey: key })).toBeDefined();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await waitFor(() =>
+      expect(client.getQueryCache().find({ queryKey: key })).toBeUndefined(),
+    );
+  });
+
   it("Decision so far: a kept row says who kept it, when, and their reason (saved with the Keep)", async () => {
     signedInAs("viewer", "viewer");
     answerBoard();
