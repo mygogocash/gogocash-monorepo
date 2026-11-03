@@ -81,9 +81,14 @@ helpers in `admin/scope/admin-geo-scope.ts`:
      any search `$or` under `$and`, never one over the other.
   `{ kind: 'unrestricted' }` only means no market was asked for. For a
   country admin it never means "no filter": a list that skips step 2 shows a
-  Thai Super Admin every country's members. Model: `getWithdrawAll` in
-  `admin.service.ts` (clamp, build the query, `mergeMarketScope`, then the
-  search).
+  Thai Super Admin every country's members. Model: the body of
+  `getWithdrawAll` in `admin.service.ts` (clamp, build the query,
+  `mergeMarketScope`, then the search). Copy the body only: its signature
+  defaults `access = HQ_ACCESS`, and its controller falls back to
+  `HQ_ACCESS` when there is no scope service. A new personal-data or money
+  route takes `access` with no default and refuses without the service (403,
+  as `exportConversionList` does), so a sibling that forgets `access` (an
+  export, an MCP twin) cannot read every country.
 - One record: `assertInScope(marketCodesOf(row), access.countrySet)` before
   anything else is read or written (an offer:
   `assertOfferReadable(tokensFromOffer(offer), access.countrySet)`). A row
@@ -171,7 +176,11 @@ spec. Never take either side whole, and never copy numbers from a skill.
   says what did not happen ("Nothing was credited.").
 - Two refusals with the same status on one route need different codes (a
   merged-account 409 next to a key-clash 409, #5199 round 3 L3).
-- 403 is final (the page offers no Try again); 503 means retry, nothing refused.
+- 403 is final (the page offers no Try again). The API's own 503s write
+  nothing, and mean "try again later" only when the server says so
+  (`Retry-After`, an in-flight repeat). A kill-switch 503
+  (`REWARD_BATCH_DISABLED`, `REWARD_SCHEDULE_DISABLED`, an index not ready)
+  refuses until someone flips the switch, so a page offers no Try again on it.
 - DTOs: `ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, ... })`
   and a type decorator on every field, so an array sent for a string is 400,
   not 500. Pin it (#5213 L4).
@@ -188,7 +197,9 @@ spec. Never take either side whole, and never copy numbers from a skill.
   allowlist (`result_count`, `page`, `limit`, `query_kind`, `query_len`,
   `subject_ids`, `market`; `classifyAdminSearch(search)` for a search), kept
   365 days. A list that shows no member data (counts, settings) writes none.
-- Logs carry a reason and a currency code, never a member id, email or phone.
+- Server logs (`Logger`) carry a reason and a currency code, never a member
+  id, email or phone. Activity rows are the audit trail, not logs: they name
+  the member (`subject_ids` on a read row, `user_id` on a grant).
 
 ## 7. Rate limits and exports
 

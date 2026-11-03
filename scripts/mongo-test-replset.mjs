@@ -3,10 +3,12 @@
  * mongo-test-replset: run the apps/api real-MongoDB specs against a throwaway
  * single-node replica set, in one command.
  *
- * WHY. The `*.mongo.integration.spec.ts` specs (transactions, unique-index
- * races, lock conflicts, Mongoose casting) skip unless MONGO_TEST_URI names a
- * replica set, and CI does not set it. Reviewers and authors kept
- * hand-downloading MongoDB 8.3.7 (the restore drill's version) into a
+ * WHY. The real-Mongo specs (transactions, unique-index races, lock
+ * conflicts, Mongoose casting, the money cut) skip unless their variable
+ * names a server, and CI sets none. There are two families:
+ * `*.mongo.integration.spec.ts` read MONGO_TEST_URI, and `*.mongo.spec.ts`
+ * read QA_LOCAL_MONGO_URI (docs/E2E_QA_PLAN.md §7.10). Reviewers and authors
+ * kept hand-downloading MongoDB 8.3.7 (the restore drill's version) into a
  * scratchpad, checking its hash, starting `mongod --replSet`, initiating it by
  * hand and remembering to stop it (#5199, #5196, #5307). This does those steps
  * the same way every time.
@@ -30,21 +32,34 @@
  *      binary cannot be swapped between the check and the start. It runs a
  *      single-node replica set `rs0` on a free 127.0.0.1 port, no auth
  *      (loopback only, no unix socket), with its data in the same folder and
- *      a 256 MB WiredTiger cache, and exports MONGO_TEST_URI.
- *   5. Runs `npm test -- --no-watchman <args>` in apps/api (the canonical
- *      invocation), in its own process group. With no args it runs every
- *      `*.mongo.integration.spec.ts`.
- *   6. Always stops mongod and deletes the data folder and any partial
+ *      a 256 MB WiredTiger cache. It sets MONGO_TEST_URI and
+ *      QA_LOCAL_MONGO_URI to it, and MONGO_REPLICA_SET=1.
+ *   5. Runs `npm test -- --no-watchman --json --outputFile=<report> <args>`
+ *      in apps/api (the canonical invocation), in its own process group.
+ *      With no args it runs, by path, every spec of both families under
+ *      apps/api/src that reads MONGO_TEST_URI or QA_LOCAL_MONGO_URI, and
+ *      names the ones it leaves out.
+ *   6. Reads jest's report: a spec file in which no test ran, or a run in
+ *      which no test ran at all, fails the run (exit 1) even when jest exits
+ *      0, because a skipped spec is not a pass. A test skipped inside a spec
+ *      that ran is named.
+ *   7. Always stops mongod and deletes the data folder and any partial
  *      download, on success, on a test failure, and on Ctrl-C or a signal
  *      sent to this runner alone (exit 130). A signal goes to the tests'
  *      whole group, so no jest worker is left running.
+ *
+ * A SIGKILL cannot be caught. After `kill -KILL` to this runner or its
+ * process group, mongod stops with it, but the tests (their own group, led
+ * by npm) run on until they fail on the lost server, about a minute: stop
+ * them with `kill -- -<npm pid>` (the runner prints it). The next run removes
+ * the data folder such a run left behind.
  *
  * The copy runs from the system temporary folder: where that is mounted
  * noexec, set TMPDIR to a folder where programs may run.
  *
  * USAGE (from the repo root):
  *   npm run test:mongo -w gogocash-api
- *   npm run test:mongo -w gogocash-api -- src/admin/member-merge/member-merge-write.mongo.integration.spec.ts
+ *   npm run test:mongo -w gogocash-api -- src/admin/rewards/reward-list.mongo.spec.ts
  *
  * No new dependency: Node built-ins, the system `tar`, and the `mongodb`
  * driver that apps/api already depends on (used once, for replSetInitiate).
@@ -130,10 +145,161 @@ export function isMongodEntry(entry) {
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(SCRIPT_DIR, "..");
 const API_DIR = path.join(REPO_ROOT, "apps", "api");
-const DEFAULT_SPECS = ["mongo\\.integration\\.spec\\.ts$"];
 const REPLICA_SET = "rs0";
 const START_TIMEOUT_MS = 60_000;
 const STOP_TIMEOUT_MS = 15_000;
+/** This run's data folder: `<prefix><runner pid>-<random>`, in the temporary folder. */
+const DATA_DIR_PREFIX = "gogocash-mongo-test-";
+const JEST_REPORT = "jest-report.json";
+
+/** The two real-Mongo spec families in apps/api. */
+const MONGO_SPEC_FILE = /\.mongo(\.integration)?\.spec\.ts$/;
+
+/**
+ * The variable each family reads for the server's URI:
+ * `*.mongo.integration.spec.ts` read MONGO_TEST_URI, and `*.mongo.spec.ts`
+ * read QA_LOCAL_MONGO_URI (through `optionalLocalMongoUri`, loopback only;
+ * docs/E2E_QA_PLAN.md §7.10). The runner sets both to its replica set.
+ */
+export const URI_VARIABLES = ["MONGO_TEST_URI", "QA_LOCAL_MONGO_URI"];
+const READS_A_URI_VARIABLE = new RegExp(`\\b(?:${URI_VARIABLES.join("|")})\\b`);
+const ENV_READ = /process\.env(?:\.([A-Z][A-Z0-9_]*)|\[\s*["']([A-Z][A-Z0-9_]*)["']\s*\])/g;
+
+/**
+ * The tests' environment: this process's, with both URI variables set to the
+ * runner's replica set (over any the caller set) and MONGO_REPLICA_SET=1,
+ * which the specs that need transactions check (the server is a replica set).
+ */
+export function testEnv(uri, base = process.env) {
+  return {
+    ...base,
+    MONGO_TEST_URI: uri,
+    QA_LOCAL_MONGO_URI: uri,
+    MONGO_REPLICA_SET: "1",
+  };
+}
+
+/**
+ * The specs a run with no paths takes: every real-Mongo spec file under
+ * `<apiDir>/src` (both families) that reads MONGO_TEST_URI or
+ * QA_LOCAL_MONGO_URI, as sorted paths relative to apiDir. `others` read
+ * neither: they need a server this runner does not start (the missing-orders
+ * specs read MISSING_ORDERS_NATIVE_MONGO_URI), or none at all.
+ */
+export function findMongoSpecs(apiDir) {
+  const run = [];
+  const others = [];
+  const visit = (dir) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const file = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        if (entry.name !== "node_modules") visit(file);
+      } else if (entry.isFile() && MONGO_SPEC_FILE.test(entry.name)) {
+        const reads = READS_A_URI_VARIABLE.test(readFileSync(file, "utf8"));
+        (reads ? run : others).push(path.relative(apiDir, file));
+      }
+    }
+  };
+  visit(path.join(apiDir, "src"));
+  return { run: run.sort(), others: others.sort() };
+}
+
+/**
+ * What a jest `--json` report says ran. `ran` counts the tests that passed or
+ * failed. A spec file in which no test ran is in `skippedFiles` (its gate
+ * variable is unset, or its tests are all skipped); a test skipped in a file
+ * that ran is in `skippedTests`. Throws on a report that is not jest's.
+ */
+export function summarizeJestReport(report) {
+  if (!Array.isArray(report?.testResults)) {
+    throw new Error("it has no testResults list");
+  }
+  let ran = 0;
+  const skippedFiles = [];
+  const skippedTests = [];
+  for (const file of report.testResults) {
+    const tests = Array.isArray(file?.assertionResults) ? file.assertionResults : [];
+    const done = tests.filter(
+      (test) => test?.status === "passed" || test?.status === "failed",
+    );
+    ran += done.length;
+    if (done.length === 0) {
+      skippedFiles.push(String(file?.name));
+      continue;
+    }
+    for (const test of tests) {
+      if (!done.includes(test)) {
+        skippedTests.push({
+          file: String(file?.name),
+          name: String(test?.fullName ?? test?.title),
+        });
+      }
+    }
+  }
+  return { ran, skippedFiles, skippedTests };
+}
+
+/** " (it reads X, which this runner does not set)", or "" when it reads none or cannot be read. */
+function unsetVariablesHint(file) {
+  let text;
+  try {
+    text = readFileSync(file, "utf8");
+  } catch {
+    return "";
+  }
+  const set = Object.keys(testEnv("", {}));
+  const names = new Set();
+  for (const match of text.matchAll(ENV_READ)) {
+    const name = match[1] ?? match[2];
+    if (!set.includes(name)) names.add(name);
+  }
+  return names.size === 0
+    ? ""
+    : ` (it reads ${[...names].sort().join(", ")}, which this runner does not set)`;
+}
+
+/**
+ * The run's exit code from jest's report, once npm test exited 0: 1 when the
+ * report cannot be read, when a spec file ran no test, or when no test ran at
+ * all. A skipped spec is never a pass. A test skipped in a file that ran is
+ * named, and does not fail the run.
+ */
+function judgeJestReport(reportFile, apiDir, { report, warn }) {
+  let summary;
+  try {
+    summary = summarizeJestReport(JSON.parse(readFileSync(reportFile, "utf8")));
+  } catch (error) {
+    warn(
+      `FAIL: jest's report could not be read (${error?.message ?? error}), so nothing shows that a spec ran`,
+    );
+    return 1;
+  }
+  const shown = (file) => path.relative(apiDir, file);
+  for (const { file, name } of summary.skippedTests) {
+    warn(`skipped in ${shown(file)}: ${name}${unsetVariablesHint(file)}`);
+  }
+  for (const file of summary.skippedFiles) {
+    warn(`FAIL: ${shown(file)} ran no test${unsetVariablesHint(file)}`);
+  }
+  if (summary.skippedFiles.length > 0) {
+    warn(
+      `FAIL: ${summary.skippedFiles.length} spec file(s) ran no test, and a skipped spec is not a pass. ` +
+        `This runner sets ${URI_VARIABLES.join(" and ")} to its server, and MONGO_REPLICA_SET=1; ` +
+        "set any other variable yourself.",
+    );
+    return 1;
+  }
+  if (summary.ran === 0) {
+    warn("FAIL: no test ran, and a run where nothing ran is not a pass");
+    return 1;
+  }
+  const skipped = summary.skippedTests.length;
+  report(
+    `every spec file ran a test: ${summary.ran} ran` +
+      (skipped > 0 ? `, ${skipped} skipped (named above)` : ""),
+  );
+  return 0;
+}
 
 function log(message) {
   console.log(`[mongo-test] ${message}`);
@@ -258,6 +424,47 @@ function sweepAbandonedDownloads(cacheRoot) {
     const match = /^\.download-(\d+)-/.exec(name);
     if (match && !processIsAlive(Number(match[1]))) {
       rmSync(path.join(cacheRoot, name), { recursive: true, force: true });
+    }
+  }
+}
+
+/**
+ * Removes the data folders (with their copy of mongod, about 160 MB) that
+ * runs left when they were killed before their cleanup ran (a SIGKILL). A
+ * folder is removed only when its name carries the pid of a runner that has
+ * ended, it is a real folder (not a link) that belongs to this user, and no
+ * mongod still runs from it (`db/mongod.lock` holds a running mongod's pid).
+ * Every other folder is kept.
+ */
+export function sweepAbandonedDataDirs(tmpRoot, { report = log, warn = log } = {}) {
+  let names;
+  try {
+    names = readdirSync(tmpRoot);
+  } catch {
+    return;
+  }
+  const uid = process.getuid?.();
+  for (const name of names) {
+    const match = new RegExp(`^${DATA_DIR_PREFIX}(\\d+)-`).exec(name);
+    if (!match || processIsAlive(Number(match[1]))) continue;
+    const dir = path.join(tmpRoot, name);
+    try {
+      const stat = lstatSync(dir);
+      if (!stat.isDirectory() || (uid !== undefined && stat.uid !== uid)) continue;
+      let lockPid = 0;
+      try {
+        lockPid = Number(readFileSync(path.join(dir, "db", "mongod.lock"), "utf8").trim());
+      } catch {
+        // No lock file: mongod never started, or it stopped cleanly.
+      }
+      if (Number.isInteger(lockPid) && lockPid > 0 && processIsAlive(lockPid)) {
+        warn(`kept ${dir}: mongod ${lockPid} still runs from it (stop it with: kill ${lockPid})`);
+        continue;
+      }
+      rmSync(dir, { recursive: true, force: true });
+      report(`removed ${dir}, left by run ${match[1]}, which has ended`);
+    } catch (error) {
+      warn(`could not remove ${dir}: ${error?.message ?? error}`);
     }
   }
 }
@@ -621,7 +828,8 @@ function signalTests(tests, signal, killImpl) {
  * The runner's control flow, from the download to the cleanup; returns the
  * exit code. Every outside effect is injectable for the unit test: `events`
  * is where signals and `exit` arrive (the process), `killImpl` sends a signal
- * to a pid, and `spawnImpl` starts the tests.
+ * to a pid, `spawnImpl` starts the tests, and `findSpecs` picks the specs of
+ * a run with no paths.
  */
 export async function runMongoTests(argv, deps = {}) {
   const {
@@ -632,12 +840,35 @@ export async function runMongoTests(argv, deps = {}) {
     stop = stopReplicaSet,
     spawnImpl = spawn,
     killImpl = (pid, signal) => process.kill(pid, signal),
+    findSpecs = findMongoSpecs,
     events = process,
     tmpRoot = os.tmpdir(),
     apiDir = API_DIR,
     report = log,
     warn = (message) => console.error(`[mongo-test] ${message}`),
   } = deps;
+
+  // The specs, before anything is downloaded or started. Paths given are
+  // passed to jest as they are; with none, every spec that reads one of the
+  // URI variables, by path.
+  let specArgs = argv;
+  if (argv.length === 0) {
+    const { run, others } = findSpecs(apiDir);
+    if (others.length > 0) {
+      report(
+        `not run (they read neither ${URI_VARIABLES.join(" nor ")}; name one to run it): ${others.join(", ")}`,
+      );
+    }
+    if (run.length === 0) {
+      // `--runTestsByPath` with no path would run every spec in apps/api.
+      warn(`no real-Mongo spec under ${path.join(apiDir, "src")} reads ${URI_VARIABLES.join(" or ")}`);
+      return 1;
+    }
+    report(`${run.length} specs read ${URI_VARIABLES.join(" or ")}`);
+    specArgs = ["--runTestsByPath", ...run];
+  }
+  // Data folders that killed runs left behind (a SIGKILL skips every cleanup).
+  sweepAbandonedDataDirs(tmpRoot, { report, warn });
 
   // Handlers go in before the download, so Ctrl-C at any point cleans up and
   // exits 130 (the download is aborted and its folder removed).
@@ -667,22 +898,31 @@ export async function runMongoTests(argv, deps = {}) {
   try {
     const mongodPath = await ensure(buildPath, { signal: abort.signal, report });
     if (interrupted) return 130;
-    dataDir = mkdtempSync(path.join(tmpRoot, "gogocash-mongo-test-"));
+    // Named for this runner's pid, so a later run can tell when it ended.
+    dataDir = mkdtempSync(path.join(tmpRoot, `${DATA_DIR_PREFIX}${process.pid}-`));
     server = await start(mongodPath, dataDir, { mongodPin });
     const uri = `mongodb://127.0.0.1:${server.port}/?replicaSet=${REPLICA_SET}`;
     report(`MongoDB ${server.version} replica set ${REPLICA_SET} is primary at ${uri}`);
     if (interrupted) return 130;
 
-    const specs = argv.length > 0 ? argv : DEFAULT_SPECS;
-    report(`apps/api: npm test -- --no-watchman ${specs.join(" ")}`);
-    tests = spawnImpl("npm", ["test", "--", "--no-watchman", ...specs], {
+    // jest's report goes into the data folder, so it is removed with it.
+    const reportFile = path.join(dataDir, JEST_REPORT);
+    const args = ["--no-watchman", "--json", `--outputFile=${reportFile}`, ...specArgs];
+    report(`apps/api: npm test -- ${args.join(" ")}`);
+    tests = spawnImpl("npm", ["test", "--", ...args], {
       cwd: apiDir,
       stdio: "inherit",
-      env: { ...process.env, MONGO_TEST_URI: uri },
+      env: testEnv(uri),
       // Its own process group, so `signalTests` reaches every jest worker.
       // Ctrl-C in a terminal reaches this runner, which passes it on.
       detached: true,
     });
+    if (tests.pid) {
+      // A SIGKILL to this runner (or to its group) cannot be passed on.
+      report(
+        `the tests run as process group ${tests.pid}; if this runner is killed, stop them with: kill -- -${tests.pid}`,
+      );
+    }
     const { code, signal, error } = await waitForExit(tests);
     if (error) {
       // npm could not be started; `finally` still stops mongod.
@@ -691,7 +931,8 @@ export async function runMongoTests(argv, deps = {}) {
     }
     testsSignal = signal;
     if (interrupted || signal) return 130;
-    return code ?? 1;
+    if (code !== 0) return code ?? 1;
+    return judgeJestReport(reportFile, apiDir, { report, warn });
   } catch (error) {
     if (interrupted) {
       report(`interrupted (${interrupted}): ${error?.message ?? error}`);
@@ -725,7 +966,7 @@ async function main(argv) {
     console.error(
       `[mongo-test] no pinned MongoDB ${MONGODB_VERSION} build for ${process.platform}/${process.arch}. ` +
         "Supported: macOS arm64 and x86_64, Ubuntu 24.04 x86_64 and aarch64. " +
-        "Elsewhere, start a replica set yourself and set MONGO_TEST_URI.",
+        "Elsewhere, start a replica set yourself and set MONGO_TEST_URI and QA_LOCAL_MONGO_URI to it.",
     );
     return 2;
   }

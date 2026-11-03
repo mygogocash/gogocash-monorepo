@@ -4,7 +4,8 @@ description: >
   Run the apps/api Jest test suite correctly. Use whenever running, debugging, or
   reporting on apps/api tests — especially if suites "fail locally but pass in
   CI", or a CLI-guard / dotenv spec behaves differently on your machine than in
-  CI, or a *.mongo.integration.spec.ts reports "skipped".
+  CI, or a real-Mongo spec (*.mongo.spec.ts, *.mongo.integration.spec.ts)
+  reports "skipped".
 ---
 
 # Run the apps/api tests the canonical way
@@ -52,7 +53,16 @@ populated `.env` → 516 suites / 6632 tests, 0 failures.
 
 ## Real-MongoDB specs skip unless you start one
 
-`*.mongo.integration.spec.ts` skip unless `MONGO_TEST_URI` names a replica set,
-and CI does not set it. From the repo root, `npm run test:mongo -w gogocash-api`
-starts a throwaway local replica set, runs them with `npm test`, and removes it
-(`gogocash-money-write`, section 10).
+Two families skip unless their variable names a server, and CI sets neither:
+`*.mongo.spec.ts` read `QA_LOCAL_MONGO_URI` (loopback only,
+`src/test-support/local-mongo-uri.ts`), and `*.mongo.integration.spec.ts` read
+`MONGO_TEST_URI`. A green `npm test` says nothing about them.
+
+From the repo root, `npm run test:mongo -w gogocash-api [-- <spec paths>]`
+starts a throwaway local replica set, sets both variables (and
+`MONGO_REPLICA_SET=1`), runs the specs with `npm test`, and removes it. With
+no paths it runs every spec of both families that reads one of the two
+variables. It exits 1 when a spec file ran no test, and names the variable
+that spec reads but the runner does not set. A test skipped inside a spec
+that ran is named too: it needs such a variable (`gogocash-money-write`,
+section 10).

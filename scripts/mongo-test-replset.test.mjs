@@ -23,18 +23,23 @@ import {
   MONGODB_VERSION,
   PINNED_MONGOD_SHA256,
   PINNED_SHA256,
+  URI_VARIABLES,
   assertArchiveHash,
   assertBinary,
   assertPrivateDir,
   buildPathFor,
   ensureMongod,
   fetchStrict,
+  findMongoSpecs,
   isMongodEntry,
   parsePublishedSha256,
   runMongoTests,
   sha256OfFile,
   startReplicaSet,
   stopReplicaSet,
+  summarizeJestReport,
+  sweepAbandonedDataDirs,
+  testEnv,
   waitForExit,
 } from "./mongo-test-replset.mjs";
 
@@ -249,6 +254,28 @@ test("ensureMongod > a download over the size cap > is refused before any hash o
   );
   assert.deepEqual(tar.calls, []);
   assert.deepEqual(readdirSync(cacheRoot), []);
+});
+
+test("ensureMongod > a streamed download one byte over the cap > is refused; one at the cap is kept", async (t) => {
+  const dir = tempDir(t);
+  const { bytes, archiveSha, mongodSha } = buildArchive(dir);
+  const deps = (cacheRoot, maxBytes) => ({
+    cacheRoot,
+    // No Content-Length is declared, so only the streamed count can refuse.
+    fetchImpl: fakeFetch(bytes, archiveSha).impl,
+    archivePins: { [BUILD]: archiveSha },
+    mongodPins: { [BUILD]: mongodSha },
+    maxBytes,
+    report: quiet,
+  });
+  const over = path.join(dir, "over");
+  await assert.rejects(
+    ensureMongod(BUILD, deps(over, bytes.length - 1)),
+    new RegExp(`larger than ${bytes.length - 1} bytes`),
+  );
+  assert.deepEqual(readdirSync(over), []);
+  const mongod = await ensureMongod(BUILD, deps(path.join(dir, "at"), bytes.length));
+  assert.equal(sha(readFileSync(mongod)), mongodSha);
 });
 
 test("ensureMongod > verified archive > extracts only bin/mongod, then re-checks the cached binary on every run", async (t) => {
@@ -1003,20 +1030,56 @@ test("stopReplicaSet > a mongod that ignores SIGTERM > is killed with SIGKILL af
 
 const TESTS_PID = 4242;
 const RUN_SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP", "exit"];
+const FIXTURE_SPEC = "src/fixture/fixture.mongo.spec.ts";
+const RUNNER_URI = "mongodb://127.0.0.1:27999/?replicaSet=rs0";
+
+/** A jest `--json` report with one spec file per entry: `[file, [status, name]...]`. */
+function jestReport(...files) {
+  return {
+    testResults: files.map(([name, ...tests]) => ({
+      name,
+      assertionResults: tests.map(([status, fullName]) => ({ status, fullName })),
+    })),
+  };
+}
+
+/** One spec file, one test that passed. */
+const PASSED_REPORT = jestReport([
+  `/repo/apps/api/${FIXTURE_SPEC}`,
+  ["passed", "fixture > passes"],
+]);
 
 /**
  * `runMongoTests` with every outside effect faked. `testsExit` is how the
  * `npm test` stand-in ends on its own ({ code, signal }), or null when it
- * runs until it is signalled. `killImpl` records each signal and delivers one
- * sent to the tests' group (-pid) to the stand-in.
+ * runs until it is signalled. Before it ends, it writes `report` (null: none)
+ * where `--outputFile=` points, as jest does. `killImpl` records each signal
+ * and delivers one sent to the tests' group (-pid) to the stand-in. The spec
+ * search finds FIXTURE_SPEC.
  */
-function runHarness(t, { testsExit = { code: 0, signal: null }, spawnError } = {}) {
+function runHarness(
+  t,
+  { testsExit = { code: 0, signal: null }, spawnError, report = PASSED_REPORT } = {},
+) {
   const events = new EventEmitter();
   const tmpRoot = tempDir(t);
-  const record = { ensure: [], start: [], spawned: [], kills: [], servers: [] };
+  const record = {
+    ensure: [],
+    start: [],
+    spawned: [],
+    kills: [],
+    servers: [],
+    searched: [],
+    reports: [],
+    warnings: [],
+  };
   const deps = {
     buildPath: BUILD,
     mongodPin: "2".repeat(64),
+    findSpecs: (apiDir) => {
+      record.searched.push(apiDir);
+      return { run: [FIXTURE_SPEC], others: [] };
+    },
     ensure: async (buildPath, options) => {
       record.ensure.push({ buildPath, options });
       return "/cache/mongod";
@@ -1036,6 +1099,10 @@ function runHarness(t, { testsExit = { code: 0, signal: null }, spawnError } = {
         if (spawnError) {
           child.emit("error", spawnError);
         } else if (testsExit) {
+          const outputFile = args
+            .find((arg) => arg.startsWith("--outputFile="))
+            ?.slice("--outputFile=".length);
+          if (outputFile && report) writeFileSync(outputFile, JSON.stringify(report));
           child.exitCode = testsExit.code;
           child.signalCode = testsExit.signal;
           child.emit("exit", testsExit.code, testsExit.signal);
@@ -1053,8 +1120,8 @@ function runHarness(t, { testsExit = { code: 0, signal: null }, spawnError } = {
     events,
     tmpRoot,
     apiDir: "/repo/apps/api",
-    report: quiet,
-    warn: quiet,
+    report: (message) => record.reports.push(message),
+    warn: (message) => record.warnings.push(message),
   };
   return { deps, events, tmpRoot, record };
 }
@@ -1065,30 +1132,291 @@ function assertCleanedUp({ events, tmpRoot }) {
   assert.deepEqual(readdirSync(tmpRoot), []);
 }
 
-test("runMongoTests > the tests pass > runs npm test in apps/api in its own process group, then stops mongod and removes its data", async (t) => {
+/** The path jest was told to write its `--json` report to. */
+function reportFileOf(spawned) {
+  return spawned.args
+    .find((arg) => arg.startsWith("--outputFile="))
+    ?.slice("--outputFile=".length);
+}
+
+test("runMongoTests > the tests pass > runs npm test in apps/api in its own process group with both URI variables, then stops mongod and removes its data", async (t) => {
   const run = runHarness(t);
   assert.equal(await runMongoTests([], run.deps), 0);
   assert.equal(run.record.ensure[0].buildPath, BUILD);
   assert.equal(run.record.start[0].mongodPath, "/cache/mongod");
   assert.equal(run.record.start[0].options.mongodPin, "2".repeat(64));
-  assert.ok(run.record.start[0].dataDir.startsWith(path.join(run.tmpRoot, "gogocash-mongo-test-")));
+  const { dataDir } = run.record.start[0];
+  // Named for this runner's pid, so a later run can tell when it ended.
+  assert.ok(
+    dataDir.startsWith(path.join(run.tmpRoot, `gogocash-mongo-test-${process.pid}-`)),
+    dataDir,
+  );
   const [{ command, args, options }] = run.record.spawned;
   assert.equal(command, "npm");
-  assert.deepEqual(args, ["test", "--", "--no-watchman", "mongo\\.integration\\.spec\\.ts$"]);
+  // With no paths: the specs findMongoSpecs takes in apps/api, by path, and
+  // jest's report written into the run's own data folder.
+  assert.deepEqual(run.record.searched, ["/repo/apps/api"]);
+  assert.deepEqual(args, [
+    "test",
+    "--",
+    "--no-watchman",
+    "--json",
+    `--outputFile=${path.join(dataDir, "jest-report.json")}`,
+    "--runTestsByPath",
+    FIXTURE_SPEC,
+  ]);
   assert.equal(options.cwd, "/repo/apps/api");
-  assert.equal(options.env.MONGO_TEST_URI, "mongodb://127.0.0.1:27999/?replicaSet=rs0");
+  // Both families: *.mongo.integration.spec.ts read MONGO_TEST_URI and
+  // *.mongo.spec.ts read QA_LOCAL_MONGO_URI. The server is a replica set.
+  assert.equal(options.env.MONGO_TEST_URI, RUNNER_URI);
+  assert.equal(options.env.QA_LOCAL_MONGO_URI, RUNNER_URI);
+  assert.equal(options.env.MONGO_REPLICA_SET, "1");
   // Its own group, so one signal reaches npm, jest and every jest worker.
   assert.equal(options.detached, true);
+  assert.ok(
+    run.record.reports.some((line) => line.includes(`kill -- -${TESTS_PID}`)),
+    "says how to stop the tests' group if this runner is killed",
+  );
   assert.deepEqual(run.record.servers[0].child.kills, ["SIGTERM"]);
   assert.deepEqual(run.record.kills, []);
+  assert.deepEqual(run.record.warnings, []);
   assertCleanedUp(run);
 });
 
-test("runMongoTests > spec paths given > are passed to npm test as they are", async (t) => {
+test("runMongoTests > spec paths given > are passed to npm test as they are, and nothing is searched", async (t) => {
   const run = runHarness(t);
   const spec = "src/admin/member-merge/member-merge-write.mongo.integration.spec.ts";
   assert.equal(await runMongoTests([spec], run.deps), 0);
-  assert.deepEqual(run.record.spawned[0].args, ["test", "--", "--no-watchman", spec]);
+  const [spawned] = run.record.spawned;
+  assert.deepEqual(spawned.args, [
+    "test",
+    "--",
+    "--no-watchman",
+    "--json",
+    `--outputFile=${reportFileOf(spawned)}`,
+    spec,
+  ]);
+  assert.deepEqual(run.record.searched, []);
+});
+
+test("testEnv > sets both URI variables and MONGO_REPLICA_SET over the caller's, and keeps the rest", () => {
+  assert.deepEqual(URI_VARIABLES, ["MONGO_TEST_URI", "QA_LOCAL_MONGO_URI"]);
+  const env = testEnv(RUNNER_URI, {
+    PATH: "/usr/bin",
+    QA_LOCAL_MONGO_URI: "mongodb://127.0.0.1:27017/mine",
+    MONGO_TEST_URI: "mongodb://127.0.0.1:27018/mine",
+    MONGO_REPLICA_SET: "0",
+  });
+  assert.deepEqual(env, {
+    PATH: "/usr/bin",
+    QA_LOCAL_MONGO_URI: RUNNER_URI,
+    MONGO_TEST_URI: RUNNER_URI,
+    MONGO_REPLICA_SET: "1",
+  });
+});
+
+/** Writes `files` ({ relative path: text }) under a new temporary folder. */
+function writeTree(t, files) {
+  const root = tempDir(t);
+  for (const [relative, text] of Object.entries(files)) {
+    mkdirSync(path.dirname(path.join(root, relative)), { recursive: true });
+    writeFileSync(path.join(root, relative), text);
+  }
+  return root;
+}
+
+test("findMongoSpecs > takes the specs of both families that read a URI variable, by path, and lists the rest", (t) => {
+  const apiDir = writeTree(t, {
+    "src/merge/write.mongo.integration.spec.ts":
+      "const uri = process.env.MONGO_TEST_URI;\n",
+    "src/rewards/list.mongo.spec.ts":
+      "const base = optionalLocalMongoUri(process.env.QA_LOCAL_MONGO_URI);\n",
+    // Walked after src/rewards/, sorted before it ("." < "/").
+    "src/rewards.mongo.spec.ts": "process.env['QA_LOCAL_MONGO_URI'];\n",
+    "src/orders/native.mongo.spec.ts":
+      "const uri = process.env.MISSING_ORDERS_NATIVE_MONGO_URI;\n",
+    "src/orders/look-alike.mongo.spec.ts":
+      "const uri = process.env.QA_LOCAL_MONGO_URI_SPARE;\n",
+    "src/orders/unit.spec.ts": "const uri = process.env.QA_LOCAL_MONGO_URI;\n",
+    "src/orders/list.mongo.spec.tsx": "process.env.QA_LOCAL_MONGO_URI;\n",
+    "src/node_modules/pkg/vendored.mongo.spec.ts":
+      "process.env.QA_LOCAL_MONGO_URI;\n",
+    "test/e2e.mongo.spec.ts": "process.env.QA_LOCAL_MONGO_URI;\n",
+  });
+  assert.deepEqual(findMongoSpecs(apiDir), {
+    run: [
+      "src/merge/write.mongo.integration.spec.ts",
+      "src/rewards.mongo.spec.ts",
+      "src/rewards/list.mongo.spec.ts",
+    ],
+    others: ["src/orders/look-alike.mongo.spec.ts", "src/orders/native.mongo.spec.ts"],
+  });
+});
+
+test("runMongoTests > no spec reads a URI variable > returns 1 before anything is downloaded or started", async (t) => {
+  const run = runHarness(t);
+  run.deps.findSpecs = () => ({ run: [], others: ["src/orders/native.mongo.spec.ts"] });
+  assert.equal(await runMongoTests([], run.deps), 1);
+  // `--runTestsByPath` with no path would run every spec in apps/api.
+  assert.deepEqual(run.record.ensure, []);
+  assert.deepEqual(run.record.start, []);
+  assert.deepEqual(run.record.spawned, []);
+  assert.match(run.record.warnings.join("\n"), /no real-Mongo spec/);
+  assertCleanedUp(run);
+});
+
+test("runMongoTests > specs that read neither variable > are named as not run", async (t) => {
+  const run = runHarness(t);
+  run.deps.findSpecs = () => ({
+    run: [FIXTURE_SPEC],
+    others: ["src/orders/native.mongo.spec.ts"],
+  });
+  assert.equal(await runMongoTests([], run.deps), 0);
+  assert.match(run.record.reports.join("\n"), /not run.*src\/orders\/native\.mongo\.spec\.ts/s);
+});
+
+test("runMongoTests > a spec that ran no test > fails with 1 and names it and the variable it reads", async (t) => {
+  const apiDir = writeTree(t, {
+    "src/orders/native.mongo.spec.ts":
+      "const uri = process.env.MISSING_ORDERS_NATIVE_MONGO_URI;\n" +
+      "const ok = optionalLocalMongoUri(process.env.QA_LOCAL_MONGO_URI);\n",
+    [FIXTURE_SPEC]: "process.env.QA_LOCAL_MONGO_URI;\n",
+  });
+  const run = runHarness(t, {
+    report: jestReport(
+      [path.join(apiDir, FIXTURE_SPEC), ["passed", "fixture > passes"]],
+      [
+        path.join(apiDir, "src/orders/native.mongo.spec.ts"),
+        ["pending", "native > one"],
+        ["pending", "native > two"],
+      ],
+    ),
+  });
+  run.deps.apiDir = apiDir;
+  assert.equal(await runMongoTests([], run.deps), 1);
+  const warnings = run.record.warnings.join("\n");
+  assert.match(warnings, /src\/orders\/native\.mongo\.spec\.ts ran no test/);
+  // The hint names what the spec reads that this runner does not set.
+  assert.match(warnings, /MISSING_ORDERS_NATIVE_MONGO_URI/);
+  assert.doesNotMatch(warnings, /reads[^\n]*QA_LOCAL_MONGO_URI/);
+  assert.deepEqual(run.record.servers[0].child.kills, ["SIGTERM"]);
+  assertCleanedUp(run);
+});
+
+test("runMongoTests > every selected spec skipped, or none ran > fails with 1", async (t) => {
+  for (const report of [
+    jestReport([`/repo/apps/api/${FIXTURE_SPEC}`, ["pending", "fixture > skipped"]]),
+    jestReport([`/repo/apps/api/${FIXTURE_SPEC}`, ["todo", "fixture > later"]]),
+    jestReport(),
+  ]) {
+    const run = runHarness(t, { report });
+    assert.equal(await runMongoTests([], run.deps), 1, JSON.stringify(report));
+    assert.notEqual(run.record.warnings.length, 0);
+    assertCleanedUp(run);
+  }
+});
+
+test("runMongoTests > jest wrote no report, or one that is not jest's > fails with 1", async (t) => {
+  for (const report of [null, { numTotalTests: 3 }]) {
+    const run = runHarness(t, { report });
+    assert.equal(await runMongoTests([], run.deps), 1);
+    assert.match(run.record.warnings.join("\n"), /report/);
+    assertCleanedUp(run);
+  }
+});
+
+test("runMongoTests > a test skipped inside a spec that ran > passes, and the test is named", async (t) => {
+  const run = runHarness(t, {
+    report: jestReport([
+      `/repo/apps/api/${FIXTURE_SPEC}`,
+      ["passed", "fixture > passes"],
+      ["pending", "fixture > needs a fast TTL monitor"],
+    ]),
+  });
+  assert.equal(await runMongoTests([], run.deps), 0);
+  assert.match(run.record.warnings.join("\n"), /needs a fast TTL monitor/);
+});
+
+test("summarizeJestReport > counts what ran, and a file with no test run is skipped", () => {
+  assert.deepEqual(
+    summarizeJestReport(
+      jestReport(
+        ["/a.mongo.spec.ts", ["passed", "a > one"], ["failed", "a > two"], ["pending", "a > three"]],
+        ["/b.mongo.spec.ts", ["pending", "b > one"], ["todo", "b > two"]],
+        ["/c.mongo.spec.ts"],
+      ),
+    ),
+    {
+      ran: 2,
+      skippedFiles: ["/b.mongo.spec.ts", "/c.mongo.spec.ts"],
+      skippedTests: [{ file: "/a.mongo.spec.ts", name: "a > three" }],
+    },
+  );
+  assert.throws(() => summarizeJestReport({}), /no testResults list/);
+  assert.throws(() => summarizeJestReport(null), /no testResults list/);
+  assert.throws(() => summarizeJestReport({ testResults: {} }), /no testResults list/);
+});
+
+/** The pid of a process that has already ended. */
+function endedPid() {
+  const pid = spawnSync(process.execPath, ["-e", ""]).pid;
+  assert.ok(Number.isInteger(pid));
+  return pid;
+}
+
+test("sweepAbandonedDataDirs > removes a data folder whose run ended; keeps a live run's, a running mongod's, a link and other names", (t) => {
+  const tmpRoot = tempDir(t);
+  const ended = endedPid();
+  const left = `gogocash-mongo-test-${ended}-left`;
+  const live = `gogocash-mongo-test-${process.pid}-live`;
+  const busy = `gogocash-mongo-test-${ended}-busy`;
+  const link = `gogocash-mongo-test-${ended}-link`;
+  const other = `other-mongo-test-${ended}-left`;
+  for (const name of [left, live, busy, other]) {
+    mkdirSync(path.join(tmpRoot, name, "db"), { recursive: true });
+    writeFileSync(path.join(tmpRoot, name, "mongod"), "a copy of mongod\n");
+  }
+  // mongod writes its pid here while it runs; this one still runs.
+  writeFileSync(path.join(tmpRoot, busy, "db", "mongod.lock"), `${process.pid}\n`);
+  // A clean stop empties it; a killed mongod leaves a pid that has ended.
+  writeFileSync(path.join(tmpRoot, left, "db", "mongod.lock"), `${ended}\n`);
+  const target = tempDir(t);
+  writeFileSync(path.join(target, "keep.txt"), "not the runner's\n");
+  symlinkSync(target, path.join(tmpRoot, link));
+  const reports = [];
+  const warnings = [];
+  sweepAbandonedDataDirs(tmpRoot, {
+    report: (message) => reports.push(message),
+    warn: (message) => warnings.push(message),
+  });
+  assert.deepEqual(readdirSync(tmpRoot).sort(), [busy, link, live, other].sort());
+  assert.ok(existsSync(path.join(target, "keep.txt")));
+  assert.match(reports.join("\n"), new RegExp(left));
+  assert.match(warnings.join("\n"), new RegExp(`${busy}.*kill ${process.pid}`));
+});
+
+test("sweepAbandonedDataDirs > another user's data folder > is kept", { skip: noUid }, async (t) => {
+  const tmpRoot = tempDir(t);
+  const name = `gogocash-mongo-test-${endedPid()}-theirs`;
+  mkdirSync(path.join(tmpRoot, name));
+  await asAnotherUser(() => sweepAbandonedDataDirs(tmpRoot, { report: quiet, warn: quiet }));
+  assert.deepEqual(readdirSync(tmpRoot), [name]);
+  sweepAbandonedDataDirs(tmpRoot, { report: quiet, warn: quiet });
+  assert.deepEqual(readdirSync(tmpRoot), []);
+});
+
+test("runMongoTests > a data folder left by a run that ended (a SIGKILL) > is removed before this run", async (t) => {
+  const run = runHarness(t);
+  const left = `gogocash-mongo-test-${endedPid()}-left`;
+  mkdirSync(path.join(run.tmpRoot, left, "db"), { recursive: true });
+  writeFileSync(path.join(run.tmpRoot, left, "mongod"), "a copy of mongod\n");
+  run.deps.ensure = async () => {
+    // Swept at the start, before the download.
+    assert.equal(existsSync(path.join(run.tmpRoot, left)), false);
+    return "/cache/mongod";
+  };
+  assert.equal(await runMongoTests([], run.deps), 0);
+  assertCleanedUp(run);
 });
 
 test("runMongoTests > the tests fail > returns their exit code, still stops mongod and removes its data", async (t) => {
