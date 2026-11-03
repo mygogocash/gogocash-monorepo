@@ -20,6 +20,7 @@ import {
   getCustomerInboxSummary,
   getFeatureStatus,
 } from "@/lib/api/adminV2SharedApi";
+import { retryOnlyTransient } from "@/lib/query/queryClient";
 
 import {
   isSearchTimeout,
@@ -61,6 +62,11 @@ export function useInboxList(view: InboxView, search: string) {
     initialPageParam: "",
     getNextPageParam: (page) => page.next_cursor ?? undefined,
     refetchOnMount: "always",
+    // A search past the server's time cap (503) is its answer, not a fault
+    // that clears: each try runs another 5 s scan, and the list would show
+    // "Loading chats" through them all. It is sent once (review r3, M1).
+    retry: (count, error) =>
+      !isSearchTimeout(error, search) && retryOnlyTransient(count, error),
     // Polling an infinite query re-reads every loaded page, so it polls only
     // while one page is loaded. A search past the server's time cap (503)
     // stays as it is until the admin changes it.

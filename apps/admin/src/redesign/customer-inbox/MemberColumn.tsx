@@ -82,14 +82,21 @@ function NoteForm({
   id,
   value,
   onChange,
-  disabled,
+  disabled = false,
+  busy = false,
   problem,
   onSubmit,
 }: {
   id?: string;
   value: string;
   onChange: (text: string) => void;
-  disabled: boolean;
+  /** Greyed "Waiting on the server": the form cannot be used at all. */
+  disabled?: boolean;
+  /**
+   * Another change runs. Save note stays focusable (a disabled button drops
+   * focus to the page) and `save` ignores the press (review r3, L2).
+   */
+  busy?: boolean;
   problem: string | null;
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
 }) {
@@ -113,6 +120,8 @@ function NoteForm({
           variant="secondary"
           size="sm"
           disabled={disabled || !value.trim()}
+          aria-disabled={busy || undefined}
+          className="aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
         >
           Save note
         </Button>
@@ -281,8 +290,12 @@ function Notes({
                   label="Delete note"
                   icon="close"
                   size={36}
-                  disabled={writing}
+                  // Not `disabled`: focus stays on the bin while another
+                  // change runs, and the press is ignored (review r3, L2).
+                  aria-disabled={writing || undefined}
+                  className="aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
                   onClick={() => {
+                    if (writing) return;
                     setDeleteProblem(null);
                     setDeleting(note);
                   }}
@@ -308,7 +321,7 @@ function Notes({
           id={boxId}
           value={draft}
           onChange={setDraft}
-          disabled={writing}
+          busy={writing}
           problem={problem}
           onSubmit={(event) => void save(event)}
         />

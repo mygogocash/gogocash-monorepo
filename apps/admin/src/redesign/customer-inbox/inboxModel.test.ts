@@ -145,6 +145,18 @@ describe("names (D3)", () => {
     ).toBe("LINE chat");
   });
 
+  it("a chat flagged not linked reads as its channel, even with a User ID (r3 L4)", () => {
+    expect(
+      chatName(
+        thread({
+          channel: "line_oa",
+          linked: false,
+          memberName: { displayName: null, source: null },
+        }),
+      ),
+    ).toBe("LINE chat");
+  });
+
   it("tolerates a row with no memberName (a server before #3667)", () => {
     const row = thread();
     delete (row as Partial<AdminV2InboxThread>).memberName;
@@ -470,6 +482,8 @@ describe("outcomes", () => {
   });
 
   it("a 5xx or a timeout may have saved", () => {
+    // A 500 is the server failing, not its answer (r3 L4).
+    expect(writeOutcome({ status: 500, data: {} }).kind).toBe("unknown");
     expect(writeOutcome({ status: 502, data: {} }).kind).toBe("unknown");
     expect(writeOutcome(new Error("Request timed out")).kind).toBe("unknown");
   });

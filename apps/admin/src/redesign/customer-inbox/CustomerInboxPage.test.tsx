@@ -404,6 +404,41 @@ describe("1A Customer inbox, all chats", () => {
     );
   });
 
+  it("the count on All reads again every 15 s (r3 L4)", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      renderPage();
+      await screen.findByRole("link", { name: "All (24)" });
+      api.getCustomerInboxSummary.mockResolvedValue({
+        summary: {
+          counts: { all: 25, waiting: 6, in_app: 11, line_oa: 9, messenger: 5 },
+          totals: {},
+          items: {},
+          asOf: new Date(now).toISOString(),
+        },
+      });
+      await vi.advanceTimersByTimeAsync(16_000);
+      expect(
+        await screen.findByRole("link", { name: "All (25)" }),
+      ).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("a blocked chat shows Blocked on its row in the list (r3 L4)", async () => {
+    patchThread(NATTAYA_ID, {
+      block: {
+        reason: "Spam",
+        at: new Date(now).toISOString(),
+        byLabel: "ploy.k",
+      },
+    });
+    renderPage();
+    expect(await chatRow(/nattaya\.s/)).toHaveTextContent("Blocked");
+    expect(await chatRow(/arthit\.k/)).not.toHaveTextContent("Blocked");
+  });
+
   it("opens a chat: header, messages, the member card and the notes", async () => {
     renderPage();
     await openChat("nattaya.s");
@@ -503,6 +538,82 @@ describe("1A Customer inbox, all chats", () => {
       }),
     );
     await screen.findByText("Marked as following");
+    expect(api.markInboxThreadRead).toHaveBeenCalledTimes(1);
+  });
+
+  it("a mark-read with no clear answer is tried again at the next read of the chat (r3 L3)", async () => {
+    api.markInboxThreadRead
+      .mockRejectedValueOnce(apiError(502, "Bad gateway"))
+      .mockImplementation(async (id: string) => {
+        patchThread(id, { unread: false });
+      });
+    const { client } = renderPage();
+    await openChat("arthit.k");
+    await waitFor(() =>
+      expect(api.markInboxThreadRead).toHaveBeenCalledTimes(1),
+    );
+    const more = screen.getByRole("button", {
+      name: "More: mark as unread, following, mute, block",
+    });
+    await waitFor(() =>
+      expect(more).not.toHaveAttribute("aria-disabled", "true"),
+    );
+    // Not in a loop: the next try waits for the chat's own next read.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(api.markInboxThreadRead).toHaveBeenCalledTimes(1);
+    // The 10 s re-read of the open chat.
+    await client.refetchQueries({ queryKey: threadKey(ARTHIT_ID) });
+    await waitFor(() =>
+      expect(api.markInboxThreadRead).toHaveBeenCalledTimes(2),
+    );
+    await waitFor(() =>
+      expect(
+        within(screen.getByRole("list", { name: /chats$/ })).getByRole(
+          "button",
+          { name: /arthit\.k/ },
+        ),
+      ).not.toHaveTextContent("Unread"),
+    );
+  });
+
+  it("a mark-read that saved but lost its answer reads the list again at once (r3 L3)", async () => {
+    api.markInboxThreadRead.mockImplementation(async (id: string) => {
+      patchThread(id, { unread: false });
+      throw new Error("Request timed out.");
+    });
+    renderPage();
+    await openChat("arthit.k");
+    await waitFor(() =>
+      expect(api.markInboxThreadRead).toHaveBeenCalledTimes(1),
+    );
+    // Not at the next 15 s poll: the row shows what the server now has.
+    await waitFor(() =>
+      expect(
+        within(screen.getByRole("list", { name: /chats$/ })).getByRole(
+          "button",
+          { name: /arthit\.k/ },
+        ),
+      ).not.toHaveTextContent("Unread"),
+    );
+  });
+
+  it("a refused mark-read is not tried again while the chat stays open (r3 L3)", async () => {
+    api.markInboxThreadRead.mockRejectedValue(
+      apiError(403, "This chat is outside your countries."),
+    );
+    const { client } = renderPage();
+    await openChat("arthit.k");
+    await waitFor(() =>
+      expect(api.markInboxThreadRead).toHaveBeenCalledTimes(1),
+    );
+    const more = screen.getByRole("button", {
+      name: "More: mark as unread, following, mute, block",
+    });
+    await waitFor(() =>
+      expect(more).not.toHaveAttribute("aria-disabled", "true"),
+    );
+    await client.refetchQueries({ queryKey: threadKey(ARTHIT_ID) });
+    await new Promise((resolve) => setTimeout(resolve, 50));
     expect(api.markInboxThreadRead).toHaveBeenCalledTimes(1);
   });
 
@@ -633,6 +744,16 @@ describe("1B More menu: unread, following, mute alerts, block", () => {
         name: "More: mark as unread, following, mute, block",
       }),
     );
+  });
+
+  it("a click outside the menu closes it (r3 L4)", async () => {
+    renderPage();
+    const user = await openChat("nattaya.s");
+    await openMenu(user);
+    await user.click(
+      screen.getByRole("heading", { level: 2, name: "nattaya.s" }),
+    );
+    expect(screen.queryByRole("menu")).toBeNull();
   });
 
   it("Mark as unread sends once, reads the list again and says so", async () => {
@@ -956,6 +1077,27 @@ describe("1E Block a member: give a reason", () => {
     expect(screen.queryByText("Blocked nattaya.s")).toBeNull();
   });
 
+  it("a block with no clear answer reads the chat again and says it may have saved (r3 L4)", async () => {
+    api.blockInboxThread.mockRejectedValue(apiError(502, "Bad gateway"));
+    renderPage();
+    const user = await openChat("nattaya.s");
+    const reads = api.getInboxThread.mock.calls.length;
+    await user.click(
+      within(await openMenu(user)).getByRole("menuitem", {
+        name: "Block nattaya.s…",
+      }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    await user.type(within(dialog).getByRole("textbox"), "Spam");
+    await user.click(
+      within(dialog).getByRole("button", { name: "Block nattaya.s" }),
+    );
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "may have been saved",
+    );
+    expect(api.getInboxThread.mock.calls.length).toBeGreaterThan(reads);
+  });
+
   it("a reason over 500 characters is not sent, and the dialog says why", async () => {
     renderPage();
     const user = await openChat("nattaya.s");
@@ -1078,6 +1220,33 @@ describe("1F Link a LINE chat: User ID or email, find, link", () => {
     expect(await within(member()).findByRole("alert")).toHaveTextContent(
       "This chat is already linked.",
     );
+  });
+
+  it("a link with no clear answer reads the chat again and says it may have saved (r3 L4)", async () => {
+    perms.apiRole = "inbox_team";
+    perms.granted = new Set(["inbox:view", "inbox:manage"]);
+    patchThread(MEW_ID, { unread: false });
+    api.linkInboxThread.mockRejectedValue(new Error("Request timed out."));
+    renderPage();
+    const user = await openChat("LINE chat");
+    await user.type(
+      within(member()).getByRole("textbox", { name: "User ID" }),
+      "66e91b07c2d4f8a1b3c5e7ff",
+    );
+    const reads = api.getInboxThread.mock.calls.length;
+    await user.click(within(member()).getByRole("button", { name: "Link" }));
+    expect(await within(member()).findByRole("alert")).toHaveTextContent(
+      "may have been saved",
+    );
+    expect(api.getInboxThread.mock.calls.length).toBeGreaterThan(reads);
+  });
+
+  it("a linked LINE chat's card shows the member's User ID, not the LINE ID (r3 L4)", async () => {
+    renderPage();
+    await openChat("boss.t");
+    const card = member();
+    expect(card).toHaveTextContent("66e91b07c2d4f8a1b3c5e702");
+    expect(card).not.toHaveTextContent("U77c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4");
   });
 
   it("a custom role links by User ID: finding a member is Support and up", async () => {
@@ -1647,7 +1816,7 @@ describe("1G A reply that did not send", () => {
     );
   });
 
-  it("Try again waits while another change runs", async () => {
+  it("Try again waits while another change runs, and keeps focus (r3 L2)", async () => {
     api.sendInboxReply.mockImplementationOnce(async () => {
       addMessage(
         NATTAYA_ID,
@@ -1676,7 +1845,7 @@ describe("1G A reply that did not send", () => {
       "Hello",
     );
     await user.click(within(pane).getByRole("button", { name: "Send reply" }));
-    await within(pane).findByRole("button", {
+    const retry = await within(pane).findByRole("button", {
       name: "Try again: send this reply again",
     });
     await user.click(
@@ -1684,17 +1853,18 @@ describe("1G A reply that did not send", () => {
         name: "Mark as following",
       }),
     );
-    await waitFor(() =>
-      expect(
-        within(pane).queryByRole("button", { name: /Try again/ }),
-      ).toBeNull(),
-    );
+    // Not taken away or `disabled`: either would drop focus to the page.
+    await waitFor(() => expect(retry).toHaveAttribute("aria-disabled", "true"));
+    expect(retry).toBeInTheDocument();
+    expect(retry).not.toBeDisabled();
+    retry.focus();
+    await user.keyboard("{Enter}");
+    await user.click(retry);
+    expect(document.activeElement).toBe(retry);
+    expect(api.sendInboxReply).toHaveBeenCalledTimes(1);
     finish();
-    expect(
-      await within(pane).findByRole("button", {
-        name: "Try again: send this reply again",
-      }),
-    ).toBeInTheDocument();
+    await waitFor(() => expect(retry).not.toHaveAttribute("aria-disabled"));
+    expect(retry).toBeInTheDocument();
   });
 });
 
@@ -2314,6 +2484,10 @@ describe("search", () => {
         { timeout: 3000 },
       ),
     ).toBeInTheDocument();
+    // A 500 is a fault that may clear: the query client tries it again.
+    expect(
+      api.getInboxThreads.mock.calls.filter(([query]) => query.search).length,
+    ).toBeGreaterThan(1);
     fail = false;
     await user.click(screen.getByRole("button", { name: /Try again/ }));
     const list = await screen.findByRole("list", { name: "All chats" });
@@ -2336,6 +2510,9 @@ describe("search", () => {
       await screen.findByRole("alert", {}, { timeout: 3000 }),
     ).toHaveTextContent(ADMIN_V2_INBOX_SEARCH_MESSAGE);
     expect(screen.queryByText("Could not load the chats")).toBeNull();
+    // The search never ran, so the right pane says nothing of a match (r3 L1).
+    expect(screen.queryByText(/No chat matches this search/)).toBeNull();
+    expect(screen.queryByText(/Check the spelling/)).toBeNull();
     expect(screen.getByRole("searchbox", { name: "Search chats" })).toHaveValue(
       "boss",
     );
@@ -2367,6 +2544,33 @@ describe("search", () => {
     expect(screen.getByRole("searchbox", { name: "Search chats" })).toHaveValue(
       "mew",
     );
+    expect(screen.queryByText(/No chat matches this search/)).toBeNull();
+    expect(screen.queryByText(/Check the spelling/)).toBeNull();
+  });
+
+  it("a search past the time cap is sent once: it is the server's answer (r3 M1)", async () => {
+    api.getInboxThreads.mockImplementation(async (query) => {
+      if (query.search)
+        throw apiError(503, ADMIN_V2_INBOX_SEARCH_TIMEOUT_MESSAGE);
+      return listOf(query);
+    });
+    renderPage();
+    const user = userEvent.setup();
+    await chatRow(/arthit\.k/);
+    await user.type(
+      screen.getByRole("searchbox", { name: "Search chats" }),
+      "mew",
+    );
+    await screen.findByText(
+      ADMIN_V2_INBOX_SEARCH_TIMEOUT_MESSAGE,
+      {},
+      { timeout: 3000 },
+    );
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    // Each try runs to the server's 5 s cap: one search, one scan.
+    expect(
+      api.getInboxThreads.mock.calls.filter(([query]) => query.search),
+    ).toHaveLength(1);
   });
 
   it("a search past the time cap is not read again every 15 s", async () => {
@@ -2515,6 +2719,80 @@ describe("notes for admins", () => {
     );
   });
 
+  it("a note delete with no clear answer reads the notes again (r3 L4)", async () => {
+    api.deleteInboxNote.mockRejectedValue(apiError(504, "Gateway timeout"));
+    renderPage();
+    const user = await openChat("nattaya.s");
+    const card = member();
+    await within(card).findByText(NOTE.text);
+    const reads = api.getInboxNotes.mock.calls.length;
+    await user.click(within(card).getByRole("button", { name: "Delete note" }));
+    const dialog = await screen.findByRole("dialog", {
+      name: "Delete this note?",
+    });
+    await user.click(
+      within(dialog).getByRole("button", { name: "Delete note" }),
+    );
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "may have been saved",
+    );
+    expect(api.getInboxNotes.mock.calls.length).toBeGreaterThan(reads);
+  });
+
+  it("Send reply, Save note and Delete note keep focus while another change runs (r3 L2)", async () => {
+    // The chat comes back unread: opening it marks it read, held here.
+    patchThread(NATTAYA_ID, { unread: true });
+    let finish: () => void = () => undefined;
+    api.markInboxThreadRead.mockImplementation(
+      (id: string) =>
+        new Promise<void>((resolve) => {
+          finish = () => {
+            patchThread(id, { unread: false });
+            resolve();
+          };
+        }),
+    );
+    renderPage();
+    const user = await openChat("nattaya.s");
+    const card = member();
+    await within(card).findByText(NOTE.text);
+    await user.type(
+      within(chat("nattaya.s")).getByRole("textbox", { name: "Reply" }),
+      "Checking now.",
+    );
+    await user.type(
+      within(card).getByRole("textbox", { name: "Note for other admins" }),
+      "Called her back.",
+    );
+    await waitFor(() =>
+      expect(api.markInboxThreadRead).toHaveBeenCalledWith(NATTAYA_ID),
+    );
+    const send = within(chat("nattaya.s")).getByRole("button", {
+      name: "Send reply",
+    });
+    const save = within(card).getByRole("button", { name: "Save note" });
+    const bin = within(card).getByRole("button", { name: "Delete note" });
+    // A disabled button would drop focus to the page.
+    for (const button of [send, save, bin]) {
+      await waitFor(() =>
+        expect(button).toHaveAttribute("aria-disabled", "true"),
+      );
+      expect(button).not.toBeDisabled();
+    }
+    send.focus();
+    await user.keyboard("{Enter}");
+    expect(document.activeElement).toBe(send);
+    await user.click(save);
+    await user.click(bin);
+    expect(api.sendInboxReply).not.toHaveBeenCalled();
+    expect(api.addInboxNote).not.toHaveBeenCalled();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    finish();
+    for (const button of [send, save, bin]) {
+      await waitFor(() => expect(button).not.toHaveAttribute("aria-disabled"));
+    }
+  });
+
   it("a note over 1000 characters is not sent, and the box says why", async () => {
     renderPage();
     const user = await openChat("nattaya.s");
@@ -2600,6 +2878,23 @@ describe("parts that wait on the server (#4273's later slices)", () => {
       "noopener,noreferrer",
     );
     open.mockRestore();
+  });
+
+  it("on the mock, a photo the server cannot open is greyed (r3 L4)", async () => {
+    const view = store.views[NATTAYA_ID]!;
+    store.views[NATTAYA_ID] = {
+      ...view,
+      messages: view.messages.map((row) =>
+        row.id === "m-n5" ? { ...row, attachments: [] } : row,
+      ),
+    };
+    renderPage();
+    await openChat("nattaya.s");
+    const log = within(chat("nattaya.s")).getByRole("log");
+    expect(log).toHaveTextContent("Waiting on the server");
+    expect(
+      within(log).queryByRole("button", { name: "Open photo" }),
+    ).toBeNull();
   });
 
   it("renders from a real-shape row that lacks the newer keys", async () => {

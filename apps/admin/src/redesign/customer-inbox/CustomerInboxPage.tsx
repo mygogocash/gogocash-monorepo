@@ -168,7 +168,10 @@ export default function CustomerInboxPage() {
             }
             onToast={setToast}
           />
-        ) : loading ? (
+        ) : loading || searchFailed ? (
+          // A search the server refused or cut off never ran: the list column
+          // says why, and this side stays empty rather than saying nothing
+          // matched (review r3, L1).
           <div
             aria-hidden="true"
             className="border-ggc-line flex min-w-0 flex-auto border-l"

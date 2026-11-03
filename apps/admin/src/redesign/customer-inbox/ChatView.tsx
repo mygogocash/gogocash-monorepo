@@ -206,12 +206,18 @@ function Message({
   threadId,
   now,
   retry,
+  busy,
 }: {
   line: MessageLine;
   threadId: string;
   now: number;
   /** Try again for this failed reply, when the page holds its key. */
   retry: (() => void) | null;
+  /**
+   * Another change runs. Try again stays (taking it away would drop focus to
+   * the page) and a press waits for that change (review r3, L2).
+   */
+  busy: boolean;
 }) {
   const when = messageTime(line.at, now);
   if (line.kind === "line") {
@@ -256,7 +262,11 @@ function Message({
           {retry ? (
             <Button
               variant="textStrong"
-              onClick={retry}
+              onClick={() => {
+                if (!busy) retry();
+              }}
+              aria-disabled={busy || undefined}
+              className="aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
               aria-label="Try again: send this reply again"
             >
               Try again
@@ -394,7 +404,11 @@ function Composer({
         <span className="flex-auto" />
         <Button
           type="submit"
-          disabled={writing || Boolean(tooLong) || !draft.trim()}
+          disabled={Boolean(tooLong) || !draft.trim()}
+          // Not `disabled` while another change runs (opening a chat marks it
+          // read): focus stays here, and `submit` ignores the press (r3 L2).
+          aria-disabled={writing || undefined}
+          className="aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
         >
           Send reply
         </Button>
@@ -465,14 +479,26 @@ export default function ChatView({
   // "Mark as unread" it stays unread until the chat is opened again. It
   // shares the write key, so More waits for it: a read landing after Mark as
   // unread would undo it (review r1, L7).
+  //
+  // A read with no clear answer (a timeout, a 5xx) is tried again at the
+  // chat's next read, so it does not stay unread for the team while the admin
+  // reads it. Only the lists are read again at once: re-reading the chat here
+  // would retry straight away, in a loop against a failing server. A refusal
+  // (4xx) stays as the server said (review r3, L3).
+  const readFor = useRef<string | null>(null);
+  const keepUnread = useRef(false);
   const markRead = useMutation({
     mutationKey: INBOX_WRITE_KEY,
     mutationFn: () => markInboxThreadRead(threadId),
-    onSettled: () => reread({ threadId }),
+    onSuccess: () => reread({ threadId }),
+    onError: (error) => {
+      if (writeOutcome(error).kind === "unknown") readFor.current = null;
+      return reread({});
+    },
   });
-  const readFor = useRef<string | null>(null);
-  const keepUnread = useRef(false);
   const fresh = threadQ.isFetchedAfterMount ? threadQ.data : undefined;
+  // Each read of the chat, even one the cache keeps as the same object.
+  const freshAt = threadQ.dataUpdatedAt;
   const mutateRead = markRead.mutate;
   useEffect(() => {
     if (!mayWrite || !fresh || keepUnread.current) return;
@@ -480,7 +506,7 @@ export default function ChatView({
     if (readFor.current === fresh.thread.lastInboundAt) return;
     readFor.current = fresh.thread.lastInboundAt;
     mutateRead();
-  }, [fresh, mayWrite, mutateRead]);
+  }, [fresh, freshAt, mayWrite, mutateRead]);
 
   const flag = useMutation({
     mutationKey: INBOX_WRITE_KEY,
@@ -787,11 +813,11 @@ export default function ChatView({
                     line.kind === "bubble" &&
                     line.delivery === "failed" &&
                     attempt !== null &&
-                    attempt.text === line.text.trim() &&
-                    !writing
+                    attempt.text === line.text.trim()
                       ? () => void retryReply(attempt.text)
                       : null
                   }
+                  busy={writing}
                 />
               ))
             )}
