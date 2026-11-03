@@ -120,6 +120,9 @@ beforeEach(() => {
     data: [],
     meta: { total: 0, page: 1, limit: 7, totalPages: 0 },
   });
+  // The lookup route's answer for no match, so a test that types into Other
+  // account gets a reply the box handles, never undefined (#3667 review L2).
+  h.lookupMember.mockResolvedValue({ member: null, ambiguous: false });
 });
 
 afterEach(() => {
@@ -129,6 +132,7 @@ afterEach(() => {
   h.ready = true;
   h.replace.mockReset();
   h.getMemberSignIns.mockReset();
+  h.lookupMember.mockReset();
 });
 
 const ready: MemberSource = {
@@ -732,6 +736,27 @@ describe("MemberRoute > Merge two accounts (#4337, board 1A)", () => {
     ]);
     expect(h.replace).not.toHaveBeenCalled();
   });
+
+  it("given a Super Admin whose lookup finds nobody > then Other account says so and no compare sheet draws (#3667 review L2)", async () => {
+    h.apiRole = "superadmin";
+    h.record = { phase: "ready", source: ready };
+    h.search = "section=merge";
+    renderRoute({ merge: true });
+    fireEvent.change(screen.getByRole("textbox", { name: "Other account" }), {
+      target: { value: "nobody@example.com" },
+    });
+    expect(
+      await screen.findByText(
+        "No member with this member ID, email or phone. Check it and try again.",
+        undefined,
+        { timeout: 5000 },
+      ),
+    ).toBeTruthy();
+    expect(h.lookupMember).toHaveBeenCalledWith("nobody@example.com");
+    expect(
+      document.querySelector('table[aria-label="Compare the two accounts"]'),
+    ).toBeNull();
+  });
 });
 
 describe("MemberRoute > the merge page gets the member's username (D3, #3667; review L4 on #5328)", () => {
@@ -757,7 +782,6 @@ describe("MemberRoute > the merge page gets the member's username (D3, #3667; re
 
   afterEach(() => {
     vi.unstubAllEnvs();
-    h.lookupMember.mockReset();
   });
 
   /** section=merge for a Super Admin on a real API, with the other account found. */
