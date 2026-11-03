@@ -273,11 +273,12 @@ describe('FeatureStatusService (#2886)', () => {
       when_off:
         'Quests keep the old task list; the new task types cannot be saved.',
     });
-    // #5211: the switch also stops the admin re-reads, so it is not night-only.
+    // #5211: the switch also stops the admin re-reads (2 Nov 2026) and the
+    // quest provisional-score re-read (4 Nov 2026), so it is not night-only.
     expect(featureByKey('partner_reread')).toMatchObject({
-      label: 'Partner re-read (nightly and admin)',
+      label: 'Partner re-read (nightly, quest and admin)',
       when_off:
-        'Partner changes are not read again at night, and the admin pages refuse to read a conversion or a month again, until it is back on.',
+        'Partner changes are not read again at night or for quest scores, and every admin re-read is refused, until it is back on.',
     });
     expect(featureByKey('support_chat')).toMatchObject({
       label: 'In-app chat',

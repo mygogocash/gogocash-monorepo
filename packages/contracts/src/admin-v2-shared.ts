@@ -561,7 +561,8 @@ export const ADMIN_V2_FEATURE_STATUS_PATH = "/admin/feature-status";
  * - floating_widget: FLOATING_WIDGET_ENABLED (page 74)
  * - quest_tasks_v2: QUEST_TASK_V2_ENABLED (page 56)
  * - partner_reread: INVOLVE_RECONCILIATION_ENABLED, the nightly partner re-read
- *   and, since #5211, the admin re-reads
+ *   and, since #5211, the admin re-reads (the break-glass too) and the quest
+ *   provisional-score re-read
  * - support_chat: SUPPORT_CHAT_ENABLED, in-app chat (page 12)
  * - gogopass: REVENUECAT_ENTITLEMENTS_ENABLED (page 28)
  * - mycashback_adjudication: MYCASHBACK_ADJUDICATION_ENABLED (page 14)
