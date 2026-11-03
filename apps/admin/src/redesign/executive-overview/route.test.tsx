@@ -1,7 +1,10 @@
 import { isValidElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import ExecutiveDashboardPage from "@/app/(admin)/(others-pages)/executive/page";
+import { metadata as layoutMetadata } from "@/app/(admin)/(others-pages)/executive/layout";
+import ExecutiveDashboardPage, {
+  generateMetadata,
+} from "@/app/(admin)/(others-pages)/executive/page";
 import ExecutiveDashboardPageClient from "@/app/(admin)/(others-pages)/executive/ExecutiveDashboardPageClient";
 
 import ExecutiveOverview from "./ExecutiveOverview";
@@ -36,5 +39,22 @@ describe("/executive: the design-mix switch", () => {
     expect(isValidElement(page) && page.type).toBe(
       ExecutiveDashboardPageClient,
     );
+  });
+});
+
+describe("/executive: the browser tab's title", () => {
+  it("given the piece set > then the tab says the page's name, as the menu and the header do", () => {
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", "frame,executive-overview");
+    expect(generateMetadata()).toEqual({
+      title: "Executive overview | GoGoCash Admin",
+    });
+  });
+
+  it("given the piece unset or no mix > then the classic page keeps its own title, untouched", () => {
+    expect(layoutMetadata.title).toBe("Executive dashboard | GoGoCash Admin");
+    for (const mix of ["frame,dashboard", ""]) {
+      vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", mix);
+      expect([mix, generateMetadata()]).toEqual([mix, {}]);
+    }
   });
 });
