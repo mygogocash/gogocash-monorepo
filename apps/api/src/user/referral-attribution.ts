@@ -177,6 +177,42 @@ export function routeConfirmsInviter(input: {
   });
 }
 
+/**
+ * Could this link have brought this person in? Only one opened at or before
+ * the moment the account was made (#2819).
+ *
+ * One opened later is an existing member tapping a friend's share. Before
+ * #2826 a sign-in converted every row on the install, rows like that
+ * included, so they are still in the collection and every reader of
+ * converted rows has to refuse them: the reconciler, the report form's route
+ * check and the admin invite code search all ask here. A row with no
+ * readable first-opened time, or a member with no readable creation time,
+ * proves nothing, so it never counts.
+ */
+export function openedBeforeJoining(
+  visit: { first_seen_at?: unknown } | null | undefined,
+  joinedAt: unknown,
+): boolean {
+  const joined = storedDate(joinedAt);
+  const firstSeen = storedDate(visit?.first_seen_at);
+  return (
+    joined !== null &&
+    firstSeen !== null &&
+    firstSeen.getTime() <= joined.getTime()
+  );
+}
+
+/** A stored date, or null when it is missing or unreadable. */
+export function storedDate(value: unknown): Date | null {
+  const at =
+    value instanceof Date
+      ? value
+      : typeof value === 'string'
+        ? new Date(value)
+        : null;
+  return at && Number.isFinite(at.getTime()) ? at : null;
+}
+
 function strongestEvidence(input: ReferralAttributionInput): ReferralEvidence {
   const hasRoute = (input.visits ?? []).some(
     (row) => Boolean(row.converted_at) && text(row.referral_code) !== '',

@@ -14,6 +14,7 @@ import {
   previewNotificationCampaignAudience,
   readNotificationCampaignError,
   retractNotificationCampaign,
+  sendNotificationCampaign,
 } from "./notificationCampaignApi";
 
 const CAMPAIGN = {
@@ -117,6 +118,29 @@ describe("approve and retract", () => {
     expect(client.post).toHaveBeenCalledWith(
       "/admin/notification-campaigns/a%2Fb/approve",
       { expected_updated_at: "2026-09-27T02:00:00.000Z" },
+    );
+  });
+});
+
+describe("sendNotificationCampaign (#5265)", () => {
+  it("sends the confirmed count and the version the sender was shown", async () => {
+    await expect(
+      sendNotificationCampaign("c1", 1420, "VN", "2026-09-27T02:00:00.000Z"),
+    ).resolves.toEqual(CAMPAIGN);
+    expect(client.post).toHaveBeenCalledWith(
+      "/admin/notification-campaigns/c1/send?market=VN",
+      {
+        expected_recipient_count: 1420,
+        expected_updated_at: "2026-09-27T02:00:00.000Z",
+      },
+    );
+  });
+
+  it("sends the count alone when there is no version, as the classic composer does", async () => {
+    await sendNotificationCampaign("c1", 1420, "TH", undefined);
+    expect(client.post).toHaveBeenCalledWith(
+      "/admin/notification-campaigns/c1/send",
+      { expected_recipient_count: 1420 },
     );
   });
 });

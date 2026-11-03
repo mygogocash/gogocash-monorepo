@@ -95,6 +95,24 @@ vi.mock("@/lib/api/adminV2SharedApi", async (importOriginal) => {
   };
 });
 
+// #4373 slice 2a: the list switch is reported off, so these tests keep the
+// single Give (GiveList.test.tsx covers the list).
+vi.mock("@/lib/api/featureStatusApi", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/api/featureStatusApi")>()),
+  useFeatureStatus: () => ({
+    data: [
+      {
+        key: "reward_list",
+        label: "Give a list of rewards",
+        enabled: false,
+        whenOff: "",
+      },
+    ],
+    isPending: false,
+    isError: false,
+  }),
+}));
+
 type User = ReturnType<typeof userEvent.setup>;
 
 const BY_EMAIL = "member1@example.test";
@@ -678,6 +696,15 @@ describe("RewardsPage (#4373 slice 1)", () => {
     await user.click(
       within(card()).getByRole("button", { name: "Clear list" }),
     );
+    // #5377 item 3: the pending reward shows at once, without a remount.
+    const pending = await screen.findByRole("region", {
+      name: "Waiting for an answer",
+    });
+    expect(within(pending).getByText(MEMBER_A)).toBeInTheDocument();
+    expect(
+      within(pending).getByText("Giveaway · Campaign LINE-1014"),
+    ).toBeInTheDocument();
+    expect(within(pending).getByText("30.00 THB")).toBeInTheDocument();
     await typeMember(user, MEMBER_A);
     await within(form()).findByText("Member found by member ID.");
     const amount = within(form()).getByRole("textbox", { name: "Amount" });

@@ -1,6 +1,7 @@
 import { Types } from 'mongoose';
 
 import {
+  openedBeforeJoining,
   REFERRAL_EVIDENCE,
   resolveReferralAttribution,
   routeConfirmsInviter,
@@ -338,6 +339,66 @@ describe('referral attribution', () => {
           visits: [visit()],
         }),
       ).toBe(false);
+    });
+  });
+
+  /*
+   * #4971: the one rule every reader of converted rows shares (the reconciler,
+   * the report form's route check and the admin invite code search). Before
+   * #2826 a sign-in converted every row on the install, including links an
+   * existing member opened after their account was made.
+   */
+  describe('openedBeforeJoining', () => {
+    const joined = new Date('2026-09-20T10:00:00.000Z');
+
+    it('given a link opened before or at the moment the account was made > then it could have brought them in', () => {
+      expect(
+        openedBeforeJoining(
+          { first_seen_at: new Date('2026-09-20T09:48:00.000Z') },
+          joined,
+        ),
+      ).toBe(true);
+      expect(openedBeforeJoining({ first_seen_at: joined }, joined)).toBe(true);
+    });
+
+    it('given a link opened after the account was made > then it is an existing member tapping a share', () => {
+      expect(
+        openedBeforeJoining(
+          { first_seen_at: new Date('2026-09-20T10:00:00.001Z') },
+          joined,
+        ),
+      ).toBe(false);
+    });
+
+    it('given stored strings > then they are read as the dates they hold', () => {
+      expect(
+        openedBeforeJoining(
+          { first_seen_at: '2026-09-20T09:00:00.000Z' },
+          '2026-09-20T10:00:00.000Z',
+        ),
+      ).toBe(true);
+    });
+
+    it.each([
+      ['no first-seen time', {}, joined],
+      [
+        'an unreadable first-seen time',
+        { first_seen_at: 'not a date' },
+        joined,
+      ],
+      [
+        'no creation time',
+        { first_seen_at: new Date('2026-09-20T09:00:00.000Z') },
+        undefined,
+      ],
+      [
+        'an unreadable creation time',
+        { first_seen_at: new Date('2026-09-20T09:00:00.000Z') },
+        new Date(Number.NaN),
+      ],
+      ['no row', null, joined],
+    ])('given %s > then nothing is proven', (_label, row, joinedAt) => {
+      expect(openedBeforeJoining(row, joinedAt)).toBe(false);
     });
   });
 });

@@ -34,7 +34,11 @@ const h = vi.hoisted(() => ({
   get: vi.fn(),
   save: vi.fn(),
   downloadCsv: vi.fn(),
-  perms: { apiRole: "superadmin" as string | undefined },
+  perms: {
+    apiRole: "superadmin" as string | undefined,
+    /** The admin's scope: head office, a region lead, or a country team. */
+    scope: "hq" as "hq" | "region" | "country",
+  },
 }));
 
 vi.mock("@/lib/api/adminModulesApi", () => ({
@@ -53,9 +57,18 @@ vi.mock("@/lib/csvExport", async (importOriginal) => ({
   downloadCsv: h.downloadCsv,
 }));
 
-vi.mock("@/hooks/usePermissions", () => ({
-  usePermissions: () => ({ apiRole: h.perms.apiRole }),
-}));
+vi.mock("@/hooks/usePermissions", async () => {
+  // The app's own head-office rule (#5326), so the page reads what it reads.
+  const { canChangeGlobalSetting } = await vi.importActual<
+    typeof import("@/lib/rbac/geoScope")
+  >("@/lib/rbac/geoScope");
+  return {
+    usePermissions: () => ({
+      apiRole: h.perms.apiRole,
+      canChangeGlobalSetting: canChangeGlobalSetting(h.perms.scope),
+    }),
+  };
+});
 
 vi.mock("next/link", () => ({
   default: ({ children, href, ...props }: ComponentProps<"a">) => (
@@ -95,6 +108,12 @@ const SERVER_ERROR = "Internal server error";
 /** #5255's stored-wording notice (ReferralProgramPage.tsx WORDING_REFUSED). */
 const WORDING_NOTICE =
   "The referral card wording breaks today's wording rules, so saving how inviters earn is refused until it is fixed on Referral offer. Pause and Resume still work.";
+/** #5367: the note for a Super Admin outside head office (ReferralProgramPage.tsx HEAD_OFFICE_NOTE). */
+const HEAD_OFFICE_NOTE =
+  "How inviters earn, the special bonus period and Pause payouts are set by head office for every country, so they are read only here.";
+/** The API's words for a refused global-setting write (#5326). */
+const HEAD_OFFICE_REFUSAL =
+  "This setting applies to every country, so only head office can change it. Nothing was saved.";
 
 /** A period the API saved for 1 to 30 Nov, as its GET answers it since #5239. */
 const NOVEMBER = {
@@ -285,6 +304,7 @@ beforeEach(() => {
     fn.mockReset();
   }
   h.perms.apiRole = "superadmin";
+  h.perms.scope = "hq";
   h.getReferralInsights.mockResolvedValue(INSIGHTS);
   h.getReferrals.mockResolvedValue(listOf([MALI, NO_USERNAME]));
   h.getReferralReceipt.mockResolvedValue(RECEIPT);
@@ -1203,6 +1223,63 @@ describe("Referral program (#4233)", () => {
     for (const name of CHANGE_BUTTONS) {
       expect(screen.queryByRole("button", { name })).toBeNull();
     }
+    expect(screen.queryByText(HEAD_OFFICE_NOTE)).toBeNull();
+  });
+
+  // #5367 (founder decision, 3 Nov 2026): the programme is one offer for
+  // every country, so only head office changes it (#5326); the API refuses
+  // anyone else (403 GLOBAL_SETTING_COUNTRY_SCOPED).
+  it.each(["region", "country"] as const)(
+    "permission: a Super Admin who is a %s admin reads both cards with the reason, and gets no Edit, Plan, Pause or Resume (#5367)",
+    async (scope) => {
+      h.perms.scope = scope;
+      h.get.mockResolvedValue(
+        programme({ ...NOVEMBER, referral_bonus_paused: true }),
+      );
+      renderPage();
+      const rules = await rulesCard();
+      expect(await within(rules).findByText("10%")).toBeInTheDocument();
+      expect(within(rules).getByText("Paused")).toBeInTheDocument();
+      const period = screen.getByRole("region", {
+        name: "Special bonus period",
+      });
+      expect(
+        within(period).getByText("500.00 THB on each bonus"),
+      ).toBeInTheDocument();
+      expect(screen.getByText(HEAD_OFFICE_NOTE)).toBeInTheDocument();
+      for (const name of CHANGE_BUTTONS) {
+        expect(screen.queryByRole("button", { name })).toBeNull();
+      }
+      expect(h.save).not.toHaveBeenCalled();
+    },
+  );
+
+  it("permission: a Super Admin outside head office whose stored wording is refused gets the head-office note in place of the wording notice (#5367)", async () => {
+    h.perms.scope = "region";
+    h.get.mockResolvedValue({
+      ...programme(),
+      errors: [{ field: "cash_lead_en", reason: "Do not quote spend." }],
+    });
+    renderPage();
+    const rules = await rulesCard();
+    expect(await within(rules).findByText("10%")).toBeInTheDocument();
+    expect(screen.getByText(HEAD_OFFICE_NOTE)).toBeInTheDocument();
+    // Its "Pause and Resume still work" does not hold outside head office.
+    expect(screen.queryByText(WORDING_NOTICE)).toBeNull();
+  });
+
+  it("permission: a head-office save the server refuses as head office's shows its words, and the page drew no note (#5367)", async () => {
+    h.save.mockRejectedValue(apiError(403, HEAD_OFFICE_REFUSAL));
+    const user = userEvent.setup();
+    renderPage();
+    const rules = await rulesCard();
+    expect(screen.queryByText(HEAD_OFFICE_NOTE)).toBeNull();
+    await saveRate(user, rules, "15");
+    expect(
+      await within(rules).findByText(
+        `The rules were not saved: ${HEAD_OFFICE_REFUSAL}`,
+      ),
+    ).toBeInTheDocument();
   });
 
   it("an admin without Thailand sees the server's words for the frames, and an empty table", async () => {

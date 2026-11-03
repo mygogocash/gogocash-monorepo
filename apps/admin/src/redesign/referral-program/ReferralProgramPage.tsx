@@ -46,6 +46,9 @@ const RESUME_CONSEQUENCE =
 const RESUME_CHECK = "I checked that held bonuses should be paid now.";
 const WORDING_REFUSED =
   "The referral card wording breaks today's wording rules, so saving how inviters earn is refused until it is fixed on Referral offer. Pause and Resume still work.";
+/** Above both cards, for a Super Admin outside head office (#5367). */
+const HEAD_OFFICE_NOTE =
+  "How inviters earn, the special bonus period and Pause payouts are set by head office for every country, so they are read only here.";
 const PERIOD_SAVED = "You saved the special bonus period.";
 const PERIOD_CLEARED = "You cleared the special bonus period.";
 const NOT_CLEARED =
@@ -143,10 +146,17 @@ function lateTakesLine(shown: Line | undefined, save: number): boolean {
  * (#5244 review R1); a late answer turns that line into "has now answered"
  * (R3). The stored-wording notice under the frames is a standing state of the
  * last read (#5255).
+ *
+ * The programme is one offer for every country, so it is head office's
+ * (founder decisions, 2 and 3 Nov 2026, #5326 and #5367): a Super Admin who
+ * is a region lead or assigned to countries reads both cards with a note,
+ * and gets no Edit, Plan, Pause or Resume. The server refuses their saves too
+ * (`requireGlobalSettingWrite`).
  */
 export default function ReferralProgramPage() {
-  const { apiRole } = usePermissions();
-  const canChange = isSuperadminApiRole(apiRole);
+  const { apiRole, canChangeGlobalSetting } = usePermissions();
+  const superAdmin = isSuperadminApiRole(apiRole);
+  const canChange = superAdmin && canChangeGlobalSetting;
   const programmeQ = useProgramme();
   const [panel, setPanel] = useState<Panel>(null);
   const [resumeOpen, setResumeOpen] = useState(false);
@@ -347,7 +357,12 @@ export default function ReferralProgramPage() {
         })}
       </div>
       <PerformanceFrames />
-      {programme?.wordingRefused ? (
+      {/* Outside head office nothing here can change, so the head-office note
+          stands in for the stored-wording notice, whose "Pause and Resume
+          still work" would not hold for this admin (#5367). */}
+      {superAdmin && !canChangeGlobalSetting ? (
+        <Notice tone="rule">{HEAD_OFFICE_NOTE}</Notice>
+      ) : programme?.wordingRefused ? (
         <Notice tone="rule">{WORDING_REFUSED}</Notice>
       ) : null}
       <ProgrammeCards

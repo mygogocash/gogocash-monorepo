@@ -16,6 +16,8 @@ import {
   ADMIN_V2_GOGOPASS_QUEST_BOOST_PERCENT,
   ADMIN_V2_GOGOPASS_WAIVER_CAP_THB,
   ADMIN_V2_GOGOPASS_WAIVERS_PER_MONTH,
+  ADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_CODE,
+  ADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_MESSAGE,
   ADMIN_V2_MEMBER_DELETION_CHANGED_MESSAGE,
   ADMIN_V2_MEMBER_DELETION_GRACE_DAYS,
   ADMIN_V2_MEMBER_DELETION_STATUSES,
@@ -226,6 +228,10 @@ describe("Admin v2 Phase 5 mock matches the contract (#4379)", () => {
       required: ["message", "path", "statusCode", "timestamp"],
       optional: [],
     });
+    expect(fields(CONTRACT, "AdminV2MembershipTierDeleteErrorBody")).toEqual({
+      required: ["message", "path", "statusCode", "timestamp"],
+      optional: ["code"],
+    });
   });
 
   it("score history answers the contract shape", async () => {
@@ -322,11 +328,67 @@ describe("Admin v2 Phase 5 mock matches the contract (#4379)", () => {
       "tier delete",
     );
     expect(deleted.body).toEqual({ deleted: true });
-    const refused = await call("DELETE", "admin/membership/tiers/tier_plus");
+    const refused = await call("DELETE", "admin/membership/tiers/tier_basic");
     expect(refused.status).toBe(409);
     expect((refused.body as { message: string }).message).toBe(
-      adminV2MembershipTierInUseMessage(10),
+      adminV2MembershipTierInUseMessage(19),
     );
+  });
+
+  it("tier delete: the tier RevenueCat maps is the API's coded 409, after the 404 and before the count (#4367 OD1)", async () => {
+    // Bound to `deleteTier` itself: the same words elsewhere in the file prove nothing.
+    const block = captureOnce(
+      API_MEMBERSHIP,
+      /\n {2}async deleteTier\([\s\S]*?\n {2}\}\n/,
+    )[0];
+    const notFound = captureOnce(
+      block,
+      /if \(!tier\) \{\s*throw new NotFoundException\(`Tier \$\{id\} not found`\);\s*\}/,
+    ).index!;
+    const mapped = captureOnce(
+      block,
+      /if \(tierId\.toHexString\(\) === this\.revenueCatOptions\.tierId\) \{\s*throw new ConflictException\(\{\s*code: MEMBERSHIP_TIER_REVENUECAT_MAPPED,\s*message: ADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_MESSAGE,\s*\}\);\s*\}/,
+    ).index!;
+    const counted = captureOnce(block, /\.countDocuments\(/).index!;
+    expect(notFound).toBeLessThan(mapped);
+    expect(mapped).toBeLessThan(counted);
+    // The code the API sends is the contract's; the words are its import.
+    expect(
+      captureOnce(
+        API_MEMBERSHIP,
+        /\bconst MEMBERSHIP_TIER_REVENUECAT_MAPPED = '([A-Z_]+)';/,
+      )[1],
+    ).toBe(ADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_CODE);
+    expect(API_MEMBERSHIP).toMatch(
+      /import \{[^}]*\bADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_MESSAGE\b[^}]*\} from '@gogocash\/contracts';/,
+    );
+    // The API's filter passes the code to the admin only from its allowlist.
+    expect(
+      containsQuoted(
+        API_FEATURE_CODES,
+        ADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_CODE,
+      ),
+    ).toBe(true);
+
+    // The mock's GoGoPass Plus stands for the tier RevenueCat maps; it has
+    // members, and the refusal still comes first.
+    const blocked = await call("DELETE", "admin/membership/tiers/tier_plus");
+    expect(blocked.status).toBe(409);
+    expectShape(
+      blocked.body,
+      fields(CONTRACT, "AdminV2MembershipTierDeleteErrorBody"),
+      "tier delete refusal",
+    );
+    expect(blocked.body).toMatchObject({
+      statusCode: 409,
+      code: ADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_CODE,
+      message: ADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_MESSAGE,
+      path: "/admin/membership/tiers/tier_plus",
+    });
+    // An unknown tier is still the 404 first.
+    expect(
+      (await call("DELETE", "admin/membership/tiers/tier_nope")).status,
+    ).toBe(404);
   });
 
   it("points grant: the API's limits, words and answer", async () => {

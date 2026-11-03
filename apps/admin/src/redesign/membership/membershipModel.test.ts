@@ -13,6 +13,7 @@ import {
   autoRenewWords,
   checkTierDraft,
   emptyTierDraft,
+  errorCode,
   errorStatus,
   managedByProvider,
   memberFrames,
@@ -422,5 +423,24 @@ describe("errorStatus", () => {
     expect(errorStatus({ status: 409, data: { message: "x" } })).toBe(409);
     expect(errorStatus(new Error("network"))).toBeUndefined();
     expect(errorStatus(null)).toBeUndefined();
+  });
+});
+
+describe("errorCode (#4367 OD1)", () => {
+  it("reads the allowlisted code from the body the admin client rejects with", () => {
+    expect(
+      errorCode({
+        status: 409,
+        data: { message: "x", code: "MEMBERSHIP_TIER_REVENUECAT_MAPPED" },
+      }),
+    ).toBe("MEMBERSHIP_TIER_REVENUECAT_MAPPED");
+  });
+
+  it("is undefined for a body with no code, a code that is not a string, or no body", () => {
+    expect(errorCode({ status: 409, data: { message: "x" } })).toBeUndefined();
+    expect(errorCode({ status: 409, data: { code: 409 } })).toBeUndefined();
+    expect(errorCode({ status: 409, data: "text" })).toBeUndefined();
+    expect(errorCode(new Error("network"))).toBeUndefined();
+    expect(errorCode(null)).toBeUndefined();
   });
 });

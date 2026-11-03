@@ -16,6 +16,7 @@ import { GLOBAL_VALIDATION_PIPE_OPTIONS } from 'src/common/validation-pipe.optio
 import {
   ApproveNotificationCampaignDto,
   SendBackNotificationCampaignDto,
+  SendNotificationCampaignDto,
 } from './dto/notification-campaign.dto';
 import { NotificationCampaignAdminController } from './notification-campaign-admin.controller';
 import type { NotificationCampaignService } from './notification-campaign.service';
@@ -292,6 +293,29 @@ describe('NotificationCampaignAdminController delegation', () => {
     expect(send).toHaveBeenCalledWith(
       'c1',
       { expected_recipient_count: 12 },
+      HQ_ACCESS,
+      'TH',
+      'admin-1',
+    );
+  });
+
+  it('forwards the version the sender saw to the send, with the count (#5265)', async () => {
+    const send = jest.fn().mockResolvedValue({ id: 'c1' });
+    await controllerWith({ send }).send(
+      'c1',
+      {
+        expected_recipient_count: 12,
+        expected_updated_at: '2026-09-27T02:00:00.000Z',
+      },
+      'TH',
+      { user: { sub: 'admin-1' } } as never,
+    );
+    expect(send).toHaveBeenCalledWith(
+      'c1',
+      {
+        expected_recipient_count: 12,
+        expected_updated_at: '2026-09-27T02:00:00.000Z',
+      },
       HQ_ACCESS,
       'TH',
       'admin-1',
@@ -892,6 +916,65 @@ describe('ApproveNotificationCampaignDto through the global pipe', () => {
     ['not a timestamp', { expected_updated_at: 'yesterday' }],
     ['not a string', { expected_updated_at: 1_790_000_000_000 }],
     ['an unknown field', { approved_by: 'admin-9' }],
+  ])('400s %s', async (_name, body) => {
+    await expect(pipe.transform(body, metadata)).rejects.toMatchObject({
+      status: 400,
+    });
+  });
+});
+
+/**
+ * The send body runs through the production pipe (#5265): the confirmed
+ * count is required, the version pin is optional and ISO-8601, as on
+ * approve, and no other key rides along.
+ */
+describe('SendNotificationCampaignDto through the global pipe', () => {
+  const pipe = new ValidationPipe(GLOBAL_VALIDATION_PIPE_OPTIONS);
+  const metadata = {
+    type: 'body' as const,
+    metatype: SendNotificationCampaignDto,
+    data: '',
+  };
+
+  it('keeps the count and an ISO-8601 version pin', async () => {
+    const dto = (await pipe.transform(
+      {
+        expected_recipient_count: 1420,
+        expected_updated_at: '2026-09-27T02:00:00.000Z',
+      },
+      metadata,
+    )) as SendNotificationCampaignDto;
+    expect({ ...dto }).toEqual({
+      expected_recipient_count: 1420,
+      expected_updated_at: '2026-09-27T02:00:00.000Z',
+    });
+  });
+
+  it('accepts the count alone, the body the classic composer sends', async () => {
+    const dto = (await pipe.transform(
+      { expected_recipient_count: 1420 },
+      metadata,
+    )) as SendNotificationCampaignDto;
+    expect({ ...dto }).toEqual({ expected_recipient_count: 1420 });
+  });
+
+  it.each([
+    [
+      'a version that is not a timestamp',
+      { expected_recipient_count: 1420, expected_updated_at: 'yesterday' },
+    ],
+    [
+      'a version that is not a string',
+      {
+        expected_recipient_count: 1420,
+        expected_updated_at: 1_790_000_000_000,
+      },
+    ],
+    [
+      'an unknown field',
+      { expected_recipient_count: 1420, sent_by: 'admin-9' },
+    ],
+    ['no count', { expected_updated_at: '2026-09-27T02:00:00.000Z' }],
   ])('400s %s', async (_name, body) => {
     await expect(pipe.transform(body, metadata)).rejects.toMatchObject({
       status: 400,
