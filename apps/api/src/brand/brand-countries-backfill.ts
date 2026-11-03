@@ -20,6 +20,14 @@
  * Platform activity event (`brand.countries.updated`, a system actor) in the
  * same transaction, so a brand an admin set in between leaves no event. Run
  * through `scripts/backfill-brand-countries.ts`; dry run by default.
+ *
+ * No dual write during expand: Create brand and `PATCH /brand/:id`
+ * (`is_global`, `default_country`) leave `countries` alone, and
+ * `PUT /brand/:id/countries` leaves `is_global` alone. A list written here
+ * can drift from the brand afterwards, and a re-run cannot repair it (it only
+ * fills absent lists). So the switch-readers step must first reconcile every
+ * brand, with an overwrite mode and a diff report, not only fill absent
+ * lists (#4365, review round 3).
  */
 import type { Types } from 'mongoose';
 

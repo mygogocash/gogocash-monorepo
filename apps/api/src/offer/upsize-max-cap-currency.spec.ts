@@ -228,4 +228,20 @@ describe('checkAdminV2UpsizeMaxCapCurrency (#4365)', () => {
   it('accepts an empty currency when there is no cap', () => {
     expect(check({ sentCurrency: null, storedCap: null })).toEqual(ok);
   });
+
+  // Review round 3, finding L1 (mutant R3-04): a sent null cap clears the cap,
+  // so the stored one is not the cap after the write and needs no currency.
+  it.each([['USD'], [''], [null]])(
+    'accepts a cleared cap with currency %j even when a positive cap is stored',
+    (currency) => {
+      expect(
+        check({
+          sentCap: null,
+          sentCurrency: currency,
+          storedCap: 500,
+          programCurrency: 'THB',
+        }),
+      ).toEqual(ok);
+    },
+  );
 });

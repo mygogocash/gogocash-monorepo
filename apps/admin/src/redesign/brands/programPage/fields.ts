@@ -1,6 +1,7 @@
 import { isPlausibleDeeplinkStoreId } from "@/data/deeplinkStores";
 import { applyPlatformFee, formatPercentAmount } from "@/lib/commissionFee";
 import { appendCashbackPatchFields } from "@/lib/offerCashbackSave";
+import type { MaxCapCurrency } from "@/lib/offerMaxCap";
 import { appendUpsizePatchFields } from "@/lib/offerUpsizeSave";
 import {
   isValidTrackingDayCount,
@@ -205,6 +206,13 @@ export function cashbackBody(input: {
   return body;
 }
 
+/**
+ * The upsize save. `capCurrency` is the currency the payout counts the upsize
+ * Max cap in (`maxCapCurrency` of the program currency), the one the section
+ * shows. It goes with a positive cap, so the API checks the currency the
+ * admin was shown (#4365, `checkAdminV2UpsizeMaxCapCurrency`). No cap, no
+ * currency: the API needs none to clear one.
+ */
 export function upsizeBody(
   fields: Pick<
     OfferRequestForm,
@@ -217,9 +225,14 @@ export function upsizeBody(
     | "upsize_max_cap"
     | "upsize_product_types"
   >,
+  capCurrency: MaxCapCurrency,
 ): FormData {
   const body = new FormData();
   appendUpsizePatchFields(body, fields);
+  const cap = fields.upsize_max_cap;
+  if (typeof cap === "number" && Number.isFinite(cap) && cap > 0) {
+    body.append("upsize_max_cap_currency", capCurrency);
+  }
   return body;
 }
 

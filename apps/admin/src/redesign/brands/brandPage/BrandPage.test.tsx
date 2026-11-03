@@ -351,6 +351,29 @@ describe("redesign brand page", () => {
     ).toBeInTheDocument();
   });
 
+  // #4365, review round 3, finding M2: a purchase in any currency but THB is
+  // paid out in USD, so a VND program's Max cap of 500 is a 500 USD cap. The
+  // page says so, as the program page and the classic screens do (#2849).
+  it("shows a VND program's Max cap in USD, the currency its purchases are paid out in, on the frame and in its row (#4365)", async () => {
+    const vnd = { ...CPS, currency: "VND" };
+    mocks.getBrandPage.mockResolvedValue(
+      view({
+        programmes: [MALL, KOL, APP, vnd, NEW, COUPONS],
+        max_cap_currency: "VND",
+      }),
+    );
+    renderPage();
+
+    expect(
+      await screen.findByText(
+        "partner pays 21.43% · GoGoCash keeps 30% · max 500.00 USD",
+      ),
+    ).toBeInTheDocument();
+    const cps = await rowOf("Shopee TH - CPS");
+    expect(within(cps).getByText("Max 500.00 USD")).toBeInTheDocument();
+    expect(screen.queryByText(/VND/)).not.toBeInTheDocument();
+  });
+
   it("lists the Primary first, then Live, Inactive, Paused and Waiting for review (#4537: Main link is now Primary)", async () => {
     renderPage();
     const table = await programsTable();

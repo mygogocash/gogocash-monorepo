@@ -32,7 +32,12 @@
  *   refused  403, the API's envelope with the API's words: the list and its
  *            summary answer the out-of-market words, the category list the
  *            permission words, the category order the country-team words,
- *            send-back the permission words.
+ *            send-back the permission words;
+ *   conflict brand-countries only: 409 with the API's lost-race words
+ *            (ADMIN_V2_BRAND_COUNTRIES_CHANGED_MESSAGE), as if another save
+ *            landed between the API's read and its write. It comes after the
+ *            code check, and a save that changes nothing still answers 200.
+ *            Every other key ignores it.
  * "*" applies to every key; an exact key wins over "*". Unknown keys and
  * states are ignored. Writes ignore "empty" except send-back (empty = not
  * waiting). Example:
@@ -62,6 +67,7 @@
  */
 import {
   ADMIN_V2_BRAND_COUNTRIES_BAD_CODE_MESSAGE,
+  ADMIN_V2_BRAND_COUNTRIES_CHANGED_MESSAGE,
   ADMIN_V2_BRAND_COUNTRIES_NOT_FOUND_MESSAGE,
   ADMIN_V2_BRAND_LIST_BAD_COUNTRY_MESSAGE,
   ADMIN_V2_BRAND_LIST_DEFAULT_LIMIT,
@@ -82,11 +88,13 @@ import {
   ADMIN_V2_FIND_CAMPAIGN_NOT_FOUND_MESSAGE,
   ADMIN_V2_FIND_CAMPAIGN_NOT_SUPPORTED_MESSAGE,
   ADMIN_V2_FIND_CAMPAIGN_PARTNERS,
+  ADMIN_V2_OTHER_COUNTRIES_REGION,
   ADMIN_V2_PROGRAM_STATES,
   ADMIN_V2_SEARCH_RULE_KEYWORD_MAX_LENGTH,
   ADMIN_V2_SEARCH_RULE_KEYWORDS_MAX,
   ADMIN_V2_SEARCH_RULE_TREATMENTS,
-  COMPILED_COUNTRIES,
+  COMPILED_COUNTRY_CODES,
+  SEEDED_COUNTRIES,
   type AdminV2BrandCountriesResponse,
   type AdminV2BrandListCounts,
   type AdminV2BrandListProgram,
@@ -141,8 +149,13 @@ type RouteKey =
   | "brand-countries"
   | "shop-slug-check"
   | "send-back";
-type MockState = "empty" | "error" | "refused";
-const MOCK_STATES: readonly MockState[] = ["empty", "error", "refused"];
+type MockState = "empty" | "error" | "refused" | "conflict";
+const MOCK_STATES: readonly MockState[] = [
+  "empty",
+  "error",
+  "refused",
+  "conflict",
+];
 
 const FORBIDDEN_MESSAGE =
   "You don't have permission for this action. Ask an administrator if you need access.";
@@ -534,7 +547,11 @@ let categoryOrder: string[] = [];
 /** #3981: the fixture brands switched off in this session, by brand id. */
 const switchedOff = new Map<string, AdminV2BrandSwitchedOff>();
 
-/** #4365: brand country lists in this session, by brand id. Missing = worldwide. */
+/**
+ * #4365: brand country lists saved in this session, by brand id; an empty
+ * list is worldwide. No entry means none was saved here (the API then reads
+ * the list from the brand's programs).
+ */
 const brandCountries = new Map<string, string[]>();
 
 /** Fixture brand ids the Brands list seeds (Shopee TH). */
@@ -1361,21 +1378,47 @@ function checkSearchClash(body: unknown, path: string): MockApiResult {
   return ok(answer);
 }
 
+/**
+ * #4365: the country registry this mock reads, the seeded countries the
+ * mock's Markets list starts with (`mockApiCore` cannot be imported here: it
+ * imports this module). The API reads its own registry, every ISO-3166
+ * country once it has booted, and these seeded ones while none is stored.
+ */
+const MOCK_REGISTRY_COUNTRIES = SEEDED_COUNTRIES;
+const MOCK_REGISTRY_CODES: ReadonlySet<string> = new Set(
+  MOCK_REGISTRY_COUNTRIES.map((country) => country.iso2),
+);
+
+/**
+ * The API's rule (`CountriesService.listWithRegions`) over the mock registry:
+ * Southeast Asia lists the launch markets it names, in its order; every other
+ * registry country follows last, under Other countries, by name.
+ */
 function countriesWithRegions(state: MockState | null): MockApiResult {
   if (state === "empty") {
     const answer: AdminV2CountriesWithRegionsResponse = { regions: [] };
     return ok(answer);
   }
+  const names = new Map(
+    MOCK_REGISTRY_COUNTRIES.map((country) => [country.iso2, country.name]),
+  );
+  const sea = COMPILED_COUNTRY_CODES.flatMap((iso2) => {
+    const name = names.get(iso2);
+    return name === undefined ? [] : [{ iso2, name }];
+  });
+  const named = new Set(sea.map((country) => country.iso2));
+  const other = [...names]
+    .filter(([iso2]) => !named.has(iso2))
+    .map(([iso2, name]) => ({ iso2, name }))
+    .sort((a, b) => a.name.localeCompare(b.name, "en"));
   const answer: AdminV2CountriesWithRegionsResponse = {
     regions: [
-      {
-        slug: "sea",
-        label: "Southeast Asia",
-        countries: COMPILED_COUNTRIES.map((country) => ({
-          iso2: country.iso2,
-          name: country.name,
-        })),
-      },
+      ...(sea.length > 0
+        ? [{ slug: "sea", label: "Southeast Asia", countries: sea }]
+        : []),
+      ...(other.length > 0
+        ? [{ ...ADMIN_V2_OTHER_COUNTRIES_REGION, countries: other }]
+        : []),
     ],
   };
   return ok(answer);
@@ -1385,6 +1428,7 @@ function saveBrandCountries(
   brandId: string,
   body: unknown,
   path: string,
+  state: MockState | null,
 ): MockApiResult {
   const id = brandId.trim();
   if (!id) {
@@ -1409,12 +1453,23 @@ function saveBrandCountries(
       return apiError(400, ADMIN_V2_BRAND_COUNTRIES_BAD_CODE_MESSAGE, path);
     }
     const code = value.trim().toUpperCase();
-    if (!/^[A-Z]{2}$/.test(code)) {
+    // As the API: a code the registry does not hold is refused too.
+    if (!/^[A-Z]{2}$/.test(code) || !MOCK_REGISTRY_CODES.has(code)) {
       return apiError(400, ADMIN_V2_BRAND_COUNTRIES_BAD_CODE_MESSAGE, path);
     }
     if (seen.has(code)) continue;
     seen.add(code);
     countries.push(code);
+  }
+  const before = brandCountries.get(id);
+  const unchanged =
+    before !== undefined &&
+    before.length === countries.length &&
+    before.every((code, index) => code === countries[index]);
+  // As the API: a save that changes nothing writes nothing, so it cannot
+  // lose a race; any other save under "conflict" draws the lost race.
+  if (state === "conflict" && !unchanged) {
+    return apiError(409, ADMIN_V2_BRAND_COUNTRIES_CHANGED_MESSAGE, path);
   }
   brandCountries.set(id, countries);
   const answer: AdminV2BrandCountriesResponse = {
@@ -1769,7 +1824,7 @@ export function tryMockAdminV2BrandsMarketingRequest(
   }
   if (key === "countries-regions") return countriesWithRegions(state);
   if (key === "brand-countries") {
-    return saveBrandCountries(input.path[1] ?? "", input.body, path);
+    return saveBrandCountries(input.path[1] ?? "", input.body, path, state);
   }
   if (key === "shop-slug-check") {
     return shopSlugCheck(input.searchParams, state, path);

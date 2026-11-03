@@ -149,6 +149,34 @@ describe('Countries with regions (#4365)', () => {
     ]);
   });
 
+  // Review round 3, finding L1 (mutant R3-19): by name, not by code. Here the
+  // two orders differ: DE Germany after FR France, MM Myanmar after MY
+  // Malaysia, and the registry answers in code order.
+  it('orders Other countries by name even where the code order differs', async () => {
+    const service = serviceWith([
+      row('DE', 'Germany'),
+      row('FR', 'France'),
+      row('MM', 'Myanmar'),
+      row('MY', 'Malaysia'),
+      row('TH', 'Thailand'),
+    ]);
+
+    const answer = await service.listWithRegions([
+      { slug: 'sea', label: 'Southeast Asia', countryCodes: ['TH'] },
+    ]);
+
+    expect(answer.regions.map((region) => region.slug)).toEqual([
+      'sea',
+      ADMIN_V2_OTHER_COUNTRIES_REGION.slug,
+    ]);
+    expect(answer.regions[1]?.countries).toEqual([
+      { iso2: 'FR', name: 'France' },
+      { iso2: 'DE', name: 'Germany' },
+      { iso2: 'MY', name: 'Malaysia' },
+      { iso2: 'MM', name: 'Myanmar' },
+    ]);
+  });
+
   it('shows every registry code a brand can hold, so the picker can show a backfilled list', async () => {
     const service = serviceWith(REGISTRY);
 

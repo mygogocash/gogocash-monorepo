@@ -119,7 +119,14 @@ function harness(
       ? undefined
       : new BrandCategoryResolver(categoryModel as never),
   );
-  return { service, brandModel, categoryModel, brandId, policyMediaWrite };
+  return {
+    service,
+    brandModel,
+    categoryModel,
+    categoryQuery,
+    brandId,
+    policyMediaWrite,
+  };
 }
 
 /** The square logo the classic Create Brand form always sends. */
@@ -298,6 +305,26 @@ describe('Create brand categories come from the category list (#4365)', () => {
       expect(policyMediaWrite.execute).not.toHaveBeenCalled();
     },
   );
+
+  // Review round 3, finding L1 (mutant R3-16): the list read is bounded, so
+  // a slow read ends as the 503 above instead of holding the save open.
+  it('bounds the category list read to at most 5 seconds, set before it runs', async () => {
+    const { service, categoryQuery } = harness();
+
+    await service.create(
+      { brand_name: 'Acme', categories: ['Shopping'] },
+      undefined,
+      ACTOR,
+    );
+
+    expect(categoryQuery.maxTimeMS).toHaveBeenCalledTimes(1);
+    const [bound] = categoryQuery.maxTimeMS.mock.calls[0] as [number];
+    expect(bound).toBeGreaterThan(0);
+    expect(bound).toBeLessThanOrEqual(5_000);
+    expect(categoryQuery.maxTimeMS.mock.invocationCallOrder[0]).toBeLessThan(
+      categoryQuery.exec.mock.invocationCallOrder[0],
+    );
+  });
 
   it('a brand save keeps a category the brand already has, and checks only the new ones', async () => {
     const { service, brandModel, brandId } = harness({

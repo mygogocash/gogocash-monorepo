@@ -86,7 +86,9 @@ export class BrandCountriesService {
    * only while the stored list is still the one read; otherwise 409.
    *
    * Expand phase: `is_global` and `default_country` are not touched, and
-   * nothing customer-facing reads the list yet.
+   * nothing customer-facing reads the list yet. Nor do the other brand writes
+   * touch the list (no dual write), so the switch step must reconcile every
+   * brand first (`brand-countries-backfill.ts`).
    */
   async setCountries(
     id: string,

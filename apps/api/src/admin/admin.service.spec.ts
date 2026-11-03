@@ -10119,6 +10119,85 @@ describe('AdminService', () => {
 
         expect(persistedSet()).not.toHaveProperty('upsize_max_cap_currency');
       });
+
+      /**
+       * Review round 3, finding L1 (mutant R3-06): the program read as Mongo
+       * answers it. A `.select('a b')` gets only the fields it names (and
+       * `_id`), so a check that reads the program without `currency` sees a
+       * blank currency, as it would in production. Any other select (an
+       * exclusion, an object) and no select get the whole document.
+       */
+      const readAsMongo = (doc: Record<string, unknown>) => () => {
+        let named: string[] | null = null;
+        const answer = () =>
+          named === null
+            ? doc
+            : Object.fromEntries(
+                Object.entries(doc).filter(
+                  ([key]) => key === '_id' || named!.includes(key),
+                ),
+              );
+        const query: Record<string, unknown> = {};
+        for (const method of ['session', 'read', 'lean', 'sort']) {
+          query[method] = jest.fn(() => query);
+        }
+        query.select = jest.fn((spec: unknown) => {
+          const fields =
+            typeof spec === 'string' ? spec.split(/\s+/).filter(Boolean) : [];
+          named =
+            fields.length > 0 && fields.every((field) => !field.startsWith('-'))
+              ? fields
+              : null;
+          return query;
+        });
+        query.exec = jest.fn(() => Promise.resolve(answer()));
+        query.then = (
+          onfulfilled?: (value: unknown) => unknown,
+          onrejected?: (reason: unknown) => unknown,
+        ) => Promise.resolve(answer()).then(onfulfilled, onrejected);
+        return query;
+      };
+
+      it('updateOffer > given USD on a VND program read as Mongo answers it > then the check sees the currency and saves the cap', async () => {
+        offerModel.findById.mockImplementation(
+          readAsMongo({
+            _id: offerId,
+            offer_name: 'Shopee VN - CPS',
+            currency: 'VND',
+            upsize_max_cap: null,
+          }),
+        );
+
+        await service.updateOffer(offerId, {
+          upsize_max_cap: 100000,
+          upsize_max_cap_currency: 'USD',
+          product_type: [],
+        });
+
+        expect(persistedSet()).toMatchObject({ upsize_max_cap: 100000 });
+      });
+
+      it('updateOffer > given VND on a VND program read as Mongo answers it > then refuses and names USD', async () => {
+        offerModel.findById.mockImplementation(
+          readAsMongo({
+            _id: offerId,
+            offer_name: 'Shopee VN - CPS',
+            currency: 'VND',
+            upsize_max_cap: 500,
+          }),
+        );
+
+        const failure = await service
+          .updateOffer(offerId, { upsize_max_cap_currency: 'VND' })
+          .catch((error: unknown) => error);
+
+        expect(failure).toBeInstanceOf(BadRequestException);
+        expect(failure).toMatchObject({
+          message:
+            "Use USD for this program's upsize Max cap: its purchases are paid out in USD.",
+        });
+        expect(offerModel.findByIdAndUpdate).not.toHaveBeenCalled();
+      });
     });
 
     // #697 — a bare Error from the durable media-write path (e.g. R2/plan

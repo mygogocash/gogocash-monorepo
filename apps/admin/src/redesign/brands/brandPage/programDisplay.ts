@@ -1,5 +1,6 @@
 import { countryLabel } from "@/components/brand/brandPageDisplay";
 import { formatDate } from "@/lib/dateFormat";
+import { maxCapCurrency } from "@/lib/offerMaxCap";
 import type { BrandProgramme, ProgrammeState } from "@/types/brandPages";
 
 import type { StatusName } from "../../ui/statusTones";
@@ -58,14 +59,18 @@ export function programApprovalSub(
   return `${program.tracking_days} to confirm · ${program.confirm_days} to pay`;
 }
 
-/** Cap under the rate: "Max 500.00 THB" or "No max cap". */
+/**
+ * Cap under the rate: "Max 500.00 THB" or "No max cap". The cap is in the
+ * currency the payout counts it in, USD on a non-THB program (#2849, #4365),
+ * never the program's own currency.
+ */
 export function programMaxCapLabel(
   program: BrandProgramme,
 ): string | undefined {
   if (program.max_cap == null) {
     return program.highest_rate == null ? undefined : "No max cap";
   }
-  const currency = program.currency?.trim() || "THB";
+  const currency = maxCapCurrency(program.currency);
   return `Max ${program.max_cap.toLocaleString("en-US", {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
