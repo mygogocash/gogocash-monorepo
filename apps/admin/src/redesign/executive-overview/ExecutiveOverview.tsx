@@ -1,7 +1,8 @@
 "use client";
 
+import { ADMIN_V2_DASHBOARD_INCLUDE_SHARE } from "@gogocash/contracts";
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { usePermissions } from "@/hooks/usePermissions";
 import { isAdminApiConfigured } from "@/lib/adminApiMode";
@@ -29,8 +30,10 @@ import {
   TopBrands,
 } from "./ExecutiveSections";
 import { readExecutiveAnswer } from "./executiveAnswer";
+import { EXECUTIVE_OVERVIEW_TITLE } from "./executiveTitle";
 import {
   EXEC_PERIODS,
+  asksForShare,
   bangkokStamp,
   buildBrands,
   buildCards,
@@ -61,6 +64,8 @@ const CUSTOM_RANGE_NOTE_ID = "exec-custom-range-note";
 const CUSTOM_RANGE_NOTE = "Custom range comes with the new period picker.";
 /** The UTF-8 byte-order mark, so a spreadsheet reads Thai and Vietnamese. */
 const BOM = "\uFEFF";
+/** How far the kit's focus ring runs outside an option: 2px offset, 2px wide. */
+const RING = 4;
 
 /**
  * Home › Executive overview, the redesign (page 10, approved 24 Oct 2026,
@@ -71,7 +76,9 @@ const BOM = "\uFEFF";
  * It reads `GET /admin/dashboard/insights` through the Phase 4 typed client
  * (#4378), whose money blocks give each currency its own line (#4416): once
  * for the period, and once more for the month chart's last six months
- * (`monthsRange`) while the chart is by month (30D, 90D, All). Mock
+ * (`monthsRange`) while the chart is by month (30D, 90D, All). The period's
+ * read asks for GoGoCash's share (`include=share`, #4366) on every period
+ * but All (`asksForShare`); the month chart's read never does. Mock
  * mode answers from the Phase 4 mock (key `dashboard-insights`); a
  * production build with no API refuses rather than show sample numbers, and
  * an answer missing what the page reads is an error. No country picker is
@@ -85,17 +92,44 @@ export default function ExecutiveOverview() {
   // This month and Last month are fixed when the page opens, so one visit
   // keeps asking for the same window.
   const [openedAt] = useState(() => new Date());
+  const periodBox = useRef<HTMLDivElement>(null);
   const { countrySet = "all", can } = usePermissions();
   const canFetch = canFetchForCountrySet(countrySet);
   const range = periodRange(period, openedAt);
   const byMonth = chartsByMonth(period);
   const monthsWindow = monthsRange(openedAt);
+  // GoGoCash's share (#4366) is one more read on the server, bounded at 3 s;
+  // on All it runs out of that bound, so All does not ask for it.
+  const share = asksForShare(period);
+
+  // The picked period in view inside its scrolling box (a 375px phone):
+  // the kit's toggle focuses it, and focus leaves a part-hidden option where
+  // it is. Only the box scrolls, sideways, never the page.
+  useEffect(() => {
+    const box = periodBox.current;
+    const picked = box?.querySelector('[role="radio"][aria-checked="true"]');
+    if (!box || !picked) return;
+    const shown = box.getBoundingClientRect();
+    const option = picked.getBoundingClientRect();
+    // The browser keeps scrollLeft within the box's own scroll range.
+    if (option.left - RING < shown.left) {
+      box.scrollLeft -= shown.left - option.left + RING;
+    } else if (option.right + RING > shown.right) {
+      box.scrollLeft += option.right + RING - shown.right;
+    }
+  }, [period]);
 
   const query = useQuery({
-    queryKey: [...QUERY_KEY, range, countrySet] as const,
+    queryKey: [...QUERY_KEY, range, share, countrySet] as const,
     queryFn: async () => {
       assertDashboardApiConfiguration();
-      return readExecutiveAnswer(await getDashboardInsights({ range }));
+      return readExecutiveAnswer(
+        await getDashboardInsights(
+          share
+            ? { range, include: ADMIN_V2_DASHBOARD_INCLUDE_SHARE }
+            : { range },
+        ),
+      );
     },
     enabled: canFetch,
     staleTime: STALE_MS,
@@ -198,7 +232,7 @@ export default function ExecutiveOverview() {
   return (
     <div className="font-ggc text-ggc-body text-ggc-ink mx-auto flex w-full max-w-[1040px] flex-col gap-6">
       <PageHeader
-        title="Executive overview"
+        title={EXECUTIVE_OVERVIEW_TITLE}
         icon="grid"
         subtitle={`${PURPOSE}${updated}`}
         sample={!isAdminApiConfigured(process.env.NEXT_PUBLIC_API_URL)}
@@ -221,12 +255,23 @@ export default function ExecutiveOverview() {
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <RangeToggle
-              options={EXEC_PERIODS}
-              value={period}
-              onChange={setPeriod}
-              label="Period"
-            />
+            {/* Six periods on the kit's toggle (its card says four) take
+                389px; a 375px phone gives this row 327px, where the options
+                squeezed and "This month" spilled out of its 30px box
+                (measured). The toggle keeps its size and scrolls in this
+                box, never the page; the 2px pad keeps the focus ring inside
+                what the box clips. */}
+            <div
+              ref={periodBox}
+              className="-m-0.5 flex max-w-full overflow-x-auto p-0.5 [&>*]:shrink-0"
+            >
+              <RangeToggle
+                options={EXEC_PERIODS}
+                value={period}
+                onChange={setPeriod}
+                label="Period"
+              />
+            </div>
             {/* A free range waits for the period picker of #4350: drawn
                 greyed, its reason in words below (a disabled button takes
                 no focus, and a title shows on no touch screen). */}

@@ -54,6 +54,8 @@ import { WalletsController } from './wallets/wallets.controller';
 import { WalletsService } from './wallets/wallets.service';
 import { RewardsController } from './rewards/rewards.controller';
 import { RewardsService } from './rewards/rewards.service';
+import { RewardGiveController } from './rewards/reward-give.controller';
+import { RewardListService } from './rewards/reward-list.service';
 
 // Phase 3A: Missing Orders
 import { MissingOrdersController } from './missing-orders/missing-orders.controller';
@@ -492,6 +494,9 @@ import {
     WalletsController,
     // #3483: the server-side Rewards and compensation history (read only).
     RewardsController,
+    // #3504 S1: give a list of rewards (Super Admin with money approval, head
+    // office only), behind REWARD_BATCH_ENABLED.
+    RewardGiveController,
     MissingOrdersController,
     ReferralsController,
     ReferralAttributionRepairController,
@@ -561,6 +566,7 @@ import {
     TransactionsService,
     WalletsService,
     RewardsService,
+    RewardListService,
     MissingOrdersService,
     MissingOrderPartnerTracer,
     MissingOrderPartnerRecordSync,

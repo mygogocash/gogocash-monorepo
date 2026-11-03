@@ -446,6 +446,11 @@ const SLICE_2_ROUTES: [string, string, unknown][] = [
 const API_WITHDRAW_CONTROLLER = readSource(
   "apps/api/src/withdraw/withdraw.controller.ts",
 );
+// #3504 S1 moved the reviewed-actor check, unchanged, out of the controller so
+// the reward list shares it.
+const API_ACTOR_CHECK = readSource(
+  "apps/api/src/admin/activity/admin-activity.actor.ts",
+);
 const API_ERASURE = readSource(
   "apps/api/src/withdraw/admin-member-erasure.service.ts",
 );
@@ -818,11 +823,14 @@ describe("Admin v2 Phase 5 slice 2 mock matches the contract (#4379)", () => {
     expect(route).toContain(
       `name: '${ADMIN_V2_QUEST_PRIZE_ACTOR_HEADER}',\n    required: true,`,
     );
-    expect(API_WITHDRAW_CONTROLLER).toContain(
+    expect(API_ACTOR_CHECK).toContain(
       `const ADMIN_ACTOR_PRECONDITION_FAILED = '${ADMIN_V2_QUEST_PRIZE_ACTOR_CODE}';`,
     );
-    expect(API_WITHDRAW_CONTROLLER).toContain(
+    expect(API_ACTOR_CHECK).toContain(
       `'${ADMIN_V2_QUEST_PRIZE_ACTOR_MESSAGE}'`,
+    );
+    expect(API_WITHDRAW_CONTROLLER).toMatch(
+      /import \{\n {2}assertExpectedAdminActor,\n[^}]*\} from 'src\/admin\/activity\/admin-activity\.actor';/,
     );
     // Item 4: the handler checks the actor before the service call, and the
     // helper refuses an id longer than 128 characters.
@@ -834,7 +842,7 @@ describe("Admin v2 Phase 5 slice 2 mock matches the contract (#4379)", () => {
       /assertExpectedAdminActor\(expectedAdminId, actor\.id\);\s*return this\.withdrawService\.distributeQuestRank\(/,
     );
     const actorCheck = captureOnce(
-      API_WITHDRAW_CONTROLLER,
+      API_ACTOR_CHECK,
       /function assertExpectedAdminActor\([\s\S]*?\n\}\n/,
     )[0];
     expect(actorCheck).toContain("expectedActorId.length > 128");

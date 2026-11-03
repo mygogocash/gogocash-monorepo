@@ -81,6 +81,7 @@ import { Withdraw } from 'src/withdraw/schemas/withdraw.schema';
 import { AdminActivityService } from '../activity/admin-activity.service';
 import type { AdminActor } from '../activity/admin-activity.actor';
 import { AdminService } from '../admin.service';
+import { assertInvolveReconciliationEnabled } from '../involve-reconciliation-gate';
 import { isHqCountrySet, type AdminGeoAccess } from '../scope/admin-geo-scope';
 import {
   decimalText,
@@ -1490,11 +1491,7 @@ export class AdminMoneyOperationsService {
     access: AdminGeoAccess,
   ) {
     this.assertHq(access);
-    if (!isInvolveReconciliationEnabled()) {
-      throw new ForbiddenException(
-        'Involve reconciliation is switched off on this server (INVOLVE_RECONCILIATION_ENABLED=false).',
-      );
-    }
+    assertInvolveReconciliationEnabled();
     this.cohortRange(input.cohort);
     const params = { cohort: input.cohort };
     // Partner data moves on its own, so the preview is not re-diffed here: it

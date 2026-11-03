@@ -26,6 +26,12 @@ const SIX_SWITCHES = [
   'AUTO_BRAND_CARD_TAGS_ENABLED',
 ] as const;
 
+// #3504 S1: the reward list, on only with the reward record switch too.
+const REWARD_SWITCHES = [
+  'REWARD_BATCH_ENABLED',
+  'REWARD_GRANT_WALLET_ADJUSTMENT_ENABLED',
+] as const;
+
 // The GoGoPass switch counts as on only with its whole v2 configuration.
 const REVENUECAT_CONFIG: Record<string, string> = {
   REVENUECAT_SECRET_API_KEY: 'rc-secret-test-only',
@@ -42,6 +48,7 @@ const REVENUECAT_CONFIG: Record<string, string> = {
 const ENV_NAMES = [
   ...SWITCHES,
   ...SIX_SWITCHES,
+  ...REWARD_SWITCHES,
   ...Object.keys(REVENUECAT_CONFIG),
 ];
 
@@ -85,6 +92,7 @@ describe('FeatureStatusService (#2886)', () => {
       gogopass: false,
       mycashback_adjudication: false,
       auto_brand_card_tags: false,
+      reward_list: false,
     });
   });
 
@@ -103,6 +111,7 @@ describe('FeatureStatusService (#2886)', () => {
       gogopass: false,
       mycashback_adjudication: false,
       auto_brand_card_tags: false,
+      reward_list: false,
     });
 
     // `1` opens only the two switches that are spelled `1`.
@@ -119,6 +128,7 @@ describe('FeatureStatusService (#2886)', () => {
       gogopass: false,
       mycashback_adjudication: false,
       auto_brand_card_tags: false,
+      reward_list: false,
     });
   });
 
@@ -169,9 +179,42 @@ describe('FeatureStatusService (#2886)', () => {
     ],
     ['auto_brand_card_tags', { AUTO_BRAND_CARD_TAGS_ENABLED: '1' }, true],
     ['auto_brand_card_tags', { AUTO_BRAND_CARD_TAGS_ENABLED: 'true' }, false],
+    [
+      'reward_list',
+      {
+        REWARD_BATCH_ENABLED: '1',
+        REWARD_GRANT_WALLET_ADJUSTMENT_ENABLED: '1',
+      },
+      true,
+    ],
+    ['reward_list', { REWARD_BATCH_ENABLED: '1' }, false],
+    [
+      'reward_list',
+      {
+        REWARD_BATCH_ENABLED: 'true',
+        REWARD_GRANT_WALLET_ADJUSTMENT_ENABLED: '1',
+      },
+      false,
+    ],
+    [
+      'reward_list',
+      {
+        REWARD_BATCH_ENABLED: ' 1',
+        REWARD_GRANT_WALLET_ADJUSTMENT_ENABLED: '1',
+      },
+      false,
+    ],
   ])('%s reads %j and is %p', (key, env, expected) => {
     Object.assign(process.env, env);
     expect(featureByKey(key)?.enabled).toBe(expected);
+  });
+
+  it('words the reward list switch as the admin mock does (#3504)', () => {
+    expect(featureByKey('reward_list')).toMatchObject({
+      label: 'Give a list of rewards',
+      when_off:
+        'Rewards are given one at a time with Create Reward. Engineering turns the list on after a check on preview.',
+    });
   });
 
   it('words the six new switches as the admin mock does', () => {
@@ -184,10 +227,11 @@ describe('FeatureStatusService (#2886)', () => {
       when_off:
         'Quests keep the old task list; the new task types cannot be saved.',
     });
+    // #5211: the switch also stops the admin re-reads, so it is not night-only.
     expect(featureByKey('partner_reread')).toMatchObject({
-      label: 'Nightly partner re-read',
+      label: 'Partner re-read (nightly and admin)',
       when_off:
-        'Partner changes are not read again at night until it is back on.',
+        'Partner changes are not read again at night, and the admin pages refuse to read a conversion or a month again, until it is back on.',
     });
     expect(featureByKey('support_chat')).toMatchObject({
       label: 'In-app chat',

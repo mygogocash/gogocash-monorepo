@@ -21,6 +21,7 @@ import { WITHDRAW_FAILURE_REASON } from 'src/withdraw/withdraw-analytics';
 import { withdrawalNotificationInput } from 'src/withdraw/withdraw-notification';
 import { assertWithdrawalSettlementsEnabled } from 'src/withdraw/withdraw-gate';
 import { ADMIN_STORED_MEDIA_READ_SCOPE } from './admin-stored-media-read-scope';
+import { assertInvolveReconciliationEnabled } from './involve-reconciliation-gate';
 import { CreateAdminDto } from './dto/create-admin.dto';
 import {
   ProductTypeDto,
@@ -5351,6 +5352,9 @@ export class AdminService {
   }
 
   async updateConversionDataByConversionId(id: string) {
+    // #5211 (founder, 2 Nov 2026): one switch stops every partner re-read,
+    // this one too, so it is refused before Involve is called.
+    assertInvolveReconciliationEnabled();
     return this.jobService.syncConversionByConversionId(id);
   }
 

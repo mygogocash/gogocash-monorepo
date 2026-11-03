@@ -612,12 +612,18 @@ describe('AdminService.myCashbackUsersMatchedIds (#4361)', () => {
     },
   );
 
-  it('names at most the 100 newest, the largest list page and the most a read row keeps, the id breaking a tie, whatever page the request asks for', async () => {
+  it('names at most the 100 newest, the largest list page and the most a read row keeps, the id breaking a tie, whatever page and sort the request asks for', async () => {
     const { service, userMyCashbackModel } = makeService(MANY);
     recordFinds(userMyCashbackModel, MANY);
-    // The controller hands over the list's whole query, its paging included:
-    // a cut to the request's page size, or a skip to its page, fails here.
-    const query: ListQuery = { search: 'member', page: 2, limit: 12 };
+    // The controller hands over the list's whole query, its paging and sort
+    // included: a cut to the request's page size, a skip to its page, or the
+    // list's name order (first name, last name, email) fails here.
+    const query: ListQuery = {
+      search: 'member',
+      page: 2,
+      limit: 12,
+      sort: 'name',
+    };
     await expect(
       service.myCashbackUsersMatchedIds(query, HQ_ACCESS),
     ).resolves.toEqual(MANY_IDS.slice(5).reverse());
