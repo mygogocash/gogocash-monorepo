@@ -22,6 +22,7 @@ import {
   dismissLabel,
   hasStoredPeriod,
   lateWords,
+  saveOf,
   saveRefused,
   serverWords,
   unconfirmedWords,
@@ -88,6 +89,12 @@ type Line = {
   /** The save, as the line names it: "Pausing payouts". */
   what: string;
   text: string;
+  /**
+   * The save that drew the line (useSaveProgramme numbers each one), or null
+   * when a 5xx or a failed connection ended it: no late answer follows those.
+   * A late answer changes only its own save's line (#5281 item 1).
+   */
+  save: number | null;
 };
 
 type Lines = Partial<Record<LineAction, Line>>;
@@ -140,7 +147,13 @@ export default function ReferralProgramPage() {
   } | null>(null);
   const doneRef = useRef<HTMLDivElement>(null);
   const lineRef = useRef<HTMLDivElement>(null);
-  const resume = useSaveProgramme(() => answeredLate("resume", RESUMING));
+  const rulesHeadingRef = useRef<HTMLHeadingElement>(null);
+  const dismissRefs = useRef<
+    Partial<Record<LineAction, HTMLButtonElement | null>>
+  >({});
+  const resume = useSaveProgramme((_payload, save) =>
+    answeredLate("resume", RESUMING, save),
+  );
 
   // An outcome's message takes focus, which also reads it out.
   useEffect(() => {
@@ -163,22 +176,29 @@ export default function ReferralProgramPage() {
 
   /** Not confirmed: the action's own line, which no outcome of another action replaces or clears (R1). */
   function notConfirmed(action: LineAction, what: string, error: unknown) {
-    setLines((current) =>
-      withLine(current, action, { what, text: unconfirmedWords(what, error) }),
-    );
+    const line: Line = {
+      what,
+      text: unconfirmedWords(what, error),
+      save: saveOf(error),
+    };
+    setLines((current) => withLine(current, action, line));
     setLineFocus((previous) => ({ action, n: (previous?.n ?? 0) + 1 }));
   }
 
   /**
    * A stalled save answered after its deadline (R3): its line says so, added
    * again if it was gone, and stays until dismissed or until the action
-   * answers again. It takes no focus: it can arrive while the admin is in a
-   * dialog, a panel or the editor.
+   * answers again. A line another save drew stays as it is, so an older
+   * save's late answer never replaces a newer save's line (#5281 item 1). It
+   * takes no focus: it can arrive while the admin is in a dialog, a panel or
+   * the editor; the lines' status region reads it out (#5281 item 4).
    */
-  function answeredLate(action: LineAction, what: string) {
-    setLines((current) =>
-      withLine(current, action, { what, text: lateWords(what) }),
-    );
+  function answeredLate(action: LineAction, what: string, save: number) {
+    setLines((current) => {
+      const shown = current[action];
+      if (shown && shown.save !== save) return current;
+      return withLine(current, action, { what, text: lateWords(what), save });
+    });
   }
 
   /** The same action answered again, a success or a refusal: its line goes (R1). */
@@ -188,8 +208,17 @@ export default function ReferralProgramPage() {
 
   function dismiss(action: LineAction) {
     setLines((current) => withoutLine(current, action));
-    // The button leaves with its line: focus goes to the outcome notice, when there is one.
-    doneRef.current?.focus();
+    // The button leaves with its line (#5281 item 4): focus goes to the next
+    // line's Dismiss, else the outcome notice, else the How inviters earn
+    // heading, never the page body.
+    const next = LINE_ORDER.slice(LINE_ORDER.indexOf(action) + 1).find(
+      (later) => lines[later] !== undefined,
+    );
+    const target =
+      (next ? dismissRefs.current[next] : null) ??
+      doneRef.current ??
+      rulesHeadingRef.current;
+    target?.focus();
   }
 
   function paused(saved: Programme) {
@@ -251,6 +280,7 @@ export default function ReferralProgramPage() {
 
   const programme = programmeQ.data ?? null;
   const reading = programmeQ.isFetching;
+  const hasLines = LINE_ORDER.some((action) => lines[action] !== undefined);
 
   return (
     <div className="relative flex min-w-0 flex-col gap-6">
@@ -266,35 +296,44 @@ export default function ReferralProgramPage() {
           {done.text}
         </Notice>
       ) : null}
-      {LINE_ORDER.some((action) => lines[action]) ? (
-        <div className="flex flex-col gap-4">
-          {LINE_ORDER.map((action) => {
-            const line = lines[action];
-            if (!line) return null;
-            return (
-              <div key={action} className="flex flex-wrap items-start gap-3">
-                <div className="flex min-w-0 flex-[1_1_320px] flex-col gap-0.5">
-                  <Notice
-                    ref={lineFocus?.action === action ? lineRef : undefined}
-                    tabIndex={-1}
-                    tone="rule"
-                  >
-                    {line.text}
-                  </Notice>
-                </div>
-                <Button
-                  variant="secondary"
-                  size="header"
-                  aria-label={dismissLabel(line.what)}
-                  onClick={() => dismiss(action)}
+      {/* The lines' stack is a polite status region, there before the first
+          line, so a screen reader reads out each new or changed line and only
+          that line; with no line it stays out of the layout (#5281 item 4). */}
+      <div
+        role="status"
+        aria-label="Notes on saves"
+        aria-atomic="false"
+        className={hasLines ? "flex flex-col gap-4" : "sr-only"}
+      >
+        {LINE_ORDER.map((action) => {
+          const line = lines[action];
+          if (!line) return null;
+          return (
+            <div key={action} className="flex flex-wrap items-start gap-3">
+              <div className="flex min-w-0 flex-[1_1_320px] flex-col gap-0.5">
+                <Notice
+                  ref={lineFocus?.action === action ? lineRef : undefined}
+                  tabIndex={-1}
+                  tone="rule"
                 >
-                  Dismiss
-                </Button>
+                  {line.text}
+                </Notice>
               </div>
-            );
-          })}
-        </div>
-      ) : null}
+              <Button
+                ref={(button) => {
+                  dismissRefs.current[action] = button;
+                }}
+                variant="secondary"
+                size="header"
+                aria-label={dismissLabel(line.what)}
+                onClick={() => dismiss(action)}
+              >
+                Dismiss
+              </Button>
+            </div>
+          );
+        })}
+      </div>
       <PerformanceFrames />
       {programme?.wordingRefused ? (
         <Notice tone="rule">{WORDING_REFUSED}</Notice>
@@ -314,7 +353,8 @@ export default function ReferralProgramPage() {
         onRulesUnconfirmed={(error) =>
           notConfirmed("rules", SAVING_RULES, error)
         }
-        onRulesLate={() => answeredLate("rules", SAVING_RULES)}
+        onRulesLate={(save) => answeredLate("rules", SAVING_RULES, save)}
+        rulesHeadingRef={rulesHeadingRef}
         onPlan={() => setPanel({ kind: "plan" })}
         onPause={() => setPanel({ kind: "pause" })}
         onResume={() => {
@@ -340,8 +380,12 @@ export default function ReferralProgramPage() {
           onSaved={periodSaved}
           onRefused={periodRefused}
           onUnconfirmed={periodUnconfirmed}
-          onLate={(cleared) =>
-            answeredLate("period", cleared ? CLEARING_PERIOD : SAVING_PERIOD)
+          onLate={(cleared, save) =>
+            answeredLate(
+              "period",
+              cleared ? CLEARING_PERIOD : SAVING_PERIOD,
+              save,
+            )
           }
         />
         <PausePanel
@@ -358,7 +402,7 @@ export default function ReferralProgramPage() {
             closeOnly("pause");
             notConfirmed("pause", PAUSING, error);
           }}
-          onLate={() => answeredLate("pause", PAUSING)}
+          onLate={(save) => answeredLate("pause", PAUSING, save)}
         />
       </DetailPanelDock>
       <ConfirmDialog

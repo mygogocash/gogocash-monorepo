@@ -96,14 +96,23 @@ function readSince(queryClient: QueryClient, mark: number): boolean {
 }
 
 /**
+ * Numbers every save on the page as it starts, so a save's "not confirmed"
+ * line and its late answer name the same save (#5281). The number stays in
+ * the browser: it is never part of the request.
+ */
+let lastSave = 0;
+
+/**
  * The save's answer, or SaveNotConfirmedError once SAVE_TIMEOUT_MS passed
  * with none (#5244). The request itself keeps running: the client takes no
  * timeout or signal (lib/api.ts request), and stopping the browser would not
  * stop a write the server already has. If it answers after the deadline,
- * whatever it answers, `onLateAnswer` runs once so the page reads again.
+ * whatever it answers, `onLateAnswer` runs once so the page reads again. The
+ * error carries the save's number (#5281).
  */
 function withDeadline<T>(
   request: Promise<T>,
+  save: number,
   onLateAnswer: () => void,
 ): Promise<T> {
   let late = false;
@@ -111,7 +120,7 @@ function withDeadline<T>(
   const deadline = new Promise<never>((_resolve, reject) => {
     timer = setTimeout(() => {
       late = true;
-      reject(new SaveNotConfirmedError());
+      reject(new SaveNotConfirmedError(save));
     }, SAVE_TIMEOUT_MS);
   });
   void request.then(
@@ -132,14 +141,17 @@ function withDeadline<T>(
  * sent.
  *
  * `onLateAnswer` hears that a save answered after its deadline, with the body
- * it sent (#5244 review R3). It runs inside the request's own promise handler,
- * after the mutation has settled and with nothing awaiting it, so it can
- * neither hold the queue nor delay the read; callers only update the page's
- * state. TanStack builds each mutation from the options of the render that
- * sent it, so the callback is the one that was current then.
+ * it sent (#5244 review R3) and the save's number, the one its
+ * SaveNotConfirmedError carried (#5281): the page keeps that number in the
+ * save's line, so a late answer changes only its own save's line. It runs
+ * inside the request's own promise handler, after the mutation has settled
+ * and with nothing awaiting it, so it can neither hold the queue nor delay
+ * the read; callers only update the page's state. TanStack builds each
+ * mutation from the options of the render that sent it, so the callback is
+ * the one that was current then.
  */
 export function useSaveProgramme(
-  onLateAnswer?: (payload: SavePayload) => void,
+  onLateAnswer?: (payload: SavePayload, save: number) => void,
 ) {
   const queryClient = useQueryClient();
   return useMutation({
@@ -148,13 +160,15 @@ export function useSaveProgramme(
     scope: { id: "referral-programme" },
     onMutate: () => ({ mark: readMark(queryClient) }),
     mutationFn: async (payload: SavePayload) => {
+      lastSave += 1;
+      const save = lastSave;
       const request = apiClient.saveReferralProgramme<ProgrammeResponse>(
         // The client types the body as copy strings; the DTO takes these numbers, switches, days and nulls.
         payload as unknown as Record<string, string>,
       );
-      const answer = await withDeadline(request, () => {
+      const answer = await withDeadline(request, save, () => {
         readAgain(queryClient);
-        onLateAnswer?.(payload);
+        onLateAnswer?.(payload, save);
       });
       return toProgramme(answer);
     },

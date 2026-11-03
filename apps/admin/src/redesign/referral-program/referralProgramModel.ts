@@ -533,12 +533,21 @@ export const SAVE_TIMEOUT_MS = 30_000;
 
 /** The save had no answer in time. The request may still reach the server and save. */
 export class SaveNotConfirmedError extends Error {
-  constructor() {
+  /** The save's number (useSaveProgramme); its late answer carries the same one (#5281). */
+  readonly save: number | null;
+
+  constructor(save: number | null = null) {
     super(
       `The server did not answer within ${SAVE_TIMEOUT_MS / 1000} seconds.`,
     );
     this.name = "SaveNotConfirmedError";
+    this.save = save;
   }
+}
+
+/** The number of the save a deadline ended; null for any other error, such as a 5xx (#5281). */
+export function saveOf(error: unknown): number | null {
+  return error instanceof SaveNotConfirmedError ? error.save : null;
 }
 
 /**

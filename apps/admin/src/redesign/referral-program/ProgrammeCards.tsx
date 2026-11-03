@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState, type ReactNode } from "react";
+import { useId, useState, type ReactNode, type Ref } from "react";
 
 import Button from "../ui/Button";
 import KeyValueList, { type KeyValueItem } from "../ui/KeyValueList";
@@ -15,6 +15,7 @@ import {
   ruleLines,
   serverWords,
   type Programme,
+  type RulesDraft,
 } from "./referralProgramModel";
 
 const CARD =
@@ -40,8 +41,10 @@ type Props = {
   onRulesUnconfirmed: (error: unknown) => void;
   /** A rules save was refused (4xx) (#5244 review R1). */
   onRulesRefused: () => void;
-  /** A rules save answered after its deadline (#5244 review R3). */
-  onRulesLate: () => void;
+  /** A rules save answered after its deadline, with the save's number (#5244 review R3, #5281). */
+  onRulesLate: (save: number) => void;
+  /** The How inviters earn heading: the page focuses it when a Dismiss leaves nothing nearer (#5281). */
+  rulesHeadingRef: Ref<HTMLHeadingElement>;
   onPlan: () => void;
   onPause: () => void;
   onResume: () => void;
@@ -49,11 +52,14 @@ type Props = {
 
 function CardHead({
   id,
+  headingRef,
   title,
   text,
   action,
 }: {
   id: string;
+  /** Given, the page can move focus to the heading (tabIndex -1: no Tab stop). */
+  headingRef?: Ref<HTMLHeadingElement>;
   title: string;
   text: string;
   action?: ReactNode;
@@ -62,7 +68,9 @@ function CardHead({
     <div className="flex flex-wrap items-start gap-3">
       <div className="flex min-w-0 flex-[1_1_320px] flex-col gap-0.5">
         <h2
+          ref={headingRef}
           id={id}
+          tabIndex={headingRef ? -1 : undefined}
           className="text-ggc-section-title text-ggc-ink m-0 font-bold"
         >
           {title}
@@ -93,13 +101,18 @@ export default function ProgrammeCards({
   onRulesUnconfirmed,
   onRulesRefused,
   onRulesLate,
+  rulesHeadingRef,
   onPlan,
   onPause,
   onResume,
 }: Props) {
   const rulesId = useId();
   const periodId = useId();
-  const [editing, setEditing] = useState(false);
+  // The boxes as Edit opened them, null while the editor is closed. The editor
+  // works from this copy and stays through every read, a failed one included,
+  // so a save in it always reports its outcome (#5281 item 2).
+  const [opened, setOpened] = useState<RulesDraft | null>(null);
+  const editing = opened !== null;
   const [nowMs] = useState(() => Date.now());
   const draft = programme ? draftFrom(programme) : null;
   // While a read runs, the cached state is not shown and Edit, Pause and Resume are off.
@@ -147,45 +160,28 @@ export default function ProgrammeCards({
       />
     );
   } else {
-    rules =
-      editing && draft ? (
-        <RulesEditor
-          programme={programme}
-          initial={draft}
-          onCancel={() => setEditing(false)}
-          onSaved={() => {
-            setEditing(false);
-            onSaved();
-          }}
-          onUnconfirmed={(error) => {
-            setEditing(false);
-            onRulesUnconfirmed(error);
-          }}
-          onRefused={onRulesRefused}
-          onLate={onRulesLate}
-        />
-      ) : (
-        <KeyValueList
-          labelWidth={170}
-          parts={[
-            {
-              items: [
-                ...ruleLines(programme),
-                {
-                  label: "Payouts",
-                  value: (
-                    <PayoutsValue
-                      paused={programme.paused}
-                      onPause={canChange ? onPause : undefined}
-                      onResume={canChange ? onResume : undefined}
-                    />
-                  ),
-                },
-              ],
-            },
-          ]}
-        />
-      );
+    rules = (
+      <KeyValueList
+        labelWidth={170}
+        parts={[
+          {
+            items: [
+              ...ruleLines(programme),
+              {
+                label: "Payouts",
+                value: (
+                  <PayoutsValue
+                    paused={programme.paused}
+                    onPause={canChange ? onPause : undefined}
+                    onResume={canChange ? onResume : undefined}
+                  />
+                ),
+              },
+            ],
+          },
+        ]}
+      />
+    );
     if (hasPeriod(programme.period)) {
       const items: KeyValueItem[] = periodLines(
         programme.period,
@@ -199,6 +195,28 @@ export default function ProgrammeCards({
         <p className="text-ggc-body text-ggc-ink-muted m-0">None planned</p>
       );
     }
+  }
+  // An open editor stays through a read that fails or lands without a rule:
+  // unmounting it mid-save would drop its outcome and its "not confirmed" line
+  // (#5281 item 2). It keeps its own copy, so the read does not disturb it.
+  if (opened && programme) {
+    rules = (
+      <RulesEditor
+        programme={programme}
+        initial={opened}
+        onCancel={() => setOpened(null)}
+        onSaved={() => {
+          setOpened(null);
+          onSaved();
+        }}
+        onUnconfirmed={(error) => {
+          setOpened(null);
+          onRulesUnconfirmed(error);
+        }}
+        onRefused={onRulesRefused}
+        onLate={onRulesLate}
+      />
+    );
   }
 
   const editButton =
@@ -214,7 +232,7 @@ export default function ProgrammeCards({
             : undefined
         }
         aria-label="Edit how inviters earn"
-        onClick={() => setEditing(true)}
+        onClick={() => setOpened(draft)}
       >
         Edit
       </Button>
@@ -241,6 +259,7 @@ export default function ProgrammeCards({
       >
         <CardHead
           id={rulesId}
+          headingRef={rulesHeadingRef}
           title="How inviters earn"
           text={editing ? EDIT_LINE : RULES_LINE}
           action={editButton}

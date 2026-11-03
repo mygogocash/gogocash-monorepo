@@ -70,8 +70,8 @@ type Props = {
   onUnconfirmed: (error: unknown) => void;
   /** A refusal (4xx). Its words stay in the card; the page drops its standing line (#5244 review R1). */
   onRefused: () => void;
-  /** The rules save answered after its deadline (#5244 review R3). */
-  onLate: () => void;
+  /** The rules save answered after its deadline, with the save's number (#5244 review R3, #5281). */
+  onLate: (save: number) => void;
 };
 
 /**
@@ -88,7 +88,7 @@ export default function RulesEditor({
   onRefused,
   onLate,
 }: Props) {
-  const save = useSaveProgramme(() => onLate());
+  const save = useSaveProgramme((_payload, id) => onLate(id));
   // The record the draft was made from. The live record can move while the editor is
   // open (a pause answer, another admin's save), and that must not look like an edit.
   const [base] = useState(programme);
