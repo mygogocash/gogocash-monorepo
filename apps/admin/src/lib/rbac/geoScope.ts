@@ -88,10 +88,11 @@ export function canMutateGlobalBrand(
 /**
  * #5326 (founder decision, 2 Nov 2026): the referral offer card, product
  * access and the credit-score set-up apply to every country, so only head
- * office changes them; a region lead and a country team read them. Narrower
- * than `canMutateGlobalBrand`, which the Fee structure page keeps. Read from
- * the scope kind, as the API's `requireGlobalSettingWrite` does, never from
- * the country list.
+ * office changes them; a region lead and a country team read them. #5366
+ * (3 Nov 2026) adds the Fee structure's referral bonus. Narrower than
+ * `canMutateGlobalBrand`, which the rest of the Fee structure page keeps.
+ * Read from the scope kind, as the API's `requireGlobalSettingWrite` does,
+ * never from the country list.
  */
 export function canChangeGlobalSetting(
   kind: AdminGeoScopeKind | undefined,

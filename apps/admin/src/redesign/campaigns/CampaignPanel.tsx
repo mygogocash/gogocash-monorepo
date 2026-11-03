@@ -22,6 +22,7 @@ import {
   campaignPill,
   cancelDialog,
   channelWords,
+  isRefusal,
   isWaitingForSecondAdmin,
   isWriterOrLastEditor,
   mayApprove,
@@ -32,6 +33,7 @@ import {
   readableCopies,
   sendDialog,
   serverWords,
+  unconfirmedLine,
   whenIso,
   whenWords,
   writerWords,
@@ -101,7 +103,9 @@ export default function CampaignPanel({ campaign, onClose, ...rest }: Props) {
  * The body is keyed by the campaign's id, so `shown` keeps the version the
  * panel opened with while the list is read again under it. What members
  * read, the details, Approve and Send act on `shown` only; a newer save is
- * offered with "Show it" and is never approved or sent unseen.
+ * offered with "Show it" and is never approved or sent unseen. Approve and
+ * Send carry `shown.updated_at`, so the server also refuses (409
+ * `CAMPAIGN_CHANGED`) a save this page has not read yet (#5265).
  */
 function CampaignBody({
   campaign,
@@ -132,6 +136,8 @@ function CampaignBody({
   // waits, and never without a version to pin (fail closed).
   const approvable =
     !newer && Boolean(shown.updated_at) && mayApprove(shown, viewer);
+  // Send carries the version on screen too (#5265), so a row the server sent
+  // with no save time cannot be sent here either (fail closed).
   const send = newer ? "hidden" : maySend(shown, viewer, sendingEnabled);
   const copies = readableCopies(shown);
   const iso = whenIso(shown);
@@ -170,6 +176,10 @@ function CampaignBody({
   }
 
   function showNewer() {
+    // Show it leaves with the newer save, so focus moves to the panel, which
+    // the campaign's title names, as when the panel opens (page checklist
+    // rule 8), never to the page body.
+    showItRef.current?.closest<HTMLElement>('[role="dialog"]')?.focus();
     setAsk(null);
     setPanelError(null);
     setShown(campaign);
@@ -178,27 +188,33 @@ function CampaignBody({
   function confirm() {
     if (question === null) return;
     setPanelError(null);
-    // A refusal closes the question; the server's words stay in the panel.
-    const refused = (error: unknown) => {
+    const kind = question.kind;
+    const name = kind === "cancel" ? campaign.name : shown.name;
+    // Every failure closes the question. A refusal (a 4xx) wrote nothing, so
+    // the server's words stay in the panel; with no clear answer the write
+    // may have landed, so the panel says so (page checklist rule 9).
+    const failed = (error: unknown) => {
       setAsk(null);
-      setPanelError(serverWords(error));
+      setPanelError(
+        isRefusal(error) ? serverWords(error) : unconfirmedLine(kind, name),
+      );
     };
     if (question.kind === "approve") {
       writes.approve.mutate(
         { id: shown.id, shownVersion: shown.updated_at },
-        { onSuccess: (saved) => onDone(approvedLine(saved)), onError: refused },
+        { onSuccess: (saved) => onDone(approvedLine(saved)), onError: failed },
       );
     } else if (question.kind === "send") {
       const confirmed = question.count;
       writes.send.mutate(
-        { id: shown.id, count: confirmed },
+        { id: shown.id, count: confirmed, shownVersion: shown.updated_at },
         {
           onSuccess: (saved) =>
             onDone(
               `You started sending ${saved.name} to ${membersLine(confirmed)}.`,
             ),
           onError: (error) => {
-            refused(error);
+            failed(error);
             setCounted(null);
           },
         },
@@ -206,7 +222,7 @@ function CampaignBody({
     } else {
       writes.cancel.mutate(campaign.id, {
         onSuccess: (saved) => onDone(`You cancelled ${saved.name}.`),
-        onError: refused,
+        onError: failed,
       });
     }
   }
@@ -383,6 +399,12 @@ function CampaignBody({
               Sending is switched off on this environment.
             </p>
           ) : null}
+          {shown.updated_at ? null : (
+            <p className={MUTED}>
+              The server sent no save time for this campaign, so it cannot be
+              sent here.
+            </p>
+          )}
           {countError ? (
             <p role="alert" className="text-ggc-body text-ggc-danger m-0">
               {countError}
@@ -398,7 +420,11 @@ function CampaignBody({
             </Button>
             <Button
               disabled={
-                busy || count.isPending || send !== "on" || fresh === null
+                busy ||
+                count.isPending ||
+                send !== "on" ||
+                fresh === null ||
+                !shown.updated_at
               }
               onClick={() => {
                 if (fresh !== null) askFirst({ kind: "send", count: fresh });

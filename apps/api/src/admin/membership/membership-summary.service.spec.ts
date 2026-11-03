@@ -265,6 +265,7 @@ function makeStores(stored: Stored = {}, failing?: Failing) {
     {} as never,
     membershipModel as never,
     {} as never,
+    {} as never,
   );
   return {
     service,

@@ -41,8 +41,10 @@
  * benefits and the cap of 100, with every count at 0.
  * Unset: every route answers success. Tests set it with vi.stubEnv.
  * The refusals drawn with their own words come from the data: deleting
- * either classic tier answers the 409 (both have active members), the
- * same grant twice answers the duplicate 409, and a grant to the member
+ * the classic Basic tier answers the members 409 (it has active members),
+ * deleting GoGoPass Plus, the tier the mock's RevenueCat maps, answers the
+ * coded 409 `MEMBERSHIP_TIER_REVENUECAT_MAPPED` before any count (#4367 OD1),
+ * the same grant twice answers the duplicate 409, and a grant to the member
  * lookup's disabled member answers the API's 403 `MEMBER_ACCOUNT_DISABLED`
  * (#5325). The grant's frozen-wallet and closed-account refusals are not
  * modelled: the page never sends a frozen wallet.
@@ -124,6 +126,8 @@ import {
   ADMIN_V2_GOGOPASS_STATUS_MESSAGE,
   ADMIN_V2_GOGOPASS_WAIVER_CAP_THB,
   ADMIN_V2_GOGOPASS_WAIVERS_PER_MONTH,
+  ADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_CODE,
+  ADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_MESSAGE,
   ADMIN_V2_MEMBER_DELETION_GRACE_DAYS,
   ADMIN_V2_POINT_GRANT_AMBIGUOUS_MESSAGE,
   ADMIN_V2_POINT_GRANT_CONTROL_MESSAGE,
@@ -179,6 +183,7 @@ import {
   type AdminV2MemberSignIn,
   type AdminV2MemberSignInsResponse,
   type AdminV2MembersQuestErrorBody,
+  type AdminV2MembershipTierDeleteErrorBody,
   type AdminV2MembershipTierDeleteResponse,
   type AdminV2PointGrantErrorBody,
   type AdminV2PointGrantResponse,
@@ -246,6 +251,11 @@ const OBJECT_ID_HEX = /^[0-9a-f]{24}$/i;
 const MOCK_MEMBER_ID = /^u\d+$/;
 /** The classic tier fixture's ids, `tier_basic` or `tier_<time>`. */
 const MOCK_TIER_ID = /^tier_[a-z0-9_]+$/;
+/**
+ * The tier RevenueCat maps (the API's `REVENUECAT_GOGOPASS_TIER_ID`): here
+ * the classic fixture's GoGoPass Plus. Its delete is always refused (#4367 OD1).
+ */
+const MOCK_REVENUECAT_TIER_ID = "tier_plus";
 /** The activity DTO's CALENDAR_DAY_SHAPE; the pipe prints it in its words. */
 const DAY_SHAPE = /^\d{4}-\d{2}-\d{2}$/;
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
@@ -767,11 +777,25 @@ function activeMembersOn(tierId: string): number {
   return typeof total === "number" ? total : 0;
 }
 
+/** The API's 409 for the tier RevenueCat maps (#4367 OD1): the envelope plus its allowlisted code. */
+function revenueCatTierRefusal(path: string): MockApiResult {
+  const body: AdminV2MembershipTierDeleteErrorBody = {
+    statusCode: 409,
+    message: ADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_MESSAGE,
+    code: ADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_CODE,
+    timestamp: new Date().toISOString(),
+    path,
+  };
+  return { status: 409, body };
+}
+
 function deleteTier(tierId: string, path: string): MockApiResult {
   if (!OBJECT_ID_HEX.test(tierId) && !MOCK_TIER_ID.test(tierId))
     return apiError(400, BAD_TIER_ID_MESSAGE, path);
   if (!classicTierIds().includes(tierId))
     return apiError(404, `Tier ${tierId} not found`, path);
+  // After the 404 and before the member count, as the API checks it.
+  if (tierId === MOCK_REVENUECAT_TIER_ID) return revenueCatTierRefusal(path);
   const members = activeMembersOn(tierId);
   if (members > 0)
     return apiError(409, adminV2MembershipTierInUseMessage(members), path);

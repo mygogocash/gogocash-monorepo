@@ -141,15 +141,27 @@ export async function updateNotificationCampaign(
  * `expectedRecipientCount` is the number shown in the confirmation dialog. The
  * API compares it against a fresh count and refuses on any drift, which is what
  * makes the confirmation meaningful rather than a formality.
+ *
+ * `expectedUpdatedAt` is the `updated_at` of the row on the sender's screen
+ * (#5265), as on approve: the API refuses the send (409 `CAMPAIGN_CHANGED`)
+ * when the campaign was saved since, so a newer save, approved since, is never
+ * sent unseen. It is left out when the row reported no version, and the
+ * classic composer sends the count alone.
  */
 export async function sendNotificationCampaign(
   id: string,
   expectedRecipientCount: number,
   market?: string,
+  expectedUpdatedAt?: string,
 ): Promise<NotificationCampaign> {
   const res = await client.post<NotificationCampaignResponse>(
     withMarket(campaignPath(id, "send"), market),
-    { expected_recipient_count: expectedRecipientCount },
+    expectedUpdatedAt
+      ? {
+          expected_recipient_count: expectedRecipientCount,
+          expected_updated_at: expectedUpdatedAt,
+        }
+      : { expected_recipient_count: expectedRecipientCount },
   );
   return readCampaign(res.data);
 }
