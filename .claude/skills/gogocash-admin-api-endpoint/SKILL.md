@@ -64,18 +64,38 @@ Running tests: `gogocash-api-testing`. The page side: `gogocash-admin`.
 
 `const access = await this.adminScope.resolveFromRequest(req);` then the
 helpers in `admin/scope/admin-geo-scope.ts`:
-- Lists: `clampRequestedMarket(query.market, access.countrySet)` (or
-  `clampRequestedCountry`). `{ kind: 'empty' }` answers an empty page, and an
-  assignment with no country (`isEmptyCountryAssignment`) reads nothing.
-- One record: `assertInScope(marketCodes, access.countrySet)` before anything
-  else is read or written. Its 403 carries the message
+- Lists take two steps, and the second is never skipped:
+  1. Clamp what was asked for: `clampRequestedMarket(query.market,
+     access.countrySet)` (or `clampRequestedCountry`). `{ kind: 'empty' }`
+     answers an empty page, and an assignment with no country
+     (`isEmptyCountryAssignment`) reads nothing. `{ kind: 'value' }` is a
+     market inside the set.
+  2. Restrict the query to the admin's countries, whatever the clamp said.
+     For a `market` field (members, conversions, withdrawals):
+     `mergeMarketScope(query, access.countrySet)`, which also counts rows with
+     no market as the home market's. For an offer's countries
+     (`countries_iso`; a brand list goes through its offers):
+     `countrySetInClause(access.countrySet)`, which returns null for
+     head office and also for an assignment with no country, so check
+     `isEmptyCountryAssignment` first. That clause owns an `$or`: put it and
+     any search `$or` under `$and`, never one over the other.
+  `{ kind: 'unrestricted' }` only means no market was asked for. For a
+  country admin it never means "no filter": a list that skips step 2 shows a
+  Thai Super Admin every country's members. Model: `getWithdrawAll` in
+  `admin.service.ts` (clamp, build the query, `mergeMarketScope`, then the
+  search).
+- One record: `assertInScope(marketCodesOf(row), access.countrySet)` before
+  anything else is read or written (an offer:
+  `assertOfferReadable(tokensFromOffer(offer), access.countrySet)`). A row
+  with no market is refused to a country admin. The 403 carries the message
   `ADMIN_GEO_OUT_OF_SCOPE` ("This record is outside your assigned markets.")
   and no code, so a client cannot branch on it.
 - Personal data or money with no `AdminScopeService`: 403, as
   `exportConversionList` does. `HQ_ACCESS` is a fallback for specs, not for
   new routes.
-- Specs: a Thai admin does not find a Vietnamese member, an assignment with no
-  country, and a market outside the set.
+- Specs: with no `?market`, a Thai admin does not find a Vietnamese member;
+  an assignment with no country reads nothing; a market outside the set reads
+  nothing.
 
 ## 3. Settings that apply to every country
 
@@ -143,7 +163,10 @@ spec. Never take either side whole, and never copy numbers from a skill.
 
 - A code the admin or app branches on must be listed in `FEATURE_ERROR_CODES`
   (`apps/api/src/common/feature-error-codes.ts`). `SanitisedExceptionFilter`
-  strips any code that is not allowlisted.
+  strips any code that is not allowlisted. Add it in the same commit to
+  `PINNED_FEATURE_ERROR_CODES` in `common/sanitised-exception.filter.spec.ts`;
+  that spec also fails a listed code that no API source throws as
+  `code: 'THE_CODE'` (or through a constant).
 - `throw new ForbiddenException({ code, message })`, with a plain message that
   says what did not happen ("Nothing was credited.").
 - Two refusals with the same status on one route need different codes (a

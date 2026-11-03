@@ -4,7 +4,7 @@ description: >
   Run the apps/api Jest test suite correctly. Use whenever running, debugging, or
   reporting on apps/api tests — especially if suites "fail locally but pass in
   CI", or a CLI-guard / dotenv spec behaves differently on your machine than in
-  CI.
+  CI, or a *.mongo.integration.spec.ts reports "skipped".
 ---
 
 # Run the apps/api tests the canonical way
@@ -49,3 +49,10 @@ it, a populated `apps/api/.env` re-supplied the deleted vars through the scripts
 
 Verified clean state: full `apps/api` suite under `npm test` with a deliberately
 populated `.env` → 516 suites / 6632 tests, 0 failures.
+
+## Real-MongoDB specs skip unless you start one
+
+`*.mongo.integration.spec.ts` skip unless `MONGO_TEST_URI` names a replica set,
+and CI does not set it. From the repo root, `npm run test:mongo -w gogocash-api`
+starts a throwaway local replica set, runs them with `npm test`, and removes it
+(`gogocash-money-write`, section 10).

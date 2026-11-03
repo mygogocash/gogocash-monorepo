@@ -32,9 +32,15 @@
  *      (loopback only, no unix socket), with its data in the same folder and
  *      a 256 MB WiredTiger cache, and exports MONGO_TEST_URI.
  *   5. Runs `npm test -- --no-watchman <args>` in apps/api (the canonical
- *      invocation). With no args it runs every `*.mongo.integration.spec.ts`.
+ *      invocation), in its own process group. With no args it runs every
+ *      `*.mongo.integration.spec.ts`.
  *   6. Always stops mongod and deletes the data folder and any partial
- *      download, on success, on a test failure, and on Ctrl-C (exit 130).
+ *      download, on success, on a test failure, and on Ctrl-C or a signal
+ *      sent to this runner alone (exit 130). A signal goes to the tests'
+ *      whole group, so no jest worker is left running.
+ *
+ * The copy runs from the system temporary folder: where that is mounted
+ * noexec, set TMPDIR to a folder where programs may run.
  *
  * USAGE (from the repo root):
  *   npm run test:mongo -w gogocash-api
@@ -447,13 +453,18 @@ function loadMongoDriver() {
  * The data folder is this run's own `mkdtemp` folder (mode 0700): nobody else
  * can change what is in it between this check and the spawn.
  */
-export async function stageMongod(mongodPath, dataDir, mongodPin) {
+export async function stageMongod(
+  mongodPath,
+  dataDir,
+  mongodPin,
+  { copyImpl = copyFileSync } = {},
+) {
   if (!mongodPin) {
     throw new Error("no SHA-256 is pinned for this mongod in the script");
   }
   assertPrivateDir(dataDir);
   const staged = path.join(dataDir, "mongod");
-  copyFileSync(
+  copyImpl(
     mongodPath,
     staged,
     fsConstants.COPYFILE_EXCL | fsConstants.COPYFILE_FICLONE,
@@ -471,13 +482,13 @@ export async function stageMongod(mongodPath, dataDir, mongodPin) {
 /**
  * Starts mongod and waits until the replica set has a writable primary.
  * `mongodPin` is the pinned SHA-256 of `mongodPath`; a private copy is started
- * (see `stageMongod`). `spawnImpl` and `loadDriver` are injectable for the
- * unit test.
+ * (see `stageMongod`). `spawnImpl`, `loadDriver` and `copyImpl` are
+ * injectable for the unit test.
  */
 export async function startReplicaSet(
   mongodPath,
   dataDir,
-  { mongodPin, spawnImpl = spawn, loadDriver = loadMongoDriver } = {},
+  { mongodPin, spawnImpl = spawn, loadDriver = loadMongoDriver, copyImpl } = {},
 ) {
   // Everything that can fail before mongod runs is done first, so a failure
   // here never leaves a mongod that nothing will stop.
@@ -489,7 +500,7 @@ export async function startReplicaSet(
       `the mongodb driver could not be loaded from apps/api (run npm ci at the repo root): ${error?.message ?? error}`,
     );
   }
-  const binary = await stageMongod(mongodPath, dataDir, mongodPin);
+  const binary = await stageMongod(mongodPath, dataDir, mongodPin, { copyImpl });
   const port = await freePort();
   const client = new MongoClient(
     `mongodb://127.0.0.1:${port}/?directConnection=true`,
@@ -516,8 +527,14 @@ export async function startReplicaSet(
   const server = { child, exited, port, logFile };
 
   const died = exited.then(({ code, signal, error }) => {
+    // The copy runs from the system temporary folder; on a host that mounts
+    // it noexec, the start fails with EACCES and says nothing about why.
+    const hint =
+      error?.code === "EACCES"
+        ? ` ${dataDir} may be on a file system mounted noexec: set TMPDIR to a folder where programs may run, and run it again.`
+        : "";
     throw new Error(
-      `mongod stopped while starting (${error?.message ?? `code ${code}, signal ${signal}`}). Log tail:\n${tail(logFile)}`,
+      `mongod stopped while starting (${error?.message ?? `code ${code}, signal ${signal}`}).${hint} Log tail:\n${tail(logFile)}`,
     );
   });
   const ready = (async () => {
@@ -554,8 +571,15 @@ export async function startReplicaSet(
   return server;
 }
 
-/** SIGTERM, then SIGKILL if mongod has not exited within STOP_TIMEOUT_MS. */
-export async function stopReplicaSet(server) {
+/**
+ * SIGTERM, then SIGKILL if mongod has not exited within `timeoutMs`
+ * (STOP_TIMEOUT_MS). The time limit and `report` are injectable for the unit
+ * test.
+ */
+export async function stopReplicaSet(
+  server,
+  { timeoutMs = STOP_TIMEOUT_MS, report = log } = {},
+) {
   if (!server) return;
   const { child, exited } = server;
   if (child.exitCode === null && child.signalCode === null) {
@@ -564,7 +588,7 @@ export async function stopReplicaSet(server) {
     const stopped = await Promise.race([
       exited.then(() => true),
       new Promise((resolve) => {
-        timer = setTimeout(() => resolve(false), STOP_TIMEOUT_MS);
+        timer = setTimeout(() => resolve(false), timeoutMs);
       }),
     ]);
     clearTimeout(timer);
@@ -574,7 +598,118 @@ export async function stopReplicaSet(server) {
     }
   }
   const { code, signal } = await exited;
-  log(`mongod stopped (code ${code}, signal ${signal})`);
+  report(`mongod stopped (code ${code}, signal ${signal})`);
+}
+
+/**
+ * Sends `signal` to every process the tests started: they run in their own
+ * process group (`detached`), so `npm`, jest and each jest worker get it. A
+ * signal sent only to this runner (`kill <pid>`, a supervisor, an agent
+ * harness's time limit) used to reach npm alone, and the jest workers, about
+ * 470 MB each, kept running with no parent.
+ */
+function signalTests(tests, signal, killImpl) {
+  if (!tests?.pid) return;
+  try {
+    killImpl(-tests.pid, signal);
+  } catch {
+    // The group is already empty (ESRCH): there is nothing left to stop.
+  }
+}
+
+/**
+ * The runner's control flow, from the download to the cleanup; returns the
+ * exit code. Every outside effect is injectable for the unit test: `events`
+ * is where signals and `exit` arrive (the process), `killImpl` sends a signal
+ * to a pid, and `spawnImpl` starts the tests.
+ */
+export async function runMongoTests(argv, deps = {}) {
+  const {
+    buildPath,
+    mongodPin = PINNED_MONGOD_SHA256[buildPath],
+    ensure = ensureMongod,
+    start = startReplicaSet,
+    stop = stopReplicaSet,
+    spawnImpl = spawn,
+    killImpl = (pid, signal) => process.kill(pid, signal),
+    events = process,
+    tmpRoot = os.tmpdir(),
+    apiDir = API_DIR,
+    report = log,
+    warn = (message) => console.error(`[mongo-test] ${message}`),
+  } = deps;
+
+  // Handlers go in before the download, so Ctrl-C at any point cleans up and
+  // exits 130 (the download is aborted and its folder removed).
+  const abort = new AbortController();
+  let dataDir;
+  let server;
+  let tests;
+  let testsSignal = null;
+  let interrupted = null;
+  const onSignal = (signal) => {
+    interrupted = signal;
+    abort.abort();
+    signalTests(tests, signal, killImpl);
+  };
+  const signals = ["SIGINT", "SIGTERM", "SIGHUP"];
+  for (const signal of signals) events.on(signal, onSignal);
+  // Last resort if this process dies before `finally` runs.
+  const onExit = () => {
+    if (tests && tests.exitCode === null && tests.signalCode === null) {
+      signalTests(tests, "SIGKILL", killImpl);
+    }
+    if (server?.child.exitCode === null) server.child.kill("SIGKILL");
+    if (dataDir) rmSync(dataDir, { recursive: true, force: true });
+  };
+  events.on("exit", onExit);
+
+  try {
+    const mongodPath = await ensure(buildPath, { signal: abort.signal, report });
+    if (interrupted) return 130;
+    dataDir = mkdtempSync(path.join(tmpRoot, "gogocash-mongo-test-"));
+    server = await start(mongodPath, dataDir, { mongodPin });
+    const uri = `mongodb://127.0.0.1:${server.port}/?replicaSet=${REPLICA_SET}`;
+    report(`MongoDB ${server.version} replica set ${REPLICA_SET} is primary at ${uri}`);
+    if (interrupted) return 130;
+
+    const specs = argv.length > 0 ? argv : DEFAULT_SPECS;
+    report(`apps/api: npm test -- --no-watchman ${specs.join(" ")}`);
+    tests = spawnImpl("npm", ["test", "--", "--no-watchman", ...specs], {
+      cwd: apiDir,
+      stdio: "inherit",
+      env: { ...process.env, MONGO_TEST_URI: uri },
+      // Its own process group, so `signalTests` reaches every jest worker.
+      // Ctrl-C in a terminal reaches this runner, which passes it on.
+      detached: true,
+    });
+    const { code, signal, error } = await waitForExit(tests);
+    if (error) {
+      // npm could not be started; `finally` still stops mongod.
+      warn(`could not run npm test in apps/api: ${error.message}`);
+      return 1;
+    }
+    testsSignal = signal;
+    if (interrupted || signal) return 130;
+    return code ?? 1;
+  } catch (error) {
+    if (interrupted) {
+      report(`interrupted (${interrupted}): ${error?.message ?? error}`);
+      return 130;
+    }
+    throw error;
+  } finally {
+    // npm ended on a signal (this runner's, or one sent to npm alone): the
+    // jest workers it started may still run, so stop the rest of its group.
+    if (interrupted || testsSignal) signalTests(tests, "SIGTERM", killImpl);
+    await stop(server, { report });
+    if (dataDir) {
+      rmSync(dataDir, { recursive: true, force: true });
+      report(`removed the data folder ${dataDir}`);
+    }
+    events.off("exit", onExit);
+    for (const signal of signals) events.off(signal, onSignal);
+  }
 }
 
 async function main(argv) {
@@ -594,69 +729,7 @@ async function main(argv) {
     );
     return 2;
   }
-
-  // Handlers go in before the download, so Ctrl-C at any point cleans up and
-  // exits 130 (the download is aborted and its folder removed).
-  const abort = new AbortController();
-  let dataDir;
-  let server;
-  let tests;
-  let interrupted = null;
-  const onSignal = (signal) => {
-    interrupted = signal;
-    abort.abort();
-    tests?.kill(signal);
-  };
-  const signals = ["SIGINT", "SIGTERM", "SIGHUP"];
-  for (const signal of signals) process.on(signal, onSignal);
-  // Last resort if this process dies before `finally` runs.
-  const onExit = () => {
-    if (server?.child.exitCode === null) server.child.kill("SIGKILL");
-    if (dataDir) rmSync(dataDir, { recursive: true, force: true });
-  };
-  process.on("exit", onExit);
-
-  try {
-    const mongodPath = await ensureMongod(buildPath, { signal: abort.signal });
-    if (interrupted) return 130;
-    dataDir = mkdtempSync(path.join(os.tmpdir(), "gogocash-mongo-test-"));
-    server = await startReplicaSet(mongodPath, dataDir, {
-      mongodPin: PINNED_MONGOD_SHA256[buildPath],
-    });
-    const uri = `mongodb://127.0.0.1:${server.port}/?replicaSet=${REPLICA_SET}`;
-    log(`MongoDB ${server.version} replica set ${REPLICA_SET} is primary at ${uri}`);
-    if (interrupted) return 130;
-
-    const specs = argv.length > 0 ? argv : DEFAULT_SPECS;
-    log(`apps/api: npm test -- --no-watchman ${specs.join(" ")}`);
-    tests = spawn("npm", ["test", "--", "--no-watchman", ...specs], {
-      cwd: API_DIR,
-      stdio: "inherit",
-      env: { ...process.env, MONGO_TEST_URI: uri },
-    });
-    const { code, signal, error } = await waitForExit(tests);
-    if (error) {
-      // npm could not be started; `finally` still stops mongod.
-      console.error(`[mongo-test] could not run npm test in apps/api: ${error.message}`);
-      return 1;
-    }
-    if (interrupted || signal) return 130;
-    return code ?? 1;
-  } catch (error) {
-    if (interrupted) {
-      log(`interrupted (${interrupted}): ${error?.message ?? error}`);
-      return 130;
-    }
-    throw error;
-  } finally {
-    await stopReplicaSet(server);
-    if (dataDir) {
-      rmSync(dataDir, { recursive: true, force: true });
-      log(`removed the data folder ${dataDir}`);
-    }
-    process.off("exit", onExit);
-    for (const signal of signals) process.off(signal, onSignal);
-  }
+  return runMongoTests(argv, { buildPath });
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

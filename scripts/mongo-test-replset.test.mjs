@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { EventEmitter } from "node:events";
 import {
@@ -31,6 +31,7 @@ import {
   fetchStrict,
   isMongodEntry,
   parsePublishedSha256,
+  runMongoTests,
   sha256OfFile,
   startReplicaSet,
   stopReplicaSet,
@@ -913,4 +914,348 @@ test("waitForExit > a child that cannot be started > settles with the error inst
   const exited = waitForExit(exiting);
   exiting.emit("exit", 3, null);
   assert.deepEqual(await exited, { code: 3, signal: null });
+});
+
+test("startReplicaSet > the copy is not the verified mongod (swapped while it was copied) > is refused and nothing is started", async (t) => {
+  const { mongod, deps } = await cachedBuild(t);
+  const recorder = spawnRecorder();
+  // The cached file keeps the pinned bytes; only the copy differs. A check of
+  // the cached file instead of the copy would start the swapped binary.
+  const copyImpl = (_from, to) => writeFileSync(to, "swapped while copied\n");
+  await assert.rejects(
+    startReplicaSet(mongod, tempDir(t), {
+      mongodPin: deps.mongodPins[BUILD],
+      spawnImpl: recorder.spawnImpl,
+      loadDriver: fakeDriver().loadDriver,
+      copyImpl,
+    }),
+    /the copy of mongod SHA-256/,
+  );
+  assert.equal(sha(readFileSync(mongod)), deps.mongodPins[BUILD]);
+  assert.deepEqual(recorder.spawned, []);
+});
+
+test("startReplicaSet > the copy cannot be run (a noexec temporary folder) > says to set TMPDIR", async (t) => {
+  const { mongod, deps } = await cachedBuild(t);
+  const spawnImpl = () => {
+    const child = new FakeChild();
+    queueMicrotask(() =>
+      child.emit("error", Object.assign(new Error("spawn EACCES"), { code: "EACCES" })),
+    );
+    return child;
+  };
+  await assert.rejects(
+    startReplicaSet(mongod, tempDir(t), {
+      mongodPin: deps.mongodPins[BUILD],
+      spawnImpl,
+      loadDriver: fakeDriver({ connect: () => new Promise(() => {}) }).loadDriver,
+    }),
+    /EACCES\)\. .* mounted noexec: set TMPDIR/,
+  );
+});
+
+test("ensureMongod > the caller aborts during a download that never answers > stops at once and leaves nothing", { timeout: 10_000 }, async (t) => {
+  const cacheRoot = path.join(tempDir(t), "cache");
+  const caller = new AbortController();
+  // Only the caller's signal can end this request: the time limit is an hour.
+  const fetchImpl = (_url, { signal }) =>
+    new Promise((_resolve, reject) => {
+      signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+      setTimeout(() => caller.abort(), 20);
+    });
+  const began = Date.now();
+  await assert.rejects(
+    ensureMongod(BUILD, {
+      cacheRoot,
+      fetchImpl,
+      archivePins: { [BUILD]: "1".repeat(64) },
+      mongodPins: { [BUILD]: "2".repeat(64) },
+      downloadTimeoutMs: 60 * 60_000,
+      signal: caller.signal,
+      report: quiet,
+    }),
+    (error) => error?.name === "AbortError",
+  );
+  assert.ok(Date.now() - began < 5_000, "the abort must not wait for the time limit");
+  assert.deepEqual(readdirSync(cacheRoot), []);
+});
+
+test("stopReplicaSet > a mongod that ignores SIGTERM > is killed with SIGKILL after the time limit", { timeout: 5_000 }, async () => {
+  class IgnoresSigterm extends FakeChild {
+    kill(signal) {
+      this.kills.push(signal);
+      if (signal === "SIGKILL") {
+        this.signalCode = signal;
+        queueMicrotask(() => this.emit("exit", null, signal));
+      }
+      return true;
+    }
+  }
+  const child = new IgnoresSigterm();
+  const reports = [];
+  await stopReplicaSet(
+    { child, exited: waitForExit(child) },
+    { timeoutMs: 20, report: (message) => reports.push(message) },
+  );
+  assert.deepEqual(child.kills, ["SIGTERM", "SIGKILL"]);
+  assert.deepEqual(reports, ["mongod stopped (code null, signal SIGKILL)"]);
+});
+
+const TESTS_PID = 4242;
+const RUN_SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP", "exit"];
+
+/**
+ * `runMongoTests` with every outside effect faked. `testsExit` is how the
+ * `npm test` stand-in ends on its own ({ code, signal }), or null when it
+ * runs until it is signalled. `killImpl` records each signal and delivers one
+ * sent to the tests' group (-pid) to the stand-in.
+ */
+function runHarness(t, { testsExit = { code: 0, signal: null }, spawnError } = {}) {
+  const events = new EventEmitter();
+  const tmpRoot = tempDir(t);
+  const record = { ensure: [], start: [], spawned: [], kills: [], servers: [] };
+  const deps = {
+    buildPath: BUILD,
+    mongodPin: "2".repeat(64),
+    ensure: async (buildPath, options) => {
+      record.ensure.push({ buildPath, options });
+      return "/cache/mongod";
+    },
+    start: async (mongodPath, dataDir, options) => {
+      record.start.push({ mongodPath, dataDir, options });
+      const child = new FakeChild();
+      const server = { child, exited: waitForExit(child), port: 27999, version: "8.3.7-fake" };
+      record.servers.push(server);
+      return server;
+    },
+    spawnImpl: (command, args, options) => {
+      const child = new FakeChild();
+      child.pid = TESTS_PID;
+      record.spawned.push({ command, args, options, child });
+      setImmediate(() => {
+        if (spawnError) {
+          child.emit("error", spawnError);
+        } else if (testsExit) {
+          child.exitCode = testsExit.code;
+          child.signalCode = testsExit.signal;
+          child.emit("exit", testsExit.code, testsExit.signal);
+        }
+      });
+      return child;
+    },
+    killImpl: (pid, signal) => {
+      record.kills.push({ pid, signal });
+      const target = record.spawned.find(({ child }) => -child.pid === pid)?.child;
+      if (target && target.exitCode === null && target.signalCode === null) {
+        target.kill(signal);
+      }
+    },
+    events,
+    tmpRoot,
+    apiDir: "/repo/apps/api",
+    report: quiet,
+    warn: quiet,
+  };
+  return { deps, events, tmpRoot, record };
+}
+
+/** No handler is left on the process, and no data folder is left on disk. */
+function assertCleanedUp({ events, tmpRoot }) {
+  for (const name of RUN_SIGNALS) assert.equal(events.listenerCount(name), 0, name);
+  assert.deepEqual(readdirSync(tmpRoot), []);
+}
+
+test("runMongoTests > the tests pass > runs npm test in apps/api in its own process group, then stops mongod and removes its data", async (t) => {
+  const run = runHarness(t);
+  assert.equal(await runMongoTests([], run.deps), 0);
+  assert.equal(run.record.ensure[0].buildPath, BUILD);
+  assert.equal(run.record.start[0].mongodPath, "/cache/mongod");
+  assert.equal(run.record.start[0].options.mongodPin, "2".repeat(64));
+  assert.ok(run.record.start[0].dataDir.startsWith(path.join(run.tmpRoot, "gogocash-mongo-test-")));
+  const [{ command, args, options }] = run.record.spawned;
+  assert.equal(command, "npm");
+  assert.deepEqual(args, ["test", "--", "--no-watchman", "mongo\\.integration\\.spec\\.ts$"]);
+  assert.equal(options.cwd, "/repo/apps/api");
+  assert.equal(options.env.MONGO_TEST_URI, "mongodb://127.0.0.1:27999/?replicaSet=rs0");
+  // Its own group, so one signal reaches npm, jest and every jest worker.
+  assert.equal(options.detached, true);
+  assert.deepEqual(run.record.servers[0].child.kills, ["SIGTERM"]);
+  assert.deepEqual(run.record.kills, []);
+  assertCleanedUp(run);
+});
+
+test("runMongoTests > spec paths given > are passed to npm test as they are", async (t) => {
+  const run = runHarness(t);
+  const spec = "src/admin/member-merge/member-merge-write.mongo.integration.spec.ts";
+  assert.equal(await runMongoTests([spec], run.deps), 0);
+  assert.deepEqual(run.record.spawned[0].args, ["test", "--", "--no-watchman", spec]);
+});
+
+test("runMongoTests > the tests fail > returns their exit code, still stops mongod and removes its data", async (t) => {
+  const run = runHarness(t, { testsExit: { code: 3, signal: null } });
+  assert.equal(await runMongoTests([], run.deps), 3);
+  assert.deepEqual(run.record.servers[0].child.kills, ["SIGTERM"]);
+  assertCleanedUp(run);
+});
+
+test("runMongoTests > npm cannot be started > returns 1, still stops mongod and removes its data", async (t) => {
+  const spawnError = Object.assign(new Error("spawn npm ENOENT"), { code: "ENOENT" });
+  const run = runHarness(t, { spawnError });
+  assert.equal(await runMongoTests([], run.deps), 1);
+  assert.deepEqual(run.record.servers[0].child.kills, ["SIGTERM"]);
+  assertCleanedUp(run);
+});
+
+test("runMongoTests > npm is killed by a signal the runner did not send > returns 130 and stops the rest of its group", async (t) => {
+  const run = runHarness(t, { testsExit: { code: null, signal: "SIGKILL" } });
+  assert.equal(await runMongoTests([], run.deps), 130);
+  // npm is gone, but the jest workers it started are not.
+  assert.deepEqual(run.record.kills, [{ pid: -TESTS_PID, signal: "SIGTERM" }]);
+  assert.deepEqual(run.record.servers[0].child.kills, ["SIGTERM"]);
+  assertCleanedUp(run);
+});
+
+test("runMongoTests > a signal while the tests run > goes to their whole process group, then returns 130", async (t) => {
+  const run = runHarness(t, { testsExit: null });
+  const running = runMongoTests([], run.deps);
+  while (run.record.spawned.length === 0) await new Promise(setImmediate);
+  run.events.emit("SIGTERM", "SIGTERM");
+  assert.equal(await running, 130);
+  assert.deepEqual(run.record.kills[0], { pid: -TESTS_PID, signal: "SIGTERM" });
+  assert.deepEqual(run.record.spawned[0].child.kills, ["SIGTERM"]);
+  assert.deepEqual(run.record.servers[0].child.kills, ["SIGTERM"]);
+  assertCleanedUp(run);
+});
+
+test("runMongoTests > a signal during the download > aborts it, returns 130 and starts nothing", async (t) => {
+  const run = runHarness(t);
+  run.deps.ensure = (_buildPath, { signal }) =>
+    new Promise((_resolve, reject) => {
+      signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+      setImmediate(() => run.events.emit("SIGINT", "SIGINT"));
+    });
+  assert.equal(await runMongoTests([], run.deps), 130);
+  assert.deepEqual(run.record.start, []);
+  assert.deepEqual(run.record.spawned, []);
+  assertCleanedUp(run);
+});
+
+test("runMongoTests > a signal as the download finishes > returns 130 before mongod is started", async (t) => {
+  const run = runHarness(t);
+  run.deps.ensure = async () => {
+    run.events.emit("SIGINT", "SIGINT");
+    return "/cache/mongod";
+  };
+  assert.equal(await runMongoTests([], run.deps), 130);
+  assert.deepEqual(run.record.start, []);
+  assert.deepEqual(run.record.spawned, []);
+  assertCleanedUp(run);
+});
+
+test("runMongoTests > a signal while mongod starts > returns 130 before the tests, stops mongod and removes its data", async (t) => {
+  const run = runHarness(t);
+  const start = run.deps.start;
+  run.deps.start = async (...args) => {
+    run.events.emit("SIGINT", "SIGINT");
+    return start(...args);
+  };
+  assert.equal(await runMongoTests([], run.deps), 130);
+  assert.deepEqual(run.record.spawned, []);
+  assert.deepEqual(run.record.servers[0].child.kills, ["SIGTERM"]);
+  assertCleanedUp(run);
+});
+
+test("runMongoTests > mongod cannot be started > the error reaches the caller and the data folder is removed", async (t) => {
+  const run = runHarness(t);
+  run.deps.start = async () => {
+    throw new Error("mongod stopped while starting (code 1, signal null)");
+  };
+  await assert.rejects(runMongoTests([], run.deps), /mongod stopped while starting/);
+  assert.deepEqual(run.record.spawned, []);
+  assertCleanedUp(run);
+});
+
+test("runMongoTests > the runner exits before its cleanup runs > kills the tests' group and mongod, and removes the data folder", async (t) => {
+  const run = runHarness(t, { testsExit: null });
+  const running = runMongoTests([], run.deps);
+  while (run.record.spawned.length === 0) await new Promise(setImmediate);
+  // What `process.on("exit")` sees when the runner dies before `finally`.
+  run.events.emit("exit", 1);
+  assert.deepEqual(run.record.kills[0], { pid: -TESTS_PID, signal: "SIGKILL" });
+  assert.deepEqual(run.record.servers[0].child.kills, ["SIGKILL"]);
+  assert.deepEqual(readdirSync(run.tmpRoot), []);
+  assert.equal(await running, 130);
+  assertCleanedUp(run);
+});
+
+/** True while `pid` runs; a zombie (exited, not yet reaped) counts as gone. */
+function isRunning(pid) {
+  try {
+    process.kill(pid, 0);
+  } catch (error) {
+    return error?.code === "EPERM";
+  }
+  if (process.platform === "linux") {
+    try {
+      const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
+      const state = stat.slice(stat.lastIndexOf(")") + 2, stat.lastIndexOf(")") + 3);
+      return state !== "Z";
+    } catch {
+      return false;
+    }
+  }
+  const ps = spawnSync("ps", ["-o", "stat=", "-p", String(pid)], { encoding: "utf8" });
+  const state = String(ps.stdout ?? "").trim();
+  return state !== "" && !state.startsWith("Z");
+}
+
+async function waitFor(check, timeoutMs, what) {
+  const deadline = Date.now() + timeoutMs;
+  while (!check()) {
+    if (Date.now() > deadline) throw new Error(`timed out waiting for ${what}`);
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+}
+
+test("runMongoTests > a signal sent only to the runner > stops the processes npm started too, not only npm", { skip: process.platform === "win32", timeout: 30_000 }, async (t) => {
+  const run = runHarness(t, { testsExit: null });
+  const pidFile = path.join(tempDir(t), "worker.pid");
+  // A stand-in for npm that starts a long-lived child, as jest starts its
+  // workers, and writes the child's pid once it runs.
+  const standIn = [
+    'const { spawn } = require("node:child_process");',
+    'const { renameSync, writeFileSync } = require("node:fs");',
+    'const worker = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });',
+    `writeFileSync(${JSON.stringify(`${pidFile}.tmp`)}, String(worker.pid));`,
+    `renameSync(${JSON.stringify(`${pidFile}.tmp`)}, ${JSON.stringify(pidFile)});`,
+    "setInterval(() => {}, 1000);",
+  ].join("\n");
+  const children = [];
+  run.deps.apiDir = path.dirname(pidFile);
+  run.deps.spawnImpl = (_command, _args, options) => {
+    const child = spawn(process.execPath, ["-e", standIn], { ...options, stdio: "ignore" });
+    children.push(child);
+    return child;
+  };
+  // The real kill: the signal must reach the worker through the process group.
+  delete run.deps.killImpl;
+  let workerPid;
+  t.after(() => {
+    for (const pid of [workerPid, ...children.map((child) => child.pid)]) {
+      try {
+        if (pid) process.kill(pid, "SIGKILL");
+      } catch {
+        // already gone
+      }
+    }
+  });
+
+  const running = runMongoTests([], run.deps);
+  await waitFor(() => existsSync(pidFile), 15_000, "the stand-in's worker");
+  workerPid = Number(readFileSync(pidFile, "utf8"));
+  assert.ok(isRunning(workerPid));
+  run.events.emit("SIGTERM", "SIGTERM");
+  assert.equal(await running, 130);
+  await waitFor(() => !isRunning(workerPid), 5_000, `worker ${workerPid} to stop`);
+  assertCleanedUp(run);
 });

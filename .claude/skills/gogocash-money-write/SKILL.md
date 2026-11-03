@@ -57,8 +57,17 @@ On the locked row, before any write:
 1. The lock matched nothing. Merged: 409 `MEMBER_ACCOUNT_MERGED`, thrown by
    `mergedAccountRefusal()`. Otherwise missing: the site's existing 400 or 404.
 2. Closed (`isAccountClosed`: anonymized or deletion scheduled): 403
-   `MEMBER_ACCOUNT_CLOSED`. The reward contract's `adminV2RewardAccountClosed`
-   also counts the merge pointer.
+   `MEMBER_ACCOUNT_CLOSED`, for credits only, where the founder decided it:
+   the points grant (`closedAccountPointsRefusal`, #5124) and Create Reward
+   (`closedAccountCreditRefusal`, #3504 S0, #5319), both its reward record
+   (`commitWalletAdjustment` with `refuseClosedAccount: true`) and its
+   conversion path in `createConversionReward`. Quest rank prizes and "Add
+   extra cashback" do not check it, withdrawals never call `isAccountClosed`,
+   and a debit (a take-back) is not refused as closed. #3504's reward list is
+   decided too: a row paid now, and a later payout at pay time (R125). Any
+   other writer is the founder's call: ask (`gogocash-founder-decisions`)
+   before you add it. The reward contract's `adminV2RewardAccountClosed` also
+   counts the merge pointer.
 3. Disabled (`isAccountDisabled`: `disabled === true`): 403
    `MEMBER_ACCOUNT_DISABLED`, on the points grant only
    (`PointService.assertAdminPointRecipientOpen`, #5325, founder R136): a
@@ -83,8 +92,9 @@ On the locked row, before any write:
 ## 3. Idempotency key and stored effect hash
 
 Model: `commitWalletAdjustment` (`admin/wallets/wallet-adjustment-command.ts`).
-Not `createConversionReward`, which reads its key before the lock, so there a
-paid replay wins even over the merged refusal.
+Not `createConversionReward` or the points grant (`PointService`, before
+`assertAdminPointRecipientOpen`): both read their key before the lock, so
+there a paid replay wins even over the merged refusal.
 - One key per intent, resent on every retry (a new key after Cancel then Apply
   let a month run twice, #5191). Unique per member (`walletadjustments`:
   `{ user_id: 1, idempotency_key: 1 }`), read in the transaction after the
@@ -96,8 +106,10 @@ paid replay wins even over the merged refusal.
   `SanitisedExceptionFilter` strips the rest (the withdraw path's
   `IDEMPOTENCY_KEY_EFFECT_MISMATCH`, `REWARD_KEY_ALREADY_GRANTED_AS_RECORD`),
   so the client gets the message only. To branch on one, add it to
-  `FEATURE_ERROR_CODES` in the same PR with a spec through the filter; a mock
-  never sends a code the server strips.
+  `FEATURE_ERROR_CODES` and to `PINNED_FEATURE_ERROR_CODES`
+  (`common/sanitised-exception.filter.spec.ts`, which also fails a listed code
+  nothing throws) in the same PR, with a spec through the filter; a mock never
+  sends a code the server strips.
 - The hash covers what the client sends for the intent, and nothing the
   server mints or a later step sets. `walletAdjustmentEffectHash` hashes
   `JSON.stringify` of a canonical object: amount, currency, reason and
@@ -131,7 +143,11 @@ paid replay wins even over the merged refusal.
 - Never add across currencies: `sumByCurrency`, one total and one cap per
   currency (10,000.00 THB and 300.00 USD are two caps). No `toFixed`,
   `parseFloat` or `Math.round` on money; pin the float guard (`1.13 -> 113`,
-  #5296). `lint:money-arithmetic` ratchets raw `.reduce` sums.
+  #5296). `lint:money-arithmetic` ratchets raw `.reduce` sums in
+  `apps/api/src` and `apps/admin/src`, but skips any path with a `withdraw`
+  or `rewards` folder, and any folder or file name containing `referral` or
+  `auto-pick` (`isProtectedPath`): there only review and your specs catch a
+  float sum.
 
 ## 5. Transactions and retries
 
@@ -212,6 +228,10 @@ folder it names). The runner copies the verified `mongod` into its own
 private data folder, checks the copy's hash, and starts that copy as a
 single-node replica set on a free 127.0.0.1 port (no auth, no unix socket),
 so a cache path through a symlink or a shared folder cannot swap the binary
-before it starts. It runs `npm test -- --no-watchman <args>` in apps/api with
-`MONGO_TEST_URI` set, and always stops mongod and deletes its data. Hosts:
-macOS, Ubuntu 24.04. Its unit test runs in CI's `test:delivery-scripts`.
+before it starts. The private folder is in the system temporary folder: on a
+host that mounts it noexec, set `TMPDIR` to one where programs may run. It
+runs `npm test -- --no-watchman <args>` in apps/api with `MONGO_TEST_URI`
+set, in its own process group, and always stops mongod and deletes its data.
+A signal sent to the runner alone (exit 130) reaches npm, jest and every
+jest worker. Hosts: macOS, Ubuntu 24.04. Its unit test runs in CI's
+`test:delivery-scripts`.
