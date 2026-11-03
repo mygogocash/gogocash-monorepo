@@ -223,7 +223,7 @@ export interface AdminV2MemberSignInsResponse {
  * Platform activity event for a delete that happens. A refused delete writes
  * nothing, so it records no event.
  *
- * OD1 (founder, 3 Nov 2026, R144 A), after the 404 and before the member
+ * OD1 (founder, 3 Nov 2026, answer A), after the 404 and before the member
  * count: 409 `ADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_CODE` with
  * `ADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_MESSAGE` while RevenueCat maps the
  * tier, even when no member is on it. RevenueCat maps one tier: the one the

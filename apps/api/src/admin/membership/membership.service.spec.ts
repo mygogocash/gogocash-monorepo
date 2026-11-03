@@ -469,7 +469,7 @@ describe('MembershipService tier delete (#4367)', () => {
     });
   }
 
-  describe('OD1: the tier RevenueCat maps (founder, 3 Nov 2026, R144 A)', () => {
+  describe('OD1: the tier RevenueCat maps (founder, 3 Nov 2026, #4367 answer A)', () => {
     it('refuses it with 409 and the code even with no member on it, deletes nothing, records nothing and ends the session', async () => {
       service = serviceWith({
         REVENUECAT_GOGOPASS_TIER_ID: tierId.toHexString(),

@@ -192,7 +192,7 @@ export class MembershipService {
    * assignment finds no tier. Legacy rows that stored tier_id as a hex string
    * count too (Membership.tier_id is a Mixed path).
    *
-   * OD1 (founder, 3 Nov 2026, R144 A): the tier RevenueCat maps is refused
+   * OD1 (founder, 3 Nov 2026, answer A): the tier RevenueCat maps is refused
    * too, even with no member on it, after the 404 and before the count. Every
    * GoGoPass purchase and renewal sync puts the member on that tier and
    * answers 503 without it (`CustomerEntitlementService`). RevenueCat maps one
