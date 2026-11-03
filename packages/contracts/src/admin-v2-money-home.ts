@@ -337,8 +337,13 @@ export const ADMIN_V2_TRANSACTION_FLAGGED_MESSAGE =
  *   (24 hex characters once trimmed, case ignored, bare or as the stored
  *   `user_id:<id>`) also finds that member's conversions and withdrawals, by
  *   the whole id only; part of an id finds no row by its member. #5303: a
- *   whole User ID search writes a personal-data read entry. Email and
- *   username are never searched.
+ *   whole User ID search writes a personal-data read entry. #5341: so does
+ *   a search whose returned rows are found by part of a MyCashback phone
+ *   sub (`tmn.<phone>`) or an account name; that entry names the people of
+ *   those rows, never the search. Past the last page, such a search whose
+ *   count finds a row that way writes one too, naming no one. The export
+ *   writes one entry per file for either search, with the number of rows in
+ *   the file. Email and username are never searched.
  * - `type`: one kind only.
  * - `status`: the stored status, exactly; on conversions `approved` or
  *   `paid` finds both.

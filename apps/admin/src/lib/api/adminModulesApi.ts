@@ -1,5 +1,8 @@
 import type {
   AdminV2ReferralPayoutsQuery,
+  AdminV2RewardHistoryStatus,
+  AdminV2RewardRowStatus,
+  AdminV2RewardScheduleNotGivenCode,
   AdminV2TransactionType,
   AuthPlatform,
   AuthProviderAvailability,
@@ -1430,8 +1433,23 @@ export type RewardHistoryRow = {
   reason: string | null;
   reference: string | null;
   given_by: string | null;
-  source: "wallet_adjustment" | "reward_conversion";
+  /** #3504 S2b: `scheduled_reward` is a later payout not paid (yet). */
+  source: "wallet_adjustment" | "reward_conversion" | "scheduled_reward";
   source_id: string;
+  /** #3504 S2b: `given`, or a later payout's state. An older API sends none: given. */
+  status?: AdminV2RewardRowStatus;
+  /** The later payout this row is, or that paid it. */
+  scheduled_id?: string;
+  /** When the later payout was set to pay (UTC). */
+  pay_at?: string;
+  /** On a row a later payout paid: paid more than 5 minutes after `pay_at`. */
+  late?: boolean;
+  /** On a `not_given` row. */
+  not_given_code?: AdminV2RewardScheduleNotGivenCode;
+  /** On a `cancelled` row: when, by whom (the admin's name) and why. */
+  cancelled_at?: string;
+  cancelled_by?: string;
+  cancel_reason?: string;
 };
 
 export async function getRewardHistory(
@@ -1446,6 +1464,8 @@ export async function getRewardHistory(
     given_by?: string;
     /** #4178: part of a username, member ID, reason or reference. */
     q?: string;
+    /** #3504 S2b: a later payout's state, or `all`; omit for `given`, today's answer. */
+    status?: AdminV2RewardHistoryStatus;
   } = {},
 ) {
   const { data } = await client.get<{

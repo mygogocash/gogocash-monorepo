@@ -1,11 +1,13 @@
 "use client";
 
 /**
- * Give a list of rewards on page 4 (#4373 slice 2a), drawn while the server
- * reports `reward_list` on, or while this browser keeps a list: one card
- * per member, one tick, and `POST /admin/rewards/give` (#3504 S1), each
- * reward paying on its own. Every reward pays now; the paid date and time
- * come with slice 2b.
+ * Give a list of rewards on page 4 (#4373 slices 2a and 2b), drawn while the
+ * server reports `reward_list` on, or while this browser keeps a list: one
+ * card per member, one tick, and `POST /admin/rewards/give` (#3504 S1 and
+ * S2), each reward paying on its own. While the server reports
+ * `reward_schedule` on, a card can pay later: its date and time are typed in
+ * the viewer's zone and sent as `pay_at` text; both empty pays now and sends
+ * none.
  *
  * Money guards:
  * - Review pins each card; Give sends only the pinned cards, and the saved
@@ -23,6 +25,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ADMIN_V2_REWARD_LIST_MAX_ROWS } from "@gogocash/contracts";
 import type { AdminV2MemberLookupHit } from "@gogocash/contracts";
 
+import { useNowMs } from "@/components/flash-sale/useNowMs";
 import { getRewardHistory } from "@/lib/api/adminModulesApi";
 import { giveRewardList } from "@/lib/api/adminV2RewardsApi";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
@@ -40,29 +43,35 @@ import {
   type RewardListIntent,
   type RewardListRow,
 } from "@/lib/rewardListCommand";
+import { viewerTimeZone } from "@/lib/rewardPayAt";
 
 import Button from "../ui/Button";
 import FormField from "../ui/FormField";
-import KeyValueList from "../ui/KeyValueList";
+import KeyValueList, { type KeyValueItem } from "../ui/KeyValueList";
 import MemberLookupField from "../ui/MemberLookupField";
 import Notice from "../ui/Notice";
 import TickConfirm from "../ui/TickConfirm";
 import {
   LIST_FULL,
+  LIST_OFF_UNRESOLVED_WORDS,
   LIST_OFF_WORDS,
   LIST_PENDING,
   LIST_REASON_MAX,
+  PAID_DATE_HELP,
+  PAID_TIME_HELP,
   firstPaidRecordId,
   listChip,
   listDoneWords,
   listGiveLabel,
   listHint,
+  listPayAt,
   listPayoutLine,
   listRefusedWords,
   listRowProblem,
   listSummaryWords,
   listTickText,
   listUnsureWords,
+  paidDateText,
   rowOutcomeWords,
   takenWords,
 } from "./rewardListModel";
@@ -113,6 +122,13 @@ function useDebouncedText(value: string, delayMs: number): string {
   return settled;
 }
 
+/** A card's Paid date: Now, or the later time in the viewer's zone with Scheduled. */
+function paidItem(intent: RewardListIntent): KeyValueItem {
+  return intent.pay_at === null
+    ? { label: "Paid date", pill: "Now" }
+    : { label: "Paid date", value: paidDateText(intent), pill: "Scheduled" };
+}
+
 type SavedList = {
   sessionKey: string;
   command: RewardListCommand | null;
@@ -156,15 +172,21 @@ type Props = {
   adminName: string;
   /** `reward_list` is reported on; off, a kept list can still be sent or cleared. */
   listOn: boolean;
+  /** `reward_schedule` is reported on: a card can pay later. */
+  scheduleOn: boolean;
   /** Reads Given rewards and the totals again; resolves once they are read. */
   onGiven: (recordId: string | null) => Promise<void>;
+  /** The kept list closed: the page reads again what this browser holds. */
+  onClosed: () => void;
 };
 
 export default function GiveList({
   ownerId,
   adminName,
   listOn,
+  scheduleOn,
   onGiven,
+  onClosed,
 }: Props) {
   const clientReady = useSyncExternalStore(
     subscribeToClientReady,
@@ -189,6 +211,8 @@ export default function GiveList({
   const [currency, setCurrency] = useState<RewardCurrency>("THB");
   const [amount, setAmount] = useState("");
   const [reason, setReason] = useState("");
+  const [paidDate, setPaidDate] = useState("");
+  const [paidTime, setPaidTime] = useState("");
   const [added, setAdded] = useState(0);
   const [attempt, setAttempt] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -224,6 +248,17 @@ export default function GiveList({
     memberId !== "" && cards.some((card) => card.intent.user === memberId);
   const full = cards.length >= ADMIN_V2_REWARD_LIST_MAX_ROWS;
   const problem = listRowProblem({ kind, reference, currency, amount, reason });
+  const nowMs = useNowMs(30_000);
+  // While reward_schedule is on: both empty pays now and sends no pay_at; a
+  // later time is read in the viewer's zone, and the clock only advises.
+  const paid = scheduleOn
+    ? listPayAt({
+        date: paidDate,
+        time: paidTime,
+        timeZone: viewerTimeZone(),
+        nowMs,
+      })
+    : { payAt: null, problem: null };
   const referenceText = reference.trim();
   const settledReference = useDebouncedText(referenceText, SEARCH_PAUSE_MS);
   const earlierQ = useQuery({
@@ -262,7 +297,8 @@ export default function GiveList({
     member !== null &&
     !taken &&
     !full &&
-    problem === null;
+    problem === null &&
+    paid.problem === null;
   const amountWords = amount.trim() ? amountProblem(amount, currency) : null;
   const givenBy = adminName ? `${adminName} (you)` : "You";
 
@@ -303,7 +339,7 @@ export default function GiveList({
       reference: referenceText,
       amount: amount.trim(),
       currency,
-      pay_at: null,
+      pay_at: paid.payAt,
     };
     setDrafts((list) => [...list, { id, intent, saved: null }]);
     setNames((known) => new Map(known).set(id, memberName));
@@ -321,6 +357,8 @@ export default function GiveList({
     setCurrency("THB");
     setAmount("");
     setReason("");
+    setPaidDate("");
+    setPaidTime("");
   }
 
   function finish() {
@@ -348,14 +386,16 @@ export default function GiveList({
     setBusy(true);
     setAlertWords(null);
     try {
-      afterChange(
-        await removeRewardListRow({
-          storage: window.localStorage,
-          ownerId,
-          shown,
-          rowId: card.id,
-        }),
-      );
+      const change = await removeRewardListRow({
+        storage: window.localStorage,
+        ownerId,
+        shown,
+        rowId: card.id,
+      });
+      afterChange(change);
+      // The last reward removed closes the list: the page reads again what
+      // this browser holds, so the single Give can come back.
+      if (change.kind === "saved" && change.command === null) onClosed();
     } catch (error) {
       setAlertWords(getApiErrorMessage(error, "Could not remove the reward."));
     } finally {
@@ -375,14 +415,16 @@ export default function GiveList({
     giving.current = true;
     setBusy(true);
     try {
-      afterChange(
-        await closeRewardList({
-          storage: window.localStorage,
-          ownerId,
-          shown,
-        }),
-      );
+      const change = await closeRewardList({
+        storage: window.localStorage,
+        ownerId,
+        shown,
+      });
+      afterChange(change);
       formHeadingRef.current?.focus();
+      // A closed list hands the give back to the page (the 2a money review,
+      // LOW-3): with the list switch off, the single Give returns at once.
+      if (change.kind === "saved") onClosed();
     } catch (error) {
       setAlertWords(getApiErrorMessage(error, "Could not clear the list."));
     } finally {
@@ -499,7 +541,7 @@ export default function GiveList({
         </div>
         {listOn ? null : (
           <p className="text-ggc-body text-ggc-ink-muted m-0">
-            {LIST_OFF_WORDS}
+            {unresolved ? LIST_OFF_UNRESOLVED_WORDS : LIST_OFF_WORDS}
           </p>
         )}
         <MemberLookupField
@@ -570,6 +612,28 @@ export default function GiveList({
             live={amountWords !== null}
             onChange={(event) => setAmount(event.target.value)}
           />
+          {scheduleOn ? (
+            <>
+              <FormField
+                className="min-w-[140px] flex-[1_1_160px]"
+                label="Paid date"
+                type="date"
+                value={paidDate}
+                help={PAID_DATE_HELP}
+                onChange={(event) => setPaidDate(event.target.value)}
+              />
+              <FormField
+                className="min-w-[140px] flex-[1_1_160px]"
+                label="Paid time"
+                type="time"
+                value={paidTime}
+                state={paid.problem ? "invalid" : "default"}
+                help={paid.problem ?? PAID_TIME_HELP}
+                live={paid.problem !== null}
+                onChange={(event) => setPaidTime(event.target.value)}
+              />
+            </>
+          ) : null}
         </div>
         <div className="flex flex-wrap gap-3">
           <FormField
@@ -668,7 +732,7 @@ export default function GiveList({
                             card.intent.currency,
                           ),
                         },
-                        { label: "Paid date", pill: "Now" },
+                        paidItem(card.intent),
                       ],
                     },
                     {
@@ -693,7 +757,10 @@ export default function GiveList({
           })}
           <TickConfirm
             mode="unlocks"
-            text={listTickText(sendable.length)}
+            text={listTickText(
+              sendable.length,
+              sendable.some((card) => card.intent.pay_at !== null),
+            )}
             actionLabel={listGiveLabel(sendable.length)}
             onAction={give}
             resetKey={`${shown}|${drafts.map((card) => card.id).join(",")}|${attempt}`}
