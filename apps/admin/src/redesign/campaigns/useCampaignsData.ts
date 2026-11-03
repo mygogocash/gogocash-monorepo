@@ -85,8 +85,17 @@ export function useCampaignWrites(market: string) {
   const send = useMutation({
     mutationKey: WRITE_KEY,
     scope: WRITE_SCOPE,
-    mutationFn: ({ id, count }: { id: string; count: number }) =>
-      sendNotificationCampaign(id, count, market),
+    // The count and the version on screen: the API refuses a send whose
+    // audience or campaign changed since (#5265).
+    mutationFn: ({
+      id,
+      count,
+      shownVersion,
+    }: {
+      id: string;
+      count: number;
+      shownVersion: string | undefined;
+    }) => sendNotificationCampaign(id, count, market, shownVersion),
     onSettled: reread,
   });
   const approve = useMutation({

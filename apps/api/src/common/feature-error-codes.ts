@@ -68,8 +68,12 @@ export const FEATURE_ERROR_CODES = [
   // Anyone but head office (a region lead or a country team) saving a setting
   // that applies to every country (#5301, #5326,
   // src/admin/scope/global-setting-write.ts): the referral offer card, a paid
-  // product's access mode and the credit-score set-up. The admin shows the
-  // message as written.
+  // product's access mode and the credit-score set-up; since #5366 also a
+  // region lead changing the Fee structure's referral bonus or creating the
+  // fee record (a country team is refused the whole Fee structure first).
+  // The admin shows the message as written; the words can name a more
+  // precise reason (a fee record with no referral bonus yet), so a client
+  // branches on the code, never the words.
   'GLOBAL_SETTING_COUNTRY_SCOPED',
   // A product access grant add or remove for a member outside the admin's
   // countries, or a member id nobody holds: one 404 for both, so it does not

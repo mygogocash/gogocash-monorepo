@@ -15,6 +15,7 @@ import {
 } from "@/components/notification/campaignComposerModel";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import { marketDisplayName } from "@/lib/marketFilter";
+import { readNotificationCampaignError } from "@/lib/notificationCampaignApi";
 import {
   isSuperadminApiRole,
   meetsApiRoleFloor,
@@ -52,6 +53,36 @@ const NUMBER = new Intl.NumberFormat("en-US");
 /** The server's words for a refusal or a failed read, as they came. */
 export function serverWords(error: unknown): string {
   return getApiErrorMessage(error, "The server did not answer.");
+}
+
+/**
+ * True when a failed write got the server's own answer, so nothing was
+ * written and its words say why: an answer that carries one of the API's
+ * contract codes, at any status (`readNotificationCampaignError`), such as the
+ * 503 `CAMPAIGN_INBOX_DISABLED` gate, or any 4xx. On send, approve and cancel
+ * every coded answer comes from a gate or a version that did not match,
+ * before any write. Anything else is no clear answer, so the write may have
+ * landed: an uncoded 5xx (it can come after the write), an edge page, a
+ * timeout or no answer at all (the page checklist's rule 9).
+ */
+export function isRefusal(error: unknown): boolean {
+  const { status, code } = readNotificationCampaignError(error);
+  return code !== null || (status !== null && status >= 400 && status < 500);
+}
+
+/** A write on one campaign with no clear answer may have landed: the panel says so. */
+export function unconfirmedLine(
+  kind: "approve" | "send" | "cancel",
+  name: string,
+): string {
+  const lead = "We could not confirm the result, so";
+  if (kind === "approve") {
+    return `${lead} your approval of ${name} may have been saved. The list is read again: check the Second admin section before you approve it again.`;
+  }
+  if (kind === "send") {
+    return `${lead} ${name} may have started sending. The list is read again: check its status before you send it again.`;
+  }
+  return `${lead} ${name} may have been cancelled. The list is read again: check its status before you cancel it again.`;
 }
 
 /** "1 member", "1,420 members". */

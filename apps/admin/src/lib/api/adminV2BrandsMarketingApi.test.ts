@@ -8,6 +8,7 @@ import {
   getBrandList,
   getBrandListSummary,
   getCountriesWithRegions,
+  getInviteCodeJourneys,
   saveBrandCountries,
   saveCategoryOrder,
   sendBackCampaign,
@@ -159,6 +160,24 @@ describe("admin v2 Brands and Marketing client (#4377)", () => {
       "/admin/notification-campaigns/nc-send-back-1/send-back",
       body,
     );
+  });
+
+  it("searches one invite code's journeys (#4971) with the code as params", async () => {
+    const response = {
+      code: "GG7N2K",
+      window_days: 90,
+      since: "2026-08-05T00:00:00.000Z",
+      total: 0,
+      total_capped: false,
+      journeys: [],
+    };
+    get.mockResolvedValue(reply(response));
+    await expect(getInviteCodeJourneys({ code: "gg7-n2k" })).resolves.toEqual(
+      response,
+    );
+    expect(get).toHaveBeenCalledWith("/admin/referral-funnel/journeys", {
+      params: { code: "gg7-n2k" },
+    });
   });
 
   it("a refused save rejects with the response the client's interceptor makes, so the page shows the API's words", async () => {
