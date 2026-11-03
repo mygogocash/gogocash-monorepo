@@ -34,7 +34,11 @@ export async function updateTier(
   await client.put(adminV2MembershipTierPath(tierId), body);
 }
 
-/** 409 with the API's words while members are on the tier (#4367). */
+/**
+ * 409 with the API's words while members are on the tier (#4367), and 409
+ * with the code `MEMBERSHIP_TIER_REVENUECAT_MAPPED` for the tier RevenueCat
+ * maps, even with no member on it (OD1).
+ */
 export async function deleteTier(tierId: string): Promise<void> {
   await client.delete(adminV2MembershipTierPath(tierId));
 }

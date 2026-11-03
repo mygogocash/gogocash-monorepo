@@ -1020,6 +1020,13 @@ describe('API route inventory', () => {
       //   @MoneyApproval() like the give; X-Expected-Admin-Id and head office
       //   are checked in the handler and the service. No switch: it only
       //   stops a later payout. Not MCP-allowlisted.
+      // +1 path / +1 total / +1 role_gated 2026-11-03 (#4971, BE-19): GET
+      //   /admin/referral-funnel/journeys on ReferralsController. `viewer`
+      //   and Thailand only like GET /admin/referral-funnel, rate limited and
+      //   access-logged like GET /admin/referrals (referral.invite_code_searched:
+      //   the count, the friends' ids and the inviter's, never the code), not
+      //   MCP-allowlisted. Read only: the journeys of the friends who opened
+      //   one code before joining.
       // +2 paths / +2 total / +2 role_gated 2026-11-03 (#5211 PR 2): POST
       //   /admin/money-operations/involve-reread-ids/preview and .../apply on
       //   AdminMoneyOperationsController (controllers unchanged). `approver` +
@@ -1028,12 +1035,12 @@ describe('API route inventory', () => {
       //   INVOLVE_RECONCILIATION_ENABLED=false, both in the service. The
       //   apply re-reads up to 20 Involve IDs through runApply with a reason
       //   and a request id. Not MCP-allowlisted.
-      total: 706,
+      total: 707,
       controllers: 118,
-      paths: 613,
+      paths: 614,
       public: 97,
       authenticated: 149,
-      role_gated: 447,
+      role_gated: 448,
       partner_scoped: 1,
       internal: 12,
     });

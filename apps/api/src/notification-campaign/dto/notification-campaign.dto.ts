@@ -267,6 +267,12 @@ export class PreviewNotificationCampaignAudienceDto {
  * confirmation dialog. The service refuses the send when the audience no longer
  * resolves to it, so a composer tab left open for an hour cannot blast an
  * audience nobody reviewed.
+ *
+ * `expected_updated_at` is the `updated_at` of the campaign version the sender
+ * was shown (#5265). When it no longer matches the stored campaign the send is
+ * refused with 409 `CAMPAIGN_CHANGED`, as on approve, so a save made after the
+ * sender's screen loaded, and approved since, is never sent unseen. Optional
+ * so an admin build that posts the count alone keeps today's behaviour.
  */
 export class SendNotificationCampaignDto {
   @ApiProperty({
@@ -278,6 +284,15 @@ export class SendNotificationCampaignDto {
   @IsInt()
   @Min(0)
   expected_recipient_count!: number;
+
+  @ApiPropertyOptional({
+    description:
+      'The updated_at of the campaign version the sender was shown. The send is refused (409 CAMPAIGN_CHANGED) if the campaign has changed since.',
+    example: '2026-09-27T02:00:00.000Z',
+  })
+  @IsOptional()
+  @IsISO8601({ strict: true })
+  expected_updated_at?: string;
 }
 
 /**

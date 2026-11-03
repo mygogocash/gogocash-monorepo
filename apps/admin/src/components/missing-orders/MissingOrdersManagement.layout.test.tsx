@@ -7,6 +7,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import MissingOrdersManagement from "./MissingOrdersManagement";
@@ -129,6 +130,23 @@ describe("MissingOrdersManagement list layout", () => {
     expect(
       screen.getAllByRole("menuitem").map((item) => item.textContent?.trim()),
     ).toEqual(["Open"]);
+  });
+
+  // D3 (#3667): the API sends an empty name for a claimant with no username.
+  it("given a phone-width container and a claimant with no username (D3, #3667) > then the card's title is empty over the user ID, never a placeholder or the email", async () => {
+    api.getMissingOrders.mockResolvedValue({
+      data: [{ ...claim, userName: "", email: "nameless@example.com" }],
+      page: 1,
+      limit: 10,
+      total: 1,
+      totalPages: 1,
+    });
+    setViewport(800);
+    renderManagement();
+    const card = await screen.findByRole("article");
+    expect(within(card).getByRole("heading").textContent).toBe("");
+    expect(within(card).getByText("user-1")).toBeInTheDocument();
+    expect(screen.queryByText(/nameless@example\.com/)).not.toBeInTheDocument();
   });
 
   it("given a desktop-width container > then the table is still shown", async () => {

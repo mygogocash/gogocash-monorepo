@@ -178,6 +178,7 @@ const PINNED_FEATURE_ERROR_CODES = [
   'REWARD_NOT_SCHEDULED',
   'GLOBAL_SETTING_COUNTRY_SCOPED',
   'USER_NOT_FOUND',
+  'MEMBERSHIP_TIER_REVENUECAT_MAPPED',
 ] as const;
 
 /** Non-spec TypeScript files under apps/api/src, found recursively. */

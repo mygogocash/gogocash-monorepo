@@ -34,7 +34,10 @@ type Props = {
   fetching: boolean;
   error: unknown;
   onRetry: () => void;
-  /** Super Admin only: the route is `@Roles('superadmin')` (point.controller.ts). */
+  /**
+   * A head-office Super Admin only: the route is `@Roles('superadmin')` and
+   * `requireGlobalSettingWrite` (point.controller.ts, #5326).
+   */
   canChange: boolean;
   onSaved: () => void;
   /** The rules save had no answer in time, no answer at all, or a 5xx (#5244). */

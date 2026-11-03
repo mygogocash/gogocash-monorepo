@@ -1,0 +1,709 @@
+/**
+ * The durable list command behind page 4's list give (#4373 slice 2a,
+ * `POST /admin/rewards/give`, #3504 S1). A sibling of `rewardGrantCommand.ts`,
+ * which stays unchanged: it takes that file's browser-wide Web Lock, so a
+ * list send and a single give never run at once across tabs, and follows its
+ * storage rules (one saved item per browser, owned by one admin, read fail
+ * closed, keys from Web Crypto).
+ *
+ * Each reward in a list has its own idempotency key, saved with the reward it
+ * names before the request leaves and kept until the server proves that
+ * reward's outcome. A lost answer, a reload or a second tab sends the same
+ * key again, and the server replays it instead of paying twice. A refusal of
+ * the whole list keeps every key. A row's key is released only when the
+ * server's answer for that row proves the key holds nothing (`rowReleased`).
+ */
+import {
+  ADMIN_V2_REWARD_LIST_MAX_ROWS,
+  ADMIN_V2_REWARD_NOT_GIVEN_CODES,
+  adminV2RewardAmountMinor,
+  adminV2RewardListProblem,
+} from "@gogocash/contracts";
+import type {
+  AdminV2RewardCurrency,
+  AdminV2RewardGiveRow,
+  AdminV2RewardListKind,
+  AdminV2RewardNotGivenCode,
+} from "@gogocash/contracts";
+
+import {
+  createRewardIdempotencyKey,
+  isValidRewardIdempotencyKey,
+  readDurableRewardGrantCommand,
+  withRewardGrantCommandLock,
+  type RewardCommandStorage,
+} from "./rewardGrantCommand";
+
+const REWARD_LIST_STORAGE_KEY = "gogocash.admin.rewardList.v1";
+const MEMBER_ID = /^[0-9a-f]{24}$/;
+/** A row id, a record id or a scheduled id as saved: bounded, no spaces. */
+const SAVED_ID = /^[A-Za-z0-9._:-]{1,160}$/;
+/**
+ * Whole-list refusals the route answers before it writes any row: sign-in,
+ * the role and money-approval guards, the body pipe, the actor check, head
+ * office, and the list and pay_at checks (`reward-give.controller.ts`,
+ * `reward-list.service.ts` `give`).
+ */
+const PRE_WRITE_STATUSES: readonly number[] = [
+  400, 401, 403, 404, 409, 413, 422, 429,
+];
+/** The two switch refusals, also answered before any row is written. */
+const PRE_WRITE_503_CODES: readonly string[] = [
+  "REWARD_BATCH_DISABLED",
+  "REWARD_SCHEDULE_DISABLED",
+];
+
+const ANOTHER_ADMIN =
+  "Another admin has a saved reward list in this browser. Reconcile it under that account first.";
+const LIST_CHANGED =
+  "This list changed in another tab. Check it below, then press Give again.";
+const SINGLE_PENDING =
+  "A reward sent from this browser has no clear answer yet. Retry that exact reward before giving a list.";
+const SINGLE_OTHER_ADMIN =
+  "Another admin has a saved reward command in this browser. Reconcile it under that account first.";
+const NO_ADMIN = "The signed-in admin identity is missing.";
+const NOTHING_TO_SEND = "Add a reward to the list first.";
+const TOO_MANY = `A list holds at most ${ADMIN_V2_REWARD_LIST_MAX_ROWS} rewards.`;
+const TAKEN = "A member can be in the list only once.";
+const NO_KEY =
+  "Could not create a valid key for each reward, so nothing was sent.";
+const NOT_SAVED =
+  "This browser could not save the list's keys, so nothing was sent.";
+const CHANGE_NOT_SAVED = "This browser could not save the change.";
+const UNPROVEN =
+  "The server's answer did not prove every reward in the list. Each keeps its key.";
+const MAY_HAVE_PAID =
+  "This reward may have been given: give the list again to get its answer. It cannot be removed.";
+const GIVEN_STAYS =
+  "A given reward stays in the list until you start a new list.";
+const STILL_UNRESOLVED =
+  "Some rewards have no clear answer yet. Give the list again to get their answers before you close it.";
+
+/** One reward as Review pinned it. Never changed once it has a key. */
+export type RewardListIntent = Readonly<{
+  /** The member ID, 24 hex characters, lower case. */
+  user: string;
+  reward_kind: AdminV2RewardListKind;
+  /** Trimmed, 1 to 500 characters. */
+  reason: string;
+  /** Trimmed; "" sends no `reference`. */
+  reference: string;
+  /** Decimal text with at most 2 decimals, as typed and checked. */
+  amount: string;
+  currency: AdminV2RewardCurrency;
+  /** Slice 2b's later payout, the exact text sent; null pays now, sends none. */
+  pay_at: string | null;
+}>;
+
+/** The server's proven answer for one row. */
+export type RewardListAnswer =
+  | Readonly<{ outcome: "paid"; record_id: string; replayed: boolean }>
+  | Readonly<{
+      outcome: "scheduled";
+      scheduled_id: string;
+      pay_at: string;
+      replayed: boolean;
+    }>
+  | Readonly<{ outcome: "not_given"; code: AdminV2RewardNotGivenCode }>;
+
+export type RewardListRow = Readonly<{
+  /** The page's own id for the card; never sent. */
+  id: string;
+  intent: RewardListIntent;
+  /** Null until the row's first send, and again after a release. */
+  key: string | null;
+  /** True while a send of this key may have written on the server: a retry. */
+  sent: boolean;
+  answer: RewardListAnswer | null;
+}>;
+
+export type RewardListCommand = Readonly<{
+  ownerId: string;
+  rows: readonly RewardListRow[];
+}>;
+
+/** A reward Review added that was never sent: it has no key yet. */
+export type RewardListDraft = Readonly<{
+  id: string;
+  intent: RewardListIntent;
+}>;
+
+export type RewardListSendResult =
+  | Readonly<{ kind: "blocked"; words: string }>
+  | Readonly<{ kind: "answered"; command: RewardListCommand }>
+  | Readonly<{ kind: "refused"; command: RewardListCommand; error: unknown }>
+  | Readonly<{ kind: "unsure"; command: RewardListCommand; error: unknown }>;
+
+export type RewardListChange =
+  | Readonly<{ kind: "blocked"; words: string }>
+  | Readonly<{ kind: "saved"; command: RewardListCommand | null }>;
+
+type LockedInput = Readonly<{
+  storage: RewardCommandStorage;
+  ownerId: string;
+  /** `rewardListFingerprint` of the list the page showed; "" for none. */
+  shown: string;
+}>;
+
+type Opened =
+  | { ok: true; ownerId: string; current: RewardListCommand | null }
+  | { ok: false; words: string };
+
+type SendingRow = { id: string; give: AdminV2RewardGiveRow; retry: boolean };
+type Settled = { answer: RewardListAnswer | undefined; retry: boolean };
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isNotGivenCode(value: unknown): value is AdminV2RewardNotGivenCode {
+  return ADMIN_V2_REWARD_NOT_GIVEN_CODES.some((code) => code === value);
+}
+
+function isIsoInstant(value: unknown): value is string {
+  if (typeof value !== "string") return false;
+  const time = new Date(value);
+  return !Number.isNaN(time.getTime()) && time.toISOString() === value;
+}
+
+function errorWords(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+/** Paid, or kept as a later payout: the server proved it. */
+export function isRewardListRowDone(row: RewardListRow): boolean {
+  return row.answer?.outcome === "paid" || row.answer?.outcome === "scheduled";
+}
+
+/**
+ * Sent with no proven answer for it, so it may have paid: it can only be
+ * sent again with the same key, never removed.
+ */
+export function isRewardListRowUnresolved(row: RewardListRow): boolean {
+  return row.sent && row.answer === null;
+}
+
+function parseIntent(value: unknown): RewardListIntent {
+  if (!isRecord(value)) throw new Error("invalid intent");
+  const { user, reward_kind, reason, reference, amount, currency, pay_at } =
+    value;
+  if (
+    typeof user !== "string" ||
+    !MEMBER_ID.test(user) ||
+    (reward_kind !== "giveaway" && reward_kind !== "prize") ||
+    typeof reason !== "string" ||
+    reason === "" ||
+    reason !== reason.trim() ||
+    typeof reference !== "string" ||
+    reference !== reference.trim() ||
+    typeof amount !== "string" ||
+    adminV2RewardAmountMinor(amount) === null ||
+    (currency !== "THB" && currency !== "USD") ||
+    (pay_at !== null && typeof pay_at !== "string")
+  ) {
+    throw new Error("invalid intent");
+  }
+  return { user, reward_kind, reason, reference, amount, currency, pay_at };
+}
+
+function parseAnswer(value: unknown): RewardListAnswer | null {
+  if (value === null) return null;
+  if (!isRecord(value)) throw new Error("invalid answer");
+  const { outcome, record_id, scheduled_id, pay_at, code, replayed } = value;
+  if (
+    outcome === "paid" &&
+    typeof record_id === "string" &&
+    SAVED_ID.test(record_id) &&
+    typeof replayed === "boolean"
+  ) {
+    return { outcome, record_id, replayed };
+  }
+  if (
+    outcome === "scheduled" &&
+    typeof scheduled_id === "string" &&
+    SAVED_ID.test(scheduled_id) &&
+    isIsoInstant(pay_at) &&
+    typeof replayed === "boolean"
+  ) {
+    return { outcome, scheduled_id, pay_at, replayed };
+  }
+  if (outcome === "not_given" && isNotGivenCode(code)) {
+    return { outcome, code };
+  }
+  throw new Error("invalid answer");
+}
+
+function parseRow(value: unknown): RewardListRow {
+  if (
+    !isRecord(value) ||
+    typeof value.id !== "string" ||
+    !SAVED_ID.test(value.id) ||
+    typeof value.sent !== "boolean"
+  ) {
+    throw new Error("invalid row");
+  }
+  let key: string | null = null;
+  if (value.key !== null) {
+    if (
+      typeof value.key !== "string" ||
+      !isValidRewardIdempotencyKey(value.key)
+    ) {
+      throw new Error("invalid row");
+    }
+    key = value.key;
+  }
+  // A row with no key was never sent, or was released: it is never "sent".
+  if (key === null && value.sent) throw new Error("invalid row");
+  return {
+    id: value.id,
+    intent: parseIntent(value.intent),
+    key,
+    sent: value.sent,
+    answer: parseAnswer(value.answer),
+  };
+}
+
+/**
+ * The saved list, or null. Anything that does not read back exactly throws,
+ * so a key is never dropped without a word.
+ */
+export function readRewardListCommand(
+  storage: RewardCommandStorage,
+): RewardListCommand | null {
+  try {
+    const raw = storage.getItem(REWARD_LIST_STORAGE_KEY);
+    if (!raw) return null;
+    const value: unknown = JSON.parse(raw);
+    if (
+      !isRecord(value) ||
+      value.version !== 1 ||
+      typeof value.ownerId !== "string" ||
+      !value.ownerId.trim() ||
+      !Array.isArray(value.rows) ||
+      value.rows.length === 0 ||
+      value.rows.length > ADMIN_V2_REWARD_LIST_MAX_ROWS
+    ) {
+      throw new Error("invalid list");
+    }
+    const rows = value.rows.map((row: unknown) => parseRow(row));
+    const keys = rows.flatMap((row) => (row.key === null ? [] : [row.key]));
+    if (
+      new Set(rows.map((row) => row.id)).size !== rows.length ||
+      new Set(keys).size !== keys.length
+    ) {
+      throw new Error("invalid list");
+    }
+    return { ownerId: value.ownerId.trim(), rows };
+  } catch {
+    throw new Error(
+      "The saved reward list could not be verified. Reconcile it before giving another reward.",
+    );
+  }
+}
+
+function canonicalAnswer(
+  answer: RewardListAnswer | null,
+): RewardListAnswer | null {
+  if (answer === null) return null;
+  if (answer.outcome === "paid") {
+    const { record_id, replayed } = answer;
+    return { outcome: "paid", record_id, replayed };
+  }
+  if (answer.outcome === "scheduled") {
+    const { scheduled_id, pay_at, replayed } = answer;
+    return { outcome: "scheduled", scheduled_id, pay_at, replayed };
+  }
+  return { outcome: "not_given", code: answer.code };
+}
+
+/** Keys in one order, so a saved list and its copy compare equal. */
+function canonicalRow(row: RewardListRow): RewardListRow {
+  const { user, reward_kind, reason, reference, amount, currency, pay_at } =
+    row.intent;
+  return {
+    id: row.id,
+    intent: { user, reward_kind, reason, reference, amount, currency, pay_at },
+    key: row.key,
+    sent: row.sent,
+    answer: canonicalAnswer(row.answer),
+  };
+}
+
+/** What the page showed, compared inside the lock before any change. */
+export function rewardListFingerprint(
+  command: RewardListCommand | null,
+): string {
+  if (command === null) return "";
+  return JSON.stringify({
+    ownerId: command.ownerId,
+    rows: command.rows.map(canonicalRow),
+  });
+}
+
+function save(storage: RewardCommandStorage, command: RewardListCommand) {
+  try {
+    if (command.rows.length === 0) {
+      storage.removeItem(REWARD_LIST_STORAGE_KEY);
+    } else {
+      storage.setItem(
+        REWARD_LIST_STORAGE_KEY,
+        JSON.stringify({
+          version: 1,
+          ownerId: command.ownerId,
+          rows: command.rows.map(canonicalRow),
+        }),
+      );
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** The row as `POST /admin/rewards/give` takes it. */
+function giveRow(key: string, intent: RewardListIntent): AdminV2RewardGiveRow {
+  return {
+    key,
+    user: intent.user,
+    reward_kind: intent.reward_kind,
+    reason: intent.reason,
+    ...(intent.reference ? { reference: intent.reference } : {}),
+    amount: intent.amount,
+    currency: intent.currency,
+    // A row that pays now sends no pay_at: a browser clock ahead of the
+    // server's would make "now" a later payout, and a "now" read again on a
+    // retry would be another effect (#3504 S1 review INFO-3).
+    ...(intent.pay_at !== null ? { pay_at: intent.pay_at } : {}),
+  };
+}
+
+/** A refusal's status and code, from the axios answer or a thrown Error. */
+function failureOf(error: unknown): {
+  status: number | null;
+  code: string | null;
+} {
+  if (!isRecord(error)) return { status: null, code: null };
+  const data: Record<string, unknown> = isRecord(error.data) ? error.data : {};
+  const code = typeof error.code === "string" ? error.code : data.code;
+  return {
+    status: typeof error.status === "number" ? error.status : null,
+    code: typeof code === "string" ? code : null,
+  };
+}
+
+/**
+ * A refusal of the whole list answered before any row was written. Anything
+ * else (no answer, a 5xx, a 503 without a list code) may follow rows that
+ * already paid, since the list's own audit row is written after them.
+ */
+function isDefiniteListRefusal(error: unknown): boolean {
+  const { status, code } = failureOf(error);
+  if (status === null) return false;
+  if (PRE_WRITE_STATUSES.includes(status)) return true;
+  return status === 503 && code !== null && PRE_WRITE_503_CODES.includes(code);
+}
+
+/** Every row's answer, or null unless the response proves each one. */
+function proveAnswer(
+  response: unknown,
+  sent: readonly AdminV2RewardGiveRow[],
+): RewardListAnswer[] | null {
+  if (!isRecord(response)) return null;
+  const results = response.results;
+  const counts = response.counts;
+  if (!Array.isArray(results) || !isRecord(counts)) return null;
+  if (results.length !== sent.length) return null;
+  const answers: RewardListAnswer[] = [];
+  const tally = { paid: 0, scheduled: 0, not_given: 0 };
+  for (const [index, value] of results.entries()) {
+    const row = sent[index];
+    if (
+      !row ||
+      !isRecord(value) ||
+      value.key !== row.key ||
+      value.user !== row.user ||
+      typeof value.replayed !== "boolean"
+    ) {
+      return null;
+    }
+    if (
+      value.outcome === "paid" &&
+      typeof value.record_id === "string" &&
+      SAVED_ID.test(value.record_id)
+    ) {
+      answers.push({
+        outcome: "paid",
+        record_id: value.record_id,
+        replayed: value.replayed,
+      });
+      tally.paid += 1;
+    } else if (
+      value.outcome === "scheduled" &&
+      row.pay_at !== undefined &&
+      typeof value.scheduled_id === "string" &&
+      SAVED_ID.test(value.scheduled_id) &&
+      isIsoInstant(value.pay_at)
+    ) {
+      answers.push({
+        outcome: "scheduled",
+        scheduled_id: value.scheduled_id,
+        pay_at: value.pay_at,
+        replayed: value.replayed,
+      });
+      tally.scheduled += 1;
+    } else if (
+      value.outcome === "not_given" &&
+      isNotGivenCode(value.code) &&
+      value.replayed === false
+    ) {
+      answers.push({ outcome: "not_given", code: value.code });
+      tally.not_given += 1;
+    } else {
+      return null;
+    }
+  }
+  if (
+    counts.paid !== tally.paid ||
+    counts.scheduled !== tally.scheduled ||
+    counts.not_given !== tally.not_given
+  ) {
+    return null;
+  }
+  return answers;
+}
+
+/**
+ * Whether a `not_given` answer releases the row's key (the table in the
+ * slice 2a spec, from the server's order of checks):
+ * - `failed` keeps it: the contract asks for the same key again.
+ * - A first send (a key never sent, or only refused before any row was
+ *   written) releases every other code: nothing is held under a key the
+ *   server never kept.
+ * - A retry keeps it for every code. The earlier send of the same key had no
+ *   answer and may still be running on the server: a retry answered
+ *   `wallet_frozen` before it, and then an unfreeze, would let that earlier
+ *   send pay under the old key while the page sent a new one (the 2a money
+ *   review, LOW-2). A merged account (`account_closed`) and a missing member
+ *   are also refused before the key is read again (#5384), and `key_conflict`
+ *   may be this row's own earlier send. A kept key that held nothing pays
+ *   once on the next send; one an earlier send paid replays.
+ */
+function rowReleased(code: AdminV2RewardNotGivenCode, retry: boolean): boolean {
+  if (code === "failed") return false;
+  if (!retry) return true;
+  return false;
+}
+
+function openList(input: LockedInput): Opened {
+  const ownerId = input.ownerId.trim();
+  if (!ownerId) return { ok: false, words: NO_ADMIN };
+  let current: RewardListCommand | null;
+  try {
+    current = readRewardListCommand(input.storage);
+  } catch (error) {
+    return { ok: false, words: errorWords(error) };
+  }
+  if (current && current.ownerId !== ownerId) {
+    return { ok: false, words: ANOTHER_ADMIN };
+  }
+  if (rewardListFingerprint(current) !== input.shown) {
+    return { ok: false, words: LIST_CHANGED };
+  }
+  return { ok: true, ownerId, current };
+}
+
+/** An id for a card the page adds; never sent to the server. */
+export function createRewardListRowId(): string {
+  return `row-${createRewardIdempotencyKey()}`;
+}
+
+/**
+ * Sends the list inside the browser-wide lock: the saved rows that are not
+ * done, plus the drafts, each with its key. Refuses, sending nothing, while
+ * a single reward has no clear answer, while another admin's list is saved,
+ * or when the saved list is not the one the page showed.
+ */
+export function sendRewardList(
+  input: LockedInput & {
+    drafts: readonly RewardListDraft[];
+    request: (rows: AdminV2RewardGiveRow[]) => Promise<unknown>;
+    createKey?: () => string;
+  },
+): Promise<RewardListSendResult> {
+  return withRewardGrantCommandLock(async (): Promise<RewardListSendResult> => {
+    let single: ReturnType<typeof readDurableRewardGrantCommand>;
+    try {
+      single = readDurableRewardGrantCommand(input.storage);
+    } catch (error) {
+      return { kind: "blocked", words: errorWords(error) };
+    }
+    const opened = openList(input);
+    if (!opened.ok) return { kind: "blocked", words: opened.words };
+    const { ownerId, current } = opened;
+    if (single?.status === "pending") {
+      return {
+        kind: "blocked",
+        words: single.ownerId === ownerId ? SINGLE_PENDING : SINGLE_OTHER_ADMIN,
+      };
+    }
+    // A list whose every reward is done gives way to the next one.
+    const base =
+      current && !current.rows.every(isRewardListRowDone) ? current.rows : [];
+    const members = new Set(base.map((row) => row.intent.user));
+    const rows: RewardListRow[] = [...base];
+    for (const draft of input.drafts) {
+      if (members.has(draft.intent.user)) {
+        return { kind: "blocked", words: TAKEN };
+      }
+      members.add(draft.intent.user);
+      rows.push({ ...draft, key: null, sent: false, answer: null });
+    }
+    if (rows.length > ADMIN_V2_REWARD_LIST_MAX_ROWS) {
+      return { kind: "blocked", words: TOO_MANY };
+    }
+    const createKey = input.createKey ?? createRewardIdempotencyKey;
+    const used = new Set(rows.flatMap((row) => (row.key ? [row.key] : [])));
+    const staged: RewardListRow[] = [];
+    const sending: SendingRow[] = [];
+    for (const row of rows) {
+      if (isRewardListRowDone(row)) {
+        staged.push(row);
+        continue;
+      }
+      let key = row.key;
+      if (key === null) {
+        let fresh: string;
+        try {
+          fresh = createKey();
+        } catch {
+          return { kind: "blocked", words: NO_KEY };
+        }
+        if (!isValidRewardIdempotencyKey(fresh) || used.has(fresh)) {
+          return { kind: "blocked", words: NO_KEY };
+        }
+        used.add(fresh);
+        key = fresh;
+      }
+      // Marked as possibly sent before the request leaves.
+      const next: RewardListRow = { ...row, key, sent: true, answer: null };
+      staged.push(next);
+      sending.push({
+        id: row.id,
+        give: giveRow(key, row.intent),
+        retry: row.sent,
+      });
+    }
+    if (sending.length === 0) {
+      return { kind: "blocked", words: NOTHING_TO_SEND };
+    }
+    const gives = sending.map((item) => item.give);
+    // The contract's own check, the server's first problem, before anything
+    // is saved or sent.
+    const problem = adminV2RewardListProblem(gives);
+    if (problem) return { kind: "blocked", words: problem.message };
+    const inFlight: RewardListCommand = { ownerId, rows: staged };
+    if (!save(input.storage, inFlight)) {
+      return { kind: "blocked", words: NOT_SAVED };
+    }
+    let response: unknown;
+    try {
+      response = await input.request(gives);
+    } catch (error) {
+      if (!isDefiniteListRefusal(error)) {
+        return { kind: "unsure", command: inFlight, error };
+      }
+      // Refused before any row was written: every key stays, and a row is a
+      // retry again only if it was one before this send.
+      const before = new Map(
+        sending.map((item): [string, boolean] => [item.id, item.retry]),
+      );
+      const refused: RewardListCommand = {
+        ownerId,
+        rows: staged.map((row) => {
+          const retry = before.get(row.id);
+          return retry === undefined ? row : { ...row, sent: retry };
+        }),
+      };
+      if (!save(input.storage, refused)) {
+        return { kind: "unsure", command: inFlight, error };
+      }
+      return { kind: "refused", command: refused, error };
+    }
+    const answers = proveAnswer(response, gives);
+    if (answers === null) {
+      return { kind: "unsure", command: inFlight, error: new Error(UNPROVEN) };
+    }
+    const settled = new Map(
+      sending.map((item, index): [string, Settled] => [
+        item.id,
+        { answer: answers[index], retry: item.retry },
+      ]),
+    );
+    const answered: RewardListCommand = {
+      ownerId,
+      rows: staged.map((row) => {
+        const done = settled.get(row.id);
+        const answer = done?.answer;
+        if (!done || !answer) return row;
+        if (answer.outcome !== "not_given") return { ...row, answer };
+        if (rowReleased(answer.code, done.retry)) {
+          return { ...row, key: null, sent: false, answer };
+        }
+        return { ...row, sent: done.retry, answer };
+      }),
+    };
+    if (!save(input.storage, answered)) {
+      return { kind: "unsure", command: inFlight, error: new Error(UNPROVEN) };
+    }
+    return { kind: "answered", command: answered };
+  });
+}
+
+function removeRow(input: LockedInput & { rowId: string }): RewardListChange {
+  const opened = openList(input);
+  if (!opened.ok) return { kind: "blocked", words: opened.words };
+  const { ownerId, current } = opened;
+  const row = current?.rows.find((item) => item.id === input.rowId);
+  if (!current || !row) return { kind: "blocked", words: LIST_CHANGED };
+  if (isRewardListRowDone(row)) {
+    return { kind: "blocked", words: GIVEN_STAYS };
+  }
+  if (isRewardListRowUnresolved(row)) {
+    return { kind: "blocked", words: MAY_HAVE_PAID };
+  }
+  const next: RewardListCommand = {
+    ownerId,
+    rows: current.rows.filter((item) => item.id !== input.rowId),
+  };
+  if (!save(input.storage, next)) {
+    return { kind: "blocked", words: CHANGE_NOT_SAVED };
+  }
+  return { kind: "saved", command: next.rows.length > 0 ? next : null };
+}
+
+/** Removes a reward the page may drop: never sent, or answered not given. */
+export function removeRewardListRow(
+  input: LockedInput & { rowId: string },
+): Promise<RewardListChange> {
+  return withRewardGrantCommandLock(() => Promise.resolve(removeRow(input)));
+}
+
+function closeList(input: LockedInput): RewardListChange {
+  const opened = openList(input);
+  if (!opened.ok) return { kind: "blocked", words: opened.words };
+  if (opened.current?.rows.some(isRewardListRowUnresolved)) {
+    return { kind: "blocked", words: STILL_UNRESOLVED };
+  }
+  if (!save(input.storage, { ownerId: opened.ownerId, rows: [] })) {
+    return { kind: "blocked", words: CHANGE_NOT_SAVED };
+  }
+  return { kind: "saved", command: null };
+}
+
+/**
+ * Closes the saved list once every reward has an answer: given ones are
+ * done, and those not given are not sent again.
+ */
+export function closeRewardList(input: LockedInput): Promise<RewardListChange> {
+  return withRewardGrantCommandLock(() => Promise.resolve(closeList(input)));
+}

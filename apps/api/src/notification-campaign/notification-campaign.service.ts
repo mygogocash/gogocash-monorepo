@@ -219,7 +219,7 @@ function answersApprovalRequired(
   });
 }
 
-/** 409 for a campaign that changed after the reviewer loaded it. */
+/** 409 for a campaign that changed after the reviewer or sender loaded it. */
 const CAMPAIGN_CHANGED_WHILE_REVIEWING =
   'This campaign changed while you were reviewing it. Reload it and try again.';
 
@@ -577,6 +577,14 @@ export class NotificationCampaignService {
    *     to the version, approver and content hash the gates in (2) checked,
    *     so an edit landing in between cannot ride an approval.
    *
+   * `dto.expected_updated_at` is the `updated_at` of the version on the
+   * sender's screen (#5265), as on approve. This request loads the campaign
+   * itself, so without it a stale screen would send a version saved, and
+   * approved by a second admin, after that screen loaded. When it is sent and
+   * the stored version differs (or the row records none), the send is refused
+   * with 409 `CAMPAIGN_CHANGED` after the status check and before the gates in
+   * (2), the count or any write. Without it the send keeps today's behaviour.
+   *
    * `adminId` is the verified admin (`requireAdminActor`), stored as `sent_by`.
    */
   async send(
@@ -587,6 +595,15 @@ export class NotificationCampaignService {
     adminId?: string,
   ): Promise<NotificationCampaign> {
     assertCanMutateGlobal(access);
+    const shownVersion =
+      dto.expected_updated_at === undefined
+        ? undefined
+        : new Date(dto.expected_updated_at);
+    if (shownVersion && Number.isNaN(shownVersion.getTime())) {
+      throw new BadRequestException(
+        'expected_updated_at must be an ISO-8601 timestamp.',
+      );
+    }
 
     if (!areNotificationCampaignsEnabled()) {
       throw new ServiceUnavailableException(
@@ -601,6 +618,21 @@ export class NotificationCampaignService {
     if (!EDITABLE_STATUSES.includes(existing.status as never)) {
       throw new ConflictException(
         `This campaign is already ${existing.status ?? 'unknown'}.`,
+      );
+    }
+    // A campaign changed since the sender's screen loaded is not judged,
+    // counted or sent on their behalf (#5265).
+    if (
+      shownVersion &&
+      !(
+        existing.updatedAt instanceof Date &&
+        existing.updatedAt.getTime() === shownVersion.getTime()
+      )
+    ) {
+      throw campaignHttpError(
+        409,
+        'CAMPAIGN_CHANGED',
+        CAMPAIGN_CHANGED_WHILE_REVIEWING,
       );
     }
 

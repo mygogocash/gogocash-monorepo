@@ -14,6 +14,29 @@ vi.mock("@/lib/api/adminModulesApi", () => api);
 const toastSpy = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn() }));
 vi.mock("react-hot-toast", () => ({ default: toastSpy }));
 
+const perms = vi.hoisted(() => ({
+  /** The admin's scope: head office, a region lead, or a country team. */
+  scope: "hq" as "hq" | "region" | "country",
+  /** False while the session and the role list are still loading. */
+  ready: true,
+}));
+vi.mock("@/hooks/usePermissions", async () => {
+  // The app's own head-office rule (#5326), so the page reads what it reads.
+  const { canChangeGlobalSetting } = await vi.importActual<
+    typeof import("@/lib/rbac/geoScope")
+  >("@/lib/rbac/geoScope");
+  return {
+    usePermissions: () => ({
+      ready: perms.ready,
+      canChangeGlobalSetting: canChangeGlobalSetting(perms.scope),
+    }),
+  };
+});
+
+/** #5367: why Edit is off for an admin outside head office. */
+const HEAD_OFFICE_NOTE =
+  "The scoring configuration is set by head office for every country, so it is read only here.";
+
 // The real CSV builder runs; only the browser download is captured.
 const csvDownload = vi.hoisted(() => ({ downloadCsv: vi.fn() }));
 vi.mock("@/lib/csvExport", async (importOriginal) => ({
@@ -43,6 +66,9 @@ function setViewport(widthPx: number) {
 }
 
 beforeEach(() => {
+  perms.scope = "hq";
+  perms.ready = true;
+  api.putCreditScoreConfig.mockReset();
   api.getCreditScoreConfig.mockResolvedValue({
     transactionWeight: 40,
     referralWeight: 30,
@@ -135,8 +161,10 @@ describe("CreditScoreManagement CSV export", () => {
 });
 
 // #5326 review r1 L2: the scoring config is head office's, so the API
-// refuses a region lead or a country admin with 403. The classic page (the
-// credit-score piece off) still offers Edit, so it says why nothing saved.
+// refuses a region lead or a country admin with 403. Since #5367 the classic
+// page (the credit-score piece off) offers Edit to head office only, and a
+// save the server still refuses (a session whose scope changed since sign-in)
+// says why nothing saved.
 describe("CreditScoreManagement config save", () => {
   it("given the server refuses the save > then its words show as an error and the form stays open", async () => {
     setViewport(1280);
@@ -195,5 +223,85 @@ describe("CreditScoreManagement config save", () => {
     expect(
       await screen.findByRole("button", { name: "Edit" }),
     ).toBeInTheDocument();
+  });
+});
+
+// #5367 (founder decision, 3 Nov 2026): the set-up scores members in every
+// country, so only head office changes it (#5326). A region lead or a country
+// team reads it, with the reason by the greyed Edit, and can send nothing.
+describe("CreditScoreManagement scoring configuration is head office's (#5367)", () => {
+  it.each(["region", "country"] as const)(
+    "given a %s admin > then Edit is greyed with the reason, and nothing can be sent",
+    async (scope) => {
+      perms.scope = scope;
+      setViewport(1280);
+      const user = userEvent.setup();
+      renderTable();
+      await screen.findByText("Transactions");
+
+      const edit = screen.getByRole("button", { name: "Edit" });
+      expect(edit).toBeDisabled();
+      expect(edit).toHaveAccessibleDescription(HEAD_OFFICE_NOTE);
+      expect(screen.getByText(HEAD_OFFICE_NOTE)).toBeInTheDocument();
+      expect(screen.getByText("40%")).toBeInTheDocument();
+
+      await user.click(edit);
+      expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
+      expect(screen.queryByRole("spinbutton")).toBeNull();
+      expect(api.putCreditScoreConfig).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(["hq", "region"] as const)(
+    "given a %s session whose access is still loading > then Edit stays greyed, with no reason yet",
+    async (scope) => {
+      perms.scope = scope;
+      perms.ready = false;
+      setViewport(1280);
+      renderTable();
+      await screen.findByText("Transactions");
+
+      expect(screen.getByRole("button", { name: "Edit" })).toBeDisabled();
+      expect(screen.queryByText(HEAD_OFFICE_NOTE)).toBeNull();
+    },
+  );
+
+  it("given the form is open and the admin's access then reads as a region lead > then the form closes and nothing can be sent", async () => {
+    setViewport(1280);
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const page = () => (
+      <QueryClientProvider client={queryClient}>
+        <CreditScoreManagement />
+      </QueryClientProvider>
+    );
+    const user = userEvent.setup();
+    const { rerender } = render(page());
+    const edit = await screen.findByRole("button", { name: "Edit" });
+    await waitFor(() => expect(edit).toBeEnabled());
+    await user.click(edit);
+    expect(screen.getByRole("button", { name: "Save" })).toBeInTheDocument();
+
+    perms.scope = "region";
+    rerender(page());
+
+    expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Edit" })).toBeDisabled();
+    expect(screen.getByText(HEAD_OFFICE_NOTE)).toBeInTheDocument();
+    expect(api.putCreditScoreConfig).not.toHaveBeenCalled();
+  });
+
+  it("given head office > then Edit opens the form as before, with no note", async () => {
+    setViewport(1280);
+    const user = userEvent.setup();
+    renderTable();
+    const edit = await screen.findByRole("button", { name: "Edit" });
+    await waitFor(() => expect(edit).toBeEnabled());
+    expect(screen.queryByText(HEAD_OFFICE_NOTE)).toBeNull();
+
+    await user.click(edit);
+    expect(screen.getByRole("button", { name: "Save" })).toBeInTheDocument();
+    expect(screen.getAllByRole("spinbutton").length).toBeGreaterThan(0);
   });
 });
