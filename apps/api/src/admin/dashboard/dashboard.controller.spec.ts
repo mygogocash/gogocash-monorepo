@@ -29,8 +29,33 @@ describe('DashboardController contract', () => {
       '30d',
       HQ_ACCESS,
       undefined,
+      { share: false },
     );
   });
+
+  // #4366 review round 2 (L1): GoGoCash's share costs a read that prices
+  // every counted order, so only a request that asks for it pays for it.
+  it.each([
+    [{ range: '30d', include: 'share' }, true],
+    [{ range: '30d' }, false],
+  ])(
+    'asks the insights service for the share only when the query is include=share (%p)',
+    async (query, share) => {
+      const dashboardService = {
+        getInsights: jest.fn().mockResolvedValue({ range: '30d' }),
+      };
+      const controller = new DashboardController(dashboardService as never);
+
+      await controller.getInsights(query as never);
+
+      expect(dashboardService.getInsights).toHaveBeenCalledWith(
+        '30d',
+        HQ_ACCESS,
+        undefined,
+        { share },
+      );
+    },
+  );
 
   it('passes the requested market with the signed-in admin access to the insights service', async () => {
     const access = {
@@ -56,6 +81,7 @@ describe('DashboardController contract', () => {
       '7d',
       access,
       'TH',
+      { share: false },
     );
   });
 });
@@ -88,6 +114,35 @@ describe('DashboardInsightsQueryDto', () => {
       );
     },
   );
+
+  it('accepts include=share and a query without include', async () => {
+    await expect(
+      validate({ range: '30d', include: 'share' }),
+    ).resolves.toMatchObject({ include: 'share' });
+    await expect(validate({ range: '30d' })).resolves.toEqual(
+      expect.not.objectContaining({ include: expect.anything() }),
+    );
+  });
+
+  it.each([
+    ['Share'],
+    ['SHARE'],
+    ['shares'],
+    [' share'],
+    [''],
+    ['all'],
+    [['share', 'share']],
+    [{ $ne: null }],
+  ])('refuses include=%p with the contract words', async (include) => {
+    const refused = await validate({ include }).then(
+      () => null,
+      (error: unknown) => error,
+    );
+    expect(refused).toBeInstanceOf(BadRequestException);
+    expect((refused as BadRequestException).getResponse()).toMatchObject({
+      message: expect.arrayContaining(['include must be share']),
+    });
+  });
 
   it('refuses a market sent as an operator object', async () => {
     await expect(

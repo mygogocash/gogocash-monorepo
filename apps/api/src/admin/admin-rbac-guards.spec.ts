@@ -1980,13 +1980,14 @@ describe('BE-08 inbox chat-state writes carry the reply guards (#4273)', () => {
 });
 
 /**
- * #5301: founder decision of 2 Nov 2026. A setting that applies to every
- * country is changed by a Super Admin with worldwide scope only: head office
- * or a region lead. Each write keeps its role gate (the REAL RolesGuard on
- * the REAL route metadata), and the handler then refuses a country scope
- * before the service is reached. The reads keep their roles.
+ * #5301 / #5326: founder decisions of 2 Nov 2026. A setting that applies to
+ * every country is changed by a head-office Super Admin only; a region lead
+ * and a country team see it read only. Each write keeps its role gate (the
+ * REAL RolesGuard on the REAL route metadata), and the handler then refuses
+ * any scope but head office before the service is reached. The reads keep
+ * their roles.
  */
-describe('Global settings refuse a country-scoped Super Admin (#5301)', () => {
+describe('Global settings are head office only (#5301, #5326)', () => {
   type Routed = { prototype: object };
   const guard = new RolesGuard(new Reflector());
   const handlerOf = (controller: Routed, method: string) =>
@@ -2013,7 +2014,7 @@ describe('Global settings refuse a country-scoped Super Admin (#5301)', () => {
   const REFUSAL = {
     code: 'GLOBAL_SETTING_COUNTRY_SCOPED',
     message:
-      'This setting applies to every country, so a country team cannot change it. Nothing was saved.',
+      'This setting applies to every country, so only head office can change it. Nothing was saved.',
   };
   const req = { user: { sub: 'super-1', role: 'superadmin' } };
   const scopeOf = (access: unknown) => ({
@@ -2118,30 +2119,27 @@ describe('Global settings refuse a country-scoped Super Admin (#5301)', () => {
   );
 
   it.each(writes)(
-    '$route refuses a Thailand-scoped Super Admin with the allowlisted code, before the write',
+    '$route refuses a region lead and a Thailand-scoped Super Admin with the allowlisted code, before the write',
     async ({ call }) => {
-      const { write, result } = call(TH_ONLY);
-
-      const error = await result.then(
-        () => undefined,
-        (caught: unknown) => caught,
-      );
-      expect(error).toBeInstanceOf(ForbiddenException);
-      expect((error as ForbiddenException).getResponse()).toEqual(REFUSAL);
-      expect(write).not.toHaveBeenCalled();
-    },
-  );
-
-  it.each(writes)(
-    '$route still lets head office and a region lead write',
-    async ({ call }) => {
-      for (const access of [HQ_ACCESS, SEA_REGION]) {
+      for (const access of [SEA_REGION, TH_ONLY]) {
         const { write, result } = call(access);
-        await expect(result).resolves.toBeDefined();
-        expect(write).toHaveBeenCalledTimes(1);
+
+        const error = await result.then(
+          () => undefined,
+          (caught: unknown) => caught,
+        );
+        expect(error).toBeInstanceOf(ForbiddenException);
+        expect((error as ForbiddenException).getResponse()).toEqual(REFUSAL);
+        expect(write).not.toHaveBeenCalled();
       }
     },
   );
+
+  it.each(writes)('$route still lets head office write', async ({ call }) => {
+    const { write, result } = call(HQ_ACCESS);
+    await expect(result).resolves.toBeDefined();
+    expect(write).toHaveBeenCalledTimes(1);
+  });
 
   it('keeps the reads at their roles: the set-up and product list are viewer, the wording read is Super Admin', () => {
     expect(

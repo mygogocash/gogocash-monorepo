@@ -84,13 +84,15 @@ type Summary = AdminV2SummaryResponse<AdminV2CreditScoresSummary>;
  * mode; 1C one member opened; 1D no match; 1E loading; 1F could not load.
  * Reads are `viewer`; Save weights is the Super Admin's and Change the score
  * an Admin's and up, as the API's guards say. The scoring set-up is one
- * document that scores every market, so Edit also needs a worldwide (HQ or
- * region) account, as on the Fee structure page. The API stays the
- * enforcement.
+ * document that scores every market, so Edit is head office's (founder
+ * decision, 2 Nov 2026, #5326): a Super Admin who is a region lead or
+ * assigned to countries sees it read only, with a note. The API stays the
+ * enforcement (`requireGlobalSettingWrite`).
  */
 export default function CreditScorePage() {
-  const { apiRole, canMutateGlobal } = usePermissions();
-  const canEdit = canEditScoring(apiRole) && canMutateGlobal;
+  const { apiRole, canChangeGlobalSetting } = usePermissions();
+  const roleCanEdit = canEditScoring(apiRole);
+  const canEdit = roleCanEdit && canChangeGlobalSetting;
   const canChange = canChangeScore(apiRole);
 
   const configQ = useQuery({
@@ -250,7 +252,11 @@ export default function CreditScorePage() {
         onToggle={(key) => setTier((current) => (current === key ? "" : key))}
       />
 
-      <ScoringSection configQ={configQ} canEdit={canEdit} />
+      <ScoringSection
+        configQ={configQ}
+        canEdit={canEdit}
+        headOfficeOnly={roleCanEdit && !canChangeGlobalSetting}
+      />
 
       <section
         aria-labelledby={LIST_HEADING_ID}

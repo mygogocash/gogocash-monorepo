@@ -142,9 +142,10 @@ export class AdminProductAccessController {
   }
 
   /**
-   * #5301: the mode is one switch for every country, so a country-scoped
-   * Super Admin is refused (403, nothing stored). The reads stay open to a
-   * country team, inside its countries (#5302).
+   * #5301 and #5326: the mode is one switch for every country, so it is head
+   * office's: a region lead or a country-scoped Super Admin is refused (403,
+   * nothing stored). The reads stay open to a country team, inside its
+   * countries (#5302).
    */
   @Patch(':product')
   @Roles('superadmin')
