@@ -3,6 +3,8 @@
  * strings; roles map to the permissions they hold. Pure and unit-tested so the
  * same logic backs UI gating, route middleware, and API enforcement.
  */
+import { isAdminDesignMixOn } from "@/config/adminDesignMix";
+
 import { asRole, fromApiRole, isRole, type Role } from "./roles";
 
 export const RESOURCES = [
@@ -45,10 +47,10 @@ export type Permission =
   | "payments:refund"
   | "partner:credentials"
   | "legal:publish"
-  // Second-admin sign-off on promotional or claim-making campaign copy before
-  // it can send (API `POST /admin/notification-campaigns/:id/approve`). Held
-  // by admin and super_admin only; editors can compose (`notification:manage`)
-  // but never approve their own claims.
+  // Second-admin sign-off on every campaign before it can send, and Send back
+  // with a note (D5, #4232; API `POST /admin/notification-campaigns/:id/approve`
+  // and `/send-back`). Held by admin and super_admin only; editors can compose
+  // (`notification:manage`) but never approve their own campaigns.
   | "notification:approve";
 
 // sponsor:view is support+ (editor) — not viewer. Matches API @Roles('support').
@@ -112,8 +114,30 @@ export const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
   viewer: [...allView],
 };
 
+/**
+ * The permission that opens /markets and /markets/<code> (#4263).
+ *
+ * The classic page draws its switches and editors for anyone who opens it, so
+ * while it is the page (the `markets` piece off, which is the default) it
+ * stays Super Admin only. The redesigned page (piece on) hides every switch,
+ * Add a country and the four classic editors from anyone but a Super Admin,
+ * and the server refuses their writes (`@Roles('superadmin')`) while it gives
+ * the reads to every admin (`@Roles('viewer')`). So with the piece on, every
+ * built-in role may open it read only: `dashboard:view` is the read every
+ * built-in role holds (the /executive note below uses it the same way), and a
+ * custom role still needs it. The flag is inlined at build time, so the edge
+ * proxy, the route guard and the menu all read the same answer.
+ */
+export function marketsRoutePermission(): Permission {
+  return isAdminDesignMixOn("markets") ? "dashboard:view" : "adminUsers:manage";
+}
+
 /** Pathname prefix → permission required to view that route. */
-const ROUTE_VIEW_PERMISSION: { prefix: string; permission: Permission }[] = [
+const ROUTE_VIEW_PERMISSION: {
+  prefix: string;
+  /** A function when the answer depends on a build-time switch. */
+  permission: Permission | (() => Permission);
+}[] = [
   { prefix: "/admin-users", permission: "adminUsers:view" },
   { prefix: "/roles", permission: "adminUsers:manage" },
   // Superadmin-only on the API (`@Roles('superadmin')` in
@@ -136,7 +160,9 @@ const ROUTE_VIEW_PERMISSION: { prefix: string; permission: Permission }[] = [
   // (permissionForRoute returns null → proxy lets every signed-in role in).
   // `/markets` does not swallow `/market-availability` (no `/markets/` prefix
   // match). Keep the two old prefixes in v1 so the redirect pages stay gated.
-  { prefix: "/markets", permission: "adminUsers:manage" },
+  // Read only for every role once the redesigned page is on (#4263); see
+  // `marketsRoutePermission`.
+  { prefix: "/markets", permission: marketsRoutePermission },
   { prefix: "/product-access", permission: "adminUsers:manage" },
   { prefix: "/customer-inbox", permission: "inbox:view" },
   { prefix: "/users", permission: "users:view" },
@@ -228,5 +254,8 @@ export function permissionForRoute(pathname: string): Permission | null {
   const match = ROUTE_VIEW_PERMISSION.find(
     (r) => pathname === r.prefix || pathname.startsWith(`${r.prefix}/`),
   );
-  return match?.permission ?? null;
+  if (!match) return null;
+  return typeof match.permission === "function"
+    ? match.permission()
+    : match.permission;
 }

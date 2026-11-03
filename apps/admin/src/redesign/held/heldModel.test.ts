@@ -158,8 +158,9 @@ describe("heldModel (#4202)", () => {
     expect(shopName(heldRow({ offer_name: "  ", offer_id: null }))).toBe(
       EMPTY_VALUE,
     );
+    // Cut, never rounded (#3106): 50.84682 is 50.84, not 50.85.
     expect(payoutText(heldRow({ payout: "50.84682", currency: "USD" }))).toBe(
-      "50.85 USD",
+      "50.84 USD",
     );
     expect(payoutText(heldRow({ payout: "5.00", currency: null }))).toBe(
       "5.00",

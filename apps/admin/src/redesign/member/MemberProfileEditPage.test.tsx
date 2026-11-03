@@ -157,8 +157,8 @@ describe("MemberProfileEditPage as board 2B draws it (owner, 25 Oct 2026)", () =
     renderPage();
     const save = screen.getByRole("button", { name: "Save changes" });
     expect((save as HTMLButtonElement).disabled).toBe(true);
-    fireEvent.change(screen.getByLabelText("Full name"), {
-      target: { value: "Somchai J." },
+    fireEvent.change(screen.getByLabelText("Username"), {
+      target: { value: "somchai.j" },
     });
     expect((save as HTMLButtonElement).disabled).toBe(false);
     fireEvent.click(save);
@@ -167,7 +167,7 @@ describe("MemberProfileEditPage as board 2B draws it (owner, 25 Oct 2026)", () =
       userId: "66f1c2a9e4b07d3a1c5e8f20",
       emails: ["somchai@example.com"],
       mobiles: ["+66812345678"],
-      fullName: "Somchai J.",
+      fullName: "somchai.j",
       gender: "Male",
       birthdate: "1994-05-12",
     });
@@ -186,5 +186,94 @@ describe("MemberProfileEditPage as board 2B draws it (owner, 25 Oct 2026)", () =
         }) as HTMLButtonElement
       ).disabled,
     ).toBe(true);
+  });
+});
+
+// #5314: the API sends a member's `username`, never `fullName`, and stores a
+// saved `fullName` as the username. The box started from `fullName` (always
+// empty) and was always sent, so every save erased the username.
+describe("MemberProfileEditPage > the username box (#5314)", () => {
+  // The member as the API sends it: a username, no full name.
+  const live: Partial<MemberUser> = { fullName: undefined };
+
+  async function saveAndReadBody(): Promise<Record<string, unknown>> {
+    const save = screen.getByRole("button", {
+      name: "Save changes",
+    }) as HTMLButtonElement;
+    expect(save.disabled).toBe(false);
+    fireEvent.click(save);
+    await waitFor(() => expect(h.update).toHaveBeenCalledTimes(1));
+    return h.update.mock.calls[0][0] as Record<string, unknown>;
+  }
+
+  it("is labelled Username and starts from the member's username", () => {
+    renderPage(live);
+    const box = screen.getByLabelText("Username") as HTMLInputElement;
+    expect(box.value).toBe("somchai.p");
+    // No browser fill of the admin's own name, and the API's 200 limit.
+    expect(box.getAttribute("autocomplete")).toBe("off");
+    expect(box.maxLength).toBe(200);
+    expect(screen.queryByLabelText("Full name")).toBeNull();
+  });
+
+  it("a gender-only save > sends no username", async () => {
+    renderPage(live);
+    fireEvent.change(screen.getByLabelText("Gender"), {
+      target: { value: "Female" },
+    });
+    const body = await saveAndReadBody();
+    expect(body).toMatchObject({ gender: "Female", birthdate: "1994-05-12" });
+    expect(body).not.toHaveProperty("fullName");
+  });
+
+  it("a birth-date-only save > sends no username", async () => {
+    renderPage(live);
+    fireEvent.change(screen.getByLabelText("Birth date"), {
+      target: { value: "13/05/1994" },
+    });
+    const body = await saveAndReadBody();
+    expect(body).toMatchObject({ gender: "Male", birthdate: "1994-05-13" });
+    expect(body).not.toHaveProperty("fullName");
+  });
+
+  it("a contact-only save > sends no username", async () => {
+    renderPage(live);
+    fireEvent.click(
+      within(emailBlock()).getByRole("button", { name: "Remove" }),
+    );
+    const body = await saveAndReadBody();
+    expect(body).toMatchObject({ emails: [], mobiles: ["+66812345678"] });
+    expect(body).not.toHaveProperty("fullName");
+  });
+
+  it("an emptied box > Save stays off, and a later save sends no username", async () => {
+    renderPage(live);
+    fireEvent.change(screen.getByLabelText("Username"), {
+      target: { value: "  " },
+    });
+    expect(
+      (
+        screen.getByRole("button", {
+          name: "Save changes",
+        }) as HTMLButtonElement
+      ).disabled,
+    ).toBe(true);
+    fireEvent.change(screen.getByLabelText("Gender"), {
+      target: { value: "Female" },
+    });
+    const body = await saveAndReadBody();
+    expect(body).not.toHaveProperty("fullName");
+  });
+
+  it("a member with no username > the box starts empty and a gender-only save sends none", async () => {
+    renderPage({ ...live, username: undefined });
+    expect((screen.getByLabelText("Username") as HTMLInputElement).value).toBe(
+      "",
+    );
+    fireEvent.change(screen.getByLabelText("Gender"), {
+      target: { value: "Female" },
+    });
+    const body = await saveAndReadBody();
+    expect(body).not.toHaveProperty("fullName");
   });
 });

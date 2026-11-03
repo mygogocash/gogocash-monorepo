@@ -3,7 +3,7 @@
  * No-offer brands redesign (#4217): boards 1A–1E plus Super Admin gate.
  */
 import React from "react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import {
   cleanup,
   render,
@@ -78,10 +78,10 @@ import {
   FIXTURE_NO_OFFER_LIST,
 } from "./noOfferFixtures";
 
+import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
+
 function renderPage(props?: { initialLinkBrandId?: string }) {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
+  const client = makeTestQueryClient();
   return render(
     <QueryClientProvider client={client}>
       <NoOfferBrandsPage {...props} />

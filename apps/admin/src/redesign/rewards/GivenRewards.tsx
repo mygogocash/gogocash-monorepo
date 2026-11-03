@@ -19,6 +19,7 @@ import Button from "../ui/Button";
 import DataTable, { TextCell, type DataTableColumn } from "../ui/DataTable";
 import DateTimeCell from "../ui/DateTimeCell";
 import FilterBar from "../ui/FilterBar";
+import MemberCell from "../ui/MemberCell";
 import StateBlock from "../ui/StateBlock";
 import {
   dateFilterBounds,
@@ -147,16 +148,9 @@ export default function GivenRewards({
       cell: (row) => {
         const name = row.username?.trim();
         const id = row.user_id?.trim();
-        if (id) {
-          return (
-            <TextCell
-              strong={Boolean(name)}
-              id={{ value: id, copyLabel: `Copy member ID ${id}` }}
-            >
-              {name || id}
-            </TextCell>
-          );
-        }
+        // D3: the username over the ID with its Copy; with no username the
+        // kit cell shows the ID alone, once, with "Copy user ID".
+        if (id) return <MemberCell name={name} id={id} />;
         return <TextCell>{name || "—"}</TextCell>;
       },
     },

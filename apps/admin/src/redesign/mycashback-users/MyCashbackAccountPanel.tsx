@@ -20,6 +20,7 @@ import {
   accountStatuses,
   accountSubtitle,
   linkedMemberOf,
+  type McbLinkedMember,
   type McbRow,
 } from "./myCashbackUsersModel";
 
@@ -73,7 +74,42 @@ function useLinkedMember(mcbId: string, linked: boolean) {
   });
 }
 
-/** The linked member card. The member's name opens the member profile. */
+/**
+ * D3 (#3667): the Member line is the username, a link to the member profile.
+ * With none, only the User ID line shows, with "Copy user ID", as the kit's
+ * member cell does; the footer's Open member still opens the profile.
+ */
+function linkedMemberItems(
+  member: McbLinkedMember,
+  href: string,
+): KeyValueItem[] {
+  const name: KeyValueItem[] = member.name
+    ? [
+        {
+          label: "Member",
+          value: (
+            <ButtonLink variant="text" href={href}>
+              {member.name}
+            </ButtonLink>
+          ),
+        },
+      ]
+    : [];
+  return [
+    ...name,
+    {
+      label: "User ID",
+      value: member.id,
+      mono: true,
+      copy: {
+        text: member.id,
+        label: member.name ? `Copy user ID of ${member.name}` : "Copy user ID",
+      },
+    },
+  ];
+}
+
+/** The linked member card. The member's username opens the member profile. */
 function LinkedMember({
   detailQ,
   href,
@@ -103,37 +139,16 @@ function LinkedMember({
   } else {
     const member = linkedMemberOf(detailQ.data);
     // The caption sits only beside the link it describes: never above the
-    // grey lines, the error or the "no member" words, where nothing opens.
+    // grey lines, the error, the "no member" words or a member with no
+    // username, where nothing opens.
     body = member ? (
       <>
-        <p className="text-ggc-caption text-ggc-ink-muted m-0">
-          Opens the member profile.
-        </p>
-        <KeyValueList
-          parts={[
-            {
-              items: [
-                {
-                  label: "Member",
-                  value: (
-                    <ButtonLink variant="text" href={href}>
-                      {member.name}
-                    </ButtonLink>
-                  ),
-                },
-                {
-                  label: "User ID",
-                  value: member.id,
-                  mono: true,
-                  copy: {
-                    text: member.id,
-                    label: `Copy user ID ${member.id}`,
-                  },
-                },
-              ],
-            },
-          ]}
-        />
+        {member.name ? (
+          <p className="text-ggc-caption text-ggc-ink-muted m-0">
+            Opens the member profile.
+          </p>
+        ) : null}
+        <KeyValueList parts={[{ items: linkedMemberItems(member, href) }]} />
       </>
     ) : (
       <p className="text-ggc-body text-ggc-ink-muted m-0">

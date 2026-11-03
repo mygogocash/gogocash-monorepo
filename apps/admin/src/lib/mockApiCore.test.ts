@@ -1590,9 +1590,28 @@ describe("withdraw detail user", () => {
       "list-check-admin",
       userId,
     ]);
-    expect((updated.body as { user: { fullName: string } }).user.fullName).toBe(
+    // As the API does (#5314): a saved `fullName` is the member's username.
+    expect((updated.body as { user: { username: string } }).user.username).toBe(
       "Spread Regression",
     );
+  });
+
+  // #5314: as the API does, a profile save's `fullName` is stored as the
+  // username, and a blank one leaves the username as it is.
+  it("stores a profile save's fullName as the username, and ignores a blank one (#5314)", async () => {
+    type DetailUser = { user: { username?: string; gender?: string } };
+    await call("POST", ["withdraw", "update-withdraw-user"], {
+      body: { userId: "u1", fullName: "   ", gender: "Female" },
+    });
+    const blank = await call("POST", ["withdraw", "list-check-admin", "u1"]);
+    expect((blank.body as DetailUser).user.username).toBe("alice_smith_1");
+    expect((blank.body as DetailUser).user.gender).toBe("Female");
+
+    await call("POST", ["withdraw", "update-withdraw-user"], {
+      body: { userId: "u1", fullName: " alice.s " },
+    });
+    const renamed = await call("POST", ["withdraw", "list-check-admin", "u1"]);
+    expect((renamed.body as DetailUser).user.username).toBe("alice.s");
   });
 });
 

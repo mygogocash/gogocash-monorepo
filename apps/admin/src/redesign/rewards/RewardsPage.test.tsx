@@ -19,7 +19,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { AdminV2MemberLookupHit } from "@gogocash/contracts";
 
-import { makeQueryClient } from "@/lib/query/queryClient";
+import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
 
 import { formatDateTimeLine } from "../format";
 import RewardsPage from "./RewardsPage";
@@ -164,10 +164,7 @@ function conversionAnswer(key: string) {
 }
 
 function renderPage() {
-  const client = makeQueryClient();
-  client.setDefaultOptions({
-    queries: { ...client.getDefaultOptions().queries, retryDelay: 0 },
-  });
+  const client = makeTestQueryClient();
   return render(
     <QueryClientProvider client={client}>
       <RewardsPage />

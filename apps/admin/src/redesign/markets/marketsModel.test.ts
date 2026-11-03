@@ -15,6 +15,7 @@ import {
   feeRuleWords,
   filterMarketRows,
   keepRowOrder,
+  languagesWords,
   legalWords,
   openCheck,
   openConsequence,
@@ -138,11 +139,14 @@ describe("buildMarketRows", () => {
       feeRule: "ready",
       legalVariants: 2,
       menu: "3 tabs · Favorites",
+      menuTabs: "3 tabs",
+      languages: "Vietnamese, English",
     });
     expect(rowFor(rows, "KH")).toMatchObject({
       feeRule: null,
       legalVariants: null,
       menu: null,
+      menuTabs: null,
       setAt: null,
     });
   });
@@ -156,10 +160,21 @@ describe("words", () => {
     expect(feeRuleWords("missing")).toBe("Missing");
   });
 
-  it("legal documents: base documents, or the number of country versions", () => {
-    expect(legalWords(0)).toBe("Base documents");
-    expect(legalWords(1)).toBe("1 country version");
-    expect(legalWords(3)).toBe("3 country versions");
+  it("legal documents (board 1A): shared documents, or the number of its own", () => {
+    expect(legalWords(0)).toBe("Shared documents");
+    expect(legalWords(1)).toBe("1 own document");
+    expect(legalWords(3)).toBe("3 own documents");
+  });
+
+  it("languages (board 1B): the country's own first, then English, by name", () => {
+    expect(languagesWords(["en", "th"])).toBe("Thai, English");
+    expect(languagesWords(["en", "vi"])).toBe("Vietnamese, English");
+    expect(languagesWords(["fil", "en"])).toBe("Filipino, English");
+    expect(languagesWords(["en"])).toBe("English");
+    expect(languagesWords(["lo", "id", "ms"])).toBe("Lao, Indonesian, Malay");
+    // Nothing sent is not "none": the line waits on the server instead.
+    expect(languagesWords(undefined)).toBeNull();
+    expect(languagesWords([])).toBeNull();
   });
 
   it("app menu: the number of tabs and the fourth tab", () => {
@@ -173,9 +188,13 @@ describe("words", () => {
 });
 
 describe("countLine", () => {
-  it("counts the countries and the open ones, one country in the singular", () => {
-    expect(countLine(1, 1)).toBe("1 country · 1 open to new sign-ups");
-    expect(countLine(1203, 0)).toBe("1,203 countries · 0 open to new sign-ups");
+  it("counts the countries and the open ones, one country in the singular, with the board's line", () => {
+    const rule =
+      "Switches work right away, with no app update. Closing a country stops new sign-ups there; members already there keep their accounts, but cannot withdraw until it opens again.";
+    expect(countLine(1, 1)).toBe(`1 country, 1 open to new sign-ups. ${rule}`);
+    expect(countLine(1203, 0)).toBe(
+      `1,203 countries, 0 open to new sign-ups. ${rule}`,
+    );
   });
 });
 
@@ -331,13 +350,13 @@ describe("confirm consequences", () => {
         counts: { members: 1, signups_7d: 0, withdrawals_in_review: 1 },
       }),
     ).toBe(
-      "Members in Vietnam cannot ask for a withdrawal until you resume it. 1 withdrawal request from Vietnam is waiting for review.",
+      "Members in Vietnam cannot ask for a withdrawal until you resume it. 1 withdrawal request from Vietnam is waiting for review. Amount waiting to be asked for: Waiting on the server.",
     );
   });
 
   it("pausing in a closed country says withdrawals are already off and stay off once it opens", () => {
     expect(pauseConsequence(rowFor(rows, "LA"), { kind: "waiting" })).toBe(
-      "Withdrawals in Laos are already off while it is closed. Paused, they stay off after it opens, until you resume them. Counts: Waiting on the server.",
+      "Withdrawals in Laos are already off while it is closed. Paused, they stay off after it opens, until you resume them. Counts: Waiting on the server. Amount waiting to be asked for: Waiting on the server.",
     );
   });
 
@@ -361,8 +380,12 @@ describe("confirm consequences", () => {
   it("until the server is live the counts read Waiting on the server, never 0", () => {
     const close = closeConsequence("Vietnam", { kind: "waiting" });
     const pause = pauseConsequence(rowFor(rows, "VN"), { kind: "waiting" });
+    expect(close).toMatch(/Counts: Waiting on the server\.$/);
+    // 1E's amount waiting to be asked for has no server yet either.
+    expect(pause).toMatch(
+      /Counts: Waiting on the server\. Amount waiting to be asked for: Waiting on the server\.$/,
+    );
     for (const text of [close, pause]) {
-      expect(text).toMatch(/Counts: Waiting on the server\.$/);
       expect(text).not.toMatch(/\b0\b/);
     }
     expect(closeConsequence("Vietnam", { kind: "loading" })).toMatch(
@@ -373,7 +396,9 @@ describe("confirm consequences", () => {
         kind: "failed",
         reason: "Timed out",
       }),
-    ).toMatch(/Counts could not be loaded: Timed out$/);
+    ).toMatch(
+      /Counts could not be loaded: Timed out\. Amount waiting to be asked for: Waiting on the server\.$/,
+    );
     expect(closeConsequence("Vietnam", { kind: "none" })).toMatch(
       /Counts: not available for this country\.$/,
     );

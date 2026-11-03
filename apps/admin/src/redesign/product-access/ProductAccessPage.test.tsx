@@ -12,9 +12,10 @@ import {
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
 import type {
   AppChromeView,
   ProductAccessGrantRow,
@@ -198,11 +199,7 @@ function held<T>() {
   return { promise, settle };
 }
 
-function renderPage(
-  client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  }),
-) {
+function renderPage(client = makeTestQueryClient()) {
   return render(
     <QueryClientProvider client={client}>
       <ProductAccessPage />
@@ -1975,9 +1972,7 @@ describe("ProductAccessPage freshness", () => {
   // the reach is counted only while the question is open.
   it("a GoGoSpend write > reads the page and GoGoSpend's list again, not GoGoCompare's list or the reach", async () => {
     api.getProductAccess.mockResolvedValue(view("allowlist", "allowlist"));
-    const client = new QueryClient({
-      defaultOptions: { queries: { retry: false } },
-    });
+    const client = makeTestQueryClient();
     const user = userEvent.setup();
     renderPage(client);
     const spend = await screen.findByRole("region", { name: "GoGoSpend" });
@@ -2585,9 +2580,7 @@ describe("ProductAccessPage one question at a time", () => {
   // Review r5 L1: a part that goes away gives the page back.
   it("a Remove question whose list goes away > the page is free for the next question", async () => {
     api.getProductAccess.mockResolvedValue(view("allowlist", "allowlist"));
-    const client = new QueryClient({
-      defaultOptions: { queries: { retry: false } },
-    });
+    const client = makeTestQueryClient();
     const user = userEvent.setup();
     renderPage(client);
     const spend = await screen.findByRole("region", { name: "GoGoSpend" });
