@@ -743,6 +743,12 @@ const FEATURES: Record<AdminV2FeatureKey, FeatureFixture> = {
     when_off:
       "App brand cards still follow the hand-set Extra cashback and Grab Coupon switches. Brand info already shows live Upsize and Coupon rows. Engineering turns this on when the Brands redesign goes live.",
   },
+  reward_list: {
+    label: "Give a list of rewards",
+    enabled: true,
+    when_off:
+      "Rewards are given one at a time with Create Reward. Engineering turns the list on after a check on preview.",
+  },
 };
 
 function featureReply(empty: boolean): AdminV2FeatureStatusResponse {

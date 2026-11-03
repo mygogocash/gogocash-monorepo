@@ -162,6 +162,7 @@ function buildHarness(
     userModel,
     conversionModel,
     lockedUser,
+    storedUser,
   };
 }
 
@@ -998,6 +999,42 @@ describe('Create Reward cap (#3504 S0)', () => {
     expect(h.activityRows).toHaveLength(0);
   });
 
+  it('switch 0: a key already spent on a 15,000.00 THB reward record > 409 REWARD_KEY_ALREADY_GRANTED_AS_RECORD, not 400 (the cap runs after the spent-key check)', async () => {
+    const h = buildHarness();
+    h.adjustments.push({
+      _id: new Types.ObjectId(),
+      createdAt: new Date('2026-10-19T03:00:00.000Z'),
+      user_id: new Types.ObjectId(h.userId),
+      type: 'credit',
+      amount: 15000,
+      currency: 'THB',
+      reason: 'Order not tracked',
+      reward_kind: 'prize',
+      reference: 'Shopee #EXAMPLE123',
+      admin_id: 'admin-7',
+      admin_name: 'Admin A',
+      idempotency_key: 'key-spent-precap',
+      idempotency_effect_hash: createHash('sha256')
+        .update(
+          '{"amount":15000,"currency":"THB","reason":"Order not tracked","reference":"Shopee #EXAMPLE123","reward_kind":"prize","type":"credit"}',
+        )
+        .digest('hex'),
+    });
+
+    const refusal = await refusalOf(
+      h.service.createConversionReward(
+        grant(h.userId, { reward_amount: 15000 }),
+        'key-spent-precap',
+        ACTOR,
+      ),
+    );
+
+    expectRefusal(refusal, 409, 'REWARD_KEY_ALREADY_GRANTED_AS_RECORD');
+    expect(h.conversions).toHaveLength(0);
+    expect(h.adjustments).toHaveLength(1);
+    expect(h.activityRows).toHaveLength(0);
+  });
+
   it.each(['0', '1'])(
     'switch %s: a quest rank prize of 20,000.00 THB is paid as today (quest prizes skip the cap)',
     async (flag) => {
@@ -1163,6 +1200,9 @@ describe('Create Reward refuses a closed account (#3504 S0)', () => {
         ACTOR,
       )) as Record<string, unknown>;
       Object.assign(h.lockedUser, ANONYMIZED);
+      // S0 review LOW-1(b): the looked-up row is closed too, so a closed
+      // check moved before the transaction fails this pin.
+      Object.assign(h.storedUser, ANONYMIZED);
 
       const retried = (await h.service.createConversionReward(
         grant(h.userId),
