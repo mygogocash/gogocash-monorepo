@@ -1788,6 +1788,27 @@ describe('AdminMoneyOperationsService — Involve refresh from partner', () => {
     expect(ctx.upsertFromAuthoritativePull).not.toHaveBeenCalled();
   });
 
+  // #5211: the single-ID re-read (PATCH /admin/update-conversion/:id) refuses
+  // through the same gate, so both read the same while the switch is off.
+  it('with the switch off, refuses with 403 in the words the single-ID re-read shares, before anything is written (#5211)', async () => {
+    const ctx = build({ partnerPages, storedStatuses });
+    const run = await refresh(ctx);
+    process.env.INVOLVE_RECONCILIATION_ENABLED = 'false';
+
+    const refusal: unknown = await run().then(
+      () => 'not refused',
+      (error: unknown) => error,
+    );
+
+    expect(refusal).toBeInstanceOf(ForbiddenException);
+    expect((refusal as ForbiddenException).getStatus()).toBe(403);
+    expect((refusal as ForbiddenException).message).toBe(
+      'Involve reconciliation is switched off on this server (INVOLVE_RECONCILIATION_ENABLED=false).',
+    );
+    expect(ctx.reconcile).not.toHaveBeenCalled();
+    expect(ctx.operations.docs).toHaveLength(0);
+  });
+
   // The Partner refresh panel offers Apply only when the preview says the
   // re-read can run, so `enabled` must follow the kill switch exactly: off
   // only for the exact value `false`.
