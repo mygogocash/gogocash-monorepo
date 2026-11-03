@@ -6,10 +6,13 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import {
   ADMIN_V2_TRANSACTION_RANGES,
+  type AdminV2TransactionRow,
   type AdminV2TransactionsResponse,
 } from '@gogocash/contracts';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { Withdraw } from 'src/withdraw/schemas/withdraw.schema';
+import { UserMyCashback } from 'src/user/schemas/user-my-cashback.schema';
+import { User } from 'src/user/schemas/user.schema';
 import {
   anomalousApprovedConversionStatusMongoMatch,
   canonicalConversionStatus,
@@ -92,12 +95,30 @@ const AFF_SUB_NAMES_A_MEMBER = /[0-9a-f]{24}/i;
  */
 const MYCASHBACK_PHONE_SUB = /^\s*tmn\./i;
 
-/**
- * #5341: the most rows `personalDataMatchesOf` reads from each list, newest
- * first, for the members it names. It is the read log's own cap on the
- * members one entry names (`subjectIdsFrom`).
- */
-const PERSONAL_DATA_MATCH_ROWS = 200;
+/** A row's id as `mapConversion` and `mapWithdrawal` write it: 24 hex. */
+const ROW_ID = /^[0-9a-f]{24}$/i;
+
+/** One row a read returned, as the personal-data check reads it. */
+export type ReadRow = Pick<AdminV2TransactionRow, '_id' | 'type'>;
+
+/** The ids of the rows of one kind, each once, in the rows' order. */
+function rowIdsOf(
+  rows: readonly ReadRow[],
+  type: ReadRow['type'],
+): Types.ObjectId[] {
+  const ids = new Set<string>();
+  for (const row of rows) {
+    if (row.type === type && ROW_ID.test(row._id)) {
+      ids.add(row._id.toLowerCase());
+    }
+  }
+  return [...ids].map((id) => new Types.ObjectId(id));
+}
+
+/** A phone sub as one key for its buyer: trimmed, in lower case. */
+function buyerKeyOf(sub: unknown): string {
+  return typeof sub === 'string' ? sub.trim().toLowerCase() : '';
+}
 
 /**
  * The member a search names by a whole User ID, trimmed and lower-cased; null
@@ -188,17 +209,6 @@ function transactionNarrowing(
   };
 }
 
-/** The lists a `type` reads: both when it is absent. */
-function listsRead(type: string | undefined): {
-  conversions: boolean;
-  withdrawals: boolean;
-} {
-  return {
-    conversions: type === 'conversion' || !type,
-    withdrawals: type === 'withdrawal' || !type,
-  };
-}
-
 /**
  * The clauses the two filters add to one list's filter. Each list is dated
  * by the field its rows show as `date`: a conversion by its purchase
@@ -229,6 +239,12 @@ export class TransactionsService {
     @InjectModel(Withdraw.name)
     private readonly withdrawModel: Model<Withdraw>,
     private readonly adminActivity: AdminActivityService,
+    // #5341 review round 1: who a MyCashback phone sub names, for the
+    // personal-data check (`myCashbackPeopleOf`).
+    @InjectModel(UserMyCashback.name)
+    private readonly myCashbackModel: Model<UserMyCashback>,
+    @InjectModel(User.name)
+    private readonly userModel: Model<User>,
   ) {}
 
   /**
@@ -264,18 +280,21 @@ export class TransactionsService {
       };
     }
 
-    const lists = listsRead(query.type);
+    const queryOnlyConversion = query.type === 'conversion' || !query.type;
+    const queryOnlyWithdrawal = query.type === 'withdrawal' || !query.type;
 
     let conversions: any[] = [];
     let conversionTotal = 0;
     let withdrawals: any[] = [];
     let withdrawalTotal = 0;
 
-    if (lists.conversions) {
-      const conversionFilter = this.conversionListFilter(
-        query,
-        narrowing,
-        access,
+    if (queryOnlyConversion) {
+      const conversionFilter = mergeMarketScope(
+        {
+          ...this.buildConversionFilter(query.search, query.status),
+          ...narrowingClauses(narrowing, 'datetime_conversion'),
+        },
+        access.countrySet,
       );
       [conversions, conversionTotal] = await Promise.all([
         this.conversionModel
@@ -293,8 +312,14 @@ export class TransactionsService {
       ]);
     }
 
-    if (lists.withdrawals) {
-      const withdrawFilter = this.withdrawListFilter(query, narrowing, access);
+    if (queryOnlyWithdrawal) {
+      const withdrawFilter = mergeMarketScope(
+        {
+          ...this.buildWithdrawFilter(query.search, query.status),
+          ...narrowingClauses(narrowing, 'createdAt'),
+        },
+        access.countrySet,
+      );
       [withdrawals, withdrawalTotal] = await Promise.all([
         this.withdrawModel
           .find(withdrawFilter)
@@ -357,82 +382,84 @@ export class TransactionsService {
    * rows by their own data, and not by a whole User ID, is a personal-data
    * read too. That is part of a MyCashback buyer's phone sub (`tmn.<phone>`,
    * `MYCASHBACK_PHONE_SUB`) on a conversion, or part of the account name on a
-   * withdrawal. This reads the rows the list's own filter finds (search,
-   * type, status, both filters and the admin's countries, at the same `now`)
-   * that also match that way, so it finds exactly the rows the list can
-   * answer by a person's own data.
+   * withdrawal.
    *
-   * Null when no row matches that way, and when nothing is checked: no
-   * search, a whole User ID (logged by its member, `memberIdOfSearch`), or an
-   * admin with no country. Otherwise the members of those rows, each once:
-   * the conversions' first, then the withdrawals', each list newest first and
-   * read to at most 200 rows. A MyCashback buyer with no member account adds
-   * no id, so the list can be empty while a row matched.
+   * Review round 1: this checks only `rows`, the rows the read returned (the
+   * page, or the file), so the entry names the people whose rows the admin
+   * was sent, and no one else. Each row is read again by its id, beside the
+   * clause the list reads the search with: an `_id` index read of at most 100
+   * ids, with only the fields it names people by.
+   *
+   * Null when none of those rows matches that way, and when nothing is
+   * checked: no search, a whole User ID (logged by its member,
+   * `memberIdOfSearch`), or no row. Otherwise the people of the matching
+   * rows, each once, in the rows' order, to the read log's cap of 200:
+   * - a withdrawal: its member (`user_id`);
+   * - a buyer's row: the MyCashback account its sub names and the member who
+   *   linked that account (`myCashbackPeopleOf`), after the member a
+   *   claim-attach gave the row, if one did (`user_id`, #3103: the only
+   *   writer that sets one on a buyer's row; ingestion reads a member only
+   *   from `user_id:<id>`).
+   * It is empty when the only rows that match are buyers' rows whose sub
+   * names no stored account: the entry is still written, naming no one.
    */
   async personalDataMatchesOf(
-    query: {
-      search?: string;
-      type?: string;
-      status?: string;
-      range?: string;
-      flagged?: string;
-    },
-    access: AdminGeoAccess = HQ_ACCESS,
-    now: Date = new Date(),
-  ): Promise<{ memberIds: string[] } | null> {
-    const narrowing = transactionNarrowing(query, now);
-    if (
-      !query.search ||
-      memberIdOfSearch(query.search) ||
-      isEmptyCountryAssignment(access.countrySet)
-    ) {
-      return null;
-    }
-    // The text clause the list itself reads (`buildConversionFilter`,
-    // `buildWithdrawFilter`): the search as text, case ignored.
-    const text = {
-      $regex: escapeRegexLiteral(query.search),
-      $options: 'i',
-    };
-    const lists = listsRead(query.type);
+    search: string | undefined,
+    rows: readonly ReadRow[],
+  ): Promise<{ subjectIds: string[] } | null> {
+    if (!search || memberIdOfSearch(search)) return null;
+    const conversionIds = rowIdsOf(rows, 'conversion');
+    const withdrawalIds = rowIdsOf(rows, 'withdrawal');
+    // The clause the list reads the search with (`buildConversionFilter`,
+    // `buildWithdrawFilter`): the search as text, untrimmed, case ignored.
+    const text = { $regex: escapeRegexLiteral(search), $options: 'i' };
     const [conversions, withdrawals] = await Promise.all([
-      lists.conversions
+      conversionIds.length > 0
         ? this.conversionModel
             .find(
               {
                 $and: [
-                  this.conversionListFilter(query, narrowing, access),
+                  { _id: { $in: conversionIds } },
                   { aff_sub1: text },
                   { aff_sub1: MYCASHBACK_PHONE_SUB },
                 ],
               },
-              { user_id: 1 },
+              { user_id: 1, aff_sub1: 1 },
             )
-            .sort({ datetime_conversion: -1 })
-            .limit(PERSONAL_DATA_MATCH_ROWS)
             .lean()
             .exec()
         : [],
-      lists.withdrawals
+      withdrawalIds.length > 0
         ? this.withdrawModel
             .find(
               {
-                $and: [
-                  this.withdrawListFilter(query, narrowing, access),
-                  { account_name: text },
-                ],
+                $and: [{ _id: { $in: withdrawalIds } }, { account_name: text }],
               },
               { user_id: 1 },
             )
-            .sort({ createdAt: -1 })
-            .limit(PERSONAL_DATA_MATCH_ROWS)
             .lean()
             .exec()
         : [],
     ]);
-    const matched = [...conversions, ...withdrawals];
-    if (matched.length === 0) return null;
-    return { memberIds: subjectIdsFrom(matched, 'user_id') };
+    if (conversions.length === 0 && withdrawals.length === 0) return null;
+    const buyers = await this.myCashbackPeopleOf(
+      conversions.map((row) => row.aff_sub1),
+    );
+    const peopleOfRow = new Map<string, unknown[]>();
+    for (const row of conversions) {
+      peopleOfRow.set(`conversion:${String(row._id)}`, [
+        row.user_id,
+        ...(buyers.get(buyerKeyOf(row.aff_sub1)) ?? []),
+      ]);
+    }
+    for (const row of withdrawals) {
+      peopleOfRow.set(`withdrawal:${String(row._id)}`, [row.user_id]);
+    }
+    const people = rows.flatMap(
+      (row) => peopleOfRow.get(`${row.type}:${row._id.toLowerCase()}`) ?? [],
+    );
+    // Each once, as hex, to the read log's own cap (`subjectIdsFrom`).
+    return { subjectIds: subjectIdsFrom(people.map((id) => ({ _id: id }))) };
   }
 
   /**
@@ -441,9 +468,8 @@ export class TransactionsService {
    * 10000 rows, which `findAll` cuts to 100: left as it is, an owner decision
    * on #4195.
    *
-   * #5341: it also answers the number of rows in the file, for the
-   * personal-data read the controller writes when the export is searched for
-   * a person.
+   * #5341: it also answers the number of rows in the file and, for the
+   * personal-data check, the id and kind of each row in it.
    */
   async exportCsv(
     query: {
@@ -455,7 +481,7 @@ export class TransactionsService {
     },
     access: AdminGeoAccess = HQ_ACCESS,
     now: Date = new Date(),
-  ): Promise<{ csv: string; rowCount: number }> {
+  ): Promise<{ csv: string; rowCount: number; rows: ReadRow[] }> {
     const result = await this.findAll(
       {
         ...query,
@@ -484,7 +510,70 @@ export class TransactionsService {
         .join(','),
     );
 
-    return { csv: [header, ...rows].join('\n'), rowCount: rows.length };
+    return {
+      csv: [header, ...rows].join('\n'),
+      rowCount: rows.length,
+      rows: result.data.map(({ _id, type }) => ({ _id, type })),
+    };
+  }
+
+  /**
+   * #5341 review round 1: who the MyCashback phone subs name, by each sub's
+   * key (`buyerKeyOf`). No writer sets a conversion's `user_id` from a `tmn.`
+   * sub, so a buyer is named by the MyCashback account whose `buyerId` is the
+   * sub (prefix included), then by the member who linked that account
+   * (`users.mycashback_linked_ids`): the join the reward reconciler reads
+   * (`readMyCashbackLinks`). A released link is emptied, so it names no one.
+   * A sub that names no stored account names no one. Both are index reads:
+   * the unique `buyerId`, and `uniq_user_mycashback_linked_id`, whose partial
+   * filter the query repeats so the index can answer it.
+   */
+  private async myCashbackPeopleOf(
+    subs: readonly unknown[],
+  ): Promise<Map<string, Types.ObjectId[]>> {
+    const people = new Map<string, Types.ObjectId[]>();
+    // Each sub trimmed, as stored and in lower case.
+    const buyerIds = [
+      ...new Set(
+        subs.flatMap((sub) =>
+          typeof sub === 'string' ? [sub.trim(), sub.trim().toLowerCase()] : [],
+        ),
+      ),
+    ];
+    if (buyerIds.length === 0) return people;
+    const accounts = await this.myCashbackModel
+      .find({ buyerId: { $in: buyerIds } }, { buyerId: 1 })
+      .lean()
+      .exec();
+    if (accounts.length === 0) return people;
+    const owners = await this.userModel
+      .find(
+        {
+          'mycashback_linked_ids.0': { $exists: true },
+          mycashback_linked_ids: {
+            $in: accounts.map((account) => account._id),
+          },
+        },
+        { mycashback_linked_ids: 1 },
+      )
+      .lean()
+      .exec();
+    const ownersOf = new Map<string, Types.ObjectId[]>();
+    for (const owner of owners) {
+      for (const accountId of owner.mycashback_linked_ids ?? []) {
+        const key = String(accountId);
+        ownersOf.set(key, [...(ownersOf.get(key) ?? []), owner._id]);
+      }
+    }
+    for (const account of accounts) {
+      const key = buyerKeyOf(account.buyerId);
+      people.set(key, [
+        ...(people.get(key) ?? []),
+        account._id,
+        ...(ownersOf.get(String(account._id)) ?? []),
+      ]);
+    }
+    return people;
   }
 
   async flagTransaction(
@@ -576,40 +665,6 @@ export class TransactionsService {
     }
 
     throw new NotFoundException(`Unknown transaction type: ${type}`);
-  }
-
-  /**
-   * The filter the list reads conversions with: the search, the status and
-   * both filters, in the admin's countries. #5341: `personalDataMatchesOf`
-   * reads the same, so the two cannot drift apart.
-   */
-  private conversionListFilter(
-    query: { search?: string; status?: string },
-    narrowing: TransactionNarrowing,
-    access: AdminGeoAccess,
-  ): Record<string, any> {
-    return mergeMarketScope(
-      {
-        ...this.buildConversionFilter(query.search, query.status),
-        ...narrowingClauses(narrowing, 'datetime_conversion'),
-      },
-      access.countrySet,
-    );
-  }
-
-  /** The same for withdrawals. */
-  private withdrawListFilter(
-    query: { search?: string; status?: string },
-    narrowing: TransactionNarrowing,
-    access: AdminGeoAccess,
-  ): Record<string, any> {
-    return mergeMarketScope(
-      {
-        ...this.buildWithdrawFilter(query.search, query.status),
-        ...narrowingClauses(narrowing, 'createdAt'),
-      },
-      access.countrySet,
-    );
   }
 
   private buildConversionFilter(
