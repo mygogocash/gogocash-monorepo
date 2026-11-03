@@ -56,6 +56,23 @@ const emptyTier: Omit<MembershipTier, "id" | "memberCount"> = {
   isActive: true,
 };
 
+const DELETE_TIER_FAILED =
+  "Couldn't remove the membership tier. Please try again, or contact an administrator if it continues.";
+
+/**
+ * #4367: a refusal below 500 says why in the server's words (members on the
+ * tier, or the tier RevenueCat maps). A 5xx gives no reason the admin can act
+ * on (the API's filter sends "Internal server error"), and a network failure
+ * has no server words, so both keep the general words and their next step.
+ * The admin client rejects with the response, so `status` is on the error.
+ */
+function deleteTierFailure(error: unknown): string {
+  const status = (error as { status?: unknown } | null)?.status;
+  return typeof status === "number" && status >= 400 && status < 500
+    ? getApiErrorMessage(error, DELETE_TIER_FAILED)
+    : DELETE_TIER_FAILED;
+}
+
 export default function MembershipManagement() {
   const cardList = useAdminCardList();
   const qc = useQueryClient();
@@ -134,15 +151,7 @@ export default function MembershipManagement() {
       toast.success("Tier removed");
       void qc.invalidateQueries({ queryKey: qk.tiers });
     },
-    // #4367: the server's words say why (members on the tier, or the tier
-    // RevenueCat maps); the general words only when it sent none.
-    onError: (error) =>
-      toast.error(
-        getApiErrorMessage(
-          error,
-          "Couldn't remove the membership tier. Please try again, or contact an administrator if it continues.",
-        ),
-      ),
+    onError: (error) => toast.error(deleteTierFailure(error)),
   });
 
   if (statsQ.isLoading || tiersQ.isLoading) return <AdminTableSkeleton />;

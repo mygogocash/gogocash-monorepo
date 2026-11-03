@@ -16,7 +16,10 @@ import { MongoError, MongoServerError } from 'mongodb';
 
 import { SanitisedExceptionFilter } from 'src/common/sanitised-exception.filter';
 import { GLOBAL_VALIDATION_PIPE_OPTIONS } from 'src/common/validation-pipe.options';
-import { createRevenueCatOptions } from 'src/customer-billing/revenuecat.options';
+import {
+  createRevenueCatOptions,
+  GOGOPASS_LAUNCH_PRODUCT_IDS,
+} from 'src/customer-billing/revenuecat.options';
 
 import { MembershipQueryDto } from './dto/membership.dto';
 import { MembershipService } from './membership.service';
@@ -516,50 +519,62 @@ describe('MembershipService tier delete (#4367)', () => {
       expect(session.endSession).toHaveBeenCalledTimes(1);
     });
 
-    it.each([
-      [
-        'an upper-case variable',
-        tierId.toHexString().toUpperCase(),
-        tierId.toHexString(),
-      ],
-      [
-        'an upper-case request id',
-        tierId.toHexString(),
-        tierId.toHexString().toUpperCase(),
-      ],
-    ])(
-      'matches the tier whatever the letter case: %s',
-      async (_label, configured, requested) => {
-        service = serviceWith({ REVENUECAT_GOGOPASS_TIER_ID: configured });
+    /**
+     * Every setting the switch-on branch of `createRevenueCatOptions` needs,
+     * as production sets them. That branch reads the tier id on its own, so
+     * options built with the switch off never run the code production uses.
+     */
+    const switchOn = {
+      REVENUECAT_ENTITLEMENTS_ENABLED: 'true',
+      REVENUECAT_SECRET_API_KEY: 'rc-secret-test-only',
+      REVENUECAT_WEBHOOK_AUTHORIZATION: `Bearer ${'a'.repeat(64)}`,
+      REVENUECAT_WEBHOOK_HMAC_SECRET: 'b'.repeat(64),
+      REVENUECAT_GOGOPASS_PILOT_USER_IDS: '65f0c0ffee1234567890abd0',
+      REVENUECAT_GOGOPASS_PRODUCT_IDS: GOGOPASS_LAUNCH_PRODUCT_IDS.join(','),
+      REVENUECAT_ACCEPTED_ENVIRONMENT: 'production',
+      REVENUECAT_RESTORE_BEHAVIOR: 'keep_original',
+    };
 
-        expectRevenueCatRefusal(await outcomeOf(requested));
-        expect(membershipTierModel.deleteOne).not.toHaveBeenCalled();
-      },
-    );
+    describe.each<[string, Record<string, string>, boolean]>([
+      ['off', {}, false],
+      ['on, as production runs it', switchOn, true],
+    ])('with the RevenueCat switch %s', (_switch, switchEnv, enabled) => {
+      /** The service with RevenueCat mapping `configured`, on this branch. */
+      function mapping(configured: string) {
+        const env = { ...switchEnv, REVENUECAT_GOGOPASS_TIER_ID: configured };
+        // The factory took the branch this case names.
+        expect(createRevenueCatOptions(env).enabled).toBe(enabled);
+        return serviceWith(env);
+      }
 
-    it.each([
-      ['off', false],
-      ['on', true],
-    ])(
-      'refuses it while the RevenueCat switch is %s',
-      async (_label, enabled) => {
-        service = new MembershipService(
-          {} as never,
-          membershipTierModel as never,
-          membershipModel as never,
-          { appendRequired } as never,
-          {
-            ...createRevenueCatOptions({
-              REVENUECAT_GOGOPASS_TIER_ID: tierId.toHexString(),
-            }),
-            enabled,
-          },
-        );
+      it('refuses it', async () => {
+        service = mapping(tierId.toHexString());
 
         expectRevenueCatRefusal(await outcomeOf());
         expect(membershipTierModel.deleteOne).not.toHaveBeenCalled();
-      },
-    );
+      });
+
+      it.each([
+        [
+          'an upper-case variable',
+          tierId.toHexString().toUpperCase(),
+          tierId.toHexString(),
+        ],
+        [
+          'an upper-case request id',
+          tierId.toHexString(),
+          tierId.toHexString().toUpperCase(),
+        ],
+      ])(
+        'matches the tier whatever the letter case: %s',
+        async (_label, configured, requested) => {
+          service = mapping(configured);
+
+          expectRevenueCatRefusal(await outcomeOf(requested));
+          expect(membershipTierModel.deleteOne).not.toHaveBeenCalled();
+        },
+      );
+    });
 
     it('still deletes a tier no member is on when no RevenueCat tier is configured', async () => {
       service = serviceWith({});

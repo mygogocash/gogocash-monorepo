@@ -67,9 +67,21 @@ only until the new IDs are live in production env; then detach/archive.
 - The tier `REVENUECAT_GOGOPASS_TIER_ID` names cannot be deleted from the
   admin, even with no member on it: `DELETE /admin/membership/tiers/:id`
   answers 409 `MEMBERSHIP_TIER_REVENUECAT_MAPPED` (#4367 OD1, founder
-  decision 3 Nov 2026). To retire that tier, point the variable at another
-  active tier first. Turning it Off is no way around it: the purchase and
+  decision 3 Nov 2026). Turning it Off is no way around it: the purchase and
   renewal sync answers 503 for an Off tier too.
+- Retiring that tier is an identifier change under this policy, not a
+  variable edit. It needs an owner decision, and a migration that moves every
+  RevenueCat membership row to the new tier (`tier_id` and each
+  `provider_entitlement_periods[].tier_id`) in the same cut as the variable
+  change. Never point `REVENUECAT_GOGOPASS_TIER_ID` at another tier on its
+  own. `exactProviderIdentity()`, `revenueCatBenefitMembershipFilter()` and
+  the hourly refresh (`RevenueCatEntitlementRefreshService`) accept only rows
+  on the configured tier, so every current GoGoPass member would lose the
+  withdraw fee waiver and the credit-score and quest boosts at once. The
+  refresh would skip their rows too, so each member would move only when
+  their own app sync or a RevenueCat webhook runs. Anything else that names
+  the tier id, such as a quest audience (`audience.tier_ids`), moves in the
+  same cut.
 
 See [GoGoPass launch and rollback](gogopass-launch.md) for the ordered launch
 receipts.

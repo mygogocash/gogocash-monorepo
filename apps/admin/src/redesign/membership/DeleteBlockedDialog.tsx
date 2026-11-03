@@ -11,7 +11,10 @@ const TURN_OFF_RULE =
 
 // #4367 OD1: the server keeps the tier RevenueCat maps
 // (REVENUECAT_GOGOPASS_TIER_ID) whatever its members. Off is no way out: an
-// Off tier makes the purchase and renewal sync answer 503 too.
+// Off tier makes the purchase and renewal sync answer 503 too. Moving
+// GoGoPass to another tier is not a variable edit: it needs an owner decision
+// and a migration of every RevenueCat membership row in the same cut
+// (knowledge/delivery/gogopass-entitlement-identifiers.md).
 const REVENUECAT_RULE =
   "Delete opens only after an engineer sets GoGoPass to another tier on the server. Turning this tier Off is no way around it: nobody new can buy GoGoPass, and store renewals are not applied.";
 

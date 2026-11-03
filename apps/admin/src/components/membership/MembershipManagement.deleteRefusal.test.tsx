@@ -3,7 +3,7 @@
  * #4367: the classic Membership page says why the server refused a tier
  * delete, in the server's own words: the members refusal, and OD1's refusal
  * for the tier RevenueCat maps. Before, every refusal was the same generic
- * "please try again" toast.
+ * "please try again" toast, which a 5xx and a network failure still get.
  */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
@@ -138,12 +138,52 @@ describe("MembershipManagement tier delete refusals (#4367)", () => {
     expect(toasts.success).not.toHaveBeenCalled();
   });
 
-  it("keeps the general words when the server sends none", async () => {
-    api.deleteMembershipTier.mockRejectedValueOnce(refusal(500, {}));
+  it("shows the server's words for any refusal below 500", async () => {
+    api.deleteMembershipTier.mockRejectedValueOnce(
+      refusal(404, { message: "Tier tier-plus not found" }),
+    );
+    renderScreen();
+    await deleteTheTier();
+
+    await waitFor(() =>
+      expect(toasts.error).toHaveBeenCalledWith("Tier tier-plus not found"),
+    );
+  });
+
+  // The API's filter answers an unexpected failure with this envelope
+  // (sanitised-exception.filter.ts): its words give the admin no reason and no
+  // next step, so a 5xx and a network failure keep the general words.
+  it.each([
+    [
+      "the API's 500 envelope",
+      refusal(500, {
+        message: "Internal server error",
+        timestamp: "2026-11-03T08:00:00.000Z",
+        path: "/admin/membership/tiers/tier-plus",
+      }),
+    ],
+    [
+      "a 503 with words",
+      refusal(503, {
+        message: "Service Unavailable",
+        timestamp: "2026-11-03T08:00:00.000Z",
+        path: "/admin/membership/tiers/tier-plus",
+      }),
+    ],
+    ["a 500 with no words", refusal(500, {})],
+    [
+      "a network failure",
+      new Error(
+        "Couldn't reach the server. Check your connection and try again.",
+      ),
+    ],
+  ])("keeps the general words for %s", async (_label, rejection) => {
+    api.deleteMembershipTier.mockRejectedValueOnce(rejection);
     renderScreen();
     await deleteTheTier();
 
     await waitFor(() => expect(toasts.error).toHaveBeenCalledWith(GENERIC));
+    expect(toasts.error).toHaveBeenCalledTimes(1);
   });
 
   it("sends nothing when the admin cancels the question", async () => {
