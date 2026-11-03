@@ -204,6 +204,7 @@ export default function CouponNumbersPanel({
                   },
                   {
                     label: "Uses recorded",
+                    // guard-ok: money-fraction-digits usageAmount counts recorded uses, not money
                     value: numbersQ.data.metrics.usageAmount.toLocaleString(),
                   },
                 ],

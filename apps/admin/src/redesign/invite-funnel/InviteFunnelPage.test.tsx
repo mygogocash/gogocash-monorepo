@@ -1,10 +1,11 @@
 // @vitest-environment happy-dom
 import { ADMIN_V2_OUT_OF_SCOPE_MESSAGE } from "@gogocash/contracts";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
 import type { ReferralFunnel } from "@/types/adminModules";
 
 const h = vi.hoisted(() => ({ useInviteFunnel: vi.fn() }));
@@ -50,9 +51,7 @@ function axiosError(status: number, message: string) {
 }
 
 function renderPage() {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
+  const client = makeTestQueryClient();
   return render(
     <QueryClientProvider client={client}>
       <InviteFunnelPage />

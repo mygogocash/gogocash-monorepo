@@ -3,7 +3,7 @@
  * Quest home redesign (#4247): one render test per drawn state 1A–1E.
  */
 import React from "react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import {
   cleanup,
   render,
@@ -74,10 +74,10 @@ import {
   FIXTURE_OCTOBER,
 } from "./questHomeFixtures";
 
+import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
+
 function renderPage() {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-  });
+  const client = makeTestQueryClient();
   return render(
     <QueryClientProvider client={client}>
       <QuestHomePage />

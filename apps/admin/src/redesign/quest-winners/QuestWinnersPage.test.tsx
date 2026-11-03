@@ -3,7 +3,7 @@
  * Page 61 · Winners (#4251): boards 1A to 1E, who may pay a prize, and the
  * credit's request.
  */
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import {
   ADMIN_V2_QUEST_PRIZE_ALREADY_PAID_MESSAGE,
   ADMIN_V2_QUEST_PRIZE_CHANGED_MESSAGE,
@@ -100,6 +100,7 @@ import {
   questLeaderboardQueryKey,
   questListQueryKey,
 } from "@/lib/query/questQueries";
+import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
 import type { QuestLeaderboardResponse } from "@/types/quest";
 
 import { EMPTY_VALUE, formatDateTimeLine } from "../format";
@@ -161,11 +162,7 @@ const PAY_PANEL = { name: "Pay a prize into the wallet" } as const;
 const LIST_CHANGED =
   "The list changed since you opened this prize. Close this panel and pick the row again.";
 
-function renderPage(
-  client = new QueryClient({
-    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-  }),
-) {
+function renderPage(client = makeTestQueryClient()) {
   return render(
     <QueryClientProvider client={client}>
       <QuestWinnersPage />
@@ -1218,13 +1215,8 @@ describe("the page's clock", () => {
 
   it("given a list cached before the lock and the admin returns after it > then the page reads it again before any email shows", async () => {
     const lockMs = FIXTURE_SETTLING_LOCKS_AT.getTime();
-    // The admin client: no refetch on mount, two minute stale time.
-    const client = new QueryClient({
-      defaultOptions: {
-        queries: { retry: false, refetchOnMount: false, staleTime: 120_000 },
-        mutations: { retry: false },
-      },
-    });
+    // The admin client (makeQueryClient): no refetch on mount, two minute stale time.
+    const client = makeTestQueryClient();
     client.setQueryData(questListQueryKey, [FIXTURE_SETTLING_QUEST], {
       updatedAt: lockMs - 10 * 60_000,
     });
@@ -1263,12 +1255,7 @@ describe("the page's clock", () => {
   it("given the quest cached before its pay date was stored and the admin returns > then the page reads the quest again and the emails wait for that date", async () => {
     // 10:00 on 7 Nov: past the cached 7-day lock, before the stored date.
     const now = FIXTURE_SETTLING_LOCKS_AT.getTime() + 60 * 60_000;
-    const client = new QueryClient({
-      defaultOptions: {
-        queries: { retry: false, refetchOnMount: false, staleTime: 120_000 },
-        mutations: { retry: false },
-      },
-    });
+    const client = makeTestQueryClient();
     client.setQueryData(questListQueryKey, [FIXTURE_SETTLING_QUEST], {
       updatedAt: now - 5 * 60_000,
     });
