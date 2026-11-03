@@ -25,6 +25,7 @@ const h = vi.hoisted(() => ({
   ready: true,
   replace: vi.fn(),
   getMemberSignIns: vi.fn(),
+  lookupMember: vi.fn(),
 }));
 
 vi.mock("next/navigation", () => ({
@@ -67,6 +68,12 @@ vi.mock("@/lib/api/adminV2MembersQuestApi", async (importOriginal) => ({
     typeof import("@/lib/api/adminV2MembersQuestApi")
   >()),
   getMemberSignIns: h.getMemberSignIns,
+}));
+
+// The merge page's Other account box (#4337) looks the account up here.
+vi.mock("@/lib/api/adminV2SharedApi", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/api/adminV2SharedApi")>()),
+  lookupMember: h.lookupMember,
 }));
 
 const quests = vi.hoisted(() => ({
@@ -113,6 +120,9 @@ beforeEach(() => {
     data: [],
     meta: { total: 0, page: 1, limit: 7, totalPages: 0 },
   });
+  // The lookup route's answer for no match, so a test that types into Other
+  // account gets a reply the box handles, never undefined (#3667 review L2).
+  h.lookupMember.mockResolvedValue({ member: null, ambiguous: false });
 });
 
 afterEach(() => {
@@ -122,6 +132,7 @@ afterEach(() => {
   h.ready = true;
   h.replace.mockReset();
   h.getMemberSignIns.mockReset();
+  h.lookupMember.mockReset();
 });
 
 const ready: MemberSource = {
@@ -724,6 +735,109 @@ describe("MemberRoute > Merge two accounts (#4337, board 1A)", () => {
       "Merge two accounts",
     ]);
     expect(h.replace).not.toHaveBeenCalled();
+  });
+
+  it("given a Super Admin whose lookup finds nobody > then Other account says so and no compare sheet draws (#3667 review L2)", async ({
+    onTestFinished,
+  }) => {
+    vi.stubEnv("NEXT_PUBLIC_API_URL", "https://api.example.com");
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
+    h.apiRole = "superadmin";
+    h.record = { phase: "ready", source: ready };
+    h.search = "section=merge";
+    renderRoute({ merge: true });
+    fireEvent.change(screen.getByRole("textbox", { name: "Other account" }), {
+      target: { value: "nobody@example.com" },
+    });
+    expect(
+      await screen.findByText(
+        "No member with this member ID, email or phone. Check it and try again.",
+        undefined,
+        { timeout: 5000 },
+      ),
+    ).toBeTruthy();
+    expect(h.lookupMember).toHaveBeenCalledWith("nobody@example.com");
+    expect(
+      document.querySelector('table[aria-label="Compare the two accounts"]'),
+    ).toBeNull();
+  });
+});
+
+describe("MemberRoute > the merge page gets the member's username (D3, #3667; review L4 on #5328)", () => {
+  // MemberRoute passes the merge page the member's username, or null when the
+  // account has none. Only the sheet that waits on the server (a real API
+  // before #4336) draws it, so these tests point the page at a real API and
+  // find the other account there.
+  const OTHER_HIT = {
+    userId: "665f0c0ffee00000000000a1",
+    name: { displayName: "ben.lee", source: "username" },
+    status: "active",
+    walletFrozen: false,
+    walletFrozenAt: null,
+    matchedBy: "email",
+  };
+  /** The compare sheet's two column heads, the profile member first. */
+  const heads = () =>
+    Array.from(
+      document.querySelectorAll<HTMLElement>(
+        `table[aria-label="Compare the two accounts"] th[scope="col"]`,
+      ),
+    );
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  /** section=merge for a Super Admin on a real API, with the other account found. */
+  async function openWaitingSheet(source: MemberSource) {
+    vi.stubEnv("NEXT_PUBLIC_API_URL", "https://api.example.com");
+    h.lookupMember.mockResolvedValue({ member: OTHER_HIT, ambiguous: false });
+    h.apiRole = "superadmin";
+    h.record = { phase: "ready", source };
+    h.search = "section=merge";
+    renderRoute({ merge: true });
+    fireEvent.change(screen.getByRole("textbox", { name: "Other account" }), {
+      target: { value: "ben.merge@example.com" },
+    });
+    expect(
+      await screen.findByText("Member found by email.", undefined, {
+        timeout: 5000,
+      }),
+    ).toBeTruthy();
+    expect(h.lookupMember).toHaveBeenCalledWith("ben.merge@example.com");
+    expect(screen.getAllByText("Waiting on the server")).toHaveLength(2);
+    expect(heads()).toHaveLength(2);
+  }
+
+  it("given a member with a username and a full name > then the waiting sheet names them by the username, not the heading's full name", async () => {
+    await openWaitingSheet(ready);
+    const [left] = heads();
+    expect(within(left).getByText("somchai.p")).toBeTruthy();
+    expect(within(left).queryByText("Somchai Jaidee")).toBeNull();
+    expect(
+      left.querySelector('button[aria-label="Copy user ID of somchai.p"]'),
+    ).toBeTruthy();
+    expect(
+      screen.getByText("I checked both accounts belong to somchai.p"),
+    ).toBeTruthy();
+  });
+
+  it("given a member with a full name and no username > then the waiting sheet shows the user ID alone, not the heading's full name", async () => {
+    await openWaitingSheet({
+      ...ready,
+      user: { fullName: "Somchai Jaidee", email: "somchai@example.com" },
+    });
+    const [left] = heads();
+    expect(within(left).getAllByText("user-1")).toHaveLength(1);
+    expect(within(left).queryByText("Somchai Jaidee")).toBeNull();
+    expect(
+      left.querySelector('button[aria-label="Copy user ID"]'),
+    ).toBeTruthy();
+    expect(
+      screen.getByText("I checked both accounts belong to user-1"),
+    ).toBeTruthy();
   });
 });
 
