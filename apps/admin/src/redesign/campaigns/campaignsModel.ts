@@ -54,6 +54,37 @@ export function serverWords(error: unknown): string {
   return getApiErrorMessage(error, "The server did not answer.");
 }
 
+/**
+ * True when a failed write got the server's own answer, a 4xx: nothing was
+ * written. Anything else is no clear answer, so the write may have landed: a
+ * 5xx (it can come after the write), an edge page, a timeout or no answer at
+ * all (the page checklist's rule 9). The shared admin axios client rejects an
+ * HTTP failure with the response (`status`, `data`) and no answer with a
+ * plain Error, so only a 4xx `status` counts as a refusal.
+ */
+export function isRefusal(error: unknown): boolean {
+  const status =
+    error && typeof error === "object"
+      ? (error as { status?: unknown }).status
+      : undefined;
+  return typeof status === "number" && status >= 400 && status < 500;
+}
+
+/** A write on one campaign with no clear answer may have landed: the panel says so. */
+export function unconfirmedLine(
+  kind: "approve" | "send" | "cancel",
+  name: string,
+): string {
+  const lead = "We could not confirm the result, so";
+  if (kind === "approve") {
+    return `${lead} your approval of ${name} may have been saved. The list is read again: check the Second admin section before you approve it again.`;
+  }
+  if (kind === "send") {
+    return `${lead} ${name} may have started sending. The list is read again: check its status before you send it again.`;
+  }
+  return `${lead} ${name} may have been cancelled. The list is read again: check its status before you cancel it again.`;
+}
+
 /** "1 member", "1,420 members". */
 export function membersLine(count: number): string {
   return `${NUMBER.format(count)} ${count === 1 ? "member" : "members"}`;

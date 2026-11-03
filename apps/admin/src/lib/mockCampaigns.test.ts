@@ -1,3 +1,7 @@
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { handleMockApiRequest } from "@/lib/mockApiCore";
@@ -27,6 +31,10 @@ type Envelope = { statusCode: number; message: string; code?: string };
 type CampaignBody = { campaign: Campaign };
 
 const LIST = ["admin", "notification-campaigns"];
+const REPO_ROOT = resolve(
+  dirname(fileURLToPath(import.meta.url)),
+  "../../../..",
+);
 /** RolesGuard's words (apps/api/src/admin/roles.guard.ts). */
 const FORBIDDEN =
   "You don't have permission for this action. Ask an administrator if you need access.";
@@ -218,6 +226,67 @@ describe("mockCampaigns (#4239)", () => {
     const sent = send("cmp-0003-cccccccc", 1420);
     expect((sent?.body as CampaignBody | undefined)?.campaign.status).toBe(
       "sending",
+    );
+  });
+
+  it("send pins the version on the sender's screen, in the API's words (#5265)", () => {
+    mockState("board");
+    const send = (shown: string | undefined) =>
+      tryMockCampaignsRequest(
+        request("POST", [...LIST, "cmp-0003-cccccccc", "send"], "editor", {
+          expected_recipient_count: 1420,
+          expected_updated_at: shown,
+        }),
+      );
+    // The other admin wrote cmp-0003, so the signed-in admin may approve it.
+    const approved = tryMockCampaignsRequest(
+      request("POST", [...LIST, "cmp-0003-cccccccc", "approve"], "admin", {}),
+    );
+    expect(approved?.status).toBe(200);
+    const version = (approved?.body as CampaignBody | undefined)?.campaign
+      .updated_at;
+    const stale = send("2000-01-01T00:00:00.000Z");
+    expect(stale?.status).toBe(409);
+    expect((stale?.body as Envelope | undefined)?.code).toBe(
+      "CAMPAIGN_CHANGED",
+    );
+    expect((stale?.body as Envelope | undefined)?.message).toBe(
+      "This campaign changed while you were reviewing it. Reload it and try again.",
+    );
+    // Nothing was written: the campaign keeps its status and its version.
+    const row = listOf("board")?.campaigns.find(
+      (c) => c.id === "cmp-0003-cccccccc",
+    );
+    expect(row?.status).toBe("scheduled");
+    expect(row?.updated_at).toBe(version);
+    const sent = send(version);
+    expect(sent?.status).toBe(200);
+    expect((sent?.body as CampaignBody | undefined)?.campaign.status).toBe(
+      "sending",
+    );
+  });
+
+  it("send reads the body of the API's SendNotificationCampaignDto, and the version as approve does (#5265)", () => {
+    const source = readFileSync(
+      resolve(
+        REPO_ROOT,
+        "apps/api/src/notification-campaign/dto/notification-campaign.dto.ts",
+      ),
+      "utf8",
+    );
+    const blocks = [
+      ...source.matchAll(
+        /export class SendNotificationCampaignDto \{\n([\s\S]*?)\n\}/g,
+      ),
+    ];
+    expect(blocks).toHaveLength(1);
+    const block = blocks[0]![1]!;
+    // The keys the global pipe lets through, and so the keys the mock reads.
+    expect(
+      [...block.matchAll(/^ {2}([a-z_]+)[!?]?: /gm)].map((m) => m[1]),
+    ).toEqual(["expected_recipient_count", "expected_updated_at"]);
+    expect(block).toContain(
+      "  @IsOptional()\n  @IsISO8601({ strict: true })\n  expected_updated_at?: string;",
     );
   });
 

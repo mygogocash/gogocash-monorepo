@@ -820,7 +820,12 @@ describe("CampaignsPage (#4239, slice 1)", () => {
     );
     await user.click(go);
     await waitFor(() =>
-      expect(h.send).toHaveBeenCalledWith("cmp-0007-gggggggg", 1420, "TH"),
+      expect(h.send).toHaveBeenCalledWith(
+        "cmp-0007-gggggggg",
+        1420,
+        "TH",
+        "2026-11-01T03:00:00.000Z",
+      ),
     );
     expect(
       await screen.findByText(
@@ -1291,5 +1296,226 @@ describe("CampaignsPage: a question after a refusal or a newer save (#5265)", ()
       within(panel).getByRole("button", { name: "Show it" }),
     ).toHaveFocus();
     expect(h.approve).not.toHaveBeenCalled();
+  });
+});
+
+describe("CampaignsPage: Send carries the version on screen (#5265 item 6)", () => {
+  /** The API's words for a send whose campaign changed since the page read it. */
+  const CHANGED =
+    "This campaign changed while you were reviewing it. Reload it and try again.";
+  /** Another admin's newer save of Bank holiday notice. */
+  const NEWER_PLAIN = {
+    ...PLAIN,
+    copy: {
+      en: {
+        title: "Bank holiday: shops open late",
+        body: "Shop until 22:00.",
+      },
+    },
+    updated_at: "2026-11-15T04:00:00.000Z",
+  };
+  const WITH_NEWER_PLAIN = [...ALL.slice(0, 6), NEWER_PLAIN, CANCELLED];
+  /** What the shared axios client rejects with when no answer came back. */
+  const NO_ANSWER = new Error(
+    "Couldn't reach the server. Check your connection and try again.",
+  );
+
+  /** Count, press Send now, tick the check, and press Send in the question. */
+  async function sendNow(user: User, panel: HTMLElement) {
+    await user.click(
+      within(panel).getByRole("button", { name: "Count who gets it" }),
+    );
+    await within(panel).findByText("1,420 members get it now.");
+    await user.click(within(panel).getByRole("button", { name: "Send now" }));
+    const ask = screen.getByRole("dialog", {
+      name: "Send Bank holiday notice now?",
+    });
+    await user.click(
+      within(ask).getByRole("checkbox", {
+        name: "I checked what members read and who gets it.",
+      }),
+    );
+    await user.click(
+      within(ask).getByRole("button", { name: "Send to 1,420 members" }),
+    );
+  }
+
+  it("Send carries the version on screen; a 409 for a newer save shows the server's words with focus on them, closes the question and offers Show it", async () => {
+    const user = userEvent.setup();
+    h.send.mockRejectedValueOnce(refusal(409, CHANGED, "CAMPAIGN_CHANGED"));
+    renderPage();
+    const panel = await openCampaign(user, "Bank holiday notice");
+    // Every read after this one returns the other admin's newer save.
+    h.list.mockResolvedValue(listOf(WITH_NEWER_PLAIN));
+    await sendNow(user, panel);
+    await waitFor(() => expect(h.send).toHaveBeenCalledTimes(1));
+    expect(h.send).toHaveBeenCalledWith(
+      "cmp-0007-gggggggg",
+      1420,
+      "TH",
+      "2026-11-01T03:00:00.000Z",
+    );
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("dialog", { name: "Send Bank holiday notice now?" }),
+      ).toBeNull(),
+    );
+    const alert = within(panel).getByRole("alert");
+    expect(alert).toHaveTextContent(CHANGED);
+    expect(alert).toHaveFocus();
+    expect(
+      await within(panel).findByText("A newer version was saved."),
+    ).toBeInTheDocument();
+    expect(
+      within(panel).getByRole("button", { name: "Show it" }),
+    ).toBeInTheDocument();
+    expect(alert).toHaveFocus();
+    expect(screen.queryByText(/You started sending/)).toBeNull();
+  });
+
+  it("a Send after Show it carries the newer version", async () => {
+    const user = userEvent.setup();
+    h.send.mockResolvedValue({
+      ...NEWER_PLAIN,
+      status: "sending",
+      recipient_count: 1420,
+    });
+    const { client } = renderPage();
+    const panel = await openCampaign(user, "Bank holiday notice");
+    h.list.mockResolvedValue(listOf(WITH_NEWER_PLAIN));
+    await act(async () => {
+      void client.invalidateQueries({ queryKey: ["admin", "campaigns"] });
+    });
+    await user.click(
+      await within(panel).findByRole("button", { name: "Show it" }),
+    );
+    expect(
+      within(panel).getByText("Bank holiday: shops open late"),
+    ).toBeInTheDocument();
+    await sendNow(user, panel);
+    await waitFor(() => expect(h.send).toHaveBeenCalledTimes(1));
+    expect(h.send).toHaveBeenCalledWith(
+      "cmp-0007-gggggggg",
+      1420,
+      "TH",
+      "2026-11-15T04:00:00.000Z",
+    );
+    expect(
+      await screen.findByText(
+        "You started sending Bank holiday notice to 1,420 members.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it.each([
+    ["a 500 in the API's own shape", refusal(500, "Internal server error")],
+    ["no answer", NO_ANSWER],
+  ])(
+    "a Send with %s says it may have started sending, with focus on the words, and Send now waits for the list and a fresh count",
+    async (_name, failure) => {
+      const user = userEvent.setup();
+      h.send.mockRejectedValueOnce(failure);
+      renderPage();
+      const panel = await openCampaign(user, "Bank holiday notice");
+      await sendNow(user, panel);
+      await waitFor(() =>
+        expect(
+          screen.queryByRole("dialog", {
+            name: "Send Bank holiday notice now?",
+          }),
+        ).toBeNull(),
+      );
+      const alert = within(panel).getByRole("alert");
+      expect(alert.textContent).toBe(
+        "We could not confirm the result, so Bank holiday notice may have started sending. The list is read again: check its status before you send it again.",
+      );
+      expect(alert).toHaveFocus();
+      await waitFor(() => expect(h.list).toHaveBeenCalledTimes(2));
+      expect(
+        within(panel).getByText("Count who gets it before you send it."),
+      ).toBeInTheDocument();
+      expect(
+        within(panel).getByRole("button", { name: "Send now" }),
+      ).toBeDisabled();
+      expect(screen.queryByText(/You started sending/)).toBeNull();
+    },
+  );
+
+  it.each([
+    [
+      "an approval that gets a 502 page from the edge",
+      "Approve",
+      "Approve Songkran cashback week?",
+      () =>
+        h.approve.mockRejectedValueOnce({
+          status: 502,
+          data: "<html><body>502 Bad Gateway</body></html>",
+        }),
+      "We could not confirm the result, so your approval of Songkran cashback week may have been saved. The list is read again: check the Second admin section before you approve it again.",
+    ],
+    [
+      "a cancel that gets no answer",
+      "Cancel campaign",
+      "Cancel Songkran cashback week?",
+      () => h.cancel.mockRejectedValueOnce(NO_ANSWER),
+      "We could not confirm the result, so Songkran cashback week may have been cancelled. The list is read again: check its status before you cancel it again.",
+    ],
+  ])(
+    "%s says it may have landed, with focus on the words",
+    async (_name, press, question, fail, words) => {
+      const user = userEvent.setup();
+      fail();
+      renderPage();
+      const panel = await openCampaign(user, "Songkran cashback week");
+      await user.click(within(panel).getByRole("button", { name: press }));
+      await user.click(
+        within(screen.getByRole("dialog", { name: question })).getByRole(
+          "button",
+          { name: press },
+        ),
+      );
+      const alert = await within(panel).findByRole("alert");
+      expect(alert.textContent).toBe(words);
+      expect(alert).toHaveFocus();
+    },
+  );
+
+  it("Send now is off for a campaign the server sent without a save time, and says why", async () => {
+    const user = userEvent.setup();
+    const { updated_at: _dropped, ...noVersion } = PLAIN;
+    h.list.mockResolvedValue(
+      listOf([...ALL.slice(0, 6), noVersion, CANCELLED]),
+    );
+    renderPage();
+    const panel = await openCampaign(user, "Bank holiday notice");
+    await user.click(
+      within(panel).getByRole("button", { name: "Count who gets it" }),
+    );
+    await within(panel).findByText("1,420 members get it now.");
+    expect(
+      within(panel).getByRole("button", { name: "Send now" }),
+    ).toBeDisabled();
+    expect(
+      within(panel).getByText(
+        "The server sent no save time for this campaign, so it cannot be sent here.",
+      ),
+    ).toBeInTheDocument();
+    expect(h.send).not.toHaveBeenCalled();
+  });
+
+  it("a 403 on Send shows the server's words with focus on them, and no Try again", async () => {
+    const user = userEvent.setup();
+    const words =
+      "You don't have permission for this action. Ask an administrator if you need access.";
+    h.send.mockRejectedValueOnce(refusal(403, words));
+    renderPage();
+    const panel = await openCampaign(user, "Bank holiday notice");
+    await sendNow(user, panel);
+    const alert = await within(panel).findByRole("alert");
+    expect(alert.textContent).toBe(words);
+    expect(alert).toHaveFocus();
+    expect(
+      within(panel).queryByRole("button", { name: "Try again" }),
+    ).toBeNull();
   });
 });

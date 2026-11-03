@@ -12,7 +12,8 @@
  *          campaigns, sending on, In-app and Promotional off. Approve refuses
  *          a role below Admin in RolesGuard's words, and the writer and the
  *          last editor in the service's words (every mock sign-in is admin
- *          a1); Send checks the switch, the approval and the confirmed count.
+ *          a1); Send checks the switch, the version on the sender's screen
+ *          (#5265), the approval and the confirmed count.
  *          Every campaign that can still send needs a second admin (D5,
  *          #4232); the sent and the cancelled push-only ones left draft
  *          before D5, so they answer the earlier rule, as the API does.
@@ -70,6 +71,9 @@ const SELF_APPROVAL_MESSAGE =
   "You wrote or last edited this campaign, so another admin must approve it.";
 const CHANGED_MESSAGE =
   "This campaign changed while you were reviewing it. Reload it and approve again.";
+/** Send's words for the same refusal (#5265). */
+const SEND_CHANGED_MESSAGE =
+  "This campaign changed while you were reviewing it. Reload it and try again.";
 const SCHEDULE_COUNT_MESSAGE =
   "A scheduled campaign requires the recipient count from a fresh audience preview.";
 /** Mock words: the API's ValidationPipe words for a missing field differ. */
@@ -466,6 +470,13 @@ function send(
   if (!campaign) return envelope(404, NOT_FOUND_MESSAGE, path);
   if (!EDITABLE.includes(campaign.status)) {
     return envelope(409, `This campaign is already ${campaign.status}.`, path);
+  }
+  // The version on the sender's screen, checked before the gates, as the
+  // API does (#5265).
+  const shown = (body as { expected_updated_at?: unknown } | undefined)
+    ?.expected_updated_at;
+  if (typeof shown === "string" && shown !== campaign.updated_at) {
+    return envelope(409, SEND_CHANGED_MESSAGE, path, "CAMPAIGN_CHANGED");
   }
   if ((campaign.channels ?? []).includes("inbox")) {
     return envelope(503, INBOX_OFF_MESSAGE, path, "CAMPAIGN_INBOX_DISABLED");
