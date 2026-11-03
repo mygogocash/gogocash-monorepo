@@ -5,7 +5,7 @@
  * agree on one reading. Read only: nothing here changes a record.
  *
  * Words: "click" everywhere, never "tap" (#4208). A member's name is the
- * username (D3, #4348).
+ * username, else the user ID, never the email (D3, #3667).
  */
 import { formatWithdrawAmount } from "@/components/withdraw/withdrawAmountBreakdown";
 import type {
@@ -24,6 +24,7 @@ import { trackingLinkSourceLabel } from "@/lib/trackingLinkSource";
 import { storedStatusPill } from "../conversions/conversionListModel";
 import { EMPTY_VALUE, formatDateTimeLine } from "../format";
 import type { KeyValueItem } from "../ui/KeyValueList";
+import { memberWords } from "../ui/memberWords";
 import type { StatusName } from "../ui/statusTones";
 import { withdrawDisplayStatus, withdrawPill } from "../withdraw/withdrawModel";
 import type { WithdrawPill } from "../withdraw/withdrawModel";
@@ -74,12 +75,23 @@ const MATCH_WORDS: Record<UniversalSearchMatchKind, string> = {
   payout: "payout",
 };
 
-/** D3 (#4348): the username is the name; the API masks one that is the email's local part. */
+/**
+ * D3 (#3667): the member's name is the username, trimmed; the API masks one
+ * that is the email's local part. Null when the account has none: the card
+ * then shows the user ID alone with "Copy user ID", as the kit's MemberCell.
+ */
+export function chainMemberName(chain: UniversalSearchChain): string | null {
+  return chain.member?.username?.trim() || null;
+}
+
+/**
+ * The card's heading, and the words its links use: the username, else the
+ * user ID (`memberWords`), never the email or a placeholder name (D3). A
+ * chain with no member says what is missing.
+ */
 export function chainTitle(chain: UniversalSearchChain): string {
   if (chain.member) {
-    return (
-      chain.member.username?.trim() || chain.member.email || "Unknown member"
-    );
+    return memberWords(chain.member.username, chain.member._id);
   }
   return chain.member_missing
     ? "Member record not found"

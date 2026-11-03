@@ -10,7 +10,11 @@ import {
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { createHash, randomBytes } from 'node:crypto';
 import { ClientSession, Connection, Model, Types } from 'mongoose';
-import type { AdminV2StrandedAccountsResponse } from '@gogocash/contracts';
+import {
+  adminV2MemberName,
+  type AdminV2MemberName,
+  type AdminV2StrandedAccountsResponse,
+} from '@gogocash/contracts';
 
 import {
   ORDER_NUMBER_KEY_FIELDS,
@@ -38,12 +42,17 @@ import {
   type CohortAuditStats,
 } from 'src/involve/involve-pending-audit.util';
 import {
-  classifyQuarantineEvidence,
   collectionQuarantineEvidenceLookups,
+  countQuarantineClicks,
   maskQuarantineRef,
   QUARANTINE_EVIDENCE_BUCKETS,
+  readQuarantineEvidence,
+  resolveQuarantineUserId,
+  type QuarantineEvidence,
   type QuarantineEvidenceBucket,
   type QuarantineEvidenceCollection,
+  type QuarantineEvidenceLookups,
+  type QuarantineLink,
 } from 'src/involve/quarantine-evidence';
 import { Deeplink } from 'src/involve/schemas/deeplink.schema';
 import { MissionOrder } from 'src/offer/schemas/missing-order.schema';
@@ -167,6 +176,34 @@ type HeldReleaseRefusal =
   | 'integrity_hold'
   | 'refused_earlier';
 
+/** #5185: board 1B counts the clicks "in the 30 days before the order". */
+const CLICK_PROOF_WINDOW_DAYS = 30;
+const CLICK_PROOF_WINDOW_MS = CLICK_PROOF_WINDOW_DAYS * 24 * 60 * 60 * 1000;
+
+/** #5185: the hold's links for one member and shop, and its first link. */
+type HeldShop = { linkIds: Set<string>; firstLinkAt: Date | null };
+
+/** #5185: no shop to judge (the row names no member id, or no offer). */
+const NO_SHOP: HeldShop = { linkIds: new Set(), firstLinkAt: null };
+
+/**
+ * #5185: the Review panel's facts for one held row, sent only when the caller
+ * asks for them (`include_review`).
+ */
+type HeldReview = {
+  /** The member the row names, 24 hex in lower case; null when none. */
+  memberId: string | null;
+  memberName: AdminV2MemberName;
+  /** Null when the row names no member. */
+  clickProof: {
+    window_days: number;
+    /** Null when the order date cannot be read, so no window can be placed. */
+    this_shop_clicks: number | null;
+    other_clicks: number | null;
+    first_link_at: Date | null;
+  } | null;
+};
+
 type ConfirmFields = {
   reason: string;
   confirm: true;
@@ -276,6 +313,46 @@ function rawOf(row: Record<string, unknown>): Record<string, unknown> {
   return raw && typeof raw === 'object' && !Array.isArray(raw)
     ? (raw as Record<string, unknown>)
     : {};
+}
+
+/** A member id as the users collection stores it: 24 hex, lower case. */
+const MEMBER_ID = /^[0-9a-f]{24}$/;
+
+/**
+ * #5185: the member a held row names, read as its click proof reads it
+ * (`user_id`, else the `aff_sub1` tag), in lower case. Null when the row
+ * names none, or names something that is not a member id.
+ */
+function heldMemberId(row: Record<string, unknown>): string | null {
+  const id = (resolveQuarantineUserId(row) ?? '').trim().toLowerCase();
+  return MEMBER_ID.test(id) ? id : null;
+}
+
+/**
+ * #5185: the evidence lookups for ONE list or preview call: each member's
+ * links are read once and shared by every row that names the member.
+ */
+function memoizedLookups(
+  lookups: QuarantineEvidenceLookups,
+): QuarantineEvidenceLookups {
+  const links = new Map<string, Promise<QuarantineLink[]>>();
+  return {
+    linkedOffers(candidateUserIds) {
+      const key = candidateUserIds.map((id) => String(id)).join(',');
+      const known = links.get(key);
+      if (known) return known;
+      const read = lookups.linkedOffers(candidateUserIds);
+      links.set(key, read);
+      return read;
+    },
+    offerBrands: (offerIds) => lookups.offerBrands(offerIds),
+  };
+}
+
+/** #5185: the order's date, or null when the stored value is not a date. */
+function orderDateOf(row: Record<string, unknown>): Date | null {
+  const at = row.datetime_conversion;
+  return at instanceof Date && Number.isFinite(at.getTime()) ? at : null;
 }
 
 /** A stored amount as exact decimal text, or null when it is not a plain decimal. */
@@ -417,7 +494,16 @@ export class AdminMoneyOperationsService {
     return { rules: [...HELD_CONVERSION_RULES] };
   }
 
-  async listHeldConversions(access: AdminGeoAccess) {
+  /**
+   * #5185: `includeReview` adds each row's member, D3 name and click proof
+   * (page 17's Review panel asks for them). Without it nothing more is read
+   * and the rows carry no username, as the classic panel and the dashboard
+   * read them.
+   */
+  async listHeldConversions(
+    access: AdminGeoAccess,
+    options: { includeReview?: boolean } = {},
+  ) {
     this.assertHq(access);
     const rows = (await this.conversionModel
       .find({
@@ -443,6 +529,9 @@ export class AdminMoneyOperationsService {
         datetime_conversion: 1,
         hold_release: 1,
         raw: 1,
+        // #5185: the first link is judged by the order's network and merchant.
+        merchant_id: 1,
+        source: 1,
       })
       .sort({ createdAt: 1 })
       .limit(HELD_LIST_LIMIT + 1)
@@ -451,7 +540,10 @@ export class AdminMoneyOperationsService {
 
     const truncated = rows.length > HELD_LIST_LIMIT;
     const page = rows.slice(0, HELD_LIST_LIMIT);
-    const lookups = this.evidenceLookups();
+    const review = options.includeReview === true;
+    const lookups = memoizedLookups(this.evidenceLookups(review));
+    const usernames = review ? await this.heldUsernames(page) : null;
+    const shops = new Map<string, Promise<HeldShop>>();
     const evidence = Object.fromEntries(
       QUARANTINE_EVIDENCE_BUCKETS.map((bucket) => [bucket, 0]),
     ) as Record<QuarantineEvidenceBucket, number>;
@@ -461,11 +553,17 @@ export class AdminMoneyOperationsService {
 
     const out: Record<string, unknown>[] = [];
     for (const row of page) {
-      const bucket = await classifyQuarantineEvidence(row, lookups);
-      evidence[bucket] += 1;
+      const read = await readQuarantineEvidence(row, lookups);
+      evidence[read.bucket] += 1;
       const reason = String(row.flag_reason ?? '');
       byReason[reason] = (byReason[reason] ?? 0) + 1;
-      out.push(this.heldRowView(row, bucket));
+      out.push(
+        this.heldRowView(
+          row,
+          read.bucket,
+          usernames ? await this.heldReview(row, read, usernames, shops) : null,
+        ),
+      );
     }
 
     return {
@@ -484,15 +582,28 @@ export class AdminMoneyOperationsService {
     conversionIdInput: string,
     actor: AdminActor,
     access: AdminGeoAccess,
+    options: { includeReview?: boolean } = {},
   ) {
     this.assertHq(access);
     const conversionId = conversionIdInput.trim();
     const row = await this.loadConversion(conversionId);
-    const bucket = await classifyQuarantineEvidence(
+    const review = options.includeReview === true;
+    const read = await readQuarantineEvidence(
       row,
-      this.evidenceLookups(),
+      this.evidenceLookups(review),
     );
-    const view = this.heldRowView(row, bucket);
+    const view = this.heldRowView(
+      row,
+      read.bucket,
+      review
+        ? await this.heldReview(
+            row,
+            read,
+            await this.heldUsernames([row]),
+            new Map(),
+          )
+        : null,
+    );
     const summary = {
       ...view,
       release: view.release,
@@ -1899,13 +2010,17 @@ export class AdminMoneyOperationsService {
     return range;
   }
 
-  private evidenceLookups() {
-    return collectionQuarantineEvidenceLookups({
-      deeplinks: this.deeplinkModel
-        .collection as unknown as QuarantineEvidenceCollection,
-      offers: this.offerModel
-        .collection as unknown as QuarantineEvidenceCollection,
-    });
+  /** #5185: `clicks` also reads when each link was clicked (include_review). */
+  private evidenceLookups(clicks: boolean) {
+    return collectionQuarantineEvidenceLookups(
+      {
+        deeplinks: this.deeplinkModel
+          .collection as unknown as QuarantineEvidenceCollection,
+        offers: this.offerModel
+          .collection as unknown as QuarantineEvidenceCollection,
+      },
+      { clicks },
+    );
   }
 
   private async loadConversion(conversionId: string) {
@@ -1972,9 +2087,124 @@ export class AdminMoneyOperationsService {
     return null;
   }
 
+  /**
+   * #5185: the usernames of the members `rows` name, keyed by member id, from
+   * ONE read that asks for the username only (D3, #4348): never an email or
+   * a phone.
+   */
+  private async heldUsernames(
+    rows: Record<string, unknown>[],
+  ): Promise<Map<string, unknown>> {
+    const ids = [
+      ...new Set(
+        rows
+          .map((row) => heldMemberId(row))
+          .filter((id): id is string => id !== null),
+      ),
+    ];
+    const usernames = new Map<string, unknown>();
+    if (ids.length === 0) return usernames;
+    const users = (await this.userModel
+      .find({ _id: { $in: ids } } as never)
+      .select('username')
+      .lean()
+      .exec()) as unknown as Array<{ _id: unknown; username?: unknown }>;
+    for (const user of users) {
+      usernames.set(String(user._id).toLowerCase(), user.username);
+    }
+    return usernames;
+  }
+
+  /**
+   * #5185: the Review panel's facts for a held row (include_review). The
+   * member is the one the click proof reads; the name is D3's. The click
+   * proof counts the clicks in the 30 days up to the order (board 1B) on the
+   * member's links, split by the hold's own shop rule (heldShop), never by
+   * the bucket's offer-id test. None of it is in `heldState`, so Release and
+   * Keep act on the same state as before.
+   */
+  private async heldReview(
+    row: Record<string, unknown>,
+    read: QuarantineEvidence,
+    usernames: Map<string, unknown>,
+    shops: Map<string, Promise<HeldShop>>,
+  ): Promise<HeldReview> {
+    const memberId = heldMemberId(row);
+    const memberName = adminV2MemberName(
+      memberId === null ? undefined : usernames.get(memberId),
+    );
+    if (read.links === null) return { memberId, memberName, clickProof: null };
+    const shop =
+      memberId === null ? NO_SHOP : await this.heldShop(row, memberId, shops);
+    const orderedAt = orderDateOf(row);
+    const counts =
+      orderedAt === null
+        ? null
+        : countQuarantineClicks(
+            read.links,
+            (link) => shop.linkIds.has(link.id),
+            new Date(orderedAt.getTime() - CLICK_PROOF_WINDOW_MS),
+            orderedAt,
+          );
+    return {
+      memberId,
+      memberName,
+      clickProof: {
+        window_days: CLICK_PROOF_WINDOW_DAYS,
+        this_shop_clicks: counts === null ? null : counts.this_shop_clicks,
+        other_clicks: counts === null ? null : counts.other_clicks,
+        first_link_at: shop.firstLinkAt,
+      },
+    };
+  }
+
+  /**
+   * #5185: the member's links the hold accepts for this order's shop, and the
+   * hold's first link, from the ingest's own rule (`issuedMintIds`,
+   * `earliestIssuedMintAt`: the network's link sources, the order's offer and
+   * merchant, and an Involve card's relinked identity) for the order's
+   * network (none reads as Involve, the schema's default). Read once per
+   * member and shop within one call.
+   */
+  private heldShop(
+    row: Record<string, unknown>,
+    memberId: string,
+    shops: Map<string, Promise<HeldShop>>,
+  ): Promise<HeldShop> {
+    const offerId = Number(row.offer_id);
+    if (!Number.isSafeInteger(offerId) || offerId <= 0) {
+      return Promise.resolve(NO_SHOP);
+    }
+    const source =
+      typeof row.source === 'string' && row.source !== ''
+        ? row.source
+        : 'involve';
+    const merchantId = Number(row.merchant_id);
+    const key = `${memberId}|${offerId}|${source}|${merchantId}`;
+    const known = shops.get(key);
+    if (known) return known;
+    const read = Promise.all([
+      this.conversionIngest.issuedMintIds(
+        memberId,
+        offerId,
+        source,
+        merchantId,
+      ),
+      this.conversionIngest.earliestIssuedMintAt(
+        memberId,
+        offerId,
+        source,
+        merchantId,
+      ),
+    ]).then(([ids, firstLinkAt]) => ({ linkIds: new Set(ids), firstLinkAt }));
+    shops.set(key, read);
+    return read;
+  }
+
   private heldRowView(
     row: Record<string, unknown>,
     evidence: QuarantineEvidenceBucket,
+    review: HeldReview | null,
   ) {
     const raw = rawOf(row);
     const original = raw.original_conversion_status;
@@ -1989,6 +2219,13 @@ export class AdminMoneyOperationsService {
       offer_id: row.offer_id ?? null,
       offer_name: row.offer_name ?? null,
       member_ref: maskQuarantineRef(row.user_id ?? row._id),
+      // #5185, D3 (#4348), only on request (include_review): the member in
+      // full for the redesign's member cell (the conversion lists show the
+      // same ID to the same admins), and their username, trimmed, or null.
+      // `member_ref` stays masked for the classic panel.
+      ...(review
+        ? { user_id: review.memberId, memberName: review.memberName }
+        : {}),
       market: row.market ?? null,
       payout: decimalText(row.payout),
       currency: row.currency ?? null,
@@ -1996,7 +2233,15 @@ export class AdminMoneyOperationsService {
       flag_reason: row.flag_reason ?? null,
       awaiting_fx: row.ingest_fx_pending === true,
       held_since: row.createdAt ?? null,
+      // #5185: the order date the partner sent. An Involve postback's time has
+      // no zone; ingest read it in the API server's zone.
+      ordered_at: row.datetime_conversion ?? null,
+      // #5185: the order's network (null means Involve, the schema's default).
+      source: row.source ?? null,
       evidence,
+      // #5185: board 1B's click proof (include_review); null when the row
+      // names no member.
+      ...(review ? { click_proof: review.clickProof } : {}),
       open_hold: openHold,
       original_conversion_status: original ?? null,
       release: {

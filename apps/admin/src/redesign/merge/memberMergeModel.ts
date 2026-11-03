@@ -52,6 +52,20 @@ export function isSameMember(left: string, right: string): boolean {
   return left === right;
 }
 
+/**
+ * The username a member cell shows (D3, #3667), or null for none. The merge
+ * API names an account with no username by its user ID (`memberMergeName`),
+ * so a name that is the account's own user ID is no username: the cell then
+ * shows that ID once, alone, with "Copy user ID".
+ */
+export function mergeCellName(
+  name: string | null | undefined,
+  userId: string,
+): string | null {
+  const shown = name?.trim() ?? "";
+  return shown && !isSameMember(shown, userId) ? shown : null;
+}
+
 export function mergePair(
   preview: AdminV2MemberMergePreviewResponse,
   keep: MergeSide,

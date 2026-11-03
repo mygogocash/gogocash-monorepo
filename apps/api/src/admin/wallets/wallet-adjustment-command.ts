@@ -14,7 +14,9 @@ import type { User } from 'src/user/schemas/user.schema';
 import { NOT_MERGED, refuseIfMerged } from 'src/user/merged-account-lock';
 import type { WalletAdjustment } from './schemas/wallet-adjustment.schema';
 import {
+  closedAccountCreditRefusal,
   frozenWalletCreditRefusal,
+  isAccountClosed,
   isWalletFrozen,
 } from './frozen-wallet-refusal';
 import {
@@ -101,6 +103,15 @@ export type WalletAdjustmentWriteInput = {
    * key was already spent by another record type. Throw to write nothing.
    */
   beforeWrite?: (session: ClientSession) => Promise<void>;
+  /**
+   * #3504 S0: also refuse a CREDIT to a closed account (#5124's
+   * `isAccountClosed`: anonymized, or a deletion scheduled), read from the
+   * member row this write locks, after the replay check and `beforeWrite`,
+   * before the frozen check. Create Reward sets it; "Add extra cashback" does
+   * not, so it is unchanged. A merged account never gets here: the lock
+   * refuses it.
+   */
+  refuseClosedAccount?: boolean;
   activity: (adjustmentId: string) => AppendActivityInput;
 };
 
@@ -157,6 +168,18 @@ export async function commitWalletAdjustment(
       }
 
       await input.beforeWrite?.(session);
+
+      // #3504 S0: Create Reward also refuses a closed account, from the same
+      // locked row and after the same replay and caller checks, so a key that
+      // already paid still replays. Closed is checked before frozen, as #5124
+      // orders them.
+      if (
+        effect.type === 'credit' &&
+        input.refuseClosedAccount === true &&
+        isAccountClosed(user)
+      ) {
+        throw closedAccountCreditRefusal();
+      }
 
       // #5124: a frozen wallet takes no new credit (decision A on #3504),
       // read from the row locked above so a freeze that raced an earlier read

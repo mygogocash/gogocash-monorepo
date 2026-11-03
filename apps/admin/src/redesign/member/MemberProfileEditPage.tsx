@@ -11,6 +11,7 @@ import { isDirty } from "@/lib/isDirty";
 import {
   buildWithdrawUserContactSavePlan,
   ensureUserContactRows,
+  usernameForSave,
   type WithdrawUserEditDraft,
 } from "@/lib/withdrawUserContactState";
 
@@ -99,6 +100,7 @@ export default function MemberProfileEditPage({
     start.initialEmails,
     start.initialMobiles,
   );
+  const username = usernameForSave(start.draft.fullName, draft.fullName);
   const baseline = {
     emails: contactValues(start.draft.emailRows),
     mobiles: contactValues(start.draft.mobileRows),
@@ -110,7 +112,7 @@ export default function MemberProfileEditPage({
     {
       emails: plan.emails ?? baseline.emails,
       mobiles: plan.mobiles ?? baseline.mobiles,
-      fullName: draft.fullName,
+      fullName: username ?? baseline.fullName,
       gender: draft.gender,
       birthdate: birthdate ?? baseline.birthdate,
     },
@@ -128,7 +130,7 @@ export default function MemberProfileEditPage({
         userId,
         ...(plan.emails !== undefined ? { emails: plan.emails } : {}),
         ...(plan.mobiles !== undefined ? { mobiles: plan.mobiles } : {}),
-        fullName: draft.fullName,
+        ...(username !== undefined ? { fullName: username } : {}),
         gender: draft.gender,
         birthdate,
       });
@@ -211,12 +213,13 @@ export default function MemberProfileEditPage({
               void save();
             }}
           >
-            <Field label="Full name" share="flex-[1_1_240px]">
+            <Field label="Username" share="flex-[1_1_240px]">
               {(id) => (
                 <input
                   id={id}
                   type="text"
-                  autoComplete="name"
+                  autoComplete="off"
+                  maxLength={200}
                   value={draft.fullName}
                   onChange={(event) =>
                     setDraft((d) => ({ ...d, fullName: event.target.value }))

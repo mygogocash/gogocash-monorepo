@@ -333,6 +333,35 @@ describe("1A Conversion lists", () => {
     expect(lastListQuery()).toEqual({ page: 1, limit: 10 });
   });
 
+  it("a member is the username over the ID; with none, the ID alone with Copy user ID, as the kit cell does (D3)", async () => {
+    api.getConversion.mockResolvedValue(
+      listOf([
+        {
+          ...ROW_A,
+          memberName: { displayName: " mali.t ", source: "username" },
+        },
+        ROW_B,
+      ]),
+    );
+    renderPage();
+    const list = await table();
+    const rows = within(list).getAllByRole("row");
+    const named = cellUnder(list, rows[1], "Member");
+    expect(within(named).getByText("mali.t")).toBeTruthy();
+    expect(within(named).getAllByText(MEMBER_A)).toHaveLength(1);
+    expect(
+      within(named).getByRole("button", { name: "Copy user ID of mali.t" }),
+    ).toBeTruthy();
+    const bare = cellUnder(list, rows[2], "Member");
+    expect(within(bare).getAllByText(MEMBER_B)).toHaveLength(1);
+    expect(
+      within(bare).getByRole("button", { name: "Copy user ID" }),
+    ).toBeTruthy();
+    expect(
+      within(bare).queryByRole("button", { name: /^Copy user ID ./ }),
+    ).toBeNull();
+  });
+
   it("a frame filters the list by its status, and a second press shows them all", async () => {
     const user = userEvent.setup();
     renderPage();

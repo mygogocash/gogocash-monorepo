@@ -105,7 +105,7 @@ export function membershipCard(
           { label: "Cashback", value: `${tier.cashbackRate}%` },
           {
             label: "Monthly cap",
-            value: `${tier.maxCashbackPerMonth.toLocaleString("en-US")} THB`,
+            value: formatMoney(tier.maxCashbackPerMonth),
           },
         ]
       : [],

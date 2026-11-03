@@ -1754,3 +1754,87 @@ describe("the period follows the clock", () => {
     }
   });
 });
+
+describe("D3 (#3667): a member with no username is named by the user ID", () => {
+  /** The value a KeyValueList shows next to `label`, in `scope`. */
+  function valueOf(scope: HTMLElement, label: string) {
+    const term = within(scope).getByText(label, { selector: "dt" });
+    return (term.nextElementSibling?.textContent ?? "").trim();
+  }
+
+  /** The paid list serves `rows`; the friend's own ledger reads as usual. */
+  function servePaid(rows: ReferralPayoutRow[]) {
+    h.getReferralPayouts.mockImplementation(
+      async (query: { state?: string; search?: string }) =>
+        query.state === undefined
+          ? friendLedger(query.search ?? "")
+          : page(rows),
+    );
+  }
+
+  it("a row with no conversion ID names the friend in its View button by the user ID, never 'this friend'", async () => {
+    servePaid([payout({ conversionId: "", friendName: "   " })]);
+    renderPage();
+    const list = await table();
+    expect(
+      within(list).getByRole("button", { name: `View bonus for ${FRIEND}` }),
+    ).toBeTruthy();
+    expect(
+      within(list).queryByRole("button", { name: /this friend/ }),
+    ).toBeNull();
+  });
+
+  it("the panel names a friend and an inviter with no username by their user IDs, and lists each user ID once, with no name line", async () => {
+    servePaid([payout({ inviterName: "", friendName: "  " })]);
+    h.getReferralReceipt.mockResolvedValue({
+      ...RECEIPT,
+      inviter: { id: INVITER, name: "" },
+      friend: { ...RECEIPT.friend, name: " " },
+    });
+    const user = userEvent.setup();
+    renderPage();
+    await table();
+    await user.click(
+      screen.getByRole("button", { name: "View bonus for conversion 4419023" }),
+    );
+    const panel = await screen.findByRole("dialog", {
+      name: `Bonus for ${FRIEND}'s purchases`,
+    });
+    expect(within(panel).getByText(`Invited by ${INVITER}`)).toBeTruthy();
+    await within(panel).findByText("3 of 10 used");
+    expect(valueOf(panel, "Inviter user ID")).toBe(INVITER);
+    expect(valueOf(panel, "Friend user ID")).toBe(FRIEND);
+    expect(within(panel).queryByText("Inviter", { selector: "dt" })).toBeNull();
+    expect(within(panel).queryByText("Friend", { selector: "dt" })).toBeNull();
+    expect(within(panel).getAllByText(INVITER)).toHaveLength(1);
+    expect(within(panel).getAllByText(FRIEND)).toHaveLength(1);
+    expect(within(panel).queryByText(/no username|unknown member/i)).toBeNull();
+    expect(within(panel).queryByText(/^Bonus for this friend/)).toBeNull();
+  });
+
+  it("a member with a username keeps it, trimmed, on the panel's lines, title and Invited by", async () => {
+    servePaid([
+      payout({ inviterName: " nattaya.s ", friendName: " pimchanok.l " }),
+    ]);
+    h.getReferralReceipt.mockResolvedValue({
+      ...RECEIPT,
+      inviter: { id: INVITER, name: " nattaya.s " },
+      friend: { ...RECEIPT.friend, name: " pimchanok.l " },
+    });
+    const user = userEvent.setup();
+    renderPage();
+    await table();
+    await user.click(
+      screen.getByRole("button", { name: "View bonus for conversion 4419023" }),
+    );
+    const panel = await screen.findByRole("dialog", {
+      name: "Bonus for pimchanok.l's purchases",
+    });
+    expect(within(panel).getByText("Invited by nattaya.s")).toBeTruthy();
+    await within(panel).findByText("3 of 10 used");
+    expect(valueOf(panel, "Inviter")).toBe("nattaya.s");
+    expect(valueOf(panel, "Friend")).toBe("pimchanok.l");
+    expect(valueOf(panel, "Inviter user ID")).toBe(INVITER);
+    expect(valueOf(panel, "Friend user ID")).toBe(FRIEND);
+  });
+});

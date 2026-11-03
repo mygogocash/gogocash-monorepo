@@ -276,14 +276,17 @@ describe("GoGoPassPage: drawn states (#4214)", () => {
     expect(table).toHaveTextContent("Free withdrawals used");
   });
 
-  it("1A GoGoPass > a member with no username shows the ID alone with Copy (D3)", async () => {
+  it("1A GoGoPass > a member with no username shows the ID alone with Copy user ID, as the kit cell does (D3)", async () => {
     renderPage();
     const table = await membersTable();
     const row = bodyRows(table)[1]!;
-    expect(within(row).getByText(MEMBER_ID_U4)).toBeInTheDocument();
+    expect(within(row).getAllByText(MEMBER_ID_U4)).toHaveLength(1);
     expect(
-      within(row).getByRole("button", { name: `Copy user ID ${MEMBER_ID_U4}` }),
+      within(row).getByRole("button", { name: "Copy user ID" }),
     ).toBeInTheDocument();
+    expect(
+      within(row).queryByRole("button", { name: /^Copy user ID ./ }),
+    ).toBeNull();
     expect(
       within(row).getByRole("button", { name: `View ${MEMBER_ID_U4}` }),
     ).toBeInTheDocument();
@@ -403,6 +406,24 @@ describe("GoGoPassPage: drawn states (#4214)", () => {
       name: "GoGoPass member",
     });
     expect(await within(panel).findByText("User not found")).toBeVisible();
+  });
+
+  it("1B One member opened > a member with no username: the user ID once, with Copy user ID (D3)", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(
+      await screen.findByRole("button", { name: `View ${MEMBER_ID_U4}` }),
+    );
+    const panel = await screen.findByRole("dialog", {
+      name: "GoGoPass member",
+    });
+    expect(within(panel).getAllByText(MEMBER_ID_U4)).toHaveLength(1);
+    expect(
+      within(panel).getByRole("button", { name: "Copy user ID" }),
+    ).toBeInTheDocument();
+    expect(
+      within(panel).queryByRole("button", { name: /^Copy user ID ./ }),
+    ).toBeNull();
   });
 
   it("1C Switched off > the server's label, no counts and no gogopass call (AC 2)", async () => {
@@ -821,7 +842,8 @@ describe("GoGoPassPage: permissions and accessibility", () => {
       screen.getByRole("button", { name: "View somchai_dee_1" }),
     );
     await screen.findByText("Not recorded yet");
-    const allowed = /^(View .+|Copy user ID .+|Previous|Next|Close member)$/;
+    const allowed =
+      /^(View .+|Copy user ID|Copy user ID of .+|Previous|Next|Close member)$/;
     for (const button of screen.getAllByRole("button")) {
       const name = button.getAttribute("aria-label") ?? button.textContent;
       expect(name).toMatch(allowed);

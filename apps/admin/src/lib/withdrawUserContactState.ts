@@ -14,6 +14,10 @@ export type UserContactRow = {
 export type WithdrawUserEditDraft = {
   emailRows: UserContactRow[];
   mobileRows: UserContactRow[];
+  /**
+   * The Username box. The API takes it as `fullName` and stores it as the
+   * member's username (#5314), so a save sends it through `usernameForSave`.
+   */
   fullName: string;
   gender: string;
   birthdate: string;
@@ -165,6 +169,20 @@ export function buildWithdrawUserContactSavePlan(
       : {}),
     deferredChannels,
   };
+}
+
+/**
+ * #5314: the username a profile save sends, as `fullName` (the API stores that
+ * field as the member's username). Undefined, so the save leaves the username
+ * as it is, while the box holds the starting username or is blank: a save that
+ * only changes other fields, or an emptied box, never erases it.
+ */
+export function usernameForSave(
+  startUsername: string,
+  typed: string,
+): string | undefined {
+  const next = typed.trim();
+  return next && next !== startUsername.trim() ? next : undefined;
 }
 
 export function emptyWithdrawUserEditDraft(): WithdrawUserEditDraft {

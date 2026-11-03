@@ -105,7 +105,9 @@ function MemberRedesign({
   }, [mergeDenied, pathname, router]);
   const record = useMemberRecord(userId, from);
   const name =
-    record.phase === "ready" ? memberHeading(record.source.user) : "";
+    record.phase === "ready"
+      ? memberHeading(record.source.user, record.source.routeUserId)
+      : "";
   // The board's trail: "… › Withdraw requests › Somchai Jaidee", then the
   // section a card opens.
   // A member lives under Members, wherever they were opened from: the
@@ -153,6 +155,7 @@ function MemberRedesign({
         userId={profile.userId}
         from={from}
         heading={profile.heading}
+        username={record.source.user?.username ?? null}
         chip={profile.chip}
         links={links}
       />

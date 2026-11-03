@@ -3,7 +3,7 @@
  * Given rewards filters (#4178): Type, Given by, Date, and search.
  */
 import React from "react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import {
   cleanup,
   render,
@@ -26,6 +26,8 @@ vi.mock("@/lib/api/adminModulesApi", () => ({
 
 import GivenRewards from "./GivenRewards";
 
+import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
+
 const ADMIN_A = "aa".repeat(12);
 const ADMIN_B = "bb".repeat(12);
 const MEMBER = "507f1f77bcf86cd799439011";
@@ -45,9 +47,7 @@ const ROW = {
 };
 
 function renderList() {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
+  const client = makeTestQueryClient();
   return render(
     <QueryClientProvider client={client}>
       <GivenRewards />
@@ -145,5 +145,33 @@ describe("GivenRewards filters (#4178)", () => {
     });
     renderList();
     expect(await screen.findByText("Nothing yet")).toBeTruthy();
+  });
+});
+
+describe("GivenRewards: a member is shown by username (D3, #3667)", () => {
+  it("the Member cell is the username over the ID, with Copy user ID of the username", async () => {
+    renderList();
+    const table = await screen.findByRole("table", { name: "Given rewards" });
+    expect(within(table).getByText("mina.k")).toBeTruthy();
+    expect(within(table).getAllByText(MEMBER)).toHaveLength(1);
+    expect(
+      within(table).getByRole("button", { name: "Copy user ID of mina.k" }),
+    ).toBeTruthy();
+  });
+
+  it("a member with no username: the user ID once, with Copy user ID", async () => {
+    api.getRewardHistory.mockResolvedValue({
+      data: [{ ...ROW, username: "  " }],
+      meta: { total: 1, page: 1, limit: 20, totalPages: 1 },
+    });
+    renderList();
+    const table = await screen.findByRole("table", { name: "Given rewards" });
+    expect(within(table).getAllByText(MEMBER)).toHaveLength(1);
+    expect(
+      within(table).getByRole("button", { name: "Copy user ID" }),
+    ).toBeTruthy();
+    expect(
+      within(table).queryByRole("button", { name: /^Copy (member|user) ID ./ }),
+    ).toBeNull();
   });
 });
