@@ -394,8 +394,12 @@ export class UserContactOtpService {
       }
     }
 
-    if (typeof dto.fullName === 'string') {
-      patch.username = dto.fullName.trim();
+    // #5314: the admin forms send the username as `fullName`. A blank one
+    // means the box was left empty, never "erase the username": ignore it.
+    const username =
+      typeof dto.fullName === 'string' ? dto.fullName.trim() : '';
+    if (username) {
+      patch.username = username;
     }
     if (typeof dto.gender === 'string') {
       patch.gender = dto.gender.trim();

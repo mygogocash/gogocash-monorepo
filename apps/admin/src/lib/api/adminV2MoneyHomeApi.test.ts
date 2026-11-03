@@ -136,6 +136,24 @@ describe("admin v2 Money client (#4378)", () => {
     });
   });
 
+  it("sends include=share only when asked, and the answer then carries GoGoCash's share on its period lines (#4366)", async () => {
+    const served = tryMockAdminV2MoneyHomeRequest({
+      method: "GET",
+      path: ["admin", "dashboard", "insights"],
+      searchParams: new URLSearchParams({ range: "30d", include: "share" }),
+      body: undefined,
+      role: "viewer",
+    })?.body as { currencyBreakdown: Record<string, unknown>[] };
+    expect(served.currencyBreakdown[0]).toHaveProperty("gogocashShare");
+    get.mockResolvedValue(reply(served));
+    await expect(
+      getDashboardInsights({ range: "30d", include: "share" }),
+    ).resolves.toBe(served);
+    expect(get).toHaveBeenCalledWith("/admin/dashboard/insights", {
+      params: { range: "30d", include: "share" },
+    });
+  });
+
   it("does not catch a refused dashboard read, so the page shows the API's words", async () => {
     const failure = {
       response: {

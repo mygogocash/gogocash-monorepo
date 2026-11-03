@@ -11,7 +11,7 @@ import { formatMoney } from "../format";
 import PageHeader from "../PageHeader";
 import DataTable, { TextCell, type DataTableColumn } from "../ui/DataTable";
 import DateTimeCell from "../ui/DateTimeCell";
-import IdCopy from "../ui/IdCopy";
+import MemberCell from "../ui/MemberCell";
 import StateBlock from "../ui/StateBlock";
 import StatusPill from "../ui/StatusPill";
 import {
@@ -73,10 +73,12 @@ export default function CreatedConversionsPage() {
       key: "member",
       header: "Member",
       width: "minmax(140px, 1fr)",
+      // D3: the route sends no username (the conversion as stored), so the
+      // kit cell shows the user ID alone with "Copy user ID".
       cell: (row) => {
         const userId = createdMemberUserId(row);
         return userId ? (
-          <IdCopy id={userId} copyLabel={`Copy user ID ${userId}`} />
+          <MemberCell name={null} id={userId} />
         ) : (
           <TextCell>—</TextCell>
         );

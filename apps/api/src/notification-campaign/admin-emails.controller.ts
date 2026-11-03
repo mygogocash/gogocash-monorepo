@@ -49,14 +49,17 @@ export class AdminEmailsController {
 
   // #5041: pages through every deliverable member email, so GET /user's rate
   // limit applies on the handler, after the unchanged class guards.
+  // #4232 (page 50, decision 2): member emails are Super Admin only. No
+  // @RequirePermission: a custom role cannot reach a superadmin route anyway,
+  // and D6 (#4380) keeps every permission a Super Admin route checks out of
+  // the custom-role catalog, which lists notification:view.
   @Get('members')
-  @Roles('viewer')
-  @RequirePermission('notification:view')
+  @Roles('superadmin')
   @UseGuards(RateLimitGuard)
   @RateLimit({ windowMs: 60_000, max: 60 })
   @ApiOperation({
     summary:
-      'Paginated members who can receive email (verified + opted in). Access-logged.',
+      'Paginated members who can receive email (verified + opted in). Super Admin only; access-logged.',
   })
   async members(
     @Query('market') market?: string,

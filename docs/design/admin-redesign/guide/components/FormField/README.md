@@ -43,7 +43,7 @@ A form field has a visible label above a 40px input or select, with an optional 
 
 - Default: empty with its placeholder, or filled.
 - Read-only: `subtle` fill.
-- Valid: a Member ID that matches a member. The helper reads username · name · country.
+- Valid: a Member ID that matches a member. The helper reads username · country (the username is the name, D3).
 - Invalid: a Member ID with no match ("No member with this ID"), a member already in the list ("username is already in the list below"), or a value longer than 24 characters ("Member IDs are 24 characters").
 - Frozen: a Member ID whose wallet is frozen. The helper reads username · wallet frozen since dd/mm/yyyy · can't receive rewards.
 - Typing: fewer than 24 characters.

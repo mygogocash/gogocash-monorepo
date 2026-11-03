@@ -977,6 +977,13 @@ describe('API route inventory', () => {
       //   charged this month (null while the GoGoPass billing record is not
       //   recording), in the list's query and country scope. Read only, no
       //   read row, not MCP-readable.
+      // +1 path / +1 total / +1 role_gated 2026-11-02 (#4232 BE-18): POST
+      //   /admin/notification-campaigns/{id}/send-back, `approver` +
+      //   notification:approve like approve beside it. Returns a waiting
+      //   campaign to draft with the reviewer's note; one Platform activity
+      //   entry. Not MCP-allowlisted. GET /admin/emails/members moves from
+      //   `viewer` to `superadmin` (member emails are Super Admin only), so
+      //   the classification counts do not change.
       // +1 path / +1 total / +1 role_gated 2026-11-01 (#4537): PUT
       //   /admin/brand-pages/{brandId}/{country}/order on
       //   BrandPagesController. `superadmin` like PUT .../main-link and
@@ -1007,12 +1014,12 @@ describe('API route inventory', () => {
       //   access-logged like GET /admin/referrals (referral.invite_code_searched:
       //   the count and the friends' ids, never the code), not MCP-allowlisted.
       //   Read only: the journeys of the friends who joined through one code.
-      total: 702,
+      total: 703,
       controllers: 117,
-      paths: 609,
+      paths: 610,
       public: 97,
       authenticated: 149,
-      role_gated: 443,
+      role_gated: 444,
       partner_scoped: 1,
       internal: 12,
     });
@@ -1443,6 +1450,18 @@ describe('API route inventory', () => {
       classification: 'role-gated',
       guards: ['AuthAdminGuard', 'RolesGuard'],
       roles: ['support'],
+    });
+    // #4232 BE-18: Send back has the same access as Approve.
+    expect(
+      findRoute(
+        inventory,
+        'POST',
+        '/admin/notification-campaigns/{id}/send-back',
+      ),
+    ).toMatchObject({
+      classification: 'role-gated',
+      guards: ['AuthAdminGuard', 'RolesGuard'],
+      roles: ['approver'],
     });
   });
 
@@ -2975,9 +2994,11 @@ describe('API route inventory', () => {
     expect(
       findRoute(inventory, 'GET', '/admin/missing-orders/{id}'),
     ).toMatchObject(rateLimitedViewerRead);
-    expect(findRoute(inventory, 'GET', '/admin/emails/members')).toMatchObject(
-      rateLimitedViewerRead,
-    );
+    // #4232: member emails are Super Admin only; the limit is unchanged.
+    expect(findRoute(inventory, 'GET', '/admin/emails/members')).toMatchObject({
+      ...rateLimitedViewerRead,
+      roles: ['superadmin'],
+    });
     expect(
       findRoute(inventory, 'POST', '/admin/notification-campaigns/preview'),
     ).toMatchObject(rateLimitedViewerRead);

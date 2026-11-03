@@ -113,7 +113,9 @@ function account(
 }
 
 // The mock's u1 and u4 stories (mockAdminV2MemberMerge.ts), reached through
-// the lookup's 24-character id because the lookup takes no `u…` ids.
+// the lookup's 24-character id because the lookup takes no `u…` ids. Their
+// names are stand-ins: the page shows the API's name as sent. The D3 tests
+// below cover the user ID the API sends for an account with no username.
 const ALICE = account({
   userId: "u1",
   name: "Alice Smith",
@@ -206,13 +208,18 @@ afterEach(() => {
  * `staleTime` and a 30 minute cache), so a revisit or a refetch behaves here
  * as it does in the browser.
  */
-function renderPage(userId = "u1", client: QueryClient = makeQueryClient()) {
+function renderPage(
+  userId = "u1",
+  client: QueryClient = makeQueryClient(),
+  profile: { heading?: string; username?: string | null } = {},
+) {
   return render(
     <QueryClientProvider client={client}>
       <MemberMergePage
         userId={userId}
         from={null}
-        heading="Alice Smith"
+        heading={profile.heading ?? "Alice Smith"}
+        username={profile.username}
         chip={{ initials: "AS", text: "Alice Smith · alice.s" }}
         links={memberLinks(userId, null, false)}
       />
@@ -647,6 +654,110 @@ describe("MemberMergePage > a real API before #4336", () => {
     await flush();
     expect(previewCall).not.toHaveBeenCalled();
     expect(writeCall).not.toHaveBeenCalled();
+  });
+});
+
+describe("MemberMergePage > members without a username (D3, #3667)", () => {
+  // The merge API names an account with no username by its user ID
+  // (memberMergeName in apps/api/src/admin/member-merge/member-merge-facts.ts).
+  const NAMELESS = account({
+    userId: OTHER_ID,
+    name: OTHER_ID,
+    email: "nameless@example.com",
+    membership: "Basic",
+  });
+  const NAMELESS_HIT: AdminV2MemberLookupHit = {
+    ...HIT,
+    name: { displayName: null, source: null },
+  };
+  const PROFILE_ID = "665f0c0ffee00000000000a9";
+  /** The compare sheet's two column heads, the profile member first. */
+  const heads = () =>
+    Array.from(
+      document.querySelectorAll<HTMLElement>(
+        `table[aria-label="Compare the two accounts"] th[scope="col"]`,
+      ),
+    );
+
+  it("10A > an account the API names by its user ID shows that ID once, alone, with Copy user ID; never bold, a placeholder or the email", async () => {
+    lookup.mockResolvedValue(found(NAMELESS_HIT));
+    previewCall.mockResolvedValue(sheet(NAMELESS));
+    renderPage();
+    await find("nameless@example.com");
+    const [left, right] = heads();
+    expect(within(right).getAllByText(OTHER_ID)).toHaveLength(1);
+    expect(
+      within(right).getByRole("button", { name: "Copy user ID" }),
+    ).toBeTruthy();
+    expect(
+      within(right).queryByRole("button", { name: /^Copy user ID of / }),
+    ).toBeNull();
+    expect(right.querySelector(".font-bold")).toBeNull();
+    expect(within(right).queryByText(/nameless@example\.com/)).toBeNull();
+    expect(within(right).queryByText(/username|unknown member/i)).toBeNull();
+    // A sentence names the member by the user ID instead.
+    expect(keep(OTHER_ID)).toBeTruthy();
+    // The other side keeps its username.
+    expect(within(left).getByText("Alice Smith")).toBeTruthy();
+  });
+
+  it("waiting on the server > a found account with no username shows its user ID once, alone; the profile member by the username the route passes", async () => {
+    vi.stubEnv("NEXT_PUBLIC_API_URL", "https://api.example.com");
+    lookup.mockResolvedValue(found(NAMELESS_HIT));
+    renderPage("u1", makeQueryClient(), { username: "alice.s" });
+    await find("nameless@example.com");
+    const [left, right] = heads();
+    // The username, not the profile heading ("Alice Smith").
+    expect(within(left).getByText("alice.s")).toBeTruthy();
+    expect(within(left).queryByText("Alice Smith")).toBeNull();
+    expect(
+      left.querySelector('button[aria-label="Copy user ID of alice.s"]'),
+    ).toBeTruthy();
+    expect(within(right).getAllByText(OTHER_ID)).toHaveLength(1);
+    expect(
+      right.querySelector('button[aria-label="Copy user ID"]'),
+    ).toBeTruthy();
+    expect(right.querySelector(".font-bold")).toBeNull();
+    expect(
+      right.querySelector(`input[aria-label="Keep this account: ${OTHER_ID}"]`),
+    ).toBeTruthy();
+    expect(
+      screen.getByText("I checked both accounts belong to alice.s"),
+    ).toBeTruthy();
+  });
+
+  it("waiting on the server > a profile member with no username shows the user ID alone, never the heading's placeholder", async () => {
+    vi.stubEnv("NEXT_PUBLIC_API_URL", "https://api.example.com");
+    lookup.mockResolvedValue(found(HIT));
+    renderPage(PROFILE_ID, makeQueryClient(), {
+      heading: "Member",
+      username: null,
+    });
+    await find("ben.merge@example.com");
+    const [left] = heads();
+    expect(within(left).getAllByText(PROFILE_ID)).toHaveLength(1);
+    expect(within(left).queryByText("Member")).toBeNull();
+    expect(
+      left.querySelector('button[aria-label="Copy user ID"]'),
+    ).toBeTruthy();
+    expect(
+      left.querySelector(
+        `input[aria-label="Keep this account: ${PROFILE_ID}"]`,
+      ),
+    ).toBeTruthy();
+    expect(
+      screen.getByText(`I checked both accounts belong to ${PROFILE_ID}`),
+    ).toBeTruthy();
+  });
+
+  it("waiting on the server > a heading that is the user ID is never drawn as a name over that ID", async () => {
+    vi.stubEnv("NEXT_PUBLIC_API_URL", "https://api.example.com");
+    lookup.mockResolvedValue(found(HIT));
+    renderPage(PROFILE_ID, makeQueryClient(), { heading: PROFILE_ID });
+    await find("ben.merge@example.com");
+    const [left] = heads();
+    expect(within(left).getAllByText(PROFILE_ID)).toHaveLength(1);
+    expect(left.querySelector(".font-bold")).toBeNull();
   });
 });
 

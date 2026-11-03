@@ -1,7 +1,7 @@
 "use client";
 
 import type { NotificationCampaign } from "@gogocash/contracts";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { scheduleReviewCopy } from "@/components/notification/campaignComposerModel";
 
@@ -121,6 +121,8 @@ function CampaignBody({
   const [countError, setCountError] = useState<string | null>(null);
   const [ask, setAsk] = useState<Ask | null>(null);
   const [panelError, setPanelError] = useState<string | null>(null);
+  const errorRef = useRef<HTMLParagraphElement>(null);
+  const showItRef = useRef<HTMLButtonElement>(null);
 
   const newer = shown.updated_at !== campaign.updated_at;
   // A count belongs to this audience and this saved version; any change hides it.
@@ -134,11 +136,25 @@ function CampaignBody({
   const copies = readableCopies(shown);
   const iso = whenIso(shown);
   // A question stays open only for the version on screen, and a send
-  // question only while the count it carries is still the fresh one.
+  // question only while the count it carries is still the fresh one. A
+  // cancel carries no version: it stops the latest save, so it always asks.
   const question =
-    ask !== null && !newer && (ask.kind !== "send" || ask.count === fresh)
+    ask !== null &&
+    (ask.kind === "cancel" ||
+      (!newer && (ask.kind !== "send" || ask.count === fresh)))
       ? ask
       : null;
+  // A newer save closed the open question.
+  const shut = ask !== null && question === null;
+
+  // A refusal or a newer save closes the question while its button is off or
+  // gone, so focus goes to the server's words or to Show it, never the body.
+  useEffect(() => {
+    if (panelError) errorRef.current?.focus();
+  }, [panelError]);
+  useEffect(() => {
+    if (shut) showItRef.current?.focus();
+  }, [shut]);
 
   function countNow() {
     setCountError(null);
@@ -263,14 +279,19 @@ function CampaignBody({
         <div className="flex flex-col gap-2">
           <Notice tone="rule">A newer version was saved.</Notice>
           <div className="flex flex-wrap gap-2">
-            <Button variant="secondary" onClick={showNewer}>
+            <Button ref={showItRef} variant="secondary" onClick={showNewer}>
               Show it
             </Button>
           </div>
         </div>
       ) : null}
       {panelError ? (
-        <p role="alert" className="text-ggc-body text-ggc-danger m-0">
+        <p
+          ref={errorRef}
+          role="alert"
+          tabIndex={-1}
+          className="text-ggc-body text-ggc-danger m-0"
+        >
           {panelError}
         </p>
       ) : null}
@@ -376,7 +397,9 @@ function CampaignBody({
               Count who gets it
             </Button>
             <Button
-              disabled={busy || send !== "on" || fresh === null}
+              disabled={
+                busy || count.isPending || send !== "on" || fresh === null
+              }
               onClick={() => {
                 if (fresh !== null) askFirst({ kind: "send", count: fresh });
               }}

@@ -1495,7 +1495,11 @@ function applySendBack(
   if (campaignId !== sendBackFixture.id) {
     return apiError(404, ADMIN_V2_CAMPAIGN_SEND_BACK_NOT_FOUND_MESSAGE, path);
   }
-  if (state === "empty" || sendBackFixture.status !== "review_required") {
+  // The API sends back any campaign that has not started sending (#4232).
+  if (
+    state === "empty" ||
+    !["draft", "scheduled", "review_required"].includes(sendBackFixture.status)
+  ) {
     return apiError(409, ADMIN_V2_CAMPAIGN_SEND_BACK_NOT_WAITING_MESSAGE, path);
   }
   const raw = (body ?? {}) as {
@@ -1533,12 +1537,22 @@ function applySendBack(
       );
     }
   }
+  const by = "mock-admin@gogocash.co";
+  const kept = sendBackFixture.send_back;
+  if (
+    sendBackFixture.status === "draft" &&
+    !sendBackFixture.approved_by &&
+    kept?.note === note &&
+    kept.by === by
+  ) {
+    // The same reviewer's same note again: done already, as the API answers.
+    return ok({
+      campaign: sendBackAnswer(kept),
+      changed: false,
+    } satisfies AdminV2CampaignSendBackResponse);
+  }
   const at = new Date().toISOString();
-  const record: AdminV2CampaignSendBackRecord = {
-    note,
-    by: "mock-admin@gogocash.co",
-    at,
-  };
+  const record: AdminV2CampaignSendBackRecord = { note, by, at };
   sendBackFixture = {
     ...sendBackFixture,
     status: "draft",
@@ -1548,22 +1562,28 @@ function applySendBack(
     updated_at: at,
   };
   const answer: AdminV2CampaignSendBackResponse = {
-    campaign: {
-      id: sendBackFixture.id,
-      name: sendBackFixture.name,
-      status: "draft",
-      copy: sendBackFixture.copy,
-      audience: sendBackFixture.audience,
-      channels: sendBackFixture.channels,
-      created_by: sendBackFixture.created_by,
-      updated_by: sendBackFixture.updated_by,
-      created_at: sendBackFixture.created_at,
-      updated_at: sendBackFixture.updated_at,
-      send_back: record,
-    },
+    campaign: sendBackAnswer(record),
     changed: true,
   };
   return ok(answer);
+}
+
+function sendBackAnswer(
+  record: AdminV2CampaignSendBackRecord,
+): AdminV2CampaignSendBackResponse["campaign"] {
+  return {
+    id: sendBackFixture.id,
+    name: sendBackFixture.name,
+    status: "draft",
+    copy: sendBackFixture.copy,
+    audience: sendBackFixture.audience,
+    channels: sendBackFixture.channels,
+    created_by: sendBackFixture.created_by,
+    updated_by: sendBackFixture.updated_by,
+    created_at: sendBackFixture.created_at,
+    updated_at: sendBackFixture.updated_at,
+    send_back: record,
+  };
 }
 
 /* ---------- #4971 (BE-19): one invite code's journeys ---------- */
