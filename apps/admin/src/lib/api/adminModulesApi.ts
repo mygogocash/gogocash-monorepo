@@ -1523,19 +1523,33 @@ export async function getTransactions(params: {
  * Export (`GET /admin/transactions/export`, support and up). The API sends
  * text/csv; the admin mock still answers `{ csv }` (mockAdminFeatures.ts), so
  * both are read, and anything else is no file. A leading byte-order mark is
- * dropped, as a browser drops it. Read as the redesign's
- * `exportTransactionsCsv` reads it (#5304: reading `data.csv` from the API's
- * text gave a file that said "undefined").
+ * dropped from either, as a browser drops it, so the page adds exactly one.
+ * Read as the redesign's `exportTransactionsCsv` reads it (#5304: reading
+ * `data.csv` from the API's text gave a file that said "undefined").
  */
 export async function getTransactionExport(): Promise<string> {
   const { data } = await client.get<unknown>("/admin/transactions/export");
-  if (typeof data === "string") return data.replace(/^\uFEFF/, "");
-  if (isRecord(data) && typeof data.csv === "string") return data.csv;
-  throw new Error("The server sent no file.");
+  const csv =
+    typeof data === "string"
+      ? data
+      : isRecord(data) && typeof data.csv === "string"
+        ? data.csv
+        : null;
+  if (csv === null) throw new Error("The server sent no file.");
+  return csv.replace(/^\uFEFF/, "");
 }
 
+/**
+ * One transaction (`GET /admin/transactions/:id`): the API's mapped row with
+ * the stored record as `raw`. `transactionFromApi` keeps every field it does
+ * not rename, so the classic window reads the flag from this answer as the
+ * redesign does (`readFlagState`: `_id`, `flagged`, `status`, `raw`). The id
+ * is encoded, as the flag write's is.
+ */
 export async function getTransactionDetail(id: string) {
-  const { data } = await client.get<Transaction>(`/admin/transactions/${id}`);
+  const { data } = await client.get<Transaction>(
+    `/admin/transactions/${encodeURIComponent(id)}`,
+  );
   return transactionFromApi(data);
 }
 

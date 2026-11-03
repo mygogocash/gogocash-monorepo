@@ -2,10 +2,11 @@
 
 import {
   ADMIN_V2_TRANSACTION_TYPES,
+  type AdminV2ActivityEvent,
   type AdminV2TransactionType,
 } from "@gogocash/contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import toast from "react-hot-toast";
 
 import Label from "@/components/form/Label";
@@ -27,6 +28,7 @@ import {
   flagSource,
   mayStillRemove,
   readFlagState,
+  transactionMoney,
   type FlagState,
   type FlaggedBy,
   type SystemHold,
@@ -38,6 +40,9 @@ const TX_ROOT = ["admin", "tx"] as const;
 const NO_ANSWER = "The server did not answer.";
 const NOT_THIS_RECORD =
   "The server's answer did not carry this transaction's record, so its flag is not shown.";
+/** A write's second look found the flag changed, said once the window is closed. */
+const CHANGED_AFTER_CLOSE =
+  "It changed while its window was open, so nothing was sent.";
 /** Where the reviewed release of a held conversion lives. */
 const HELD_CONVERSIONS_PATH = "/conversion/held";
 
@@ -74,6 +79,24 @@ function recordType(answer: unknown): AdminV2TransactionType | null {
   return ADMIN_V2_TRANSACTION_TYPES.find((known) => known === type) ?? null;
 }
 
+/** The record's currency code, or "" (read as THB, as the API stores a row with none). */
+function recordCurrency(answer: unknown): string {
+  if (!answer || typeof answer !== "object") return "";
+  const currency = (answer as { currency?: unknown }).currency;
+  return typeof currency === "string" ? currency : "";
+}
+
+/**
+ * The id of the newest `transaction.flag` event, as Platform activity
+ * answered it; null when there is none or it names no id.
+ */
+function newestFlagEventId(
+  events: readonly AdminV2ActivityEvent[],
+): string | null {
+  const id = events.find((event) => event.action === "transaction.flag")?._id;
+  return typeof id === "string" && id.trim() ? id : null;
+}
+
 /** What Remove flag does, said before it is sent. */
 const REMOVE_CONSEQUENCE: Record<AdminV2TransactionType, string> = {
   conversion:
@@ -102,10 +125,17 @@ function systemHoldWords(
 /** One press of Flag dispute or Remove flag, with its note, trimmed. */
 type FlagWrite =
   | { flagged: true; note: string }
-  /** The system's reason the window showed, so the yes can check it is unchanged. */
-  | { flagged: false; note: string; shownReason: string | null };
+  /** What the window showed, so the yes can check the flag is unchanged. */
+  | {
+      flagged: false;
+      note: string;
+      /** The system's reason on the record. */
+      shownReason: string | null;
+      /** The `transaction.flag` event drawn as the admin's flag. */
+      shownEventId: string | null;
+    };
 
-/** Remove flag's second look found the flag changed since it was drawn. */
+/** A write's second look found the flag changed since it was drawn. */
 class FlagChangedError extends Error {
   constructor() {
     super(
@@ -115,41 +145,66 @@ class FlagChangedError extends Error {
 }
 
 /**
+ * Flag dispute's second look (#5304 review round 1, L6): the record read
+ * again, and nothing is sent unless this row is still not flagged. A soft
+ * flag the system set while the window was open would otherwise get an
+ * admin's flag stacked on it, which would then read as an admin's flag alone
+ * and be offered Remove flag. A read that fails throws its own error.
+ */
+async function checkStillUnflagged(id: string): Promise<void> {
+  const state = readFlagState(await getTransactionDetail(id), id);
+  if (!state || state.flagged) throw new FlagChangedError();
+}
+
+/**
  * Remove flag's second look, on the yes: the record and the newest flag event
  * read again, and nothing is sent unless the flag is still an admin's with
  * the system's reason the window showed (`mayStillRemove`, the redesign
- * page's rule). A read that fails throws its own error, so nothing is sent on
- * a guess. The server's own refusal to clear a system flag is #5305.
+ * page's rule), and that newest event is the one the window drew: the rule
+ * alone passes any admin's flag set since (#5304 review round 1, L6; #5298
+ * review round 4, L1). A read that fails throws its own error, so nothing is
+ * sent on a guess. The server's own refusal to clear a system flag is #5305.
  */
 async function checkStillAdmins(
   id: string,
   shownReason: string | null,
+  shownEventId: string | null,
 ): Promise<void> {
   const [record, activity] = await Promise.all([
     getTransactionDetail(id),
     getPlatformActivity(flagActivityQuery(id)),
   ]);
-  if (!mayStillRemove(record, id, activity.data ?? [], shownReason)) {
+  const events = activity.data ?? [];
+  if (
+    !mayStillRemove(record, id, events, shownReason) ||
+    shownEventId === null ||
+    newestFlagEventId(events) !== shownEventId
+  ) {
     throw new FlagChangedError();
   }
 }
 
-type Props = { id: string };
+type Props = {
+  id: string;
+  /** The heading's id: it names the window (`Modal` `labelledBy`). */
+  headingId: string;
+};
 
 /**
  * The classic Transactions page's View window (#5304): the transaction, then
  * its flag, drawn from the stored record read fresh on each opening.
  *
  * Flag dispute is offered only on a row that is not flagged, so an admin's
- * flag is never stacked on the system's. Clearing a flag releases a hold
- * (#5298 review round 1, H1), and the server does not refuse to clear a
- * system hold yet (#5305), so Remove flag is offered only on an admin's flag,
- * by the redesign page's rule (`flagSource`): the newest `transaction.flag`
- * event set it and the record shows no hold of the system's. It asks first
- * and reads the flag again on the yes. Both are for an approver with
- * conversion:manage, as on the API; a refused write shows the server's words.
+ * flag is never stacked on the system's, and its yes reads the record again
+ * first. Clearing a flag releases a hold (#5298 review round 1, H1), and the
+ * server does not refuse to clear a system hold yet (#5305), so Remove flag
+ * is offered only on an admin's flag, by the redesign page's rule
+ * (`flagSource`): the newest `transaction.flag` event set it and the record
+ * shows no hold of the system's. It asks first and reads the flag again on
+ * the yes. Both are for an approver with conversion:manage, as on the API; a
+ * refused write shows the server's words, in a toast once the window closed.
  */
-export default function TransactionDetail({ id }: Props) {
+export default function TransactionDetail({ id, headingId }: Props) {
   const queryClient = useQueryClient();
   const { apiRole, can, isHq } = usePermissions();
   const mayFlag = canFlagTransactions(apiRole, can);
@@ -159,6 +214,25 @@ export default function TransactionDetail({ id }: Props) {
     queryFn: () => getTransactionDetail(id),
     ...FRESH_READ,
   });
+
+  // Whether this window is still open. A write that ends after it closed
+  // says so in a toast: nothing else is left on screen to say it.
+  const open = useRef(true);
+  useEffect(() => {
+    open.current = true;
+    return () => {
+      open.current = false;
+    };
+  }, []);
+
+  // Each write that ends while the window is open moves focus to the flag:
+  // the pressed button was turned off while it ran, and a saved or changed
+  // flag is drawn again without it, so focus would fall to the page.
+  const flagArea = useRef<HTMLDivElement>(null);
+  const [writesEnded, setWritesEnded] = useState(0);
+  useEffect(() => {
+    if (writesEnded > 0) flagArea.current?.focus();
+  }, [writesEnded]);
 
   // One flag write at a time. The ref drops a second press that lands before
   // the window draws the first one as running.
@@ -171,7 +245,11 @@ export default function TransactionDetail({ id }: Props) {
       type: AdminV2TransactionType;
       write: FlagWrite;
     }) => {
-      if (!write.flagged) await checkStillAdmins(id, write.shownReason);
+      if (write.flagged) {
+        await checkStillUnflagged(id);
+      } else {
+        await checkStillAdmins(id, write.shownReason, write.shownEventId);
+      }
       return putTransactionFlag({
         id,
         type,
@@ -181,61 +259,65 @@ export default function TransactionDetail({ id }: Props) {
     },
     onSettled: () => {
       writing.current = false;
+      if (open.current) setWritesEnded((count) => count + 1);
     },
     onSuccess: (_answer, { write }) => {
       toast.success(write.flagged ? "Flag saved" : "Flag removed");
       void queryClient.invalidateQueries({ queryKey: TX_ROOT });
     },
     onError: (error) => {
-      if (error instanceof FlagChangedError) {
-        void queryClient.invalidateQueries({ queryKey: TX_ROOT });
+      const changed = error instanceof FlagChangedError;
+      if (changed) void queryClient.invalidateQueries({ queryKey: TX_ROOT });
+      if (!open.current) {
+        const why = changed
+          ? CHANGED_AFTER_CLOSE
+          : getApiErrorMessage(error, NO_ANSWER);
+        toast.error(`Could not save the flag on ${id}. ${why}`);
       }
     },
   });
 
-  const heading = <h4 className={STRONG}>{id}</h4>;
+  // The record's own lines, once it is read; the flag area always stays, so
+  // focus put there survives the record being read again.
+  let facts: ReactNode = null;
+  let flag: ReactNode;
   if (!readFresh(detail)) {
-    return (
-      <div className="space-y-3">
-        {heading}
-        <p className={MUTED}>Loading…</p>
-      </div>
+    flag = <p className={MUTED}>Loading…</p>;
+  } else if (detail.isError) {
+    flag = (
+      <ReadFailed
+        words={`Could not load this transaction. ${getApiErrorMessage(detail.error, NO_ANSWER)}`}
+        onRetry={() => void detail.refetch()}
+      />
     );
-  }
-  if (detail.isError) {
-    return (
-      <div className="space-y-3">
-        {heading}
-        <ReadFailed
-          words={`Could not load this transaction. ${getApiErrorMessage(detail.error, NO_ANSWER)}`}
-          onRetry={() => void detail.refetch()}
-        />
-      </div>
-    );
-  }
-
-  const answer = detail.data;
-  const state = readFlagState(answer, id);
-  const type = recordType(answer);
-  const send = (write: FlagWrite) => {
-    if (writing.current || !type) return;
-    writing.current = true;
-    flagWrite.mutate({ type, write });
-  };
-  const failure = flagWrite.isError
-    ? `Could not save the flag. ${getApiErrorMessage(flagWrite.error, NO_ANSWER)}`
-    : null;
-
-  return (
-    <div className="space-y-3">
-      {heading}
-      {answer ? <p className={TEXT}>Amount: {answer.amount}</p> : null}
-      {!state || !type ? (
+  } else {
+    const answer = detail.data;
+    const state = readFlagState(answer, id);
+    const type = recordType(answer);
+    if (!answer || !state || !type) {
+      flag = (
         <ReadFailed
           words={NOT_THIS_RECORD}
           onRetry={() => void detail.refetch()}
         />
-      ) : (
+      );
+    } else {
+      // Cut, never rounded, in the record's own currency (#3106).
+      const money = transactionMoney({
+        amount: answer.amount,
+        currency: recordCurrency(answer),
+        type,
+      });
+      facts = <p className={TEXT}>{`Amount: ${money}`}</p>;
+      const send = (write: FlagWrite) => {
+        if (writing.current) return;
+        writing.current = true;
+        flagWrite.mutate({ type, write });
+      };
+      const failure = flagWrite.isError
+        ? `Could not save the flag. ${getApiErrorMessage(flagWrite.error, NO_ANSWER)}`
+        : null;
+      flag = (
         <>
           <p className={TEXT}>Flagged: {state.flagged ? "yes" : "no"}</p>
           {state.flagged ? (
@@ -262,7 +344,25 @@ export default function TransactionDetail({ id }: Props) {
             </p>
           ) : null}
         </>
-      )}
+      );
+    }
+  }
+
+  return (
+    <div className="space-y-3">
+      <h4 id={headingId} className={STRONG}>
+        {`Transaction ${id}`}
+      </h4>
+      {facts}
+      <div
+        ref={flagArea}
+        role="group"
+        aria-label="Flag"
+        tabIndex={-1}
+        className="space-y-3"
+      >
+        {flag}
+      </div>
     </div>
   );
 }
@@ -372,13 +472,15 @@ function FlaggedBlock({
     );
   }
 
-  const source = flagSource(activity.data?.data ?? [], isHq, state.systemHold);
+  const events = activity.data?.data ?? [];
+  const source = flagSource(events, isHq, state.systemHold);
   if (source.kind === "admin") {
     return (
       <AdminFlag
         type={type}
         state={state}
         source={source}
+        shownEventId={newestFlagEventId(events)}
         mayFlag={mayFlag}
         pending={pending}
         send={send}
@@ -410,12 +512,15 @@ function FlaggedBlock({
  * An admin's flag with no hold of the system's on the record: the note, who
  * flagged it and when, then Remove flag, which asks first. A reason the
  * system stored with an earlier flag is said in both places: a release keeps
- * it, so this window cannot tell whether that flag is still on.
+ * it, so this window cannot tell whether that flag is still on. The yes
+ * carries that reason and the event drawn, so its second look can tell a
+ * flag set since from this one.
  */
 function AdminFlag({
   type,
   state,
   source,
+  shownEventId,
   mayFlag,
   pending,
   send,
@@ -423,6 +528,7 @@ function AdminFlag({
   type: AdminV2TransactionType;
   state: FlagState;
   source: FlaggedBy;
+  shownEventId: string | null;
   mayFlag: boolean;
   pending: boolean;
   send: (write: FlagWrite) => void;
@@ -448,7 +554,12 @@ function AdminFlag({
           actionLabel="Remove flag"
           pending={pending}
           send={(text) =>
-            send({ flagged: false, note: text, shownReason: kept })
+            send({
+              flagged: false,
+              note: text,
+              shownReason: kept,
+              shownEventId,
+            })
           }
           confirm={{
             question: "Remove the flag?",
@@ -509,7 +620,11 @@ function SystemFlag({
 
 /**
  * The note box and its button; the note stays in the box after a failure.
- * With `confirm`, the button asks first and only the yes sends.
+ * The note is required: the label says so, the count is read with the box,
+ * and while the button is off for the note it says why (#5304 review round
+ * 1, L3). With `confirm`, the button asks first and only the yes sends: focus
+ * moves into the question, which is read with what it does, and Cancel brings
+ * it back to the button (L1).
  */
 function NoteForm({
   label,
@@ -529,16 +644,41 @@ function NoteForm({
 }) {
   const fieldId = useId();
   const questionId = useId();
+  const consequenceId = useId();
+  const problemId = useId();
   const [note, setNote] = useState("");
   const [asking, setAsking] = useState(false);
-  const ready = flagNoteProblem(note) === null;
+  const problem = flagNoteProblem(note);
+  const why = problem ? problemId : undefined;
+
+  const actionButton = useRef<HTMLButtonElement>(null);
+  const question = useRef<HTMLDivElement>(null);
+  // Where focus goes once the question opens or closes; never on first draw.
+  const focusNext = useRef<"question" | "action" | null>(null);
+  useEffect(() => {
+    const next = focusNext.current;
+    focusNext.current = null;
+    if (next === "question") question.current?.focus();
+    if (next === "action") actionButton.current?.focus();
+  }, [asking]);
+
+  const ask = () => {
+    focusNext.current = "question";
+    setAsking(true);
+  };
+  const cancel = () => {
+    focusNext.current = "action";
+    setAsking(false);
+  };
   const sendNote = () => {
     setAsking(false);
     send(note.trim());
   };
   return (
     <div className="space-y-2">
-      <Label htmlFor={fieldId}>{label}</Label>
+      <Label htmlFor={fieldId} required>
+        {label}
+      </Label>
       <TextArea
         id={fieldId}
         value={note}
@@ -546,37 +686,51 @@ function NoteForm({
         rows={3}
         maxLength={FLAG_NOTE_MAX}
         disabled={pending}
+        required
         placeholder={placeholder}
         hint={`${note.trim().length} of ${FLAG_NOTE_MAX} characters. Kept with the flag and in Platform activity.`}
       />
+      {problem ? (
+        <p id={problemId} className={MUTED}>
+          {problem}
+        </p>
+      ) : null}
       {confirm && asking ? (
-        <div role="group" aria-labelledby={questionId} className="space-y-2">
+        <div
+          ref={question}
+          role="group"
+          aria-labelledby={questionId}
+          aria-describedby={consequenceId}
+          tabIndex={-1}
+          className="space-y-2"
+        >
           <p id={questionId} className={STRONG}>
             {confirm.question}
           </p>
-          <p className={TEXT}>{confirm.consequence}</p>
+          <p id={consequenceId} className={TEXT}>
+            {confirm.consequence}
+          </p>
           <div className="flex flex-wrap gap-2">
             <ControlButton
               role="danger"
-              disabled={pending || !ready}
+              disabled={pending || problem !== null}
+              aria-describedby={why}
               onClick={sendNote}
             >
               {confirm.yes}
             </ControlButton>
-            <ControlButton
-              role="secondary"
-              disabled={pending}
-              onClick={() => setAsking(false)}
-            >
+            <ControlButton role="secondary" disabled={pending} onClick={cancel}>
               Cancel
             </ControlButton>
           </div>
         </div>
       ) : (
         <ControlButton
+          ref={actionButton}
           role="secondary"
-          disabled={pending || !ready}
-          onClick={() => (confirm ? setAsking(true) : sendNote())}
+          disabled={pending || problem !== null}
+          aria-describedby={why}
+          onClick={() => (confirm ? ask() : sendNote())}
         >
           {actionLabel}
         </ControlButton>

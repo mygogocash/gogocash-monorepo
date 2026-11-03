@@ -128,14 +128,18 @@ function store(id: string, stored: Stored) {
   };
 }
 
+/** Each event's own id, as Platform activity stores one per entry. */
+let eventSeq = 0;
+
 /** An admin's `transaction.flag` event, as Platform activity answers it. */
 function adminEvent(
   id: string,
   flagged: boolean,
   by = "krit.s",
 ): AdminV2ActivityEvent {
+  eventSeq += 1;
   return {
-    _id: `act-${id}-${flagged}`,
+    _id: `act-${eventSeq}`,
     occurred_at: FLAGGED_AT,
     actor_type: "admin",
     actor_id: "admin-7",
@@ -206,10 +210,41 @@ async function openRow(id: string) {
   return dialog;
 }
 
+/**
+ * A note box by its label. Matched from the start, so the label's required
+ * mark does not hide it, and a box that is gone is never matched by accident.
+ */
+function noteBoxName(label: string): RegExp {
+  return new RegExp(`^${label}\\b`);
+}
+
+function noteBox(dialog: HTMLElement, label: string): HTMLElement {
+  return within(dialog).getByRole("textbox", { name: noteBoxName(label) });
+}
+
+function queryNoteBox(dialog: HTMLElement, label: string): HTMLElement | null {
+  return within(dialog).queryByRole("textbox", { name: noteBoxName(label) });
+}
+
 function typeNote(dialog: HTMLElement, label: string, text: string) {
-  fireEvent.change(within(dialog).getByLabelText(label), {
+  fireEvent.change(noteBox(dialog, label), {
     target: { value: text },
   });
+}
+
+/** A flag write the test lets the server answer when it chooses. */
+function holdFlagWrites() {
+  const held: {
+    resolve: (value: unknown) => void;
+    reject: (error: unknown) => void;
+  }[] = [];
+  api.putTransactionFlag.mockImplementation(
+    () =>
+      new Promise((resolve, reject) => {
+        held.push({ resolve, reject });
+      }),
+  );
+  return held;
 }
 
 const ADMIN_NOTE = "Partner says this order was cancelled";
@@ -219,6 +254,7 @@ beforeEach(() => {
   setViewport(1280);
   server.records = {};
   server.events = {};
+  eventSeq = 0;
   perms.apiRole = "superadmin";
   perms.role = "super_admin";
   perms.countrySet = "all";
@@ -351,10 +387,114 @@ describe("Flag dispute (#5304)", () => {
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(
       "Could not save the flag. transaction type must be conversion or withdrawal",
     );
-    expect(within(dialog).getByLabelText("Reason")).toHaveValue(
+    expect(noteBox(dialog, "Reason")).toHaveValue(
       "Member says it was cancelled",
     );
     expect(toastMock.success).not.toHaveBeenCalled();
+    // The open window says it; no toast says it twice.
+    expect(toastMock.error).not.toHaveBeenCalled();
+  });
+
+  it("given Flag dispute pressed twice before the window draws the first as running > then one write is sent", async () => {
+    store(CONVERSION, { type: "conversion", flagged: false });
+    serveList([CONVERSION]);
+    const held = holdFlagWrites();
+    renderPage();
+
+    const dialog = await openRow(CONVERSION);
+    typeNote(dialog, "Reason", "Member says it was cancelled");
+    const flag = within(dialog).getByRole("button", { name: "Flag dispute" });
+    fireEvent.click(flag);
+    fireEvent.click(flag);
+
+    await waitFor(() => expect(held).toHaveLength(1));
+    // The second look and the write are both past; still one write.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(api.putTransactionFlag).toHaveBeenCalledTimes(1);
+    held[0].resolve({});
+  });
+
+  it("given a write running > then the note box and the button stay off until it ends", async () => {
+    store(CONVERSION, { type: "conversion", flagged: false });
+    serveList([CONVERSION]);
+    const held = holdFlagWrites();
+    renderPage();
+
+    const dialog = await openRow(CONVERSION);
+    typeNote(dialog, "Reason", "Member says it was cancelled");
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Flag dispute" }),
+    );
+
+    await waitFor(() => expect(held).toHaveLength(1));
+    expect(noteBox(dialog, "Reason")).toBeDisabled();
+    expect(
+      within(dialog).getByRole("button", { name: "Flag dispute" }),
+    ).toBeDisabled();
+    held[0].reject(apiError(500, "Internal server error"));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "Could not save the flag. Internal server error",
+    );
+    expect(noteBox(dialog, "Reason")).toBeEnabled();
+  });
+
+  it("given a row that is not flagged with a stored note > then the note is the last admin note, never why a flag went", async () => {
+    store(CONVERSION, {
+      type: "conversion",
+      flagged: false,
+      admin_flag_reason: ADMIN_NOTE,
+    });
+    serveList([CONVERSION]);
+    renderPage();
+
+    const dialog = await openRow(CONVERSION);
+    expect(
+      within(dialog).getByText(`Last admin note: ${ADMIN_NOTE}`),
+    ).toBeInTheDocument();
+    expect(within(dialog).queryByText(`Note: ${ADMIN_NOTE}`)).toBeNull();
+  });
+
+  it("given a note with spaces around it > then the count reads the trimmed note", async () => {
+    store(CONVERSION, { type: "conversion", flagged: false });
+    serveList([CONVERSION]);
+    renderPage();
+
+    const dialog = await openRow(CONVERSION);
+    typeNote(dialog, "Reason", "   Checked   ");
+    expect(
+      within(dialog).getByText(
+        "7 of 500 characters. Kept with the flag and in Platform activity.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("given the system flagged the row after the window opened > then Flag dispute sends nothing, says so, and draws the flag again", async () => {
+    store(CONVERSION, { type: "conversion", flagged: false });
+    serveList([CONVERSION]);
+    renderPage();
+
+    const dialog = await openRow(CONVERSION);
+    typeNote(dialog, "Reason", "Member says it was cancelled");
+    // A partner's postback failed a check while the window was open.
+    store(CONVERSION, {
+      type: "conversion",
+      flagged: true,
+      flag_reason: "postback_integrity_failed",
+    });
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Flag dispute" }),
+    );
+
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "Could not save the flag. It changed while this window was open, so nothing was sent. The flag is shown again as stored now.",
+    );
+    expect(api.putTransactionFlag).not.toHaveBeenCalled();
+    expect(
+      await within(dialog).findByText(/Held by the system/),
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).queryByRole("button", { name: "Remove flag" }),
+    ).toBeNull();
   });
 
   it("given a flagged row > then it offers no Flag dispute, so no admin flag is stacked on another flag", async () => {
@@ -372,7 +512,7 @@ describe("Flag dispute (#5304)", () => {
     expect(
       within(dialog).queryByRole("button", { name: "Flag dispute" }),
     ).toBeNull();
-    expect(within(dialog).queryByLabelText("Reason")).toBeNull();
+    expect(queryNoteBox(dialog, "Reason")).toBeNull();
   });
 
   it("given a viewer > then no Flag dispute, and it says who can flag", async () => {
@@ -591,7 +731,290 @@ describe("Remove flag: only on an admin's flag (#5304, #5298 H1)", () => {
     expect(
       within(dialog).queryByRole("button", { name: "Remove flag" }),
     ).toBeNull();
-    expect(within(dialog).queryByLabelText("Why remove the flag")).toBeNull();
+    expect(queryNoteBox(dialog, "Why remove the flag")).toBeNull();
+  });
+
+  it("given no note > then Remove flag stays off and says why, and the question never opens", async () => {
+    const dialog = await openAdminFlag();
+    const remove = within(dialog).getByRole("button", { name: "Remove flag" });
+    expect(remove).toBeDisabled();
+    expect(remove).toHaveAccessibleDescription(
+      "Write a note. The server keeps it with the flag.",
+    );
+    fireEvent.click(remove);
+    expect(
+      within(dialog).queryByRole("group", { name: "Remove the flag?" }),
+    ).toBeNull();
+
+    typeNote(dialog, "Why remove the flag", "Checked");
+    expect(remove).toBeEnabled();
+    expect(
+      within(dialog).queryByText(
+        "Write a note. The server keeps it with the flag.",
+      ),
+    ).toBeNull();
+  });
+
+  it("given an admin's flag on a withdrawal > then the question says what removing it does to a withdrawal, never the order's hold", async () => {
+    store(WITHDRAWAL, {
+      type: "withdrawal",
+      flagged: true,
+      admin_flag_reason: ADMIN_NOTE,
+    });
+    server.events[WITHDRAWAL] = [adminEvent(WITHDRAWAL, true)];
+    serveList([WITHDRAWAL]);
+    renderPage();
+    const dialog = await openRow(WITHDRAWAL);
+    await within(dialog).findByText(
+      `Flagged by krit.s · ${formatDateTime(FLAGGED_AT)}`,
+    );
+
+    typeNote(dialog, "Why remove the flag", "Checked with the bank");
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Remove flag" }),
+    );
+    const question = within(dialog).getByRole("group", {
+      name: "Remove the flag?",
+    });
+    expect(question).toHaveTextContent(
+      "The withdrawal is no longer marked as disputed. Your note is kept with the flag and in Platform activity.",
+    );
+    expect(question).not.toHaveTextContent(/hold on the order/);
+
+    fireEvent.click(
+      within(question).getByRole("button", { name: "Yes, remove the flag" }),
+    );
+    await waitFor(() =>
+      expect(flagWrites()).toEqual([
+        {
+          id: WITHDRAWAL,
+          type: "withdrawal",
+          flagged: false,
+          reason: "Checked with the bank",
+        },
+      ]),
+    );
+  });
+
+  it("given another admin flagged it again after the window opened > then the yes sends nothing, since the flag shown is not the one stored now", async () => {
+    const dialog = await openAdminFlag();
+    typeNote(dialog, "Why remove the flag", "Checked");
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Remove flag" }),
+    );
+    // Removed and flagged again elsewhere: still an admin's flag, but not
+    // the one this window drew.
+    server.events[CONVERSION] = [
+      adminEvent(CONVERSION, true, "nok.p"),
+      adminEvent(CONVERSION, false, "nok.p"),
+      ...server.events[CONVERSION],
+    ];
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Yes, remove the flag" }),
+    );
+
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "It changed while this window was open, so nothing was sent.",
+    );
+    expect(api.putTransactionFlag).not.toHaveBeenCalled();
+    expect(
+      await within(dialog).findByText(
+        `Flagged by nok.p · ${formatDateTime(FLAGGED_AT)}`,
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("given the admin's flag event the window drew names no id > then the yes sends nothing, since the second look cannot tell it is the same flag", async () => {
+    store(CONVERSION, {
+      type: "conversion",
+      flagged: true,
+      admin_flag_reason: ADMIN_NOTE,
+    });
+    server.events[CONVERSION] = [{ ...adminEvent(CONVERSION, true), _id: "" }];
+    serveList([CONVERSION]);
+    renderPage();
+    const dialog = await openRow(CONVERSION);
+    await within(dialog).findByText(
+      `Flagged by krit.s · ${formatDateTime(FLAGGED_AT)}`,
+    );
+
+    typeNote(dialog, "Why remove the flag", "Checked");
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Remove flag" }),
+    );
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Yes, remove the flag" }),
+    );
+
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "It changed while this window was open, so nothing was sent.",
+    );
+    expect(api.putTransactionFlag).not.toHaveBeenCalled();
+  });
+
+  it("given Remove flag and then Flag dispute in one opening, on the app's own query client > then the new flag is drawn as the admin's own, read fresh, never as the system's", async () => {
+    const dialog = await openAdminFlag();
+    typeNote(dialog, "Why remove the flag", "Checked");
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Remove flag" }),
+    );
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Yes, remove the flag" }),
+    );
+    await within(dialog).findByText("Flagged: no");
+
+    typeNote(dialog, "Reason", "Member disputes it again");
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Flag dispute" }),
+    );
+    await within(dialog).findByText("Flagged: yes");
+
+    expect(
+      await within(dialog).findByText(
+        `Flagged by you · ${formatDateTime(FLAGGED_AT)}`,
+      ),
+    ).toBeInTheDocument();
+    expect(within(dialog).queryByText(/Held by the system/)).toBeNull();
+    expect(
+      within(dialog).getByRole("button", { name: "Remove flag" }),
+    ).toBeInTheDocument();
+  });
+
+  it("given the window is closed while Remove flag runs and the server refuses it > then a toast says so, naming the transaction", async () => {
+    const dialog = await openAdminFlag();
+    const held = holdFlagWrites();
+    typeNote(dialog, "Why remove the flag", "Checked");
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Remove flag" }),
+    );
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Yes, remove the flag" }),
+    );
+    await waitFor(() => expect(held).toHaveLength(1));
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    held[0].reject(apiError(403, "Forbidden resource"));
+
+    await waitFor(() =>
+      expect(toastMock.error).toHaveBeenCalledWith(
+        `Could not save the flag on ${CONVERSION}. Forbidden resource`,
+      ),
+    );
+    expect(toastMock.success).not.toHaveBeenCalled();
+  });
+});
+
+describe("the window's focus and names (#5304 review round 1, L1 to L3)", () => {
+  async function openAdminFlag() {
+    store(CONVERSION, {
+      type: "conversion",
+      flagged: true,
+      admin_flag_reason: ADMIN_NOTE,
+    });
+    server.events[CONVERSION] = [adminEvent(CONVERSION, true)];
+    serveList([CONVERSION]);
+    renderPage();
+    const dialog = await openRow(CONVERSION);
+    await within(dialog).findByText(
+      `Flagged by krit.s · ${formatDateTime(FLAGGED_AT)}`,
+    );
+    return dialog;
+  }
+
+  it("given the window opens > then the dialog is named by its heading", async () => {
+    store(CONVERSION, { type: "conversion", flagged: false });
+    serveList([CONVERSION]);
+    renderPage();
+
+    const dialog = await openRow(CONVERSION);
+    expect(dialog).toHaveAccessibleName(`Transaction ${CONVERSION}`);
+  });
+
+  it("given Remove flag is pressed > then focus moves into the question, which is read with what it does; Cancel brings focus back to Remove flag", async () => {
+    const dialog = await openAdminFlag();
+    typeNote(dialog, "Why remove the flag", "Checked");
+    const remove = within(dialog).getByRole("button", { name: "Remove flag" });
+    remove.focus();
+    fireEvent.click(remove);
+
+    const question = within(dialog).getByRole("group", {
+      name: "Remove the flag?",
+    });
+    await waitFor(() => expect(document.activeElement).toBe(question));
+    expect(question).toHaveAccessibleDescription(
+      /^This releases the hold on the order/,
+    );
+
+    fireEvent.click(within(question).getByRole("button", { name: "Cancel" }));
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        within(dialog).getByRole("button", { name: "Remove flag" }),
+      ),
+    );
+  });
+
+  it("given a saved Flag dispute takes the pressed button away > then focus moves to the flag, never to the page", async () => {
+    store(CONVERSION, { type: "conversion", flagged: false });
+    serveList([CONVERSION]);
+    renderPage();
+
+    const dialog = await openRow(CONVERSION);
+    typeNote(dialog, "Reason", "Member says it was cancelled");
+    const flag = within(dialog).getByRole("button", { name: "Flag dispute" });
+    flag.focus();
+    fireEvent.click(flag);
+
+    await within(dialog).findByText("Flagged: yes");
+    await waitFor(() =>
+      expect(within(dialog).queryByText("Checking who flagged it…")).toBeNull(),
+    );
+    expect(document.activeElement).toBe(
+      within(dialog).getByRole("group", { name: "Flag" }),
+    );
+  });
+
+  it("given a write the server refuses > then focus is on the flag, beside the server's words", async () => {
+    store(CONVERSION, { type: "conversion", flagged: false });
+    serveList([CONVERSION]);
+    api.putTransactionFlag.mockRejectedValue(
+      apiError(403, "Forbidden resource"),
+    );
+    renderPage();
+
+    const dialog = await openRow(CONVERSION);
+    typeNote(dialog, "Reason", "Member says it was cancelled");
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Flag dispute" }),
+    );
+
+    const alert = await within(dialog).findByRole("alert");
+    const area = within(dialog).getByRole("group", { name: "Flag" });
+    await waitFor(() => expect(document.activeElement).toBe(area));
+    expect(area).toContainElement(alert);
+  });
+
+  it("given a note box > then it is marked required, its count is read with it, and the button says why it is off", async () => {
+    store(CONVERSION, { type: "conversion", flagged: false });
+    serveList([CONVERSION]);
+    renderPage();
+
+    const dialog = await openRow(CONVERSION);
+    const box = noteBox(dialog, "Reason");
+    expect(box).toBeRequired();
+    expect(box).toHaveAccessibleName("Reason (required)");
+    expect(box).toHaveAccessibleDescription(
+      "0 of 500 characters. Kept with the flag and in Platform activity.",
+    );
+    const flag = within(dialog).getByRole("button", { name: "Flag dispute" });
+    expect(flag).toBeDisabled();
+    expect(flag).toHaveAccessibleDescription(
+      "Write a note. The server keeps it with the flag.",
+    );
+
+    typeNote(dialog, "Reason", "Member says it was cancelled");
+    expect(flag).toBeEnabled();
+    expect(flag).not.toHaveAccessibleDescription();
   });
 });
 
@@ -618,8 +1041,14 @@ describe("Remove flag: never on a system flag (#5304, #5305 not built)", () => {
     expect(
       within(dialog).queryByRole("button", { name: "Remove flag" }),
     ).toBeNull();
-    expect(within(dialog).queryByLabelText("Why remove the flag")).toBeNull();
+    expect(queryNoteBox(dialog, "Why remove the flag")).toBeNull();
     expect(flagWrites().filter((write) => write.flagged === false)).toEqual([]);
+  }
+
+  function expectNoHeldLink(dialog: HTMLElement) {
+    expect(
+      within(dialog).queryByRole("link", { name: "Open Held conversions" }),
+    ).toBeNull();
   }
 
   it("given a conversion the system holds for review > then no Remove flag, and it points to Held conversions", async () => {
@@ -651,9 +1080,7 @@ describe("Remove flag: never on a system flag (#5304, #5305 not built)", () => {
         "The system holds this conversion until it can price it in US dollars.",
       ),
     ).toBeInTheDocument();
-    expect(
-      within(dialog).queryByRole("link", { name: "Open Held conversions" }),
-    ).toBeNull();
+    expectNoHeldLink(dialog);
     expectNoRemoveFlag(dialog);
   });
 
@@ -668,10 +1095,14 @@ describe("Remove flag: never on a system flag (#5304, #5305 not built)", () => {
         `An admin also flagged it: krit.s · ${formatDateTime(FLAGGED_AT)}.`,
       ),
     ).toBeInTheDocument();
+    // The note may be that admin's, or an earlier removal's: never the hold's reason.
+    expect(
+      within(dialog).getByText(`Last admin note: ${ADMIN_NOTE}`),
+    ).toBeInTheDocument();
     expectNoRemoveFlag(dialog);
   });
 
-  it("given a flag whose newest event is not an admin's flag > then it is the system's, with no Remove flag", async () => {
+  it("given a flag whose newest event is not an admin's flag > then it is the system's, with no Remove flag and no Held conversions link", async () => {
     // The newest event removed an admin's flag; the system flagged it since.
     server.events[CONVERSION] = [adminEvent(CONVERSION, false)];
     const dialog = await openFlagged({ flag_reason: "missing_merchant_id" });
@@ -680,10 +1111,12 @@ describe("Remove flag: never on a system flag (#5304, #5305 not built)", () => {
         "The system flagged this conversion, for example when a partner's postback failed a check.",
       ),
     ).toBeInTheDocument();
+    // Held conversions lists only a conversion held for review (#5298 round 2, F4).
+    expectNoHeldLink(dialog);
     expectNoRemoveFlag(dialog);
   });
 
-  it("given a withdrawal the system flagged > then no Remove flag", async () => {
+  it("given a withdrawal the system flagged > then no Remove flag and no Held conversions link", async () => {
     store(WITHDRAWAL, { type: "withdrawal", flagged: true });
     serveList([WITHDRAWAL]);
     renderPage();
@@ -693,6 +1126,7 @@ describe("Remove flag: never on a system flag (#5304, #5305 not built)", () => {
         "The system flagged this withdrawal, for example when its on-chain record failed.",
       ),
     ).toBeInTheDocument();
+    expectNoHeldLink(dialog);
     expectNoRemoveFlag(dialog);
   });
 
@@ -732,6 +1166,9 @@ describe("Remove flag: never on a system flag (#5304, #5305 not built)", () => {
       within(dialog).getByText(
         "Remove flag is off until it is known who flagged it.",
       ),
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).getByText(`Last admin note: ${ADMIN_NOTE}`),
     ).toBeInTheDocument();
     expectNoRemoveFlag(dialog);
 
@@ -829,5 +1266,40 @@ describe("the transaction's record (#5304)", () => {
     expect(
       within(dialog).queryByRole("button", { name: "Remove flag" }),
     ).toBeNull();
+    // An amount from an answer that is not this record is not shown either.
+    expect(within(dialog).queryByText(/^Amount:/)).toBeNull();
+
+    // Try again reads the record again.
+    store(CONVERSION, { type: "conversion", flagged: false });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Try again" }));
+    expect(await within(dialog).findByText("Flagged: no")).toBeInTheDocument();
+    expect(
+      within(dialog).getByRole("button", { name: "Flag dispute" }),
+    ).toBeInTheDocument();
+  });
+
+  it("given a conversion's amount > then it is cut to 2 decimals, never rounded, with its currency", async () => {
+    store(CONVERSION, { type: "conversion", flagged: false });
+    server.records[CONVERSION].amount = 1290.559;
+    serveList([CONVERSION]);
+    renderPage();
+
+    const dialog = await openRow(CONVERSION);
+    expect(
+      within(dialog).getByText("Amount: 1,290.55 THB"),
+    ).toBeInTheDocument();
+  });
+
+  it("given a token withdrawal's amount > then it keeps up to 6 decimals, cut, with its currency", async () => {
+    store(WITHDRAWAL, { type: "withdrawal", flagged: false });
+    server.records[WITHDRAWAL].amount = 10.5555559;
+    server.records[WITHDRAWAL].currency = "USDT";
+    serveList([WITHDRAWAL]);
+    renderPage();
+
+    const dialog = await openRow(WITHDRAWAL);
+    expect(
+      within(dialog).getByText("Amount: 10.555555 USDT"),
+    ).toBeInTheDocument();
   });
 });

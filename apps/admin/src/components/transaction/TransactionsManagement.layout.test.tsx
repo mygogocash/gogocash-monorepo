@@ -18,9 +18,22 @@ const api = vi.hoisted(() => ({
   putTransactionFlag: vi.fn(),
 }));
 
+const perms = vi.hoisted(() => ({
+  apiRole: "superadmin" as string | undefined,
+}));
+
 vi.mock("@/lib/api/adminModulesApi", () => api);
 vi.mock("react-hot-toast", () => ({
   default: { error: vi.fn(), success: vi.fn() },
+}));
+vi.mock("@/hooks/usePermissions", () => ({
+  usePermissions: () => ({
+    apiRole: perms.apiRole,
+    role: perms.apiRole ?? "viewer",
+    countrySet: "all",
+    isHq: true,
+    can: () => true,
+  }),
 }));
 
 import TransactionsManagement from "./TransactionsManagement";
@@ -47,6 +60,8 @@ function setViewport(widthPx: number) {
 }
 
 beforeEach(() => {
+  cleanup();
+  perms.apiRole = "superadmin";
   api.getTransactions.mockReset().mockResolvedValue({
     data: [
       {
@@ -158,20 +173,123 @@ describe("TransactionsManagement Export (#5304)", () => {
 
   afterEach(() => restore());
 
-  it("given the API's text/csv answer > then the file holds that text", async () => {
+  /** The saved file as written, a leading byte-order mark kept. */
+  async function savedText(blob: Blob): Promise<string> {
+    return new TextDecoder("utf-8", { ignoreBOM: true }).decode(
+      await blob.arrayBuffer(),
+    );
+  }
+
+  /** The list's answer with this many transactions in the admin's scope. */
+  function listTotal(total: number) {
+    api.getTransactions.mockResolvedValue({
+      data: [
+        {
+          id: "tx-1",
+          userName: "Somchai",
+          merchantName: "Shop A",
+          amount: 120,
+          cashbackEarned: 5,
+          type: "conversion",
+          status: "pending",
+        },
+      ],
+      page: 1,
+      totalPages: Math.ceil(total / 12),
+      total,
+      limit: 12,
+    });
+  }
+
+  it("given the API's text/csv answer > then the file holds that text after a byte-order mark, so a spreadsheet reads Thai", async () => {
     setViewport(1280);
     api.getTransactionExport
       .mockReset()
-      .mockResolvedValue("_id,type\n665f0c0ffee0000000000c01,conversion");
+      .mockResolvedValue(
+        "_id,type,offer_name\n665f0c0ffee0000000000c01,conversion,ช้อปปี้",
+      );
     renderTable();
 
     fireEvent.click(await screen.findByRole("button", { name: "Export CSV" }));
 
     await waitFor(() => expect(saved).toHaveLength(1));
-    expect(await saved[0].text()).toBe(
-      "_id,type\n665f0c0ffee0000000000c01,conversion",
+    const bytes = new Uint8Array(await saved[0].arrayBuffer());
+    expect(Array.from(bytes.slice(0, 3))).toEqual([0xef, 0xbb, 0xbf]);
+    expect(await savedText(saved[0])).toBe(
+      "\uFEFF_id,type,offer_name\n665f0c0ffee0000000000c01,conversion,ช้อปปี้",
     );
     expect(vi.mocked(toast.success)).toHaveBeenCalledWith("Exported");
+    expect(
+      screen.queryByText(/^Export holds only the newest/),
+    ).not.toBeInTheDocument();
+  });
+
+  it("given more transactions than the export holds > then the page and the toast both say the file holds only the newest 100", async () => {
+    setViewport(1280);
+    listTotal(250);
+    api.getTransactionExport
+      .mockReset()
+      .mockResolvedValue("_id,type\n665f0c0ffee0000000000c01,conversion");
+    renderTable();
+
+    expect(
+      await screen.findByText(
+        "Export holds only the newest 100 of 250 transactions.",
+      ),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Export CSV" }));
+
+    await waitFor(() =>
+      expect(vi.mocked(toast.success)).toHaveBeenCalledWith(
+        "Exported the newest 100 of 250 transactions.",
+      ),
+    );
+    expect(vi.mocked(toast.success)).not.toHaveBeenCalledWith("Exported");
+  });
+
+  it("given exactly as many transactions as the export holds > then no note, and the toast says only Exported", async () => {
+    setViewport(1280);
+    listTotal(100);
+    api.getTransactionExport.mockReset().mockResolvedValue("_id,type");
+    renderTable();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Export CSV" }));
+
+    await waitFor(() =>
+      expect(vi.mocked(toast.success)).toHaveBeenCalledWith("Exported"),
+    );
+    expect(
+      screen.queryByText(/^Export holds only the newest/),
+    ).not.toBeInTheDocument();
+  });
+
+  it("given a viewer, whom the API refuses the export > then no Export, and no note about it", async () => {
+    setViewport(1280);
+    perms.apiRole = "viewer";
+    listTotal(250);
+    api.getTransactionExport.mockReset();
+    renderTable();
+
+    expect(
+      await screen.findByRole("columnheader", { name: "User" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Export CSV" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(/^Export holds only the newest/),
+    ).not.toBeInTheDocument();
+    expect(api.getTransactionExport).not.toHaveBeenCalled();
+  });
+
+  it("given support, the API's floor for the export > then Export is offered", async () => {
+    setViewport(1280);
+    perms.apiRole = "support";
+    renderTable();
+
+    expect(
+      await screen.findByRole("button", { name: "Export CSV" }),
+    ).toBeInTheDocument();
   });
 
   it("given the export fails > then the server's words, and no file", async () => {

@@ -1,13 +1,16 @@
 "use client";
 
+import { ADMIN_V2_TRANSACTIONS_MAX_LIMIT } from "@gogocash/contracts";
 import { ADMIN_TABLE_SCROLL_CLASS } from "@/lib/adminResponsive";
 import { AdminListCard } from "@/components/common/AdminListCard";
 import { useAdminCardList } from "@/hooks/useAdminCardList";
+import { usePermissions } from "@/hooks/usePermissions";
 import { useQuery } from "@tanstack/react-query";
 import {
   getTransactionExport,
   getTransactions,
 } from "@/lib/api/adminModulesApi";
+import { downloadCsv } from "@/lib/csvExport";
 import type { Transaction } from "@/types/adminModules";
 import { withdrawStatusLabel } from "@/lib/withdrawRowDisplay";
 import { ControlButton } from "@/components/ui/control/Control";
@@ -16,13 +19,40 @@ import { AdminPaginationBar } from "@/components/common/AdminPaginationBar";
 import { AdminQueryError } from "@/components/common/AdminQueryError";
 import { AdminTableSkeleton } from "@/components/common/AdminTableSkeleton";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
+import { canExportTransactions } from "@/redesign/transactions/transactionsModel";
 import toast from "react-hot-toast";
-import { useState } from "react";
+import { useId, useState } from "react";
 
 import TransactionDetail from "./TransactionDetail";
 
+/** The UTF-8 byte-order mark, so a spreadsheet reads Thai and Vietnamese. */
+const BOM = "\uFEFF";
+
+/**
+ * The export reads the list's route, which never answers more than this many
+ * rows (`findAll` cuts the export's 10000 to 100, an owner call on #4195).
+ */
+const EXPORT_ROW_CAP = ADMIN_V2_TRANSACTIONS_MAX_LIMIT;
+
+const COUNT = new Intl.NumberFormat("en-US");
+
+/**
+ * What the file holds when the cap cuts it, or null when it holds every
+ * transaction. The export sends no filter, so it reads what the list counts:
+ * every transaction in the admin's scope, newest first. This page has no
+ * filters, so nothing here tells the admin to narrow them.
+ */
+function exportCut(total: number): string | null {
+  if (total <= EXPORT_ROW_CAP) return null;
+  return `the newest ${EXPORT_ROW_CAP} of ${COUNT.format(total)} transactions`;
+}
+
 export default function TransactionsManagement() {
   const cardList = useAdminCardList();
+  const { apiRole } = usePermissions();
+  // `GET /admin/transactions/export` is support and up; a viewer gets a 403.
+  const mayExport = canExportTransactions(apiRole);
+  const headingId = useId();
   const [page, setPage] = useState(1);
   const [txId, setTxId] = useState<string | null>(null);
 
@@ -31,17 +61,14 @@ export default function TransactionsManagement() {
     queryFn: () => getTransactions({ page, limit: 12 }),
   });
 
+  const cut = exportCut(listQ.data?.total ?? 0);
+
   const exportCsv = async () => {
     try {
       const csv = await getTransactionExport();
-      const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = "transactions.csv";
-      a.click();
-      URL.revokeObjectURL(url);
-      toast.success("Exported");
+      // getTransactionExport drops the API's own mark, so there is one.
+      downloadCsv("transactions.csv", `${BOM}${csv}`);
+      toast.success(cut ? `Exported ${cut}.` : "Exported");
     } catch (err) {
       toast.error(
         getApiErrorMessage(
@@ -67,11 +94,18 @@ export default function TransactionsManagement() {
 
   return (
     <div className="space-y-6">
-      <div className="flex justify-end">
-        <ControlButton role="secondary" onClick={() => void exportCsv()}>
-          Export CSV
-        </ControlButton>
-      </div>
+      {mayExport ? (
+        <div className="flex flex-wrap items-center justify-end gap-3">
+          {cut ? (
+            <p className="text-head-sm text-gray-600 tabular-nums dark:text-gray-400">
+              {`Export holds only ${cut}.`}
+            </p>
+          ) : null}
+          <ControlButton role="secondary" onClick={() => void exportCsv()}>
+            Export CSV
+          </ControlButton>
+        </div>
+      ) : null}
       {!rows.length ? (
         <p className="text-sm text-gray-500">No transactions.</p>
       ) : (
@@ -166,9 +200,12 @@ export default function TransactionsManagement() {
         isOpen={Boolean(txId)}
         onClose={() => setTxId(null)}
         className="max-w-lg p-6"
+        labelledBy={headingId}
       >
         {/* Keyed per row: each opening reads the record fresh (#5304). */}
-        {txId ? <TransactionDetail key={txId} id={txId} /> : null}
+        {txId ? (
+          <TransactionDetail key={txId} id={txId} headingId={headingId} />
+        ) : null}
       </Modal>
     </div>
   );

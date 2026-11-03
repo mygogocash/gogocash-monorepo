@@ -42,9 +42,11 @@ import {
   getReferrals,
   getUserReferralSummary,
   decideReferralClaim,
+  getTransactionDetail,
   getTransactionExport,
   putTransactionFlag,
 } from "./adminModulesApi";
+import { readFlagState } from "@/redesign/transactions/transactionsModel";
 
 describe("adminModulesApi", () => {
   beforeEach(() => {
@@ -1135,6 +1137,109 @@ describe("classic Transactions calls (#5304)", () => {
     });
 
     await expect(getTransactionExport()).resolves.toBe("id,userId\ntx_1,u1");
+  });
+
+  it("getTransactionExport__given_a_csv_object_that_starts_with_a_byte_order_mark__then_its_text_without_it_so_the_page_adds_only_one", async () => {
+    mockClient.get.mockResolvedValueOnce({
+      data: { csv: "\uFEFFid,userId\ntx_1,u1" },
+    });
+
+    await expect(getTransactionExport()).resolves.toBe("id,userId\ntx_1,u1");
+  });
+
+  /**
+   * `GET /admin/transactions/:id` as the API's `findOne` answers it: the
+   * mapped row (`mapConversion` / `mapWithdrawal`) with the stored record as
+   * `raw`. The window draws the flag from this answer through
+   * `readFlagState`, so the adapter must keep every field it reads.
+   */
+  const CONVERSION_ID = "665f0c0ffee0000000000c01";
+  const WITHDRAWAL_ID = "665f0c0ffee0000000000d01";
+
+  it("getTransactionDetail__given_the_API_findOne_answer_for_a_held_conversion__then_keeps_what_the_flag_is_read_from", async () => {
+    mockClient.get.mockResolvedValueOnce({
+      data: {
+        _id: CONVERSION_ID,
+        type: "conversion",
+        user_id: "665f0c0ffee0000000000001",
+        amount: 120.5,
+        currency: "THB",
+        status: "quarantined",
+        date: "2026-10-14T13:41:00.000Z",
+        offer_name: "Shopee TH",
+        flagged: true,
+        admin_flag_reason: "Partner says this order was cancelled",
+        raw: {
+          _id: CONVERSION_ID,
+          flagged: true,
+          flag_reason: "amount_out_of_range",
+          conversion_status: "quarantined",
+        },
+      },
+    });
+
+    const answer = await getTransactionDetail(CONVERSION_ID);
+
+    expect(mockClient.get).toHaveBeenCalledWith(
+      `/admin/transactions/${CONVERSION_ID}`,
+    );
+    expect(answer).toMatchObject({
+      _id: CONVERSION_ID,
+      id: CONVERSION_ID,
+      type: "conversion",
+      currency: "THB",
+      amount: 120.5,
+      flagged: true,
+      isFlagged: true,
+      merchantName: "Shopee TH",
+      raw: { flag_reason: "amount_out_of_range" },
+    });
+    expect(readFlagState(answer, CONVERSION_ID)).toEqual({
+      flagged: true,
+      note: "Partner says this order was cancelled",
+      systemHold: "quarantined",
+      systemReason: "amount_out_of_range",
+    });
+  });
+
+  it("getTransactionDetail__given_the_API_findOne_answer_for_a_token_withdrawal_an_admin_flagged__then_reads_its_flag_and_money", async () => {
+    mockClient.get.mockResolvedValueOnce({
+      data: {
+        _id: WITHDRAWAL_ID,
+        type: "withdrawal",
+        user_id: "665f0c0ffee0000000000001",
+        amount: 10.555555,
+        currency: "USDT",
+        status: "pending",
+        date: "2026-10-14T13:41:00.000Z",
+        flagged: true,
+        admin_flag_reason: "Member says the bank never paid it",
+        rejection_code: null,
+        raw: { _id: WITHDRAWAL_ID, flagged: true, amount_total: 10.555555 },
+      },
+    });
+
+    const answer = await getTransactionDetail(WITHDRAWAL_ID);
+
+    expect(answer).toMatchObject({
+      type: "withdrawal",
+      currency: "USDT",
+      amount: 10.555555,
+    });
+    expect(readFlagState(answer, WITHDRAWAL_ID)).toEqual({
+      flagged: true,
+      note: "Member says the bank never paid it",
+      systemHold: "none",
+      systemReason: null,
+    });
+  });
+
+  it("getTransactionDetail__given_an_id_that_is_not_plain__then_asks_for_it_encoded", async () => {
+    mockClient.get.mockResolvedValueOnce({ data: {} });
+
+    await getTransactionDetail("a/b");
+
+    expect(mockClient.get).toHaveBeenCalledWith("/admin/transactions/a%2Fb");
   });
 
   it("getTransactionExport__given_no_file_in_the_answer__then_fails_never_an_empty_file", async () => {
