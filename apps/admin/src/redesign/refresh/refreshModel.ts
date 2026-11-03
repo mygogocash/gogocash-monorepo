@@ -579,7 +579,7 @@ export function idsConfirm(count: number): {
 } {
   return {
     title: `Read ${countWords(count)} ${plural(count, "conversion", "conversions")} again from ${PARTNER_NAME}?`,
-    consequence: `${PARTNER_NAME} is asked again for ${plural(count, "this conversion", "each of them, one at a time")}, and what it reports now is stored. Statuses move forward only, and members see the change at once.`,
+    consequence: `${PARTNER_NAME} is asked again for ${plural(count, "this conversion", "each of them, one at a time")}, and our checks decide what is stored. Statuses move forward only, and members see the change at once.`,
   };
 }
 
@@ -589,23 +589,80 @@ const ID_NOT_READ: Record<string, string> = {
   read_failed: `${PARTNER_NAME} could not be read for this conversion, or it could not be stored. Try it again later.`,
 };
 
+/** One row of the results table: its pill and the words under it. */
+export type IdResultRow = {
+  id: string;
+  ok: boolean;
+  label: string;
+  tone: StatusTone;
+  words: string;
+};
+
+/** A stored status as the table says it; null is no stored row. */
+function storedWords(status: string | null | undefined): string {
+  return typeof status === "string" ? statusWords(status).label : "Not stored";
+}
+
 /**
- * The results table's rows, in the server's order (#5211). An ID the server
- * did not read again says why; a reason the page does not know gets its
- * general words. A missing list is no rows.
+ * The results table's rows, in the server's order (#5211 review L3): what
+ * happened to our stored status for each ID. Changed shows the move, "No
+ * status change" the status it kept (an amount may still have moved), "Not
+ * stored" an order our checks did not take, and "Not read" why. An outcome
+ * the page does not know gets general words. A missing list is no rows.
  */
-export function idsResultRows(
-  answer: IdsRereadResult,
-): { id: string; ok: boolean; words: string }[] {
-  return (Array.isArray(answer.results) ? answer.results : []).map((row) => ({
-    id: String(row.conversion_id),
-    ok: row.ok === true,
-    words:
-      row.ok === true
-        ? ""
-        : (ID_NOT_READ[row.reason ?? ""] ??
-          `${PARTNER_NAME} could not read this conversion.`),
-  }));
+export function idsResultRows(answer: IdsRereadResult): IdResultRow[] {
+  return (Array.isArray(answer.results) ? answer.results : []).map((row) => {
+    const id = String(row.conversion_id);
+    const ok = row.ok === true;
+    switch (row.outcome) {
+      case "changed":
+        return {
+          id,
+          ok,
+          label: "Changed",
+          tone: "positive",
+          words:
+            typeof row.before === "string"
+              ? `${storedWords(row.before)} to ${storedWords(row.after)}`
+              : `New: ${storedWords(row.after)}`,
+        };
+      case "unchanged":
+        return {
+          id,
+          ok,
+          label: "No status change",
+          tone: "neutral",
+          words: storedWords(row.after),
+        };
+      case "not_stored":
+        return {
+          id,
+          ok,
+          label: "Not stored",
+          tone: "warning",
+          words: `${PARTNER_NAME} sent it, but our checks did not store it.`,
+        };
+      case "not_found":
+      case "read_failed":
+        return {
+          id,
+          ok,
+          label: "Not read",
+          tone: "danger",
+          words: ID_NOT_READ[row.outcome],
+        };
+      default:
+        return ok
+          ? { id, ok, label: "Read again", tone: "positive", words: "" }
+          : {
+              id,
+              ok,
+              label: "Not read",
+              tone: "danger",
+              words: `${PARTNER_NAME} could not read this conversion.`,
+            };
+    }
+  });
 }
 
 /**
@@ -638,6 +695,17 @@ const IDS_STILL_RUNNING_WORDS =
   "These IDs are still being read on the server. Press Read again when it finishes to see the result. It is the same request, so nothing is read twice.";
 
 /**
+ * The server's 409 when this request id's batch ended without finishing
+ * (`replay()`, OPERATION_FAILED_EARLIER: a batch the server stopped
+ * part-way, after its 30 minutes, or one that failed). Matched by its words,
+ * like "still running".
+ */
+const FAILED_EARLIER = /failed earlier/i;
+
+const IDS_STOPPED_WORDS =
+  "This batch stopped before it finished, so some of these IDs may have been read again; check Platform activity. Cancel, then press Read these again: every ID is read again, and reading one twice is safe.";
+
+/**
  * What the IDs box's confirm says when the apply fails (#5211). The words
  * never say nothing was read unless the server refused it: with no answer,
  * a gateway's answer or a 5xx, some IDs may already have been read again.
@@ -654,8 +722,11 @@ export function idsApplyFailure(error: unknown): string {
     error,
     "These IDs were not read again. Nothing was written.",
   );
-  return status === 409 && STILL_RUNNING.test(words)
-    ? IDS_STILL_RUNNING_WORDS
+  if (status === 409 && STILL_RUNNING.test(words)) {
+    return IDS_STILL_RUNNING_WORDS;
+  }
+  return status === 409 && FAILED_EARLIER.test(words)
+    ? IDS_STOPPED_WORDS
     : words;
 }
 

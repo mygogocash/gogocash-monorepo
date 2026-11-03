@@ -97,4 +97,24 @@ describe('the runbook row for INVOLVE_RECONCILIATION_ENABLED (#5211)', () => {
     expect(notYet).not.toContain('involve-reread-ids');
     expect(notYet).not.toContain('partner-refresh');
   });
+
+  // #5211 review L4: partner refresh checks its own opt-in before the switch,
+  // so the row gives its own refusal first, then the switch's words.
+  it('gives partner refresh its own opt-in refusal first, then the switch words (#5211 review L4)', () => {
+    const at = row.indexOf(
+      'every mode of `POST /admin/money-operations/partner-refresh/apply`',
+    );
+    const optIn = row.indexOf(
+      '"Partner refresh apply is switched off (ADMIN_PARTNER_REFRESH_APPLY_ENABLED is not 1)."',
+      at,
+    );
+    const switchWords = row.indexOf(
+      '"Involve reconciliation is switched off on this server (INVOLVE_RECONCILIATION_ENABLED=false)."',
+      at,
+    );
+    expect(at).toBeGreaterThan(-1);
+    expect(optIn).toBeGreaterThan(at);
+    expect(switchWords).toBeGreaterThan(optIn);
+    expect(row.slice(at, optIn)).toContain('checks its own opt-in first');
+  });
 });

@@ -14,11 +14,17 @@ import client from "@/lib/axios/client";
  */
 const BASE = "/admin/money-operations/involve-reread-ids";
 
-/** One ID's result: read again, or why not (`not_found`, `read_failed`). */
+/**
+ * One ID's result (#5211 review L3): `outcome` is `changed`, `unchanged` or
+ * `not_stored` when Involve was read, `not_found` or `read_failed` when not;
+ * `before` and `after` are our stored status around the read (null: no row).
+ */
 export type IdRereadRow = {
   conversion_id: string;
   ok: boolean;
-  reason?: string;
+  outcome?: string;
+  before?: string | null;
+  after?: string | null;
 };
 
 export type IdsRereadResult = {

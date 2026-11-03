@@ -34,9 +34,8 @@ import {
   reasonProblem,
   refusedAttempt,
   switchOffReason,
+  type IdResultRow,
 } from "./refreshModel";
-
-type IdResult = { id: string; ok: boolean; words: string };
 
 /** The switch that keeps Apply off, as the page names it, and its reason. */
 type SwitchedOff = { switchName: string; reason: string };
@@ -50,7 +49,7 @@ type Attempt = { ids: string[]; previewToken: string; key: string };
 /** Where focus goes once an outcome has been drawn. */
 type FocusTarget = "status" | "alert" | "button";
 
-const COLUMNS: readonly DataTableColumn<IdResult>[] = [
+const COLUMNS: readonly DataTableColumn<IdResultRow>[] = [
   {
     key: "id",
     header: "Conversion ID",
@@ -63,12 +62,11 @@ const COLUMNS: readonly DataTableColumn<IdResult>[] = [
     key: "result",
     header: "Result",
     width: "minmax(0, 1.6fr)",
-    cell: (row) =>
-      row.ok ? (
-        <StatusPill label="Read again" tone="positive" />
-      ) : (
-        <StatusPill label="Not read" tone="danger" sub={row.words} />
-      ),
+    // #5211 review L3: what happened to our stored status, not only that
+    // the ID was read.
+    cell: (row) => (
+      <StatusPill label={row.label} tone={row.tone} sub={row.words} />
+    ),
   },
 ];
 
@@ -82,9 +80,10 @@ function sameIds(a: readonly string[], b: readonly string[]): boolean {
  * box checks the IDs with the server (a preview that reads nothing from the
  * partner), asks for a reason (board 1A draws none; the reason goes to
  * Platform activity), then the server reads the IDs again in one batch, in
- * the order typed, with one request id. An ID the server could not read says
- * why on its own row. The page keeps this box mounted in every state, so a
- * batch and its results survive a preview.
+ * the order typed, with one request id. Each ID's row says what happened to
+ * our stored status (#5211 review L3): the move, no status change, not stored
+ * by our checks, or why it was not read. The page keeps this box mounted in every
+ * state, so a batch and its results survive a preview.
  *
  * The request id: every press of Read again in the dialog sends the same
  * one. When no clear answer came back, the batch may have run, so sending
@@ -118,7 +117,7 @@ export default function RefreshByIds({
   const [attempt, setAttempt] = useState<Attempt | null>(null);
   const [applying, setApplying] = useState(false);
   const [confirmError, setConfirmError] = useState<string | null>(null);
-  const [results, setResults] = useState<IdResult[]>([]);
+  const [results, setResults] = useState<IdResultRow[]>([]);
   const [finished, setFinished] = useState("");
   const [focusTo, setFocusTo] = useState<{
     target: FocusTarget;

@@ -143,6 +143,14 @@ export class AdminMoneyOperation {
   @Prop({ type: Object, required: false })
   result?: Record<string, unknown>;
 
+  /**
+   * #5211 review M1: what a run has done so far, one entry per step as it
+   * lands (the Involve re-read by ID pushes one row per ID). A run that stops
+   * part-way keeps it, so its record says how far it got.
+   */
+  @Prop({ type: [Object], required: false })
+  progress?: Record<string, unknown>[];
+
   @Prop({ type: String, required: false })
   error?: string;
 

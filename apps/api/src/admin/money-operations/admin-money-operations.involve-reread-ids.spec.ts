@@ -4,6 +4,7 @@ import {
   ForbiddenException,
 } from '@nestjs/common';
 
+import { InvolveConversionSyncError } from 'src/involve/involve.service';
 import { JobService } from 'src/withdraw/cronjob/job.service';
 
 import { HQ_ACCESS, type AdminGeoAccess } from '../scope/admin-geo-scope';
@@ -17,9 +18,13 @@ import {
  * partner refresh's ID batch, which shares its loop. The per-ID re-read is
  * main's real JobService.syncConversionByConversionId over a fake Involve, so
  * an unknown ID fails the way it really fails (Involve sends no row, a
- * cardinality mismatch) and the batch is proven to report it on its own row.
- * The two unique indexes the real collection declares are enforced by fakes,
- * as in admin-money-operations.service.spec.ts.
+ * cardinality mismatch), and a failed Involve call throws the real client's
+ * InvolveConversionSyncError. The two unique indexes the real collection
+ * declares are enforced by fakes, as in admin-money-operations.service.spec.ts.
+ *
+ * A "world" is what outlives one API process: the money-operation and preview
+ * collections, and our stored status per Involve conversion_id. Two services
+ * built on one world are two processes, before and after a deploy.
  */
 
 const ADMIN = { id: 'admin-1', label: 'ops@gogocash.co' };
@@ -32,6 +37,9 @@ const SWITCH_WORDS =
   'Involve reconciliation is switched off on this server (INVOLVE_RECONCILIATION_ENABLED=false).';
 const OPT_IN_WORDS =
   'Partner refresh apply is switched off (ADMIN_PARTNER_REFRESH_APPLY_ENABLED is not 1).';
+/** The stored status read: Involve rows only, the status only. */
+const STATUS_FILTER_SOURCE = { $in: ['involve', null] };
+const STATUS_PROJECTION = { conversion_status: 1, _id: 0 };
 
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 
@@ -48,7 +56,7 @@ function query<T>(value: T | (() => T)) {
     then: (
       onFulfilled: (v: T) => unknown,
       onRejected?: (e: unknown) => unknown,
-    ) => Promise.resolve(resolve()).then(onFulfilled, onRejected),
+    ) => Promise.resolve().then(resolve).then(onFulfilled, onRejected),
   };
   return q;
 }
@@ -75,6 +83,8 @@ function matches(
 class FakeStore {
   docs: Record<string, unknown>[] = [];
   createIndexes = jest.fn(async () => undefined);
+  /** The progress pushes allowed before the next one fails. */
+  pushesBeforeFailure = Infinity;
   constructor(
     private readonly unique: (
       existing: Record<string, unknown>,
@@ -96,11 +106,28 @@ class FakeStore {
 
   updateOne = (
     filter: Record<string, unknown>,
-    update: { $set: Record<string, unknown> },
+    update: {
+      $set?: Record<string, unknown>;
+      $push?: Record<string, unknown>;
+    },
   ) =>
     query(() => {
+      if (update.$push) {
+        if (this.pushesBeforeFailure <= 0) {
+          throw new Error('progress write failed');
+        }
+        this.pushesBeforeFailure -= 1;
+      }
       const doc = this.docs.find((d) => matches(d, filter));
-      if (doc) Object.assign(doc, update.$set);
+      if (doc) {
+        if (update.$set) Object.assign(doc, update.$set);
+        for (const [field, value] of Object.entries(update.$push ?? {})) {
+          doc[field] = [
+            ...((doc[field] as unknown[] | undefined) ?? []),
+            value,
+          ];
+        }
+      }
       return { matchedCount: doc ? 1 : 0 };
     });
 
@@ -115,37 +142,49 @@ class FakeStore {
     });
 }
 
-/** Involve's row for one conversion, as `getConversionAll` sends it. */
-function involveRow(id: string) {
+type World = {
+  operations: FakeStore;
+  previews: FakeStore;
+  /** Our stored status per Involve conversion_id. */
+  stored: Map<string, string>;
+};
+
+function world(stored: Record<string, string> = {}): World {
   return {
-    conversion_id: Number(id),
-    conversion_status: 'approved',
-    offer_id: 10,
-    payout: 12.5,
-    currency: 'THB',
+    operations: new FakeStore(
+      (existing, incoming) =>
+        existing.idempotency_key === incoming.idempotency_key ||
+        (existing.status === 'running' &&
+          incoming.status === 'running' &&
+          existing.lock_key === incoming.lock_key),
+    ),
+    previews: new FakeStore(
+      (existing, incoming) => existing.token === incoming.token,
+    ),
+    stored: new Map(Object.entries(stored)),
   };
 }
 
 function build(
   options: {
-    /** The IDs Involve holds; any other ID gets no row. */
-    known?: string[];
-    /** The IDs whose read fails at Involve (a 502). */
-    failing?: string[];
+    world?: World;
+    /** Involve's status for each ID it holds; any other ID gets no row. */
+    involve?: Record<string, string>;
+    /** IDs whose Involve read fails as the real client fails it. */
+    failing?: Record<string, InvolveConversionSyncError>;
+    /** IDs Involve answers with another conversion's row. */
+    mismatched?: string[];
+    /** IDs Involve never answers: the process dies waiting. */
+    hanging?: string[];
+    /** IDs our checks decline to store (the ingest stores nothing). */
+    declined?: string[];
+    /** The Platform activity write fails. */
+    activityFails?: boolean;
   } = {},
 ) {
-  const operations = new FakeStore(
-    (existing, incoming) =>
-      existing.idempotency_key === incoming.idempotency_key ||
-      (existing.status === 'running' &&
-        incoming.status === 'running' &&
-        existing.lock_key === incoming.lock_key),
-  );
-  const previews = new FakeStore(
-    (existing, incoming) => existing.token === incoming.token,
-  );
-  const known = new Set(options.known ?? []);
-  const failing = new Set(options.failing ?? []);
+  const w = options.world ?? world();
+  const involve = new Map(Object.entries(options.involve ?? {}));
+  const declined = new Set(options.declined ?? []);
   // Involve's conversions read, filtered by one conversion_id.
   const getConversionAll = jest.fn(
     async (
@@ -153,23 +192,48 @@ function build(
       filter: { conversion_id: string },
     ) => {
       await tick();
-      if (failing.has(filter.conversion_id)) {
-        throw new Error('Request failed with status code 502');
+      const id = filter.conversion_id;
+      if (options.hanging?.includes(id)) return new Promise(() => {});
+      const failure = options.failing?.[id];
+      if (failure) throw failure;
+      if (options.mismatched?.includes(id)) {
+        return {
+          data: {
+            data: [{ conversion_id: 999999999, conversion_status: 'approved' }],
+            nextPage: false,
+          },
+        };
       }
+      const status = involve.get(id);
       return {
         data: {
-          data: known.has(filter.conversion_id)
-            ? [involveRow(filter.conversion_id)]
-            : [],
+          data:
+            status === undefined
+              ? []
+              : [
+                  {
+                    conversion_id: Number(id),
+                    conversion_status: status,
+                    offer_id: 10,
+                    payout: 12.5,
+                    currency: 'THB',
+                  },
+                ],
           nextPage: false,
         },
       };
     },
   );
-  const upsertFromAuthoritativePull = jest.fn(async () => {
-    await tick();
-    return null;
-  });
+  // The ingest stores what Involve reports, unless our checks decline it.
+  const upsertFromAuthoritativePull = jest.fn(
+    async (conversion: Record<string, unknown>) => {
+      await tick();
+      const id = String(conversion.conversion_id);
+      if (declined.has(id)) return null;
+      w.stored.set(id, String(conversion.conversion_status));
+      return conversion;
+    },
+  );
   const jobService = new JobService(
     { getConversionAll } as never,
     { upsertFromAuthoritativePull } as never,
@@ -179,17 +243,29 @@ function build(
   const syncOptimise = jest.spyOn(jobService, 'syncOptimiseConversions');
   const reconcile = jest.spyOn(jobService, 'reconcileInvolveHistoricalCohorts');
   const adminActivity = {
-    append: jest.fn(async (_entry: Record<string, unknown>) => undefined),
+    append: jest.fn(async (_entry: Record<string, unknown>) => {
+      if (options.activityFails) throw new Error('activity write failed');
+    }),
     appendRequired: jest.fn(async () => undefined),
   };
   const conversionModel = {
     aggregate: jest.fn(() => query([])),
     countDocuments: jest.fn(() => ({ exec: async () => 0 })),
+    findOne: jest.fn(
+      (
+        filter: { conversion_id: number; source: unknown },
+        _projection: Record<string, number>,
+      ) =>
+        query(() => {
+          const status = w.stored.get(String(filter.conversion_id));
+          return status === undefined ? null : { conversion_status: status };
+        }),
+    ),
   };
   const unused = {} as never;
   const service = new AdminMoneyOperationsService(
-    operations as never,
-    previews as never,
+    w.operations as never,
+    w.previews as never,
     conversionModel as never,
     unused,
     unused,
@@ -205,14 +281,16 @@ function build(
   );
   return {
     service,
-    operations,
-    previews,
+    world: w,
+    operations: w.operations,
+    previews: w.previews,
     getConversionAll,
     upsertFromAuthoritativePull,
     syncById,
     syncOptimise,
     reconcile,
     adminActivity,
+    conversionModel,
   };
 }
 
@@ -268,6 +346,25 @@ function refusalOf(call: Promise<unknown>): Promise<unknown> {
   );
 }
 
+/** One row of a batch's answer, as the server sends it. */
+function row(
+  conversionId: string,
+  outcome: string,
+  before: string | null,
+  after: string | null,
+) {
+  return {
+    conversion_id: conversionId,
+    ok:
+      outcome === 'changed' ||
+      outcome === 'unchanged' ||
+      outcome === 'not_stored',
+    outcome,
+    before,
+    after,
+  };
+}
+
 const ENV_KEYS = [
   'INVOLVE_RECONCILIATION_ENABLED',
   'ADMIN_PARTNER_REFRESH_APPLY_ENABLED',
@@ -290,7 +387,9 @@ afterEach(() => {
 
 describe('AdminMoneyOperationsService: Refresh these conversion IDs (#5211)', () => {
   it('preview > reads nothing from Involve, and keeps each ID once in the order typed', async () => {
-    const ctx = build({ known: ['670041412', '671101377'] });
+    const ctx = build({
+      involve: { '670041412': 'approved', '671101377': 'approved' },
+    });
 
     const answer = await preview(ctx, ['671101377', '670041412', '671101377']);
 
@@ -314,14 +413,17 @@ describe('AdminMoneyOperationsService: Refresh these conversion IDs (#5211)', ()
   });
 
   it('apply > reads each ID again from Involve, one at a time in the order typed, and stores what Involve reports', async () => {
-    const ctx = build({ known: ['670041412', '671101377'] });
+    const ctx = build({
+      world: world({ '671101377': 'pending' }),
+      involve: { '670041412': 'approved', '671101377': 'approved' },
+    });
 
     const answer = await apply(ctx, ['671101377', '670041412']);
 
     expect(answer).toMatchObject({
       results: [
-        { conversion_id: '671101377', ok: true },
-        { conversion_id: '670041412', ok: true },
+        row('671101377', 'changed', 'pending', 'approved'),
+        row('670041412', 'changed', null, 'approved'),
       ],
       read: 2,
       operation_status: 'completed',
@@ -344,14 +446,14 @@ describe('AdminMoneyOperationsService: Refresh these conversion IDs (#5211)', ()
   });
 
   it('apply > given an ID Involve does not hold > then that ID is its own not_found row, the others still run, and nothing answers 500', async () => {
-    const ctx = build({ known: ['671101377'] });
+    const ctx = build({ involve: { '671101377': 'approved' } });
 
     const answer = await apply(ctx, ['670041412', '671101377']);
 
     expect(answer).toMatchObject({
       results: [
-        { conversion_id: '670041412', ok: false, reason: 'not_found' },
-        { conversion_id: '671101377', ok: true },
+        row('670041412', 'not_found', null, null),
+        row('671101377', 'changed', null, 'approved'),
       ],
       read: 1,
       operation_status: 'completed',
@@ -361,24 +463,44 @@ describe('AdminMoneyOperationsService: Refresh these conversion IDs (#5211)', ()
   });
 
   it('apply > given Involve fails for one ID > then that ID is its own read_failed row and the batch goes on', async () => {
+    // The real client's failure: its message is its code, with the same
+    // INVOLVE_CONVERSION_SYNC_ prefix as the not_found code (review L2).
     const ctx = build({
-      known: ['670041412', '671101377'],
-      failing: ['670041412'],
+      world: world({ '670041412': 'pending' }),
+      involve: { '670041412': 'approved', '671101377': 'approved' },
+      failing: {
+        '670041412': new InvolveConversionSyncError({
+          code: 'INVOLVE_CONVERSION_SYNC_RATE_LIMITED',
+          statusCode: 429,
+        }),
+      },
     });
 
     const answer = await apply(ctx, ['670041412', '671101377']);
 
     expect(answer).toMatchObject({
       results: [
-        { conversion_id: '670041412', ok: false, reason: 'read_failed' },
-        { conversion_id: '671101377', ok: true },
+        row('670041412', 'read_failed', 'pending', 'pending'),
+        row('671101377', 'changed', null, 'approved'),
       ],
       read: 1,
     });
   });
 
+  it('apply > given Involve answers with another conversion > then read_failed, never not_found (#5211 review L2)', async () => {
+    const ctx = build({ mismatched: ['670041412'] });
+
+    const answer = await apply(ctx, ['670041412']);
+
+    expect(answer).toMatchObject({
+      results: [row('670041412', 'read_failed', null, null)],
+      read: 0,
+    });
+    expect(ctx.upsertFromAuthoritativePull).not.toHaveBeenCalled();
+  });
+
   it('apply > writes one Platform activity entry with the actor, the reason and every ID', async () => {
-    const ctx = build({ known: ['671101377'] });
+    const ctx = build({ involve: { '671101377': 'approved' } });
     const idempotencyKey = key();
 
     await apply(ctx, ['670041412', '671101377'], {
@@ -394,25 +516,210 @@ describe('AdminMoneyOperationsService: Refresh these conversion IDs (#5211)', ()
       action: 'conversion.partner_refresh',
       entity_type: 'conversion_ids',
       entity_id: '670041412',
-      summary: 'Read 1 of 2 Involve conversion IDs again',
+      summary: 'Reading 2 Involve conversion IDs again',
       metadata: {
         idempotency_key: idempotencyKey,
         reason: REASON,
         conversion_ids: ['670041412', '671101377'],
         subject_ids: ['670041412', '671101377'],
-        result: {
-          results: [
-            { conversion_id: '670041412', ok: false, reason: 'not_found' },
-            { conversion_id: '671101377', ok: true },
-          ],
-          read: 1,
-        },
       },
     });
   });
 
+  it('apply > writes its Platform activity entry before the first Involve call (#5211 review M1)', async () => {
+    const ctx = build({ involve: { '670041412': 'approved' } });
+
+    await apply(ctx, ['670041412']);
+
+    expect(ctx.adminActivity.append).toHaveBeenCalledTimes(1);
+    expect(ctx.adminActivity.append.mock.invocationCallOrder[0]).toBeLessThan(
+      ctx.getConversionAll.mock.invocationCallOrder[0],
+    );
+  });
+
+  it('apply > given the Platform activity entry cannot be written > then no ID is read, and the request id answers failed earlier (#5211 review M1)', async () => {
+    const ctx = build({
+      involve: { '670041412': 'approved' },
+      activityFails: true,
+    });
+    const idempotencyKey = key();
+
+    const first = await refusalOf(
+      apply(ctx, ['670041412'], { idempotencyKey }),
+    );
+    const again = await refusalOf(
+      apply(ctx, ['670041412'], { idempotencyKey }),
+    );
+
+    expect(first).toEqual(new Error('activity write failed'));
+    expect(ctx.getConversionAll).not.toHaveBeenCalled();
+    expect(ctx.operations.docs).toEqual([
+      expect.objectContaining({
+        status: 'failed',
+        error: 'activity write failed',
+      }),
+    ]);
+    expect(again).toBeInstanceOf(ConflictException);
+    expect((again as ConflictException).getResponse()).toMatchObject({
+      code: 'OPERATION_FAILED_EARLIER',
+    });
+  });
+
+  it('apply > each row says what happened to our stored status: changed, unchanged, or not stored by our checks (#5211 review L3)', async () => {
+    const ctx = build({
+      world: world({ '670041412': 'pending', '671101377': 'approved' }),
+      involve: {
+        '670041412': 'approved',
+        '671101377': 'approved',
+        '672000001': 'approved',
+      },
+      declined: ['672000001'],
+    });
+
+    const answer = await apply(ctx, ['670041412', '671101377', '672000001']);
+
+    expect(answer).toMatchObject({
+      results: [
+        row('670041412', 'changed', 'pending', 'approved'),
+        row('671101377', 'unchanged', 'approved', 'approved'),
+        row('672000001', 'not_stored', null, null),
+      ],
+      read: 3,
+    });
+  });
+
+  it('apply > reads our stored status only, never member data, and keeps it before and after on the run (#5211 review L3)', async () => {
+    const ctx = build({
+      world: world({ '670041412': 'pending' }),
+      involve: { '670041412': 'approved' },
+    });
+
+    const answer = (await apply(ctx, ['670041412'])) as {
+      results: Record<string, unknown>[];
+    };
+
+    expect(ctx.conversionModel.findOne.mock.calls).toEqual([
+      [
+        { conversion_id: 670041412, source: STATUS_FILTER_SOURCE },
+        STATUS_PROJECTION,
+      ],
+      [
+        { conversion_id: 670041412, source: STATUS_FILTER_SOURCE },
+        STATUS_PROJECTION,
+      ],
+    ]);
+    expect(Object.keys(answer.results[0]).sort()).toEqual([
+      'after',
+      'before',
+      'conversion_id',
+      'ok',
+      'outcome',
+    ]);
+    expect(ctx.operations.docs[0]).toMatchObject({
+      status: 'completed',
+      before: { '670041412': 'pending' },
+      after: { '670041412': 'approved' },
+      progress: [row('670041412', 'changed', 'pending', 'approved')],
+    });
+  });
+
+  it('apply > given the server stops part-way > then the IDs read so far stay on the run, the request id says still running until the run is stale, then failed earlier, and a new request id reads every ID again (#5211 review M1)', async () => {
+    const shared = world({ '670041412': 'pending', '671101377': 'pending' });
+    const involve = { '670041412': 'approved', '671101377': 'approved' };
+    const ids = ['670041412', '671101377'];
+    const idempotencyKey = key();
+    // Process 1 stores the first ID, then dies waiting for Involve on the
+    // second (a deploy past the 20 s drain).
+    const first = build({ world: shared, involve, hanging: ['671101377'] });
+    void apply(first, ids, { idempotencyKey });
+    const run = () => shared.operations.docs[0];
+    for (
+      let i = 0;
+      i < 200 &&
+      ((run()?.progress as unknown[] | undefined) ?? []).length === 0;
+      i += 1
+    ) {
+      await tick();
+    }
+    expect(run()).toMatchObject({
+      status: 'running',
+      progress: [row('670041412', 'changed', 'pending', 'approved')],
+    });
+    expect(first.adminActivity.append).toHaveBeenCalledTimes(1);
+
+    // Process 2, after the deploy. The page kept the request id (no answer).
+    const second = build({ world: shared, involve });
+    const stillRunning = await refusalOf(
+      apply(second, ids, { idempotencyKey }),
+    );
+    expect((stillRunning as ConflictException).getResponse()).toMatchObject({
+      code: 'OPERATION_IN_PROGRESS',
+    });
+
+    // 29 minutes on, the run is still inside the lock's 30 minutes: the same
+    // request id still says it is running, and the run is left as it is.
+    run().started_at = new Date(Date.now() - 29 * 60 * 1000);
+    const stillFresh = await refusalOf(apply(second, ids, { idempotencyKey }));
+    expect((stillFresh as ConflictException).getResponse()).toMatchObject({
+      code: 'OPERATION_IN_PROGRESS',
+    });
+    expect(run()).toMatchObject({ status: 'running' });
+
+    // Once the run is older than the lock's 30 minutes, it is over.
+    run().started_at = new Date(Date.now() - 31 * 60 * 1000);
+    const stopped = await refusalOf(apply(second, ids, { idempotencyKey }));
+    expect((stopped as ConflictException).getResponse()).toMatchObject({
+      code: 'OPERATION_FAILED_EARLIER',
+    });
+    expect(run()).toMatchObject({
+      status: 'abandoned',
+      error: 'lock expired',
+      finished_at: expect.any(Date),
+      progress: [row('670041412', 'changed', 'pending', 'approved')],
+    });
+    expect(second.getConversionAll).not.toHaveBeenCalled();
+    expect(second.adminActivity.append).not.toHaveBeenCalled();
+
+    // A new request id (a new preview) reads both again; the first is safe
+    // to read twice and now changes nothing.
+    const again = await apply(second, ids);
+    expect(again).toMatchObject({
+      results: [
+        row('670041412', 'unchanged', 'approved', 'approved'),
+        row('671101377', 'changed', 'pending', 'approved'),
+      ],
+      replayed: false,
+    });
+    expect(second.adminActivity.append).toHaveBeenCalledTimes(1);
+  });
+
+  it("apply > given an ID's outcome cannot be recorded on the run > then the batch stops before the next ID (#5211 review M1)", async () => {
+    const ctx = build({
+      involve: {
+        '670041412': 'approved',
+        '671101377': 'approved',
+        '672000001': 'approved',
+      },
+    });
+    ctx.operations.pushesBeforeFailure = 1;
+    const idempotencyKey = key();
+
+    const refusal = await refusalOf(
+      apply(ctx, ['670041412', '671101377', '672000001'], { idempotencyKey }),
+    );
+
+    expect(refusal).toEqual(new Error('progress write failed'));
+    expect(idsRead(ctx)).toEqual(['670041412', '671101377']);
+    expect(ctx.operations.docs[0]).toMatchObject({
+      status: 'failed',
+      progress: [row('670041412', 'changed', null, 'approved')],
+    });
+  });
+
   it('apply > given the same request id again > then the first answer is replayed and nothing is read twice', async () => {
-    const ctx = build({ known: ['670041412', '671101377'] });
+    const ctx = build({
+      involve: { '670041412': 'approved', '671101377': 'approved' },
+    });
     const token = (await preview(ctx, ['670041412', '671101377']))
       .preview_token;
     const idempotencyKey = key();
@@ -433,8 +740,28 @@ describe('AdminMoneyOperationsService: Refresh these conversion IDs (#5211)', ()
     expect(ctx.operations.docs).toHaveLength(1);
   });
 
+  it('apply > given the same request id with a new preview (the page after no answer and Cancel) > then the first answer is replayed (#5211 review L1)', async () => {
+    const ctx = build({
+      involve: { '670041412': 'approved', '671101377': 'approved' },
+    });
+    const idempotencyKey = key();
+
+    const first = await apply(ctx, ['670041412', '671101377'], {
+      idempotencyKey,
+    });
+    const again = await apply(ctx, ['670041412', '671101377'], {
+      idempotencyKey,
+    });
+
+    expect(again).toEqual({ ...first, replayed: true });
+    expect(ctx.previews.docs).toHaveLength(2);
+    expect(idsRead(ctx)).toEqual(['670041412', '671101377']);
+  });
+
   it('apply > given the same request id for other IDs > then it is refused and those IDs are not read', async () => {
-    const ctx = build({ known: ['670041412', '672000001'] });
+    const ctx = build({
+      involve: { '670041412': 'approved', '672000001': 'approved' },
+    });
     const idempotencyKey = key();
     await apply(ctx, ['670041412'], { idempotencyKey });
 
@@ -451,7 +778,9 @@ describe('AdminMoneyOperationsService: Refresh these conversion IDs (#5211)', ()
   });
 
   it('apply > given a preview made for other IDs > then it is refused before anything is read or recorded', async () => {
-    const ctx = build({ known: ['670041412', '672000001'] });
+    const ctx = build({
+      involve: { '670041412': 'approved', '672000001': 'approved' },
+    });
     const token = (await preview(ctx, ['670041412'])).preview_token;
 
     const refusal = await refusalOf(apply(ctx, ['672000001'], { token }));
@@ -465,7 +794,7 @@ describe('AdminMoneyOperationsService: Refresh these conversion IDs (#5211)', ()
   });
 
   it('apply > given a reason under 10 characters > then 400 and nothing is read', async () => {
-    const ctx = build({ known: ['670041412'] });
+    const ctx = build({ involve: { '670041412': 'approved' } });
 
     const refusal = await refusalOf(
       apply(ctx, ['670041412'], { reason: 'checked   ' }),
@@ -477,7 +806,7 @@ describe('AdminMoneyOperationsService: Refresh these conversion IDs (#5211)', ()
   });
 
   it('given a country-scoped admin > then the preview and the apply are refused in the head-office words', async () => {
-    const ctx = build({ known: ['670041412'] });
+    const ctx = build({ involve: { '670041412': 'approved' } });
 
     await expect(preview(ctx, ['670041412'], COUNTRY_ACCESS)).rejects.toThrow(
       new ForbiddenException(MONEY_OPERATIONS_HQ_ONLY),
@@ -494,7 +823,7 @@ describe('AdminMoneyOperationsService: Refresh these conversion IDs (#5211)', ()
   });
 
   it('given INVOLVE_RECONCILIATION_ENABLED=false > then the preview and the apply answer 403 in the switch words, and nothing is read or recorded', async () => {
-    const ctx = build({ known: ['670041412'] });
+    const ctx = build({ involve: { '670041412': 'approved' } });
     const token = (await preview(ctx, ['670041412'])).preview_token;
     process.env.INVOLVE_RECONCILIATION_ENABLED = 'false';
 
@@ -585,7 +914,7 @@ describe('AdminMoneyOperationsService: partner refresh obeys the switch and shar
   ])(
     'given INVOLVE_RECONCILIATION_ENABLED=false > then its %s apply answers 403 in the switch words and reads nothing',
     async (_label, mode) => {
-      const ctx = build({ known: ['670041412'] });
+      const ctx = build({ involve: { '670041412': 'approved' } });
       process.env.ADMIN_PARTNER_REFRESH_APPLY_ENABLED = '1';
       process.env.INVOLVE_RECONCILIATION_ENABLED = 'false';
 
@@ -628,8 +957,31 @@ describe('AdminMoneyOperationsService: partner refresh obeys the switch and shar
     expect((refusal as ForbiddenException).message).toBe(OPT_IN_WORDS);
   });
 
+  it('with the switch off, a request naming both a month and IDs gets the switch 403, not the mode 400 (#5211 review)', async () => {
+    const ctx = build();
+    process.env.ADMIN_PARTNER_REFRESH_APPLY_ENABLED = '1';
+    process.env.INVOLVE_RECONCILIATION_ENABLED = 'false';
+
+    const refusal = await refusalOf(
+      ctx.service.applyPartnerRefresh(
+        {
+          ...confirmFields,
+          partner: 'involve',
+          cohort: '2026-08',
+          conversion_ids: ['670041412'],
+          idempotency_key: key(),
+        },
+        ADMIN,
+        HQ_ACCESS,
+      ),
+    );
+
+    expect(refusal).toBeInstanceOf(ForbiddenException);
+    expect((refusal as ForbiddenException).message).toBe(SWITCH_WORDS);
+  });
+
   it('its ID batch reports an ID Involve does not hold on its own row, never a 500', async () => {
-    const ctx = build({ known: ['671101377'] });
+    const ctx = build({ involve: { '671101377': 'approved' } });
     process.env.ADMIN_PARTNER_REFRESH_APPLY_ENABLED = '1';
     const body = {
       partner: 'involve' as const,
@@ -655,8 +1007,8 @@ describe('AdminMoneyOperationsService: partner refresh obeys the switch and shar
     expect(answer).toMatchObject({
       mode: 'conversion_ids',
       results: [
-        { conversion_id: '670041412', ok: false, reason: 'not_found' },
-        { conversion_id: '671101377', ok: true },
+        row('670041412', 'not_found', null, null),
+        row('671101377', 'changed', null, 'approved'),
       ],
       synced: 1,
       operation_status: 'completed',

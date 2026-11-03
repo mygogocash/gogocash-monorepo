@@ -651,12 +651,12 @@ describe("refreshModel: the IDs box as a money operation (#5211)", () => {
     expect(idsConfirm(1)).toEqual({
       title: "Read 1 conversion again from Involve Asia?",
       consequence:
-        "Involve Asia is asked again for this conversion, and what it reports now is stored. Statuses move forward only, and members see the change at once.",
+        "Involve Asia is asked again for this conversion, and our checks decide what is stored. Statuses move forward only, and members see the change at once.",
     });
     expect(idsConfirm(2)).toEqual({
       title: "Read 2 conversions again from Involve Asia?",
       consequence:
-        "Involve Asia is asked again for each of them, one at a time, and what it reports now is stored. Statuses move forward only, and members see the change at once.",
+        "Involve Asia is asked again for each of them, one at a time, and our checks decide what is stored. Statuses move forward only, and members see the change at once.",
     });
   });
 
@@ -666,34 +666,126 @@ describe("refreshModel: the IDs box as a money operation (#5211)", () => {
         operation_status: "completed",
         replayed: false,
         results: [
-          { conversion_id: "670041412", ok: false, reason: "not_found" },
+          {
+            conversion_id: "670041412",
+            ok: false,
+            outcome: "not_found",
+            before: null,
+            after: null,
+          },
           { conversion_id: "671101377", ok: true },
-          { conversion_id: "672000001", ok: false, reason: "read_failed" },
-          { conversion_id: "672000002", ok: false, reason: "new_reason" },
+          {
+            conversion_id: "672000001",
+            ok: false,
+            outcome: "read_failed",
+            before: "pending",
+            after: "pending",
+          },
+          { conversion_id: "672000002", ok: false, outcome: "new_outcome" },
         ],
       }),
     ).toEqual([
       {
         id: "670041412",
         ok: false,
+        label: "Not read",
+        tone: "danger",
         words: "Involve Asia has no conversion with this ID, or more than one.",
       },
-      { id: "671101377", ok: true, words: "" },
+      {
+        id: "671101377",
+        ok: true,
+        label: "Read again",
+        tone: "positive",
+        words: "",
+      },
       {
         id: "672000001",
         ok: false,
+        label: "Not read",
+        tone: "danger",
         words:
           "Involve Asia could not be read for this conversion, or it could not be stored. Try it again later.",
       },
       {
         id: "672000002",
         ok: false,
+        label: "Not read",
+        tone: "danger",
         words: "Involve Asia could not read this conversion.",
       },
     ]);
     expect(
       idsResultRows({ operation_status: "completed", replayed: false }),
     ).toEqual([]);
+  });
+
+  it("idsResultRows > then what happened to the stored status: the move, a new row, no change, or not stored by our checks (#5211 review L3)", () => {
+    expect(
+      idsResultRows({
+        operation_status: "completed",
+        replayed: false,
+        results: [
+          {
+            conversion_id: "670041412",
+            ok: true,
+            outcome: "changed",
+            before: "pending",
+            after: "approved",
+          },
+          {
+            conversion_id: "671101377",
+            ok: true,
+            outcome: "changed",
+            before: null,
+            after: "pending",
+          },
+          {
+            conversion_id: "672000001",
+            ok: true,
+            outcome: "unchanged",
+            before: "rejected",
+            after: "rejected",
+          },
+          {
+            conversion_id: "672000002",
+            ok: true,
+            outcome: "not_stored",
+            before: null,
+            after: null,
+          },
+        ],
+      }),
+    ).toEqual([
+      {
+        id: "670041412",
+        ok: true,
+        label: "Changed",
+        tone: "positive",
+        words: "Pending to Approved",
+      },
+      {
+        id: "671101377",
+        ok: true,
+        label: "Changed",
+        tone: "positive",
+        words: "New: Pending",
+      },
+      {
+        id: "672000001",
+        ok: true,
+        label: "No status change",
+        tone: "neutral",
+        words: "Rejected",
+      },
+      {
+        id: "672000002",
+        ok: true,
+        label: "Not stored",
+        tone: "warning",
+        words: "Involve Asia sent it, but our checks did not store it.",
+      },
+    ]);
   });
 
   it("idsDoneWords > then how many were read again, which were not, and that Platform activity has it; a replay says so first", () => {
@@ -743,6 +835,17 @@ describe("refreshModel: the IDs box as a money operation (#5211)", () => {
       ),
     ).toBe(STILL_RUNNING_IDS);
     expect(idsApplyFailure(apiFailure(SWITCH_WORDS, 403))).toBe(SWITCH_WORDS);
+    // #5211 review M1: a batch that stopped part-way, or failed.
+    expect(
+      idsApplyFailure(
+        apiFailure(
+          "This attempt failed earlier. Check the record, then preview it again.",
+          409,
+        ),
+      ),
+    ).toBe(
+      "This batch stopped before it finished, so some of these IDs may have been read again; check Platform activity. Cancel, then press Read these again: every ID is read again, and reading one twice is safe.",
+    );
     expect(idsApplyFailure(serverAnswer(400, {}))).toBe(
       "These IDs were not read again. Nothing was written.",
     );
