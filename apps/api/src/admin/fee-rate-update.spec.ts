@@ -1,5 +1,10 @@
-import { BadRequestException } from '@nestjs/common';
-import { assertFeeRateUpdate, buildFeeRateUpdate } from './fee-rate-update';
+import { BadRequestException, ForbiddenException } from '@nestjs/common';
+import {
+  assertFeeRateUpdate,
+  assertReferralBonusWrite,
+  buildFeeRateUpdate,
+} from './fee-rate-update';
+import type { AdminGeoAccess } from './scope/admin-geo-scope';
 
 describe('buildFeeRateUpdate', () => {
   it('normalizes structured values and mirrors THB/USD legacy fields', () => {
@@ -403,5 +408,116 @@ describe('assertFeeRateUpdate', () => {
         },
       ),
     ).toThrow(/KH USD minimum must be more than the fee/);
+  });
+});
+
+/*
+ * #5366 (founder decision, 3 Nov 2026): the referral bonus is head office's,
+ * like the referral offer card, whose rate falls back to it. A number the
+ * record already holds is not a change, so a region lead's save of the other
+ * fees can send it back; any other value from outside head office is refused
+ * with the global-setting 403.
+ */
+describe('assertReferralBonusWrite (#5366)', () => {
+  const HEAD_OFFICE: Pick<AdminGeoAccess, 'scope'> = { scope: { kind: 'hq' } };
+  const REGION_LEAD: Pick<AdminGeoAccess, 'scope'> = {
+    scope: { kind: 'region', regionIds: ['sea'] },
+  };
+  const THAILAND_TEAM: Pick<AdminGeoAccess, 'scope'> = {
+    scope: { kind: 'country', countryCodes: ['TH'] },
+  };
+  const STORED = { system: 30, referral_bonus_percent: 15 };
+  const REFUSAL = {
+    code: 'GLOBAL_SETTING_COUNTRY_SCOPED',
+    message:
+      'This setting applies to every country, so only head office can change it. Nothing was saved.',
+  };
+
+  function refusalOf(run: () => void): unknown {
+    try {
+      run();
+    } catch (error) {
+      return error;
+    }
+    return 'not refused';
+  }
+
+  it.each<[string, Pick<AdminGeoAccess, 'scope'>]>([
+    ['a region lead', REGION_LEAD],
+    ['a Thailand team', THAILAND_TEAM],
+  ])(
+    'given %s who changes the referral bonus > then 403 with the allowlisted code',
+    (_label, access) => {
+      const refusal = refusalOf(() =>
+        assertReferralBonusWrite(
+          { referral_bonus_percent: 12 },
+          STORED,
+          access,
+        ),
+      );
+
+      expect(refusal).toBeInstanceOf(ForbiddenException);
+      expect((refusal as ForbiddenException).getStatus()).toBe(403);
+      expect((refusal as ForbiddenException).getResponse()).toEqual(REFUSAL);
+    },
+  );
+
+  it.each<[string, Record<string, unknown> | null]>([
+    ['no fee record yet', null],
+    ['a record that holds no referral bonus', { system: 30 }],
+    [
+      'a record that holds it as text',
+      { system: 30, referral_bonus_percent: '15' },
+    ],
+  ])(
+    'given a region lead who sends 15 to %s > then it is refused, since the save would set the rate',
+    (_label, before) => {
+      const refusal = refusalOf(() =>
+        assertReferralBonusWrite(
+          { referral_bonus_percent: 15 },
+          before,
+          REGION_LEAD,
+        ),
+      );
+
+      expect(refusal).toBeInstanceOf(ForbiddenException);
+      expect((refusal as ForbiddenException).getResponse()).toEqual(REFUSAL);
+    },
+  );
+
+  it('given a region lead who sends the stored number back with another fee > then it goes ahead', () => {
+    expect(() =>
+      assertReferralBonusWrite(
+        { system: 28, referral_bonus_percent: 15 },
+        STORED,
+        REGION_LEAD,
+      ),
+    ).not.toThrow();
+  });
+
+  it('given a region lead whose save leaves the referral bonus out > then it goes ahead, whatever is stored', () => {
+    expect(() =>
+      assertReferralBonusWrite({ system: 28 }, STORED, REGION_LEAD),
+    ).not.toThrow();
+    expect(() =>
+      assertReferralBonusWrite({ system: 28 }, null, REGION_LEAD),
+    ).not.toThrow();
+  });
+
+  it('given head office > then a changed or a first referral bonus goes ahead', () => {
+    expect(() =>
+      assertReferralBonusWrite(
+        { referral_bonus_percent: 12 },
+        STORED,
+        HEAD_OFFICE,
+      ),
+    ).not.toThrow();
+    expect(() =>
+      assertReferralBonusWrite(
+        { referral_bonus_percent: 15 },
+        null,
+        HEAD_OFFICE,
+      ),
+    ).not.toThrow();
   });
 });

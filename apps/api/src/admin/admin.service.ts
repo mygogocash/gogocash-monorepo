@@ -251,7 +251,11 @@ import {
   SEA_ADMIN_REGION,
   type AdminGeoScope,
 } from './scope/admin-geo-scope';
-import { assertFeeRateUpdate, buildFeeRateUpdate } from './fee-rate-update';
+import {
+  assertFeeRateUpdate,
+  assertReferralBonusWrite,
+  buildFeeRateUpdate,
+} from './fee-rate-update';
 import {
   FEE_RATE_ENTITY_TYPE,
   FEE_RATE_HISTORY_DEFAULT_LIMIT,
@@ -2920,6 +2924,10 @@ export class AdminService {
           .session(session)
           .lean()
           .exec()) as unknown as Record<string, unknown> | null;
+        // #5366: only head office changes the referral bonus. Checked here,
+        // against the stored number, so a save that sends it back
+        // unchanged is not a change.
+        assertReferralBonusWrite(update, before, access);
         // Refuse inside the transaction, before the write, so a rejected
         // change is never recorded and an untouched legacy field can be
         // compared with this request.

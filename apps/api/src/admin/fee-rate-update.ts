@@ -5,6 +5,8 @@ import type {
   FeeWithdrawRegionDto,
   UpdateFeeRateDto,
 } from './dto/update-admin.dto';
+import type { AdminGeoAccess } from './scope/admin-geo-scope';
+import { assertGlobalSettingWrite } from './scope/global-setting-write';
 
 /** At most two decimal places, for every fee amount and percent. */
 const FEE_DECIMAL_PLACES = 2;
@@ -366,4 +368,28 @@ export function assertFeeRateUpdate(
       pair.label,
     );
   }
+}
+
+/**
+ * #5366 (founder decision, 3 Nov 2026): the referral bonus is head office's,
+ * like the referral offer card, whose rate falls back to it. A request that
+ * sends back the number the record already holds does not change it, so a
+ * region lead's save of the other fees still goes ahead. Any other value from
+ * outside head office is refused, including one sent to a record that holds
+ * no number yet: that save would set the rate the payout engine reads.
+ */
+export function assertReferralBonusWrite(
+  update: Record<string, unknown>,
+  before: Record<string, unknown> | null,
+  access: Pick<AdminGeoAccess, 'scope'>,
+): void {
+  if (!Object.prototype.hasOwnProperty.call(update, 'referral_bonus_percent')) {
+    return;
+  }
+  if (
+    sameNumber(before?.referral_bonus_percent, update.referral_bonus_percent)
+  ) {
+    return;
+  }
+  assertGlobalSettingWrite(access);
 }
