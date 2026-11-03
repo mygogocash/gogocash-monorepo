@@ -1,14 +1,22 @@
-import { adminV2MembershipTierInUseMessage } from '@gogocash/contracts';
 import {
+  ADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_CODE,
+  ADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_MESSAGE,
+  adminV2MembershipTierInUseMessage,
+} from '@gogocash/contracts';
+import {
+  type ArgumentsHost,
   BadRequestException,
   ConflictException,
+  Logger,
   NotFoundException,
   ValidationPipe,
 } from '@nestjs/common';
 import { model, Types } from 'mongoose';
 import { MongoError, MongoServerError } from 'mongodb';
 
+import { SanitisedExceptionFilter } from 'src/common/sanitised-exception.filter';
 import { GLOBAL_VALIDATION_PIPE_OPTIONS } from 'src/common/validation-pipe.options';
+import { createRevenueCatOptions } from 'src/customer-billing/revenuecat.options';
 
 import { MembershipQueryDto } from './dto/membership.dto';
 import { MembershipService } from './membership.service';
@@ -121,6 +129,7 @@ describe('MembershipService tier assignment boundary', () => {
       membershipTierModel as never,
       membershipModel as never,
       {} as never,
+      createRevenueCatOptions({}),
     );
   });
 
@@ -343,6 +352,7 @@ describe('MembershipService member list filters (#2887)', () => {
       {} as never,
       membershipModel as never,
       {} as never,
+      createRevenueCatOptions({}),
     );
   });
 
@@ -391,7 +401,10 @@ describe('MembershipService member list filters (#2887)', () => {
 });
 
 describe('MembershipService tier delete (#4367)', () => {
-  const tierId = new Types.ObjectId();
+  // Fixed, with letters, so the letter-case check below means something.
+  const tierId = new Types.ObjectId('65f0c0ffee1234567890abcd');
+  /** The tier RevenueCat maps in most tests: another one. */
+  const gogoPassTierId = new Types.ObjectId('65f0c0ffee1234567890abcf');
   const actor = { id: '65f0c0ffee1234567890abce', label: 'ops' };
   let session: ReturnType<typeof transactionSession>;
   let tierRead: ReturnType<typeof query>;
@@ -404,6 +417,17 @@ describe('MembershipService tier delete (#4367)', () => {
   let membershipModel: { countDocuments: jest.Mock };
   let appendRequired: jest.Mock;
   let service: MembershipService;
+
+  /** The service as the module builds it, with RevenueCat read from `env`. */
+  function serviceWith(env: Record<string, string | undefined>) {
+    return new MembershipService(
+      {} as never,
+      membershipTierModel as never,
+      membershipModel as never,
+      { appendRequired } as never,
+      createRevenueCatOptions(env),
+    );
+  }
 
   beforeEach(() => {
     session = transactionSession();
@@ -424,18 +448,163 @@ describe('MembershipService tier delete (#4367)', () => {
       countDocuments: jest.fn().mockReturnValue(memberCount),
     };
     appendRequired = jest.fn().mockResolvedValue(undefined);
-    service = new MembershipService(
-      {} as never,
-      membershipTierModel as never,
-      membershipModel as never,
-      { appendRequired } as never,
-    );
+    // RevenueCat maps another tier, so these tests delete an unmapped one.
+    service = serviceWith({
+      REVENUECAT_GOGOPASS_TIER_ID: gogoPassTierId.toHexString(),
+    });
   });
 
   /** The delete's answer, or the error it was refused with. */
   function outcomeOf(id = tierId.toHexString()) {
     return service.deleteTier(id, actor).catch((caught: unknown) => caught);
   }
+
+  /** True when `outcome` is OD1's refusal, exactly as the service throws it. */
+  function expectRevenueCatRefusal(outcome: unknown) {
+    expect(outcome).toBeInstanceOf(ConflictException);
+    expect((outcome as ConflictException).getStatus()).toBe(409);
+    expect((outcome as ConflictException).getResponse()).toEqual({
+      code: ADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_CODE,
+      message: ADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_MESSAGE,
+    });
+  }
+
+  describe('OD1: the tier RevenueCat maps (founder, 3 Nov 2026, R144 A)', () => {
+    it('refuses it with 409 and the code even with no member on it, deletes nothing, records nothing and ends the session', async () => {
+      service = serviceWith({
+        REVENUECAT_GOGOPASS_TIER_ID: tierId.toHexString(),
+      });
+      memberCount.exec.mockResolvedValue(0);
+
+      const outcome = await outcomeOf();
+
+      expectRevenueCatRefusal(outcome);
+      expect(tierRead.session).toHaveBeenCalledWith(session);
+      expect(membershipTierModel.deleteOne).not.toHaveBeenCalled();
+      expect(appendRequired).not.toHaveBeenCalled();
+      expect(session.endSession).toHaveBeenCalledTimes(1);
+    });
+
+    it('checks it before the member count: members on the mapped tier still get this refusal, and nothing is counted', async () => {
+      service = serviceWith({
+        REVENUECAT_GOGOPASS_TIER_ID: tierId.toHexString(),
+      });
+      memberCount.exec.mockResolvedValue(3);
+
+      const outcome = await outcomeOf();
+
+      expectRevenueCatRefusal(outcome);
+      expect(membershipModel.countDocuments).not.toHaveBeenCalled();
+      expect(membershipTierModel.deleteOne).not.toHaveBeenCalled();
+      expect(appendRequired).not.toHaveBeenCalled();
+      expect(session.endSession).toHaveBeenCalledTimes(1);
+    });
+
+    it('answers 404, not the refusal, when the mapped tier does not exist', async () => {
+      service = serviceWith({
+        REVENUECAT_GOGOPASS_TIER_ID: tierId.toHexString(),
+      });
+      membershipTierModel.findById.mockReturnValue(query(null));
+
+      const outcome = await outcomeOf();
+
+      expect(outcome).toBeInstanceOf(NotFoundException);
+      expect((outcome as NotFoundException).message).toBe(
+        `Tier ${tierId.toHexString()} not found`,
+      );
+      expect(membershipTierModel.deleteOne).not.toHaveBeenCalled();
+      expect(session.endSession).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      [
+        'an upper-case variable',
+        tierId.toHexString().toUpperCase(),
+        tierId.toHexString(),
+      ],
+      [
+        'an upper-case request id',
+        tierId.toHexString(),
+        tierId.toHexString().toUpperCase(),
+      ],
+    ])(
+      'matches the tier whatever the letter case: %s',
+      async (_label, configured, requested) => {
+        service = serviceWith({ REVENUECAT_GOGOPASS_TIER_ID: configured });
+
+        expectRevenueCatRefusal(await outcomeOf(requested));
+        expect(membershipTierModel.deleteOne).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each([
+      ['off', false],
+      ['on', true],
+    ])(
+      'refuses it while the RevenueCat switch is %s',
+      async (_label, enabled) => {
+        service = new MembershipService(
+          {} as never,
+          membershipTierModel as never,
+          membershipModel as never,
+          { appendRequired } as never,
+          {
+            ...createRevenueCatOptions({
+              REVENUECAT_GOGOPASS_TIER_ID: tierId.toHexString(),
+            }),
+            enabled,
+          },
+        );
+
+        expectRevenueCatRefusal(await outcomeOf());
+        expect(membershipTierModel.deleteOne).not.toHaveBeenCalled();
+      },
+    );
+
+    it('still deletes a tier no member is on when no RevenueCat tier is configured', async () => {
+      service = serviceWith({});
+
+      await expect(outcomeOf()).resolves.toEqual({ deleted: true });
+      expect(membershipTierModel.deleteOne).toHaveBeenCalledWith(
+        { _id: tierId },
+        { session },
+      );
+      expect(appendRequired).toHaveBeenCalledTimes(1);
+    });
+
+    it('reaches the admin as a 409 with the code and the words, through the API filter', async () => {
+      service = serviceWith({
+        REVENUECAT_GOGOPASS_TIER_ID: tierId.toHexString(),
+      });
+      const outcome = await outcomeOf();
+      const json = jest.fn();
+      const status = jest.fn().mockReturnValue({ json });
+      const path = `/admin/membership/tiers/${tierId.toHexString()}`;
+      const host = {
+        switchToHttp: () => ({
+          getResponse: () => ({ status }),
+          getRequest: () => ({ method: 'DELETE', url: path }),
+        }),
+      } as unknown as ArgumentsHost;
+      const logged = jest
+        .spyOn(Logger.prototype, 'error')
+        .mockImplementation(() => {});
+      try {
+        new SanitisedExceptionFilter().catch(outcome, host);
+      } finally {
+        logged.mockRestore();
+      }
+
+      expect(status).toHaveBeenCalledWith(409);
+      expect(json).toHaveBeenCalledWith({
+        statusCode: 409,
+        message: ADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_MESSAGE,
+        code: 'MEMBERSHIP_TIER_REVENUECAT_MAPPED',
+        timestamp: expect.any(String),
+        path,
+      });
+    });
+  });
 
   it('deletes a tier no active member is on, with one event in the same transaction', async () => {
     await expect(outcomeOf()).resolves.toEqual({ deleted: true });
@@ -625,6 +794,7 @@ describe('MembershipService tier activity', () => {
       { create } as never,
       {} as never,
       { append } as never,
+      createRevenueCatOptions({}),
     );
     await service.createTier(
       { name: 'Gold', price: 99, currency: 'THB' } as never,

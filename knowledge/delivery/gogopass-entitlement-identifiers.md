@@ -64,6 +64,12 @@ only until the new IDs are live in production env; then detach/archive.
   production on an unsafe sandbox value.
 - A paywall or Customer Center surface (issue #1665) reads the existing
   `gogopass` offering. It must not introduce a second entitlement identifier.
+- The tier `REVENUECAT_GOGOPASS_TIER_ID` names cannot be deleted from the
+  admin, even with no member on it: `DELETE /admin/membership/tiers/:id`
+  answers 409 `MEMBERSHIP_TIER_REVENUECAT_MAPPED` (#4367 OD1, founder
+  decision 3 Nov 2026). To retire that tier, point the variable at another
+  active tier first. Turning it Off is no way around it: the purchase and
+  renewal sync answers 503 for an Off tier too.
 
 See [GoGoPass launch and rollback](gogopass-launch.md) for the ordered launch
 receipts.

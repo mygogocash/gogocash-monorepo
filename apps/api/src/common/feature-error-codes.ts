@@ -66,4 +66,8 @@ export const FEATURE_ERROR_CODES = [
   // product's access mode and the credit-score set-up. The admin shows the
   // message as written.
   'GLOBAL_SETTING_COUNTRY_SCOPED',
+  // A membership tier delete refused because RevenueCat maps the tier, even
+  // with no member on it (#4367 OD1, src/admin/membership/membership.service.ts):
+  // the Membership page explains it and offers no "Turn tier off".
+  'MEMBERSHIP_TIER_REVENUECAT_MAPPED',
 ] as const;

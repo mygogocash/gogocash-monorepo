@@ -2,6 +2,7 @@ import { ConflictException, NotFoundException } from '@nestjs/common';
 import { adminV2MembershipTierInUseMessage } from '@gogocash/contracts';
 import mongoose, { Types } from 'mongoose';
 
+import { createRevenueCatOptions } from 'src/customer-billing/revenuecat.options';
 import {
   localMongoDatabaseUri,
   optionalLocalMongoUri,
@@ -81,11 +82,13 @@ suite('Tier delete on a real replica set (#4367)', () => {
       AdminActivityEvent.name,
       AdminActivityEventSchema,
     );
+    // No RevenueCat tier is configured: these races are about members only.
     service = new MembershipService(
       userModel,
       tierModel,
       membershipModel,
       new AdminActivityService(activityModel),
+      createRevenueCatOptions({}),
     );
   });
 

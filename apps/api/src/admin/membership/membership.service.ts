@@ -1,11 +1,13 @@
 import {
   ConflictException,
+  Inject,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import {
+  ADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_MESSAGE,
   adminV2MembershipTierInUseMessage,
   type AdminV2MembershipTierDeleteResponse,
 } from '@gogocash/contracts';
@@ -15,6 +17,10 @@ import {
   requireObjectId,
   requireOneOf,
 } from 'src/common/mongo-query';
+import {
+  REVENUECAT_OPTIONS,
+  type RevenueCatOptions,
+} from 'src/customer-billing/revenuecat.types';
 import { User } from 'src/user/schemas/user.schema';
 import {
   HQ_ACCESS,
@@ -46,6 +52,13 @@ const MEMBERSHIP_TIER_AUDIT_FIELDS = [
   'sort_order',
 ] as const;
 
+/**
+ * #4367 OD1: the tier delete's refusal code for the tier RevenueCat maps
+ * (`ADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_CODE` in the contract). On the client
+ * allowlist (`feature-error-codes.ts`).
+ */
+const MEMBERSHIP_TIER_REVENUECAT_MAPPED = 'MEMBERSHIP_TIER_REVENUECAT_MAPPED';
+
 @Injectable()
 export class MembershipService {
   constructor(
@@ -56,6 +69,9 @@ export class MembershipService {
     @InjectModel(Membership.name)
     private readonly membershipModel: Model<Membership>,
     private readonly adminActivity: AdminActivityService,
+    // Required, not @Optional(): a build without it must fail, not drop OD1.
+    @Inject(REVENUECAT_OPTIONS)
+    private readonly revenueCatOptions: RevenueCatOptions,
   ) {}
 
   async getStats() {
@@ -175,6 +191,18 @@ export class MembershipService {
    * one that loses, and the delete then counts the new member, or the
    * assignment finds no tier. Legacy rows that stored tier_id as a hex string
    * count too (Membership.tier_id is a Mixed path).
+   *
+   * OD1 (founder, 3 Nov 2026, R144 A): the tier RevenueCat maps is refused
+   * too, even with no member on it, after the 404 and before the count. Every
+   * GoGoPass purchase and renewal sync puts the member on that tier and
+   * answers 503 without it (`CustomerEntitlementService`). RevenueCat maps one
+   * tier, `REVENUECAT_GOGOPASS_TIER_ID` (lower-cased when it is read): every
+   * GoGoPass product and the entitlement land on it, and no offering map is
+   * kept. It counts whether or not `REVENUECAT_ENTITLEMENTS_ENABLED` is on,
+   * because benefits read it while the switch is off too. It comes before the
+   * count because an admin cannot move a GoGoPass member, so the members
+   * refusal's "move them" would not open the delete. A refusal writes
+   * nothing, so it records no Platform activity event.
    */
   async deleteTier(
     id: string,
@@ -192,6 +220,13 @@ export class MembershipService {
           .exec();
         if (!tier) {
           throw new NotFoundException(`Tier ${id} not found`);
+        }
+
+        if (tierId.toHexString() === this.revenueCatOptions.tierId) {
+          throw new ConflictException({
+            code: MEMBERSHIP_TIER_REVENUECAT_MAPPED,
+            message: ADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_MESSAGE,
+          });
         }
 
         const members = await this.membershipModel

@@ -14,6 +14,7 @@ import {
 } from "@/lib/api/adminModulesApi";
 import type { MembershipTier, UserMembership } from "@/types/adminModules";
 import { formatDate } from "@/lib/dateFormat";
+import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import StatusTag from "@/components/ui/StatusTag";
 import { ControlButton } from "@/components/ui/control/Control";
 import PrimaryButton from "@/components/ui/button/PrimaryButton";
@@ -133,9 +134,14 @@ export default function MembershipManagement() {
       toast.success("Tier removed");
       void qc.invalidateQueries({ queryKey: qk.tiers });
     },
-    onError: () =>
+    // #4367: the server's words say why (members on the tier, or the tier
+    // RevenueCat maps); the general words only when it sent none.
+    onError: (error) =>
       toast.error(
-        "Couldn't remove the membership tier. Please try again, or contact an administrator if it continues.",
+        getApiErrorMessage(
+          error,
+          "Couldn't remove the membership tier. Please try again, or contact an administrator if it continues.",
+        ),
       ),
   });
 
@@ -243,8 +249,10 @@ export default function MembershipManagement() {
                 setTierModal(tier);
               }}
               onDelete={(tier) => {
+                // mutate, not mutateAsync: a refusal goes to onError only,
+                // never to an unhandled rejection.
                 if (confirm(`Delete tier “${tier.name}”?`))
-                  void delTier.mutateAsync(tier.id);
+                  delTier.mutate(tier.id);
               }}
             />
           ))}

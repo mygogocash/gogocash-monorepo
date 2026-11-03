@@ -175,6 +175,7 @@ const PINNED_FEATURE_ERROR_CODES = [
   'REWARD_BATCH_DISABLED',
   'REWARD_SCHEDULE_DISABLED',
   'GLOBAL_SETTING_COUNTRY_SCOPED',
+  'MEMBERSHIP_TIER_REVENUECAT_MAPPED',
 ] as const;
 
 /** Non-spec TypeScript files under apps/api/src, found recursively. */
