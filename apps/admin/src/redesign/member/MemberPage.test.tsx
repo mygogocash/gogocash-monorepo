@@ -328,6 +328,16 @@ describe("MemberHub as the MemberC board draws it (owner, 25 Oct 2026)", () => {
     ).toContain("section=login");
   });
 
+  it("login and tracking > the brand links stay, with a line that the sign-ins could not load (#3478)", () => {
+    renderHub({ ...ready, signIns: { state: "error" } });
+    const card = cardOf("Login and tracking history");
+    expect(within(card).getByText("Opened Shopee")).toBeTruthy();
+    expect(within(card).getByText("Could not load the sign-ins.")).toBeTruthy();
+    expect(
+      within(card).queryByText("No sign-ins or brand links yet."),
+    ).toBeNull();
+  });
+
   it("delete > the danger line round the card", () => {
     renderHub();
     expect(classesOf(cardOf("Delete personal data"))).toContain(
@@ -771,11 +781,11 @@ function questFixtures() {
 }
 
 describe("MemberRoute > the hub's sign-ins (#3478)", () => {
-  it("given the hub > then Last login is the newest sign-in in Bangkok time, read as the newest 7 for this member", async () => {
+  it("given the hub > then Last login is the newest sign-in in the viewer's zone, read as the newest 7 for this member", async () => {
     h.getMemberSignIns.mockResolvedValue({
       data: [
         {
-          at: "2026-10-27T17:05:00.000Z",
+          at: new Date(2026, 9, 28, 0, 5).toISOString(),
           action: "sign_in",
           authMethod: "line",
           ip: "203.0.113.24",

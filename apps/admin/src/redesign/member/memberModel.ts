@@ -24,7 +24,7 @@ import {
 } from "@/lib/cashbackTotals";
 import { tierFromScore } from "@/lib/creditTier";
 import { marketDisplayName, parseMarketFilter } from "@/lib/marketFilter";
-import { bangkokLine, signInAction } from "@/lib/memberSignIns";
+import { signInAction, signInIp } from "@/lib/memberSignIns";
 import { formatDate } from "@/lib/dateFormat";
 import { CYCLE_LABEL, planCycle } from "@/lib/subscriptionCycle";
 import type { Subscription, UserMembership } from "@/types/adminModules";
@@ -300,7 +300,12 @@ export type HubCard =
       /** In place of the list when it is empty or could not load. */
       note: string | null;
     }
-  | { kind: "login"; rows: readonly HubRow[]; note: string | null }
+  | {
+      kind: "login";
+      rows: readonly HubRow[];
+      /** Under the rows when a read failed; in their place when there are none. */
+      note: string | null;
+    }
   | { kind: "referrals"; rows: readonly HubRow[] }
   | { kind: "delete" };
 
@@ -625,14 +630,15 @@ function pendingTotal(source: MemberSource): number {
 }
 
 /**
- * The newest row of the sign-in log (#3478), in Bangkok time as the Login
- * page shows it; Not recorded while the log holds none for this member.
+ * The newest row of the sign-in log (#3478), in the viewer's zone like every
+ * other time on the hub; Not recorded while the log holds none for this
+ * member.
  */
 function lastLoginText(read: SignInsRead | undefined): string {
   if (!read || read.state === "loading") return "…";
   if (read.state === "error") return "Could not load";
   const newest = read.rows[0];
-  return newest ? bangkokLine(newest.at) : "Not recorded";
+  return newest ? formatDateTimeLine(newest.at) : "Not recorded";
 }
 
 function contactStat(
@@ -949,25 +955,30 @@ const UNVERIFIED_PILL: MemberPill = { label: "Unverified", tone: "warning" };
 
 /**
  * Login and tracking: the newest sign-ins (#3478) and the brand links the
- * member opened, newest first together. Both in Bangkok time, as the Login
- * page shows sign-ins, so the list reads in order in any zone.
+ * member opened, newest first together, in the viewer's zone like every
+ * other time on the hub. The list waits for both reads, and a read that
+ * failed is named, so a missing answer never reads as "none".
  */
 function loginCard(
   read: TrackingRead,
   signIns: SignInsRead | undefined,
 ): HubCard {
+  const signInRead: SignInsRead = signIns ?? { state: "loading" };
+  if (read.state === "loading" || signInRead.state === "loading") {
+    return { kind: "login", rows: [], note: "…" };
+  }
   const opened = (row: TrackingLinkRow) => row.lastClickAt || row.createDate;
-  const logins = (signIns?.state === "ready" ? signIns.rows : []).map(
+  const logins = (signInRead.state === "ready" ? signInRead.rows : []).map(
     (entry) => {
-      const ip = entry.ip.trim();
+      const ip = signInIp(entry);
       return {
         at: timeOf(entry.at),
         row: {
-          label: bangkokLine(entry.at),
+          label: formatDateTimeLine(entry.at),
           value: signInAction(entry),
-          pill: ip && !entry.ipTrusted ? UNVERIFIED_PILL : undefined,
-          aside: ip || undefined,
-          asideMono: ip ? true : undefined,
+          pill: ip.unverified ? UNVERIFIED_PILL : undefined,
+          aside: ip.text,
+          asideMono: ip.known ? true : undefined,
         },
       };
     },
@@ -977,26 +988,30 @@ function loginCard(
       ? read.links.map((row) => ({
           at: timeOf(opened(row)),
           row: {
-            label: bangkokLine(opened(row)),
+            label: formatDateTimeLine(opened(row)),
             value: `Opened ${row.offerName.trim() || "a brand"}`,
             aside: trackingLinkSourceLabel(row.source) || undefined,
           },
         }))
       : [];
+  const failed =
+    signInRead.state === "error" && read.state === "error"
+      ? "Could not load the history."
+      : signInRead.state === "error"
+        ? "Could not load the sign-ins."
+        : read.state === "error"
+          ? "Could not load the brand links."
+          : null;
   const rows = [...logins, ...brands]
     .sort((a, b) => b.at - a.at)
-    .slice(0, LOGIN_FITS)
+    // A line under the list takes the last row's place in the 340px card.
+    .slice(0, failed ? LOGIN_FITS - 1 : LOGIN_FITS)
     .map((item) => item.row);
-  if (rows.length > 0) return { kind: "login", rows, note: null };
   return {
     kind: "login",
     rows,
     note:
-      read.state === "loading"
-        ? "…"
-        : read.state === "error"
-          ? "Could not load the history."
-          : "No sign-ins or brand links yet.",
+      rows.length > 0 ? failed : (failed ?? "No sign-ins or brand links yet."),
   };
 }
 

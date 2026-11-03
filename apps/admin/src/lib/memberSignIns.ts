@@ -13,7 +13,8 @@ import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
  * #3478: one member's sign-ins and registrations as the admin shows them,
  * read from `GET /admin/members/:userId/sign-ins` (`getMemberSignIns`, #4693).
  * Shared by the classic Login Tracking tab and the redesigned Login and
- * tracking page. Times are Bangkok time whatever the browser's zone, as the
+ * tracking page; the member hub takes the action and IP words from here too.
+ * The two tables print Bangkok time whatever the browser's zone, as the
  * contract says, so a row's day always matches the Bangkok days the filters
  * send. The app does not report its platform or version on sign-in yet, so
  * those read "Not reported" until it does.
@@ -43,10 +44,12 @@ const METHOD_WORDS: Readonly<Record<AdminV2SignInMethod, string>> = {
   telegram_miniapp: "Telegram mini app",
 };
 
+/** `TAP_CLIENT_PLATFORMS` on the API (`tracking-tap/tap-client.ts`). */
 const PLATFORM_WORDS: Readonly<Record<string, string>> = {
   ios: "iOS",
   android: "Android",
   web: "Web",
+  miniapp: "LINE mini app",
 };
 
 export type SignInLine = {
@@ -75,10 +78,21 @@ function bangkokTime(at: string): { date: string; time: string } {
   return { date, time };
 }
 
-/** "28/10/2026 · 09:15" in Bangkok, on one line (the member hub). */
-export function bangkokLine(at: string): string {
-  const { date, time } = bangkokTime(at);
-  return time ? `${date} · ${time}` : date;
+/**
+ * The IP as both views show it: "Unknown" when the API could not read one,
+ * and then never marked unverified. A missing value counts as unread.
+ */
+export function signInIp(row: Pick<AdminV2MemberSignIn, "ip" | "ipTrusted">): {
+  text: string;
+  known: boolean;
+  unverified: boolean;
+} {
+  const ip = row.ip?.trim() ?? "";
+  return {
+    text: ip || UNKNOWN,
+    known: ip !== "",
+    unverified: ip !== "" && row.ipTrusted !== true,
+  };
 }
 
 /** "Sign in · LINE". A value the contract does not list shows as sent. */
@@ -108,14 +122,14 @@ export function signInLines(
 ): SignInLine[] {
   return rows.map((row, index) => {
     const { date, time } = bangkokTime(row.at);
-    const ip = row.ip?.trim() ?? "";
+    const ip = signInIp(row);
     return {
       id: `${row.at}-${index}`,
       date,
       time,
       action: signInAction(row),
-      ip: ip || UNKNOWN,
-      unverified: ip !== "" && row.ipTrusted !== true,
+      ip: ip.text,
+      unverified: ip.unverified,
       app: appWords(row),
     };
   });

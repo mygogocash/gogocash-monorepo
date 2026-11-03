@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { QueryClientProvider, type QueryClient } from "@tanstack/react-query";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -182,6 +183,21 @@ describe("classic Login Tracking tab (#3478)", () => {
       await screen.findByText("No sign-ins match these filters."),
     ).toBeTruthy();
     expect(screen.queryByText("No login history yet")).toBeNull();
+    // A To day alone is a filter too.
+    fireEvent.change(screen.getByLabelText("IP address or its start"), {
+      target: { value: "" },
+    });
+    fireEvent.change(screen.getByLabelText("To"), {
+      target: { value: "2026-10-01" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Search" }));
+    await waitFor(() =>
+      expect(lastQuery()).toEqual({ to: "2026-10-01", page: 1, limit: 20 }),
+    );
+    expect(
+      await screen.findByText("No sign-ins match these filters."),
+    ).toBeTruthy();
+    expect(screen.queryByText("No login history yet")).toBeNull();
   });
 
   it("refused > the API's own words, and no Try again", async () => {
@@ -204,19 +220,44 @@ describe("classic Login Tracking tab (#3478)", () => {
     expect(
       await screen.findByText("Could not load this member's sign-ins"),
     ).toBeTruthy();
-    const reads = h.getMemberSignIns.mock.calls.length;
+    // Never retried behind the admin's back: one read until Try again.
+    expect(h.getMemberSignIns).toHaveBeenCalledTimes(1);
     h.getMemberSignIns.mockResolvedValue(PAGE_ONE);
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     await screen.findByRole("table", { name: "Sign-ins" });
-    expect(h.getMemberSignIns).toHaveBeenCalledTimes(reads + 1);
+    expect(h.getMemberSignIns).toHaveBeenCalledTimes(2);
   });
 
-  it("every open > reads the sign-ins again rather than showing the cached page", async () => {
+  it("every open > an open that starts while the last one's page is still cached reads again", async () => {
     const client = makeQueryClient();
     const first = renderTab(client);
     await screen.findByRole("table", { name: "Sign-ins" });
     first.unmount();
     renderTab(client);
     await waitFor(() => expect(h.getMemberSignIns).toHaveBeenCalledTimes(2));
+  });
+
+  it("every open > a later open shows no row from the last one before its own answer", async () => {
+    const client = makeQueryClient();
+    const first = renderTab(client);
+    await screen.findByRole("table", { name: "Sign-ins" });
+    first.unmount();
+    // The admin comes back later: the last open's page has let go by then.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    let answer: (value: typeof PAGE_ONE) => void = () => {};
+    h.getMemberSignIns.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+    );
+    renderTab(client);
+    await waitFor(() => expect(h.getMemberSignIns).toHaveBeenCalledTimes(2));
+    expect(screen.queryByRole("table", { name: "Sign-ins" })).toBeNull();
+    expect(screen.queryByText("198.51.100.7")).toBeNull();
+    await act(async () => {
+      answer(PAGE_ONE);
+    });
+    expect(await screen.findByRole("table", { name: "Sign-ins" })).toBeTruthy();
   });
 });

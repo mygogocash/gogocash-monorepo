@@ -34,8 +34,11 @@ const TD = "px-3 py-2 text-gray-800 dark:text-gray-300";
  * The Login Tracking tab on a member's classic page (#3478): their sign-ins
  * and registrations from the sign-in log, newest first, 20 to a page. From,
  * To and the IP search apply together on Search, as Bangkok days and an IP
- * or its start, and a search starts again at page 1. Every open reads again,
- * because a member can sign in at any minute.
+ * or its start, and a search starts again at page 1. Every answered read
+ * writes one access-log row on the API, so the tab reads once per opening and
+ * per page, as the Member emails board does: never from a cache (the IPs
+ * leave memory when the tab closes), never again behind the admin's back,
+ * never retried.
  */
 export default function MemberSignInsTab({ userId }: { userId: string }) {
   const id = useId();
@@ -50,7 +53,9 @@ export default function MemberSignInsTab({ userId }: { userId: string }) {
   const signInsQ = useQuery({
     queryKey: ["admin", "member-sign-ins", userId, query],
     queryFn: () => getMemberSignIns(userId, query),
+    gcTime: 0,
     refetchOnMount: "always",
+    retry: false,
   });
 
   const field =

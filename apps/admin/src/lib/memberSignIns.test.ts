@@ -1,12 +1,7 @@
 import type { AdminV2MemberSignIn } from "@gogocash/contracts";
 import { describe, expect, it } from "vitest";
 
-import {
-  bangkokLine,
-  signInLines,
-  signInsQuery,
-  signInsRefusal,
-} from "./memberSignIns";
+import { signInLines, signInsQuery, signInsRefusal } from "./memberSignIns";
 
 // Rows as the API sends them (`toSignIn` in the sign-in service, #3478):
 // UTC instants, newest first. 17:05Z on 27 Oct is 00:05 on 28 Oct in Bangkok,
@@ -169,9 +164,23 @@ describe("member sign-ins (#3478)", () => {
     ]);
   });
 
-  it("bangkokLine > one line in Bangkok time, the date alone when the time cannot be read", () => {
-    expect(bangkokLine("2026-10-27T17:05:00.000Z")).toBe("28/10/2026 · 00:05");
-    expect(bangkokLine("not a date")).toBe("Unknown");
+  it("rows > the app's platform in words whatever its case, the LINE mini app included, and a missing IP read as unread", () => {
+    expect(
+      signInLines([
+        { ...ROWS[0]!, platform: "IOS", appVersion: "3.12.0" },
+        { ...ROWS[0]!, platform: "miniapp", appVersion: "1.0.3" },
+        {
+          ...ROWS[1]!,
+          ip: null as unknown as string,
+          platform: "Web",
+          appVersion: null,
+        },
+      ]).map((line) => [line.app, line.ip, line.unverified]),
+    ).toEqual([
+      ["iOS · 3.12.0", "203.0.113.24", false],
+      ["LINE mini app · 1.0.3", "203.0.113.24", false],
+      ["Web", "Unknown", false],
+    ]);
   });
 
   it("query > a blank filter is left out, because the API refuses an empty one; the IP is trimmed", () => {

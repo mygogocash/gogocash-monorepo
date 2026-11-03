@@ -1164,6 +1164,10 @@ const WithdrawDetail = () => {
 
   const withdrawUserId =
     withdrawDetail?.user?._id ?? (typeof id === "string" ? id : "") ?? "";
+  // #3478: the sign-in log reads the member's own id only, once the detail
+  // has answered. The route may hold a MyCashback id, and reading with it
+  // first would read (and log a read) twice.
+  const signInsUserId = withdrawDetail?.user?._id ?? "";
 
   // Per-user membership for the User Info tab (looked up by username, matched
   // back to this user id). Mirrors how Subscription data is fetched per-user.
@@ -2283,8 +2287,8 @@ const WithdrawDetail = () => {
                * an IP search and pages. It owns its read, made when the tab
                * opens, and nothing else on this page waits on it.
                */}
-              {withdrawUserId ? (
-                <MemberSignInsTab userId={withdrawUserId} />
+              {signInsUserId ? (
+                <MemberSignInsTab userId={signInsUserId} />
               ) : null}
             </div>
           )}

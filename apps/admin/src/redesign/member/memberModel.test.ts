@@ -32,9 +32,9 @@ function source(patch: Partial<MemberSource> = {}): MemberSource {
       hasLinkedMyCashback: true,
       buyerId: "B-20931",
       country: "TH",
-      // 09:22 UTC: 2 March in Bangkok, UTC and Los Angeles alike, since the
-      // header's Member since is the viewer's own day.
-      createdAt: "2025-03-02T09:22:10.000Z",
+      // Local noon on 2 March: the header's Member since is the viewer's own
+      // day, so the day reads the same in every zone.
+      createdAt: new Date(2025, 2, 2, 12, 0).toISOString(),
       creditScore: 712,
       wallet: "0xabc",
       streetAddress: "99/1 Sukhumvit Rd",
@@ -143,18 +143,20 @@ function link(patch: Partial<TrackingLinkRow>): TrackingLinkRow {
     offerName: "Shopee",
     deeplink: "",
     clicks: 1,
-    // 13:58 on 10/10/2026 in Bangkok: the Login and tracking card shows Bangkok time.
-    lastClickAt: "2026-10-10T06:58:00.000Z",
+    lastClickAt: new Date(2026, 9, 10, 13, 58).toISOString(),
     createDate: new Date(2026, 9, 1).toISOString(),
     updateDate: "",
     ...patch,
   };
 }
 
-/** A sign-in as the sign-in read sends it (#3478): a UTC instant. */
+/**
+ * A sign-in as the sign-in read sends it (#3478). Built from local clock
+ * times: the hub prints the viewer's zone, as it does every other time.
+ */
 function signIn(patch: Partial<AdminV2MemberSignIn> = {}): AdminV2MemberSignIn {
   return {
-    at: "2026-10-14T02:05:00.000Z",
+    at: new Date(2026, 9, 14, 9, 5).toISOString(),
     action: "sign_in",
     authMethod: "line",
     ip: "203.0.113.24",
@@ -179,7 +181,7 @@ describe("member hub as the MemberC board draws it (owner, 25 Oct 2026)", () => 
     ]);
   });
 
-  it("header > Last login is the newest sign-in in Bangkok time, … while it loads, and says so when it could not load (#3478)", () => {
+  it("header > Last login is the newest sign-in in the viewer's zone, … while it loads, and says so when it could not load (#3478)", () => {
     const lastLogin = (patch: Partial<MemberSource>) =>
       buildMemberHub(source(patch)).stats.find(
         (stat) => stat.label === "Last login",
@@ -189,8 +191,8 @@ describe("member hub as the MemberC board draws it (owner, 25 Oct 2026)", () => 
         signIns: {
           state: "ready",
           rows: [
-            signIn({ at: "2026-10-27T17:05:00.000Z" }),
-            signIn({ at: "2026-10-12T08:00:00.000Z" }),
+            signIn({ at: new Date(2026, 9, 28, 0, 5).toISOString() }),
+            signIn({ at: new Date(2026, 9, 12, 15, 0).toISOString() }),
           ],
         },
       }),
@@ -411,7 +413,7 @@ describe("member hub as the MemberC board draws it (owner, 25 Oct 2026)", () => 
         id: "1",
         offerName: "Agoda",
         source: "optimise",
-        lastClickAt: "2026-10-05T04:02:00.000Z",
+        lastClickAt: new Date(2026, 9, 5, 11, 2).toISOString(),
       }),
       link({ id: "2" }),
     ];
@@ -425,7 +427,7 @@ describe("member hub as the MemberC board draws it (owner, 25 Oct 2026)", () => 
     ]);
   });
 
-  it("login and tracking > sign-ins and brand links together, newest first, in Bangkok time, the IP or the partner at the right (#3478)", () => {
+  it("login and tracking > sign-ins and brand links together, newest first, in the viewer's zone, the IP or the partner at the right (#3478)", () => {
     const hub = buildMemberHub(
       source({
         signIns: {
@@ -433,7 +435,7 @@ describe("member hub as the MemberC board draws it (owner, 25 Oct 2026)", () => 
           rows: [
             signIn(),
             signIn({
-              at: "2026-10-09T12:40:00.000Z",
+              at: new Date(2026, 9, 9, 19, 40).toISOString(),
               authMethod: "firebase",
               ip: "198.51.100.7",
               ipTrusted: false,
@@ -477,7 +479,95 @@ describe("member hub as the MemberC board draws it (owner, 25 Oct 2026)", () => 
     if (login?.kind !== "login") throw new Error("missing login");
     expect(login.note).toBe("No sign-ins or brand links yet.");
   });
+
+  it("login and tracking > waits for both reads: … while the sign-ins or the links are still loading (#3478)", () => {
+    const waiting = { kind: "login", rows: [], note: "…" };
+    expect(loginCardOf({ signIns: { state: "loading" } })).toEqual(waiting);
+    expect(
+      loginCardOf({
+        signIns: undefined,
+        tracking: { state: "ready", links: [link({ id: "2" })] },
+      }),
+    ).toEqual(waiting);
+    expect(
+      loginCardOf({
+        signIns: { state: "ready", rows: [signIn()] },
+        tracking: { state: "loading" },
+      }),
+    ).toEqual(waiting);
+  });
+
+  it("login and tracking > a read that failed is named, under the rows it left out or in their place, never as none (#3478)", () => {
+    expect(loginCardOf({ signIns: { state: "error" } }).note).toBe(
+      "Could not load the sign-ins.",
+    );
+    const linksOnly = loginCardOf({
+      signIns: { state: "error" },
+      tracking: { state: "ready", links: [link({ id: "2" })] },
+    });
+    expect(linksOnly.rows.map((row) => row.value)).toEqual(["Opened Shopee"]);
+    expect(linksOnly.note).toBe("Could not load the sign-ins.");
+    const signInsOnly = loginCardOf({
+      signIns: { state: "ready", rows: [signIn()] },
+      tracking: { state: "error" },
+    });
+    expect(signInsOnly.rows.map((row) => row.value)).toEqual([
+      "Sign in · LINE",
+    ]);
+    expect(signInsOnly.note).toBe("Could not load the brand links.");
+    expect(
+      loginCardOf({ signIns: { state: "error" }, tracking: { state: "error" } })
+        .note,
+    ).toBe("Could not load the history.");
+  });
+
+  it("login and tracking > with a line under the list, six rows keep the 340px card (#3478)", () => {
+    const links = Array.from({ length: 8 }, (_, index) =>
+      link({
+        id: String(index),
+        lastClickAt: new Date(2026, 9, 10 - index, 12, 0).toISOString(),
+      }),
+    );
+    expect(
+      loginCardOf({ tracking: { state: "ready", links } }).rows,
+    ).toHaveLength(7);
+    const failed = loginCardOf({
+      signIns: { state: "error" },
+      tracking: { state: "ready", links },
+    });
+    expect(failed.rows).toHaveLength(6);
+    expect(failed.note).toBe("Could not load the sign-ins.");
+  });
+
+  it("login and tracking > an IP the API could not read says Unknown and is never marked; a missing one does not break the hub (#3478)", () => {
+    const rows = loginCardOf({
+      signIns: {
+        state: "ready",
+        rows: [
+          signIn({ ip: "", ipTrusted: false }),
+          signIn({
+            at: new Date(2026, 9, 13, 9, 5).toISOString(),
+            ip: null as unknown as string,
+            ipTrusted: false,
+          }),
+        ],
+      },
+    }).rows;
+    expect(rows.map((row) => [row.aside, row.asideMono, row.pill])).toEqual([
+      ["Unknown", undefined, undefined],
+      ["Unknown", undefined, undefined],
+    ]);
+  });
 });
+
+/** The hub's Login and tracking card for the base member with `patch`. */
+function loginCardOf(patch: Partial<MemberSource>) {
+  const card = buildMemberHub(source(patch)).cards.find(
+    (item) => item.kind === "login",
+  );
+  if (card?.kind !== "login") throw new Error("missing login");
+  return card;
+}
 
 describe("member name (#3667)", () => {
   it("uses fullName, the field the current page already shows", () => {

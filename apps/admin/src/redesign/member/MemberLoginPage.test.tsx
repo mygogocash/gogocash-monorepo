@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { QueryClientProvider, type QueryClient } from "@tanstack/react-query";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -135,6 +136,11 @@ function renderPage(client: QueryClient = makeQueryClient()) {
 }
 
 const lastQuery = () => h.getMemberSignIns.mock.calls.at(-1)?.[1];
+/** The page the sign-in pager marks as current. */
+const currentPage = () =>
+  within(logPager()).getByText(
+    (_, element) => element?.getAttribute("aria-current") === "page",
+  ).textContent;
 const logPager = () =>
   screen.getByRole("navigation", { name: "User log pages" });
 
@@ -204,6 +210,27 @@ describe("MemberLoginPage as board 7A draws it (owner, 25 Oct 2026)", () => {
     await waitFor(() => expect(lastQuery()).toEqual({ page: 1, limit: 20 }));
   });
 
+  it("pages > a round trip back to an earlier date starts again at page 1, read again (#3478)", async () => {
+    renderPage();
+    await screen.findByRole("table", { name: "User log" });
+    fireEvent.click(within(logPager()).getByRole("button", { name: "Next" }));
+    await waitFor(() => expect(lastQuery()?.page).toBe(2));
+    await screen.findByRole("table", { name: "User log" });
+    fireEvent.change(screen.getByRole("combobox", { name: "Date" }), {
+      target: { value: "All time" },
+    });
+    await waitFor(() => expect(lastQuery()).toEqual({ page: 1, limit: 20 }));
+    await screen.findByRole("table", { name: "User log" });
+    fireEvent.change(screen.getByRole("combobox", { name: "Date" }), {
+      target: { value: "Last 30 days" },
+    });
+    await waitFor(() =>
+      expect(lastQuery()).toEqual({ from: "2026-09-29", page: 1, limit: 20 }),
+    );
+    await screen.findByRole("table", { name: "User log" });
+    expect(currentPage()).toBe("1");
+  });
+
   it("pages > a new page size starts again at page 1 (#3478)", async () => {
     renderPage();
     await screen.findByRole("table", { name: "User log" });
@@ -235,6 +262,43 @@ describe("MemberLoginPage as board 7A draws it (owner, 25 Oct 2026)", () => {
         limit: 20,
       }),
     );
+  });
+
+  it("search > clearing a search starts again at page 1, not at the page picked before it (#3478)", async () => {
+    renderPage();
+    await screen.findByRole("table", { name: "User log" });
+    fireEvent.click(within(logPager()).getByRole("button", { name: "Next" }));
+    await waitFor(() => expect(lastQuery()?.page).toBe(2));
+    const box = screen.getByRole("searchbox", { name: "Search user log" });
+    fireEvent.change(box, { target: { value: "203." } });
+    await waitFor(() =>
+      expect(lastQuery()).toEqual({
+        from: "2026-09-29",
+        ip: "203.",
+        page: 1,
+        limit: 20,
+      }),
+    );
+    fireEvent.change(box, { target: { value: "" } });
+    await waitFor(() =>
+      expect(lastQuery()).toEqual({ from: "2026-09-29", page: 1, limit: 20 }),
+    );
+    await screen.findByRole("table", { name: "User log" });
+    expect(currentPage()).toBe("1");
+  });
+
+  it("search > keystrokes inside the pause make one read, for the whole text (#3478)", async () => {
+    renderPage();
+    await screen.findByRole("table", { name: "User log" });
+    const box = screen.getByRole("searchbox", { name: "Search user log" });
+    for (const value of ["2", "20", "203", "203."]) {
+      fireEvent.change(box, { target: { value } });
+    }
+    await waitFor(() => expect(lastQuery()?.ip).toBe("203."));
+    expect(h.getMemberSignIns.mock.calls.map((call) => call[1]?.ip)).toEqual([
+      undefined,
+      "203.",
+    ]);
   });
 
   it("none > with a filter, says nothing matches; with All time and no search, the board's empty box, the filters still there (#3478)", async () => {
@@ -299,20 +363,62 @@ describe("MemberLoginPage as board 7A draws it (owner, 25 Oct 2026)", () => {
     expect(
       await screen.findByText("Could not load the sign-ins."),
     ).toBeTruthy();
-    const reads = h.getMemberSignIns.mock.calls.length;
+    // Never retried behind the admin's back: one read until Try again.
+    expect(h.getMemberSignIns).toHaveBeenCalledTimes(1);
     h.getMemberSignIns.mockResolvedValue(PAGE_ONE);
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     await screen.findByRole("table", { name: "User log" });
-    expect(h.getMemberSignIns).toHaveBeenCalledTimes(reads + 1);
+    expect(h.getMemberSignIns).toHaveBeenCalledTimes(2);
   });
 
-  it("every visit > reads the sign-ins again rather than showing the cached page (#3478)", async () => {
+  it("every visit > a visit that starts while the last one's page is still cached reads again (#3478)", async () => {
     const client = makeQueryClient();
     const first = renderPage(client);
     await screen.findByRole("table", { name: "User log" });
     first.unmount();
     renderPage(client);
     await waitFor(() => expect(h.getMemberSignIns).toHaveBeenCalledTimes(2));
+  });
+
+  it("every visit > a later visit shows no row and no count from the last one before its own answer (#3478)", async () => {
+    const client = makeQueryClient();
+    const first = renderPage(client);
+    await screen.findByRole("table", { name: "User log" });
+    first.unmount();
+    // The admin comes back later: the last visit's page has let go by then.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    let answer: (value: typeof PAGE_ONE) => void = () => {};
+    h.getMemberSignIns.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+    );
+    renderPage(client);
+    await waitFor(() => expect(h.getMemberSignIns).toHaveBeenCalledTimes(2));
+    expect(screen.getByText("Loading…")).toBeTruthy();
+    expect(screen.queryByRole("table", { name: "User log" })).toBeNull();
+    expect(screen.queryByText("45 sign-ins, newest first")).toBeNull();
+    await act(async () => {
+      answer(PAGE_ONE);
+    });
+    expect(await screen.findByRole("table", { name: "User log" })).toBeTruthy();
+  });
+
+  it("every visit > a refused visit shows the refusal alone, with no count from the last read (#3478)", async () => {
+    const client = makeQueryClient();
+    const first = renderPage(client);
+    await screen.findByRole("table", { name: "User log" });
+    first.unmount();
+    h.getMemberSignIns.mockRejectedValue(
+      apiError(403, "This record is outside your assigned markets."),
+    );
+    renderPage(client);
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "This record is outside your assigned markets.",
+    );
+    expect(screen.queryByText("45 sign-ins, newest first")).toBeNull();
+    expect(screen.queryByRole("table", { name: "User log" })).toBeNull();
   });
 
   it("tracking > the links this member opened, five to a page", async () => {

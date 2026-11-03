@@ -174,11 +174,14 @@ export default function MemberLoginPage({
   const [period, setPeriod] = useState("Last 30 days");
   const [search, setSearch] = useState("");
   const ip = useDebounced(search);
-  // A page number belongs to the filters it was picked under: a new date or
-  // IP search starts again at page 1.
+  // A page number belongs to the filters it was picked under. Any new date
+  // or search, a return to an earlier one included, starts again at page 1:
+  // the page is reset during render when the filters change (React's
+  // "adjust state when an input changes", guarded so it settles at once).
   const filters = `${period}|${ip.trim()}`;
   const [paging, setPaging] = useState({ filters, page: 1 });
-  const logPage = paging.filters === filters ? paging.page : 1;
+  if (paging.filters !== filters) setPaging({ filters, page: 1 });
+  const logPage = paging.page;
   const [logSize, setLogSize] = useState<number>(
     ADMIN_V2_SIGN_INS_DEFAULT_LIMIT,
   );
@@ -188,11 +191,16 @@ export default function MemberLoginPage({
     page: logPage,
     limit: logSize,
   });
+  // Every answered read writes one access-log row on the API, so the page
+  // reads once per visit and per page, as the Member emails board does:
+  // never from a cache (the IPs leave memory when the page closes), never
+  // again behind the admin's back, never retried.
   const signInsQ = useQuery({
     queryKey: ["admin", "member-sign-ins", userId, logQuery],
     queryFn: () => getMemberSignIns(userId, logQuery),
-    // A member can sign in at any minute, so every visit reads again.
+    gcTime: 0,
     refetchOnMount: "always",
+    retry: false,
   });
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(5);
@@ -201,7 +209,8 @@ export default function MemberLoginPage({
     queryFn: () => getTrackingLinks({ userId, page, limit: pageSize }),
   });
   const tracking = trackingLines(trackingQ.data?.data ?? []);
-  const total = signInsQ.data?.meta.total ?? 0;
+  // Counted only from an answer to this read, never beside a refusal.
+  const total = signInsQ.isSuccess ? signInsQ.data.meta.total : 0;
 
   let logBody;
   if (signInsQ.isPending) {
