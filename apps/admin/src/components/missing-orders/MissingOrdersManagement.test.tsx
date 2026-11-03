@@ -361,6 +361,7 @@ describe("MissingOrdersManagement real API states", () => {
     ) as HTMLElement;
     expect(userCell.textContent).toBe("user-1");
     expect(screen.queryByText(/nameless@example\.com/)).not.toBeInTheDocument();
+    expect(screen.queryByTitle("Copy email")).not.toBeInTheDocument();
 
     // User info: an empty Username, and the email once, in its own row.
     fireEvent.click(screen.getByRole("button", { name: /actions/i }));

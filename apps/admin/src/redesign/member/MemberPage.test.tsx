@@ -737,7 +737,13 @@ describe("MemberRoute > Merge two accounts (#4337, board 1A)", () => {
     expect(h.replace).not.toHaveBeenCalled();
   });
 
-  it("given a Super Admin whose lookup finds nobody > then Other account says so and no compare sheet draws (#3667 review L2)", async () => {
+  it("given a Super Admin whose lookup finds nobody > then Other account says so and no compare sheet draws (#3667 review L2)", async ({
+    onTestFinished,
+  }) => {
+    vi.stubEnv("NEXT_PUBLIC_API_URL", "https://api.example.com");
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
     h.apiRole = "superadmin";
     h.record = { phase: "ready", source: ready };
     h.search = "section=merge";
