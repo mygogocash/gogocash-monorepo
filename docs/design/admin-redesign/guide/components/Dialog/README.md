@@ -39,12 +39,12 @@ Not for:
 
 - Open: focus on the body's first control, else the footer's first, else the dialog itself. The close icon is never the first stop.
 - Busy: the controls are off and focus rests on the dialog, so Tab cannot leave it.
-- Closed: focus back on the opener, or on `returnFocus` when the opener has gone or is off, or when nothing had focus as the dialog opened (one shown when a reply lands). The opener is read as the dialog first draws, so a field inside that takes focus as it mounts does not replace it.
+- Closed: focus back on the opener, or on `returnFocus` when the opener has gone or is off, or when nothing had focus as the dialog opened (one shown when a reply lands). The opener is read as the dialog first draws, so a field inside that takes focus as it mounts does not replace it. A dialog drawn anew while it is open (a new `key`, as Markets does when a read changes the question) keeps the opener of the one it replaces.
 
 ## Keyboard and screen readers
 
 - A modal dialog named by its title and described by its subtitle or `describedBy`.
-- Tab and Shift+Tab wrap inside and skip controls that are off or inside an inert part. From the dialog itself, Tab enters at the first control and Shift+Tab at the last. If focus has dropped to the page body, Tab brings it back in.
+- Tab and Shift+Tab wrap inside and skip what the browser skips: controls that are off (their own `disabled`, or inside a `<fieldset disabled>` but not in its legend), hidden (`hidden`, `display: none`, `visibility: hidden`), inside an inert part, or out of the tab order. A radio group is one stop, its ticked radio when it has one. From the dialog itself, Tab enters at the first control and Shift+Tab at the last. If focus has dropped to the page body, Tab brings it back in; with every control off, it brings it to the dialog.
 - Escape closes the dialog before the page sees it, so a side panel behind stays open. While busy it does nothing.
 - A focus move behind the dialog comes back to the control that had it, so typing goes on in the dialog: Cmd+K or Ctrl+K (the top bar moves focus to its search box), or a script (#5309).
 - A dialog opened over another is the top one. Only the top one keeps focus and hears Tab and Escape; the one under it takes over again when the top one closes.

@@ -3,10 +3,12 @@
  * The Dialog card (#5210): the kit's one modal shell, which ConfirmDialog and
  * KeyShownOnce are drawn in and a page puts its form inside. One block per
  * rule: the portal, the scrim and the title; focus moves in on open; Tab wraps
- * and skips off and inert controls; Escape closes except while busy; focus
- * stays inside while busy; focus goes back to the opener or `returnFocus` on
- * close; and a focus move behind the dialog (Cmd/Ctrl+K, a script) is pulled
- * back inside, for the top dialog only (#5309 item 1).
+ * and skips what the browser skips (off, also in a fieldset that is off;
+ * hidden; inert; the rest of a radio group); Escape closes except while busy;
+ * focus stays inside while busy; focus goes back to the opener or
+ * `returnFocus` on close, also after the dialog is drawn anew while open; and
+ * a focus move behind the dialog (Cmd/Ctrl+K, a script) is pulled back inside,
+ * for the top dialog only (#5309 item 1).
  */
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -47,13 +49,15 @@ function tierName(): HTMLElement {
 type PageProps = Partial<Omit<DialogProps, "children" | "onClose">> & {
   body?: ReactNode;
   onClose?: () => void;
+  /** The dialog's key. A new one draws the dialog anew while it is open, as a page does when a read changes the dialog's words. */
+  drawKey?: string;
 };
 
 /**
  * A page with the button that opens the dialog and, behind it, the frame's
  * search box. The dialog holds a field; its footer has Cancel and Save tier.
  */
-function Page({ body, footer, onClose, ...props }: PageProps) {
+function Page({ body, footer, onClose, drawKey, ...props }: PageProps) {
   const [open, setOpen] = useState(false);
   const close = () => {
     onClose?.();
@@ -67,6 +71,7 @@ function Page({ body, footer, onClose, ...props }: PageProps) {
       <input type="search" aria-label="Search linked records" />
       {open ? (
         <Dialog
+          key={drawKey}
           title={TITLE}
           {...props}
           onClose={close}
@@ -344,6 +349,231 @@ describe("redesign Dialog", () => {
       await user.tab();
       expect(tierName()).toHaveFocus();
     });
+
+    it("given the last control inside a fieldset that is off > then Tab from the last control that is on wraps to the first, and Shift+Tab from the first lands on it", async () => {
+      const { user } = await openPage({
+        footer: (
+          <>
+            <button type="button">Cancel</button>
+            <fieldset disabled>
+              <button type="button">Save tier</button>
+            </fieldset>
+          </>
+        ),
+      });
+      const cancel = screen.getByRole("button", { name: "Cancel" });
+      cancel.focus();
+      await user.tab();
+      expect(tierName()).toHaveFocus();
+      await user.tab({ shift: true });
+      expect(cancel).toHaveFocus();
+    });
+
+    it("given a fieldset that is off with a tick box in its legend > then the tick box stays a stop: Tab reaches it and wraps from it past the fields that are off, and Shift+Tab from the first lands on it", async () => {
+      const user = userEvent.setup();
+      render(
+        <Dialog title={TITLE} onClose={() => {}}>
+          <label>
+            Tier name
+            <input />
+          </label>
+          <fieldset disabled>
+            <legend>
+              <label>
+                <input type="checkbox" />
+                Set an end date
+              </label>
+            </legend>
+            <label>
+              End date
+              <input />
+            </label>
+          </fieldset>
+        </Dialog>,
+      );
+      const tick = screen.getByRole("checkbox", { name: "Set an end date" });
+      expect(tierName()).toHaveFocus();
+      await user.tab();
+      expect(tick).toHaveFocus();
+      await user.tab();
+      expect(tierName()).toHaveFocus();
+      await user.tab({ shift: true });
+      expect(tick).toHaveFocus();
+    });
+
+    it("given a link inside a fieldset that is off > then the link is still a stop, so Tab before it is left to the browser", () => {
+      render(
+        <Dialog title={TITLE} onClose={() => {}}>
+          <label>
+            Tier name
+            <input />
+          </label>
+          <fieldset disabled>
+            <label>
+              End date
+              <input />
+            </label>
+            <a href="#end-dates">How end dates work</a>
+          </fieldset>
+        </Dialog>,
+      );
+      expect(tierName()).toHaveFocus();
+      // fireEvent returns true when no handler called preventDefault: the
+      // browser moves focus on to the link, which a fieldset never turns off.
+      expect(fireEvent.keyDown(tierName(), { key: "Tab" })).toBe(true);
+    });
+
+    it.each([
+      ["display: none", { display: "none" }],
+      ["visibility: hidden", { visibility: "hidden" }],
+    ] as const)(
+      "given the last control under %s > then Tab wraps past it, and Shift+Tab from the first lands on the last control that is shown",
+      async (_how, style) => {
+        const { user } = await openPage({
+          footer: (
+            <>
+              <button type="button">Cancel</button>
+              <button type="button">Save tier</button>
+              <span style={style}>
+                <button type="button">Delete tier</button>
+              </span>
+            </>
+          ),
+        });
+        const save = screen.getByRole("button", { name: "Save tier" });
+        save.focus();
+        await user.tab();
+        expect(tierName()).toHaveFocus();
+        await user.tab({ shift: true });
+        expect(save).toHaveFocus();
+      },
+    );
+
+    it("given a browser without checkVisibility (Safari before 17.4) > then focus still moves in on open and Tab still wraps", async () => {
+      const own = Object.getOwnPropertyDescriptor(
+        Element.prototype,
+        "checkVisibility",
+      );
+      Object.defineProperty(Element.prototype, "checkVisibility", {
+        configurable: true,
+        value: undefined,
+      });
+      try {
+        const { user } = await openPage();
+        expect(tierName()).toHaveFocus();
+        screen.getByRole("button", { name: "Save tier" }).focus();
+        await user.tab();
+        expect(tierName()).toHaveFocus();
+      } finally {
+        if (own) {
+          Object.defineProperty(Element.prototype, "checkVisibility", own);
+        } else {
+          Reflect.deleteProperty(Element.prototype, "checkVisibility");
+        }
+      }
+    });
+
+    it("given the dialog ends on a radio group with none ticked > then Tab reaches the group, Tab from a radio wraps past the rest of its group, and Shift+Tab from the first lands on the group's last radio", async () => {
+      const user = userEvent.setup();
+      render(
+        <Dialog title={TITLE} onClose={() => {}}>
+          <label>
+            Tier name
+            <input />
+          </label>
+          <label>
+            <input type="radio" name="billing" />
+            Monthly
+          </label>
+          <label>
+            <input type="radio" name="billing" />
+            Yearly
+          </label>
+        </Dialog>,
+      );
+      expect(tierName()).toHaveFocus();
+      await user.tab();
+      expect(screen.getByRole("radio", { name: "Monthly" })).toHaveFocus();
+      await user.tab();
+      expect(tierName()).toHaveFocus();
+      await user.tab({ shift: true });
+      expect(screen.getByRole("radio", { name: "Yearly" })).toHaveFocus();
+    });
+
+    it("given the dialog ends on a radio group with one ticked > then the ticked radio is the group's one stop: Shift+Tab from the first lands on it, and Tab from it wraps", async () => {
+      const user = userEvent.setup();
+      render(
+        <Dialog title={TITLE} onClose={() => {}}>
+          <label>
+            Tier name
+            <input />
+          </label>
+          <label>
+            <input type="radio" name="billing" defaultChecked />
+            Monthly
+          </label>
+          <label>
+            <input type="radio" name="billing" />
+            Yearly
+          </label>
+        </Dialog>,
+      );
+      const monthly = screen.getByRole("radio", { name: "Monthly" });
+      expect(tierName()).toHaveFocus();
+      await user.tab({ shift: true });
+      expect(monthly).toHaveFocus();
+      await user.tab();
+      expect(tierName()).toHaveFocus();
+    });
+
+    it("given radios with no name > then each is a stop of its own, as in the browser", async () => {
+      const user = userEvent.setup();
+      render(
+        <Dialog title={TITLE} onClose={() => {}}>
+          <label>
+            Tier name
+            <input />
+          </label>
+          <label>
+            <input type="radio" />
+            Monthly
+          </label>
+          <label>
+            <input type="radio" />
+            Yearly
+          </label>
+        </Dialog>,
+      );
+      screen.getByRole("radio", { name: "Monthly" }).focus();
+      await user.tab();
+      expect(screen.getByRole("radio", { name: "Yearly" })).toHaveFocus();
+    });
+
+    it("given every control off and focus dropped to the page body > then Tab brings focus to the dialog itself, not to the page behind", async () => {
+      const user = userEvent.setup();
+      render(
+        <>
+          <input type="search" aria-label="Search linked records" />
+          <Dialog
+            title={TITLE}
+            onClose={() => {}}
+            footer={
+              <button type="button" disabled>
+                Save tier
+              </button>
+            }
+          >
+            <p>Nothing to change on this tier yet.</p>
+          </Dialog>
+        </>,
+      );
+      const dialog = theDialog();
+      expect(document.activeElement).toBe(dialog);
+      dialog.blur();
+      expect(document.activeElement).toBe(document.body);
+      await user.tab();
+      expect(document.activeElement).toBe(dialog);
+    });
   });
 
   describe("Escape closes, except while busy", () => {
@@ -557,6 +787,43 @@ describe("redesign Dialog", () => {
         ).toHaveFocus();
       },
     );
+
+    it("given returnFocus and an opener that can still take focus > then closing puts focus on the opener, and returnFocus is not even asked", async () => {
+      const returnFocus = vi.fn(() => searchBox());
+      const { user, opener } = await openPage({ returnFocus });
+      await user.click(screen.getByRole("button", { name: "Cancel" }));
+      expect(queryDialog()).toBeNull();
+      expect(opener).toHaveFocus();
+      expect(returnFocus).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ["a field", false],
+      ["the dialog itself, after a save turned it busy", true],
+    ] as const)(
+      "given the dialog drawn anew while open (a new key) with focus on %s > then closing puts focus back on the opener, not the page body",
+      async (_where, savedFirst) => {
+        const user = userEvent.setup();
+        const view = render(<Page drawKey="first" />);
+        const opener = screen.getByRole("button", { name: "Edit tier" });
+        await user.click(opener);
+        const first = theDialog();
+        if (savedFirst) {
+          view.rerender(<Page drawKey="first" busy />);
+          expect(document.activeElement).toBe(first);
+        } else {
+          expect(tierName()).toHaveFocus();
+        }
+        // A read changes what the dialog says, so the page draws it anew. The
+        // new dialog first renders while focus is still in the old one.
+        view.rerender(<Page drawKey="second" />);
+        expect(first.isConnected).toBe(false);
+        expect(theDialog().contains(document.activeElement)).toBe(true);
+        await user.click(screen.getByRole("button", { name: "Cancel" }));
+        expect(queryDialog()).toBeNull();
+        expect(opener).toHaveFocus();
+      },
+    );
   });
 
   describe("a focus move behind the dialog is pulled back inside (#5309)", () => {
@@ -571,8 +838,21 @@ describe("redesign Dialog", () => {
       expect(save).toHaveFocus();
     });
 
+    it("given the control that had focus has left the dialog > then a move behind comes back to the dialog itself", async () => {
+      const user = userEvent.setup();
+      const view = render(<Page />);
+      await user.click(screen.getByRole("button", { name: "Edit tier" }));
+      expect(tierName()).toHaveFocus();
+      // A read again draws a waiting line in place of the field that had focus.
+      view.rerender(
+        <Page body={<p>Checking the current state of Thailand…</p>} />,
+      );
+      searchBox().focus();
+      expect(document.activeElement).toBe(theDialog());
+    });
+
     /** Delete tier, inside the tier dialog, opens a second dialog on top. */
-    function StackedPage() {
+    function StackedPage({ tierBusy = false }: { tierBusy?: boolean }) {
       const [tier, setTier] = useState(false);
       const [question, setQuestion] = useState(false);
       return (
@@ -584,6 +864,7 @@ describe("redesign Dialog", () => {
           {tier ? (
             <Dialog
               title={TITLE}
+              busy={tierBusy}
               onClose={() => setTier(false)}
               footer={
                 <button type="button" onClick={() => setQuestion(true)}>
@@ -635,6 +916,20 @@ describe("redesign Dialog", () => {
       // The tier dialog is the top one again: a move behind comes back to it.
       searchBox().focus();
       expect(deleteTier).toHaveFocus();
+    });
+
+    it("given the dialog under the top one turns busy > then focus stays on the top one's control, which never even loses it for a moment", async () => {
+      const user = userEvent.setup();
+      const view = render(<StackedPage />);
+      await user.click(screen.getByRole("button", { name: "Edit tier" }));
+      await user.click(screen.getByRole("button", { name: "Delete tier" }));
+      const keep = screen.getByRole("button", { name: "Keep the tier" });
+      expect(keep).toHaveFocus();
+      const blurred = vi.fn();
+      keep.addEventListener("blur", blurred);
+      view.rerender(<StackedPage tierBusy />);
+      expect(keep).toHaveFocus();
+      expect(blurred).not.toHaveBeenCalled();
     });
   });
 });

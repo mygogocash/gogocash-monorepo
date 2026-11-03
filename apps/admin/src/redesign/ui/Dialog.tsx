@@ -47,7 +47,7 @@ const WIDTH: Record<DialogWidth, string> = {
   760: "max-w-[760px]",
 };
 
-/** What can take focus inside the dialog, before the off and inert ones are dropped. */
+/** What can take focus inside the dialog, before the ones Tab skips are dropped. */
 const CONTROLS = "a[href], button, input, select, textarea, [tabindex]";
 
 // Client-only, as the legacy modal is: the server draws nothing here, and the
@@ -66,30 +66,92 @@ function isTop(dialog: HTMLElement): boolean {
   return openDialogs[openDialogs.length - 1] === dialog;
 }
 
-/** The controls Tab can land on, in page order: not off, not inert, not taken out of the tab order. */
+/**
+ * Off, as the browser sees it: a form control with `disabled`, or one inside a
+ * `<fieldset disabled>` and outside that fieldset's first legend. A link, or a
+ * part with a tabindex, is never off.
+ */
+function isOff(node: HTMLElement): boolean {
+  if (!("disabled" in node)) return false;
+  if (node.disabled) return true;
+  for (
+    let fieldset = node.parentElement?.closest("fieldset");
+    fieldset;
+    fieldset = fieldset.parentElement?.closest("fieldset")
+  ) {
+    const legend = fieldset.querySelector(":scope > legend");
+    if (fieldset.disabled && !legend?.contains(node)) return true;
+  }
+  return false;
+}
+
+/**
+ * Drawn: not under `hidden` or `display: none`, and not `visibility: hidden`.
+ * A browser without checkVisibility (Safari before 17.4) counts every control
+ * as drawn.
+ */
+function isDrawn(node: HTMLElement): boolean {
+  return (
+    node.checkVisibility?.({
+      visibilityProperty: true,
+      checkVisibilityCSS: true,
+    }) ?? true
+  );
+}
+
+/** The radio group a control is in, by its name; null for any other control. */
+function radioGroup(node: Element): string | null {
+  return node instanceof HTMLInputElement &&
+    node.type === "radio" &&
+    node.name !== ""
+    ? node.name
+    : null;
+}
+
+/**
+ * The stops Tab can land on, in page order: on, drawn, not inert, not taken
+ * out of the tab order. As in the browser, a radio group with a ticked radio
+ * is one stop, that radio.
+ */
 function controlsIn(dialog: HTMLElement): HTMLElement[] {
-  return Array.from(dialog.querySelectorAll<HTMLElement>(CONTROLS)).filter(
+  const controls = Array.from(
+    dialog.querySelectorAll<HTMLElement>(CONTROLS),
+  ).filter(
     (node) =>
-      !(node as HTMLButtonElement).disabled &&
+      !isOff(node) &&
       node.closest("[inert]") === null &&
       !(node instanceof HTMLInputElement && node.type === "hidden") &&
-      !(Number(node.getAttribute("tabindex") ?? "0") < 0),
+      !(Number(node.getAttribute("tabindex") ?? "0") < 0) &&
+      isDrawn(node),
   );
+  const ticked = new Set(
+    controls
+      .filter((node) => (node as HTMLInputElement).checked)
+      .map(radioGroup),
+  );
+  return controls.filter((node) => {
+    const group = radioGroup(node);
+    return (
+      group === null || !ticked.has(group) || (node as HTMLInputElement).checked
+    );
+  });
 }
 
 /**
  * The Dialog card: the kit's one modal shell, over a dimmed page. ConfirmDialog
  * and KeyShownOnce are drawn in it, and a page puts its form inside. Focus moves
  * to the first control of the body (else the footer, else the dialog itself) on
- * open. Tab and Shift+Tab wrap inside, past controls that are off or inert.
+ * open. Tab and Shift+Tab wrap inside, past controls that are off (in a
+ * `<fieldset disabled>` too), hidden or inert, and a radio group is one stop.
  * Escape closes before the page sees it, so a side panel behind stays open, but
  * never while busy. While busy, focus rests on the dialog. A focus move behind
  * it (Cmd/Ctrl+K to the search box, a script) comes back to the control that
  * had it (#5309). On close, focus goes back to the opener, or to `returnFocus`
- * when the opener has gone. With a dialog open over another, only the top one
- * does these things. It is drawn at the body, so a transformed page column
- * cannot pull the scrim down. Mount it while it is open: everything inside
- * starts fresh on each opening.
+ * when the opener has gone. A dialog drawn anew while open (a new key) keeps
+ * the opener of the one it replaces. With a dialog open over another, only the
+ * top one does these things. It is drawn at the body, so a transformed page
+ * column cannot pull the scrim down. Mount it while it is open: everything
+ * inside starts fresh on each opening.
  */
 export default function Dialog(props: DialogProps) {
   const mounted = useSyncExternalStore(
@@ -125,7 +187,7 @@ function OpenDialog({
   // What had focus when the dialog opened, read on its first render: by the
   // time the effect below runs, a field with autoFocus, or a part that
   // focuses itself as it mounts, has already taken focus inside.
-  const [opener] = useState(() => {
+  const [firstOpener] = useState(() => {
     const active = document.activeElement;
     return active instanceof HTMLElement && active !== document.body
       ? active
@@ -137,6 +199,16 @@ function OpenDialog({
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
+    // A dialog drawn anew while open (a new key) first renders while focus is
+    // still in the dialog it replaces, so it reads a part of that dialog, which
+    // has left the page since. That dialog's cleanup ran before this effect and
+    // handed focus back to its own opener: what has focus now is the opener.
+    const active = document.activeElement;
+    const opener = firstOpener?.isConnected
+      ? firstOpener
+      : active instanceof HTMLElement && active !== document.body
+        ? active
+        : null;
     openDialogs.push(dialog);
     /** Where a focus move behind the dialog comes back to. */
     let lastInside: HTMLElement = dialog;
@@ -158,7 +230,8 @@ function OpenDialog({
 
     // Tab and Shift+Tab: the browser moves focus between controls inside, and
     // this wraps it past either end. From the dialog itself or from outside
-    // it, focus enters at the near end. With no control on, it stays put.
+    // it, focus enters at the near end. With no control on, focus rests on the
+    // dialog itself.
     function onTab(event: KeyboardEvent, inside: HTMLElement) {
       const controls = controlsIn(inside);
       const first = controls[0];
@@ -174,12 +247,17 @@ function OpenDialog({
         (event.shiftKey ? last : first).focus();
         return;
       }
+      // Tab from a radio leaves its whole group, so the rest of the group is
+      // not ahead of it.
+      const group = radioGroup(focused);
       const ahead = event.shiftKey
         ? Node.DOCUMENT_POSITION_PRECEDING
         : Node.DOCUMENT_POSITION_FOLLOWING;
       if (
         !controls.some(
-          (node) => (focused.compareDocumentPosition(node) & ahead) !== 0,
+          (node) =>
+            (group === null || radioGroup(node) !== group) &&
+            (focused.compareDocumentPosition(node) & ahead) !== 0,
         )
       ) {
         event.preventDefault();
@@ -221,7 +299,7 @@ function OpenDialog({
         latest.current.returnFocus?.()?.focus();
       }
     };
-  }, [opener]);
+  }, [firstOpener]);
 
   // A running action turns its controls off, and a browser then drops focus
   // from the one that had it to the page body, outside the dialog. Focus rests
