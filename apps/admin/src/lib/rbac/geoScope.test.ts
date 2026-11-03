@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  canChangeGlobalSetting,
   canFetchForCountrySet,
+  canMutateGlobalBrand,
   filterCountryOptions,
   filterMarketOptions,
   formatAdminScopeLabel,
@@ -50,6 +52,22 @@ describe("admin geo scope helpers", () => {
         countrySet: ["VN"],
       }),
     ).toBe("Viewing: Vietnam");
+  });
+
+  // #5326 (founder decision, 2 Nov 2026): the referral offer card, product
+  // access and the credit-score set-up are head office's. The Fee structure
+  // rule (`canMutateGlobalBrand`) keeps letting a region lead through.
+  it("lets only head office change a setting that applies to every country", () => {
+    expect(canChangeGlobalSetting("hq")).toBe(true);
+    expect(canChangeGlobalSetting("region")).toBe(false);
+    expect(canChangeGlobalSetting("country")).toBe(false);
+    expect(canChangeGlobalSetting(undefined)).toBe(false);
+  });
+
+  it("keeps the Fee structure rule: head office and a region lead", () => {
+    expect(canMutateGlobalBrand("hq")).toBe(true);
+    expect(canMutateGlobalBrand("region")).toBe(true);
+    expect(canMutateGlobalBrand("country")).toBe(false);
   });
 
   it("builds an invite payload from the picker kind", () => {

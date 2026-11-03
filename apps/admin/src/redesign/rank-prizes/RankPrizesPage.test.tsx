@@ -142,7 +142,9 @@ const ADD_PANEL = /^Add rank \d+$/;
 /**
  * The classic rank prize editor's banner-artwork warning
  * (`components/quest/QuestTable.tsx`, the live reward-change dialog), word
- * for word. The founder kept it on the running-quest asks (2 Nov 2026).
+ * for word. The founder kept it on the running-quest ask that changes the
+ * amounts, Add a rank (2 Nov 2026), and dropped it from the payout ask
+ * (2 Nov 2026, second batch).
  */
 const BANNER_ARTWORK =
   "The banner artwork still shows the previous amounts. Re-upload it separately if the figures are printed on the image.";
@@ -1753,7 +1755,10 @@ describe("RankPrizesPage: review round 3 (#4252)", () => {
     );
   });
 
-  it("M-1 the running-quest payout ask names the quest and keeps the pool", async () => {
+  // Founder decision, 2 Nov 2026 (second batch, item 2): no amount changes
+  // here, so the ask drops the banner-artwork warning; the add-rank ask
+  // keeps it (1C above).
+  it("M-1 the running-quest payout ask names the quest and keeps the pool, with no banner warning", async () => {
     serve(FIXTURE_QUEST_RUNNING, CAPS_RUNNING);
     const { user, panel } = await openPayout();
     await user.selectOptions(
@@ -1766,9 +1771,11 @@ describe("RankPrizesPage: review round 3 (#4252)", () => {
     });
     expect(
       within(ask).getByText(
-        `Members are competing for these prizes. Every prize stays as saved, and the prize pool stays at 3,000.00 THB; only how and when the prizes are paid changes. ${BANNER_ARTWORK}`,
+        "Members are competing for these prizes. Every prize stays as saved, and the prize pool stays at 3,000.00 THB; only how and when the prizes are paid changes.",
       ),
     ).toBeTruthy();
+    expect(ask.textContent).not.toContain(BANNER_ARTWORK);
+    expect(ask.textContent).not.toContain("banner artwork");
   });
 });
 

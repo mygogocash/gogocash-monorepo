@@ -113,19 +113,32 @@ export function memberWords(member: AdminV2MemberLookupHit): string {
 export type PointsDraft = { pointName: string; points: string };
 
 /**
+ * #5325: why the button stays off for a disabled account, under the kit's
+ * "This account is disabled." The API's own refusal, if the account is
+ * disabled after the lookup, is `ADMIN_V2_POINT_GRANT_DISABLED_MESSAGE`.
+ */
+export const DISABLED_ACCOUNT_RULE =
+  "Points cannot be given to a disabled account. The member cannot sign in to use them.";
+
+/** A disabled account, as the member lookup reports it (BE-05). */
+export function isDisabled(member: AdminV2MemberLookupHit | null): boolean {
+  return member?.status === "disabled";
+}
+
+/**
  * The body to send, or null while the form cannot be sent. It names the
  * member by the ID the lookup found, so the member whose name shows is the
  * one who gets the points: the typed email or phone is never sent again, and
  * the API cannot match it to anyone else. A frozen wallet is never sent
- * (decision A on #3504, #5137); the API refuses it too. A disabled account is
- * sent, as the API allows it (#5124 refuses a frozen wallet and a closed
- * account only); the lookup shows "This account is disabled." before the tick.
+ * (decision A on #3504, #5137), nor a disabled account (founder, 2 Nov 2026,
+ * #5325: it cannot sign in, so the points would be stranded); the API refuses
+ * both too.
  */
 export function grantRequest(
   member: AdminV2MemberLookupHit | null,
   draft: PointsDraft,
 ): AdminV2PointGrantRequest | null {
-  if (!member || member.walletFrozen) return null;
+  if (!member || member.walletFrozen || isDisabled(member)) return null;
   const name = pointsNameCheck(draft.pointName).value;
   const points = pointsCheck(draft.points).value;
   if (name === null || points === null) return null;
