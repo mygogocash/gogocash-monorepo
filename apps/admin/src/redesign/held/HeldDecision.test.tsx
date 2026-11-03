@@ -79,7 +79,10 @@ describe("Held conversions decision, boards 1B and 1C (#4202 slice 2)", () => {
     renderDecision(board("90401"));
     const release = await screen.findByRole("radio", { name: "Release" });
     const keep = screen.getByRole("radio", { name: "Keep on hold" });
-    expect(api.previewHeldConversion).toHaveBeenCalledWith("90401");
+    // #5185: page 17's preview asks for the Review panel's facts too.
+    expect(api.previewHeldConversion).toHaveBeenCalledWith("90401", {
+      includeReview: true,
+    });
     expect(release).toBeEnabled();
     expect(release).not.toBeChecked();
     expect(keep).toBeChecked();

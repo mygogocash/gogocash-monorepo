@@ -3,6 +3,7 @@ import {
   Controller,
   Headers,
   HttpCode,
+  Param,
   Post,
   Req,
   UseGuards,
@@ -26,8 +27,11 @@ import { MoneyApproval } from '../money-approval';
 import { Roles } from '../roles.decorator';
 import { RolesGuard } from '../roles.guard';
 import { AdminScopeService } from '../scope/admin-scope.service';
+import { RewardCancelDto } from './dto/reward-cancel.dto';
 import { RewardGiveDto } from './dto/reward-give.dto';
 import { RewardListService } from './reward-list.service';
+import type { RewardHistoryRow } from './rewards.service';
+import { ScheduledRewardCancelService } from './scheduled-reward-cancel.service';
 
 /**
  * #3504 S1 (BE-12): give a list of rewards in one confirmation,
@@ -49,6 +53,7 @@ export class RewardGiveController {
   constructor(
     private readonly rewardList: RewardListService,
     private readonly adminScope: AdminScopeService,
+    private readonly rewardCancel: ScheduledRewardCancelService,
   ) {}
 
   @Roles('superadmin')
@@ -71,5 +76,36 @@ export class RewardGiveController {
     assertExpectedAdminActor(expectedAdminId, actor.id);
     const access = await this.adminScope.resolveFromRequest(req);
     return this.rewardList.give(body?.rows, actor, access);
+  }
+
+  /**
+   * #3504 S2b (BE-12): cancel a later payout before it pays,
+   * `POST /admin/rewards/scheduled/:id/cancel` (`adminV2RewardCancelPath`).
+   * The give's guard: Super Admin with `@MoneyApproval()`, then the
+   * `X-Expected-Admin-Id` check (409 before anything else is read), then in
+   * the service head office, the id, the reason and the payout's state. No
+   * switch: a cancel only stops a payout. 200 with the payout's list row.
+   */
+  @Roles('superadmin')
+  @MoneyApproval()
+  @Post('scheduled/:id/cancel')
+  @HttpCode(200)
+  @ApiBody({ type: RewardCancelDto })
+  @ApiHeader({
+    name: 'X-Expected-Admin-Id',
+    required: true,
+    description:
+      'Admin identity bound to the reviewed cancel; must match the authenticated actor',
+  })
+  async cancel(
+    @Req() req: Request,
+    @Param('id') id: string,
+    @Body() body: RewardCancelDto,
+    @Headers('x-expected-admin-id') expectedAdminId?: string,
+  ): Promise<RewardHistoryRow> {
+    const actor = requireAdminActor(req);
+    assertExpectedAdminActor(expectedAdminId, actor.id);
+    const access = await this.adminScope.resolveFromRequest(req);
+    return this.rewardCancel.cancel(id, body?.reason, actor, access);
   }
 }

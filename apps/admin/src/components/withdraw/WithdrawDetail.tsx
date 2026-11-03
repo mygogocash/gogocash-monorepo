@@ -1,10 +1,10 @@
 "use client";
-import { ADMIN_TABLE_SCROLL_CLASS } from "@/lib/adminResponsive";
 import Link from "next/link";
 import { fetcher, fetcherPost } from "@/lib/axios/client";
 import { formatDate, formatDateTime } from "@/lib/dateFormat";
 import StackedDateTime from "@/components/common/StackedDateTime";
 import UserReferralsTab from "@/components/referral/UserReferralsTab";
+import MemberSignInsTab from "@/components/user/MemberSignInsTab";
 import {
   MemberOpenClaims,
   MemberResolvedClaims,
@@ -1165,6 +1165,10 @@ const WithdrawDetail = () => {
 
   const withdrawUserId =
     withdrawDetail?.user?._id ?? (typeof id === "string" ? id : "") ?? "";
+  // #3478: the sign-in log reads the member's own id only, once the detail
+  // has answered. The route may hold a MyCashback id, and reading with it
+  // first would read (and log a read) twice.
+  const signInsUserId = withdrawDetail?.user?._id ?? "";
 
   // Per-user membership for the User Info tab (looked up by username, matched
   // back to this user id). Mirrors how Subscription data is fetched per-user.
@@ -2286,52 +2290,14 @@ const WithdrawDetail = () => {
               <h3 className="mb-3 text-sm font-semibold tracking-wider text-gray-500 uppercase dark:text-gray-400">
                 User log
               </h3>
-              {withdrawDetail?.user?.userLog &&
-              withdrawDetail.user.userLog.length > 0 ? (
-                <div
-                  className={`${ADMIN_TABLE_SCROLL_CLASS} rounded-lg border border-gray-200 dark:border-gray-800`}
-                >
-                  <table className="min-w-full text-sm">
-                    <thead className="bg-gray-100 dark:bg-white/[0.02]">
-                      <tr>
-                        <th className="px-3 py-2 text-left font-medium text-gray-600 dark:text-gray-300">
-                          Action
-                        </th>
-                        <th className="px-3 py-2 text-left font-medium text-gray-600 dark:text-gray-300">
-                          Date and time
-                        </th>
-                        <th className="px-3 py-2 text-left font-medium text-gray-600 dark:text-gray-300">
-                          IP
-                        </th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-gray-200 dark:divide-gray-700">
-                      {withdrawDetail.user.userLog.map((entry, i) => (
-                        <tr key={i} className="bg-white dark:bg-white/[0.03]">
-                          <td className="px-3 py-2 text-gray-800 dark:text-gray-200">
-                            {entry.action ?? "—"}
-                          </td>
-                          <td className="px-3 py-2 text-gray-600 dark:text-gray-400">
-                            {formatDateTime(entry.at)}
-                          </td>
-                          <td className="px-3 py-2 text-gray-600 dark:text-gray-400">
-                            {entry.ip ?? "—"}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              ) : (
-                <div className="rounded-lg border border-dashed border-gray-300 bg-gray-50 py-12 text-center dark:border-gray-600 dark:bg-white/[0.02]">
-                  <p className="text-sm text-gray-500 dark:text-gray-400">
-                    Login tracking data will appear here.
-                  </p>
-                  <p className="mt-1 text-xs text-gray-400 dark:text-gray-500">
-                    Connect a login/session data source to show history.
-                  </p>
-                </div>
-              )}
+              {/*
+               * #3478: the member's sign-ins from the sign-in log, with dates,
+               * an IP search and pages. It owns its read, made when the tab
+               * opens, and nothing else on this page waits on it.
+               */}
+              {signInsUserId ? (
+                <MemberSignInsTab userId={signInsUserId} />
+              ) : null}
             </div>
           )}
 

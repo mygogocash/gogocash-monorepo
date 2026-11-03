@@ -1014,6 +1014,12 @@ describe('API route inventory', () => {
       //   X-Expected-Admin-Id, the REWARD_BATCH_ENABLED switch, the
       //   idempotency index and head office are checked in the handler and
       //   the service. Not MCP-allowlisted.
+      // +1 path / +1 total / +1 role_gated 2026-11-03 (#3504 S2b): POST
+      //   /admin/rewards/scheduled/{id}/cancel, a second handler on
+      //   RewardGiveController (controllers unchanged). `superadmin` with
+      //   @MoneyApproval() like the give; X-Expected-Admin-Id and head office
+      //   are checked in the handler and the service. No switch: it only
+      //   stops a later payout. Not MCP-allowlisted.
       // +1 path / +1 total / +1 role_gated 2026-11-03 (#4971, BE-19): GET
       //   /admin/referral-funnel/journeys on ReferralsController. `viewer`
       //   and Thailand only like GET /admin/referral-funnel, rate limited and
@@ -1021,12 +1027,12 @@ describe('API route inventory', () => {
       //   the count, the friends' ids and the inviter's, never the code), not
       //   MCP-allowlisted. Read only: the journeys of the friends who opened
       //   one code before joining.
-      total: 704,
+      total: 705,
       controllers: 118,
-      paths: 611,
+      paths: 612,
       public: 97,
       authenticated: 149,
-      role_gated: 445,
+      role_gated: 446,
       partner_scoped: 1,
       internal: 12,
     });
@@ -1093,6 +1099,27 @@ describe('API route inventory', () => {
   it('classifies the reward list give as a Super Admin route (#3504)', () => {
     expect(findRoute(inventory, 'POST', '/admin/rewards/give')).toMatchObject({
       classification: 'role-gated',
+      guards: ['AuthAdminGuard', 'RolesGuard'],
+      roles: ['superadmin'],
+    });
+  });
+
+  // #3504 S2b: cancelling a later payout is the give's twin: a Super Admin
+  // money route with the class guards only, on the same controller; head
+  // office, the id, the reason and the state are checked in the service.
+  it('classifies the cancel of a later payout exactly like the give (#3504)', () => {
+    expect(
+      findRoute(inventory, 'POST', '/admin/rewards/scheduled/{id}/cancel'),
+    ).toEqual({
+      ...findRoute(inventory, 'POST', '/admin/rewards/give'),
+      path: '/admin/rewards/scheduled/{id}/cancel',
+      handler: 'cancel',
+    });
+    expect(
+      findRoute(inventory, 'POST', '/admin/rewards/scheduled/{id}/cancel'),
+    ).toMatchObject({
+      classification: 'role-gated',
+      controller: 'RewardGiveController',
       guards: ['AuthAdminGuard', 'RolesGuard'],
       roles: ['superadmin'],
     });

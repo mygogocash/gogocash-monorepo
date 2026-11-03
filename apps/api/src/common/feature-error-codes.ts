@@ -60,10 +60,20 @@ export const FEATURE_ERROR_CODES = [
   // later payouts are not built (#3504 S1, src/admin/rewards/reward-list.service.ts).
   'REWARD_BATCH_DISABLED',
   'REWARD_SCHEDULE_DISABLED',
+  // Cancelling a later payout that already paid, or that is no longer
+  // scheduled (cancelled, not given or failed) (#3504 S2b,
+  // src/admin/rewards/scheduled-reward-cancel.service.ts).
+  'REWARD_ALREADY_PAID',
+  'REWARD_NOT_SCHEDULED',
   // Anyone but head office (a region lead or a country team) saving a setting
   // that applies to every country (#5301, #5326,
   // src/admin/scope/global-setting-write.ts): the referral offer card, a paid
   // product's access mode and the credit-score set-up. The admin shows the
   // message as written.
   'GLOBAL_SETTING_COUNTRY_SCOPED',
+  // A product access grant add or remove for a member outside the admin's
+  // countries, or a member id nobody holds: one 404 for both, so it does not
+  // reveal the member (#5342, src/product-access/product-access.service.ts).
+  // The admin shows the message as written.
+  'USER_NOT_FOUND',
 ] as const;

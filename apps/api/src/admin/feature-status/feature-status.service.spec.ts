@@ -30,6 +30,7 @@ const SIX_SWITCHES = [
 const REWARD_SWITCHES = [
   'REWARD_BATCH_ENABLED',
   'REWARD_GRANT_WALLET_ADJUSTMENT_ENABLED',
+  'REWARD_SCHEDULE_ENABLED',
 ] as const;
 
 // The GoGoPass switch counts as on only with its whole v2 configuration.
@@ -93,6 +94,7 @@ describe('FeatureStatusService (#2886)', () => {
       mycashback_adjudication: false,
       auto_brand_card_tags: false,
       reward_list: false,
+      reward_schedule: false,
     });
   });
 
@@ -112,6 +114,7 @@ describe('FeatureStatusService (#2886)', () => {
       mycashback_adjudication: false,
       auto_brand_card_tags: false,
       reward_list: false,
+      reward_schedule: false,
     });
 
     // `1` opens only the two switches that are spelled `1`.
@@ -129,6 +132,7 @@ describe('FeatureStatusService (#2886)', () => {
       mycashback_adjudication: false,
       auto_brand_card_tags: false,
       reward_list: false,
+      reward_schedule: false,
     });
   });
 
@@ -204,6 +208,40 @@ describe('FeatureStatusService (#2886)', () => {
       },
       false,
     ],
+    [
+      'reward_schedule',
+      {
+        REWARD_SCHEDULE_ENABLED: '1',
+        REWARD_GRANT_WALLET_ADJUSTMENT_ENABLED: '1',
+      },
+      true,
+    ],
+    ['reward_schedule', { REWARD_SCHEDULE_ENABLED: '1' }, false],
+    [
+      'reward_schedule',
+      {
+        REWARD_SCHEDULE_ENABLED: 'true',
+        REWARD_GRANT_WALLET_ADJUSTMENT_ENABLED: '1',
+      },
+      false,
+    ],
+    [
+      'reward_schedule',
+      {
+        REWARD_SCHEDULE_ENABLED: ' 1',
+        REWARD_GRANT_WALLET_ADJUSTMENT_ENABLED: '1',
+      },
+      false,
+    ],
+    [
+      'reward_schedule',
+      {
+        REWARD_SCHEDULE_ENABLED: '1',
+        REWARD_GRANT_WALLET_ADJUSTMENT_ENABLED: '1',
+        REWARD_BATCH_ENABLED: '0',
+      },
+      true,
+    ],
   ])('%s reads %j and is %p', (key, env, expected) => {
     Object.assign(process.env, env);
     expect(featureByKey(key)?.enabled).toBe(expected);
@@ -214,6 +252,14 @@ describe('FeatureStatusService (#2886)', () => {
       label: 'Give a list of rewards',
       when_off:
         'Rewards are given one at a time with Create Reward. Engineering turns the list on after a check on preview.',
+    });
+  });
+
+  it('words the later payout switch as the admin mock does (#3504 S2)', () => {
+    expect(featureByKey('reward_schedule')).toMatchObject({
+      label: 'Pay a reward later',
+      when_off:
+        'Every reward in a list pays when it is given; a row with a later time is refused. Engineering turns later payouts on after a check on preview.',
     });
   });
 

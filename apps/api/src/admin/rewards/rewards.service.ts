@@ -3,6 +3,17 @@ import { InjectModel } from '@nestjs/mongoose';
 import type { Model, PipelineStage } from 'mongoose';
 import { Types } from 'mongoose';
 
+import {
+  ADMIN_V2_REWARD_HISTORY_STATUSES,
+  ADMIN_V2_REWARD_ROW_STATUSES,
+  ADMIN_V2_REWARD_STATUS_MESSAGE,
+  fromMinorUnits,
+  type AdminV2RewardHistorySource,
+  type AdminV2RewardHistoryStatus,
+  type AdminV2RewardRowStatus,
+  type AdminV2RewardScheduleNotGivenCode,
+} from '@gogocash/contracts';
+
 import { QUARANTINE_STATUS } from 'src/involve/postback-attribution';
 import { User } from 'src/user/schemas/user.schema';
 import { AdminActivityService } from '../activity/admin-activity.service';
@@ -46,6 +57,14 @@ const USERS_COLLECTION = 'users';
 
 const MAX_PAGE = 10_000;
 const MAX_LIMIT = 100;
+/** #3504 S2b: ScheduledReward's `@Schema({ collection })`, the later payouts. */
+const SCHEDULED_REWARDS_COLLECTION = 'scheduled_rewards';
+/** The payout states a list row shows; a paid payout is listed as its record. */
+const UNPAID_PAYOUT_STATUSES = ADMIN_V2_REWARD_ROW_STATUSES.filter(
+  (status) => status !== 'given',
+);
+/** Matches nothing: a list of payouts alone reads no record or conversion. */
+const NO_ROWS = { _id: { $in: [] } };
 
 export type RewardHistoryQuery = {
   page?: string | number;
@@ -58,6 +77,8 @@ export type RewardHistoryQuery = {
   given_by?: string;
   /** #4178: part of a username, member ID, reason or reference. */
   q?: string;
+  /** #3504 S2b: the contract's `status`; absent is `given`. */
+  status?: unknown;
 };
 
 export type RewardHistoryRow = {
@@ -70,8 +91,19 @@ export type RewardHistoryRow = {
   reason: string | null;
   reference: string | null;
   given_by: string | null;
-  source: 'wallet_adjustment' | 'reward_conversion';
+  source: AdminV2RewardHistorySource;
   source_id: string;
+  /** #3504 S2b: `given`, or the later payout's state. */
+  status: AdminV2RewardRowStatus;
+  /** On a later payout's row, and on a record a later payout paid. */
+  scheduled_id?: string;
+  pay_at?: string;
+  /** On a record a later payout paid: paid more than 5 minutes after pay_at. */
+  late?: boolean;
+  not_given_code?: AdminV2RewardScheduleNotGivenCode;
+  cancelled_at?: string;
+  cancelled_by?: string;
+  cancel_reason?: string;
 };
 
 /**
@@ -120,6 +152,7 @@ export class RewardsService {
     query: RewardHistoryQuery,
     access: AdminGeoAccess = HQ_ACCESS,
   ) {
+    const status = historyStatus(query?.status);
     const page = boundedInteger(query?.page, 1, MAX_PAGE, 'page');
     const limit = boundedInteger(query?.limit, 20, MAX_LIMIT, 'limit');
     const kind = optionalKind(query?.kind);
@@ -164,13 +197,24 @@ export class RewardsService {
       adjustmentMatch.createdAt = range;
       conversionMatch.datetime_conversion = range;
     }
+    // #3504 S2b: `given` reads the two record shapes, as before; any other
+    // status reads the later payouts not (yet) paid in that state, and `all`
+    // reads both. Today's filters read a payout's member, the admin who
+    // scheduled it and its pay_at.
+    const withRecords = status === 'given' || status === 'all';
+    const payoutMatch: Record<string, unknown> = {
+      status: status === 'all' ? { $in: [...UNPAID_PAYOUT_STATUSES] } : status,
+    };
+    if (userId) payoutMatch.user_id = new Types.ObjectId(userId);
+    if (giverId) payoutMatch.admin_id = giverId;
+    if (range) payoutMatch.pay_at = range;
 
     const scope = marketScopeFilter(access.countrySet);
     const trimmedLower = (path: string) => ({
       $toLower: { $trim: { input: { $ifNull: [path, ''] } } },
     });
     const pipeline: PipelineStage[] = [
-      { $match: adjustmentMatch },
+      { $match: withRecords ? adjustmentMatch : NO_ROWS },
       {
         $project: {
           _id: 1,
@@ -180,6 +224,10 @@ export class RewardsService {
           reason: 1,
           reference: { $ifNull: ['$reference', null] },
           given_by: '$admin_name',
+          // #3504 S2b: set only on a record a later payout paid.
+          scheduled_id: 1,
+          pay_at: 1,
+          late: 1,
           given_at: '$createdAt',
           source: { $literal: 'wallet_adjustment' },
           reward_kind: {
@@ -207,7 +255,7 @@ export class RewardsService {
         $unionWith: {
           coll: CONVERSIONS_COLLECTION,
           pipeline: [
-            { $match: conversionMatch },
+            { $match: withRecords ? conversionMatch : NO_ROWS },
             {
               $project: {
                 _id: 1,
@@ -231,6 +279,38 @@ export class RewardsService {
           ],
         },
       },
+      ...(status === 'given'
+        ? []
+        : [
+            {
+              $unionWith: {
+                coll: SCHEDULED_REWARDS_COLLECTION,
+                pipeline: [
+                  { $match: payoutMatch },
+                  {
+                    $project: {
+                      _id: 1,
+                      user_id: 1,
+                      amount_minor: 1,
+                      currency: 1,
+                      reason: 1,
+                      reference: { $ifNull: ['$reference', null] },
+                      admin_name: 1,
+                      given_at: { $literal: null },
+                      source: { $literal: 'scheduled_reward' },
+                      reward_kind: 1,
+                      status: 1,
+                      pay_at: 1,
+                      not_given_code: 1,
+                      cancelled_at: 1,
+                      cancelled_by: 1,
+                      cancel_reason: 1,
+                    },
+                  },
+                ],
+              },
+            },
+          ]),
       ...(kind ? [{ $match: { reward_kind: kind } }] : []),
       {
         $lookup: {
@@ -247,7 +327,7 @@ export class RewardsService {
       // #4178: after the geo scope, so a search never finds a member outside
       // the admin's markets, not even by a whole member ID.
       ...(search ? [rewardSearchStage(search)] : []),
-      { $sort: { given_at: -1, _id: -1 } },
+      ...historyOrder(status),
       {
         $facet: {
           rows: [{ $skip: (page - 1) * limit }, { $limit: limit }],
@@ -276,10 +356,12 @@ export class RewardsService {
         })
       : new Map<string, string>();
 
-    const textOrNull = (value: unknown) =>
-      typeof value === 'string' && value.trim() ? value.trim() : null;
     const data: RewardHistoryRow[] = rows.map((row) => {
       const member = (row.member ?? {}) as { username?: unknown };
+      // #3504 S2b: a later payout not (yet) paid is its own row.
+      if (row.source === 'scheduled_reward') {
+        return scheduledRewardRow(row, member);
+      }
       const sourceId = String(row._id);
       return {
         given_at: (row.given_at as Date | string | undefined) ?? null,
@@ -299,6 +381,8 @@ export class RewardsService {
             ? 'reward_conversion'
             : 'wallet_adjustment',
         source_id: sourceId,
+        status: 'given',
+        ...paidLaterFields(row),
       };
     });
 
@@ -429,5 +513,101 @@ function optionalRange(
   return {
     ...(fromDate ? { $gte: fromDate } : {}),
     ...(toDate ? { $lte: toDate } : {}),
+  };
+}
+
+/** Text a row shows: trimmed, or null when blank or not text. */
+function textOrNull(value: unknown): string | null {
+  return typeof value === 'string' && value.trim() ? value.trim() : null;
+}
+
+/**
+ * #3504 S2b: `status`, in the contract's words. Absent is `given` (today's
+ * rows); any other value, an empty one included, is 400 with the contract's
+ * message, as the admin mock answers.
+ */
+function historyStatus(value: unknown): AdminV2RewardHistoryStatus {
+  if (value === undefined) return 'given';
+  const status = ADMIN_V2_REWARD_HISTORY_STATUSES.find(
+    (known) => known === value,
+  );
+  if (status === undefined) {
+    throw new BadRequestException(ADMIN_V2_REWARD_STATUS_MESSAGE);
+  }
+  return status;
+}
+
+/**
+ * #3504 S2b, the contract's order: `status=scheduled` is the next payout
+ * first (pay_at, then id, ascending); every other status is newest first by
+ * the row's time (given_at, else pay_at), then id, descending. `given` keeps
+ * today's sort exactly.
+ */
+function historyOrder(status: AdminV2RewardHistoryStatus): PipelineStage[] {
+  if (status === 'given') return [{ $sort: { given_at: -1, _id: -1 } }];
+  if (status === 'scheduled') return [{ $sort: { pay_at: 1, _id: 1 } }];
+  return [
+    { $addFields: { row_time: { $ifNull: ['$given_at', '$pay_at'] } } },
+    { $sort: { row_time: -1, _id: -1 } },
+  ];
+}
+
+/** On a record a later payout paid: the payout, its pay_at and late. */
+function paidLaterFields(
+  row: Record<string, unknown>,
+): Pick<RewardHistoryRow, 'scheduled_id' | 'pay_at' | 'late'> {
+  if (!row.scheduled_id || !(row.pay_at instanceof Date)) return {};
+  return {
+    scheduled_id: String(row.scheduled_id),
+    pay_at: row.pay_at.toISOString(),
+    late: row.late === true,
+  };
+}
+
+/**
+ * #3504 S2b: a later payout not (yet) paid as its list row (the contract's
+ * AdminV2RewardHistoryRow): given_at null, given by the admin who scheduled
+ * it, the amount from whole minor units, its state and, by state, its
+ * not-given code or who cancelled it, when and why. GET /admin/rewards and
+ * the cancel's answer both build it here.
+ */
+export function scheduledRewardRow(
+  payout: Record<string, unknown>,
+  member: { username?: unknown } | null | undefined,
+): RewardHistoryRow {
+  const id = String(payout._id);
+  const status = payout.status as AdminV2RewardRowStatus;
+  const cancelledAt = payout.cancelled_at;
+  return {
+    given_at: null,
+    user_id: payout.user_id ? String(payout.user_id) : null,
+    username: textOrNull(member?.username),
+    reward_kind: isRewardKind(payout.reward_kind) ? payout.reward_kind : null,
+    amount: fromMinorUnits(Number(payout.amount_minor)),
+    currency: String(payout.currency || 'THB').toUpperCase(),
+    reason: textOrNull(payout.reason),
+    reference: textOrNull(payout.reference),
+    given_by: textOrNull(payout.admin_name),
+    source: 'scheduled_reward',
+    source_id: id,
+    status,
+    scheduled_id: id,
+    pay_at: new Date(payout.pay_at as Date).toISOString(),
+    ...(typeof payout.not_given_code === 'string'
+      ? {
+          not_given_code:
+            payout.not_given_code as AdminV2RewardScheduleNotGivenCode,
+        }
+      : {}),
+    ...(status === 'cancelled' &&
+    cancelledAt instanceof Date &&
+    typeof payout.cancelled_by === 'string' &&
+    typeof payout.cancel_reason === 'string'
+      ? {
+          cancelled_at: cancelledAt.toISOString(),
+          cancelled_by: payout.cancelled_by,
+          cancel_reason: payout.cancel_reason,
+        }
+      : {}),
   };
 }
