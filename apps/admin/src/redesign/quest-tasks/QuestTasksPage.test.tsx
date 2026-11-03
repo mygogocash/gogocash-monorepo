@@ -3,7 +3,7 @@
  * Quest tasks redesign (#4250): boards 1A–1D plus viewer permission.
  */
 import React from "react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import {
   cleanup,
   render,
@@ -73,10 +73,10 @@ import {
   FIXTURE_QUEST,
 } from "./questTasksFixtures";
 
+import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
+
 function renderPage() {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-  });
+  const client = makeTestQueryClient();
   return render(
     <QueryClientProvider client={client}>
       <QuestTasksPage />

@@ -5,7 +5,7 @@
  * only for every role; accessible names and no panel. The fetch is mocked per
  * test, so the loading, error and partial states really render.
  */
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import {
   act,
   cleanup,
@@ -19,6 +19,7 @@ import userEvent from "@testing-library/user-event";
 import type { ComponentProps } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
 import {
   emptyUniversalSearchResult,
   type UniversalSearchResult,
@@ -86,9 +87,7 @@ function addressFor(typed: string): string {
 
 function renderAt(search: string) {
   navigation.search = search;
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
+  const client = makeTestQueryClient();
   const tree = () => (
     <QueryClientProvider client={client}>
       <LinkedRecordsRoute />

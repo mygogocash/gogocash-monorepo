@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import React from "react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
 import {
   cleanup,
   fireEvent,
@@ -65,7 +66,7 @@ vi.mock("next/link", () => ({
 import ExecutiveOverview from "./ExecutiveOverview";
 
 function newClient() {
-  return new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return makeTestQueryClient();
 }
 
 function renderPage(client = newClient()) {

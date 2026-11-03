@@ -4,7 +4,7 @@
  * plus viewer permission and server refusal words.
  */
 import React from "react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import {
   cleanup,
   render,
@@ -55,10 +55,10 @@ vi.mock("next/link", () => ({
 
 import StuckLinksPage from "./StuckLinksPage";
 
+import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
+
 function renderPage() {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
+  const client = makeTestQueryClient();
   return render(
     <QueryClientProvider client={client}>
       <StuckLinksPage />

@@ -1,11 +1,13 @@
 // @vitest-environment happy-dom
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { buildMemberHub } from "./memberModel";
 import { useMemberRecord } from "./useMemberRecord";
+
+import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
 
 const h = vi.hoisted(() => ({ fetcherPost: vi.fn() }));
 
@@ -80,9 +82,7 @@ describe("useMemberRecord > the API's rejection code reaches the hub (#3473, #43
           }
         : {},
     );
-    const client = new QueryClient({
-      defaultOptions: { queries: { retry: false } },
-    });
+    const client = makeTestQueryClient();
     const { result } = renderHook(() => useMemberRecord("u1", null), {
       wrapper: ({ children }: { children: ReactNode }) => (
         <QueryClientProvider client={client}>{children}</QueryClientProvider>
@@ -111,9 +111,7 @@ describe("useMemberRecord > a token request reaches the hub in its own currency 
           }
         : {},
     );
-    const client = new QueryClient({
-      defaultOptions: { queries: { retry: false } },
-    });
+    const client = makeTestQueryClient();
     const { result } = renderHook(() => useMemberRecord("u1", null), {
       wrapper: ({ children }: { children: ReactNode }) => (
         <QueryClientProvider client={client}>{children}</QueryClientProvider>

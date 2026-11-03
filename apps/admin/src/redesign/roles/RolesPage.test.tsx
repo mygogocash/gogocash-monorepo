@@ -64,6 +64,7 @@ vi.mock("next/link", () => ({
   ),
 }));
 
+import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
 import { ROLES_QUERY_KEY } from "@/hooks/useRoles";
 import { makeQueryClient } from "@/lib/query/queryClient";
 import { PERMISSION_CATALOG } from "@/lib/rbac";
@@ -141,9 +142,7 @@ const LEGACY_OPS: AdminV2Role = {
 };
 
 function renderPage() {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-  });
+  const client = makeTestQueryClient();
   const tree = () => (
     <QueryClientProvider client={client}>
       <RolesPage />

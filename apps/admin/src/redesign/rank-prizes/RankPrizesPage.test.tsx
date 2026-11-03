@@ -4,7 +4,7 @@
  * and the server's refusals.
  */
 import React from "react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import {
   act,
   cleanup,
@@ -77,6 +77,7 @@ import {
   FIXTURE_QUEST_RUNNING,
   effectiveTasks,
 } from "./rankPrizesFixtures";
+import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
 import { makeQueryClient } from "@/lib/query/queryClient";
 import {
   questEffectiveTasksQueryKey,
@@ -114,11 +115,7 @@ const CONFLICT = {
   },
 };
 
-function renderPage(
-  client = new QueryClient({
-    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-  }),
-) {
+function renderPage(client = makeTestQueryClient()) {
   return render(
     <QueryClientProvider client={client}>
       <RankPrizesPage />
@@ -1444,12 +1441,7 @@ describe("RankPrizesPage: review round 2 (#4252)", () => {
 
 describe("RankPrizesPage: review round 3 (#4252)", () => {
   function freshClient() {
-    return new QueryClient({
-      defaultOptions: {
-        queries: { retry: false },
-        mutations: { retry: false },
-      },
-    });
+    return makeTestQueryClient();
   }
 
   async function openEdit(rank: number) {
@@ -1797,12 +1789,7 @@ describe("RankPrizesPage: review round 4 (#4252)", () => {
   };
 
   function freshClient() {
-    return new QueryClient({
-      defaultOptions: {
-        queries: { retry: false },
-        mutations: { retry: false },
-      },
-    });
+    return makeTestQueryClient();
   }
 
   function isOff(name: string): boolean {
@@ -2063,12 +2050,7 @@ describe("RankPrizesPage: review round 5 (#4252)", () => {
   };
 
   function freshClient() {
-    return new QueryClient({
-      defaultOptions: {
-        queries: { retry: false },
-        mutations: { retry: false },
-      },
-    });
+    return makeTestQueryClient();
   }
 
   function isOff(button: HTMLElement): boolean {
