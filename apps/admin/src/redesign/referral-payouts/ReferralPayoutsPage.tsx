@@ -24,6 +24,7 @@ import DetailPanelDock from "../ui/DetailPanelDock";
 import FilterBar from "../ui/FilterBar";
 import IdCopy from "../ui/IdCopy";
 import MemberCell from "../ui/MemberCell";
+import { memberWords } from "../ui/memberWords";
 import Notice from "../ui/Notice";
 import RangeToggle, { FILED_RANGES, type FiledRange } from "../ui/RangeToggle";
 import StateBlock from "../ui/StateBlock";
@@ -96,9 +97,10 @@ function ViewButton({
   bonus: OpenBonus;
   onOpen: (bonus: OpenBonus) => void;
 }) {
+  // D3 (#3667): the friend's username, else the user ID, never a placeholder.
   const label = bonus.conversionId
     ? `View bonus for conversion ${bonus.conversionId}`
-    : `View bonus for ${bonus.friendName.trim() || "this friend"}`;
+    : `View bonus for ${memberWords(bonus.friendName, bonus.friendId)}`;
   return (
     <Button
       size="sm"

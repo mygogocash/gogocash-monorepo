@@ -122,9 +122,9 @@ export class CreditScoresController {
   }
 
   /**
-   * #5301: the weights and tiers score members in every country, so a
-   * country-scoped Super Admin is refused (403, nothing stored). The read
-   * above is unchanged.
+   * #5301 and #5326: the weights and tiers score members in every country,
+   * so they are head office's: a region lead or a country-scoped Super Admin
+   * is refused (403, nothing stored). The read above is unchanged.
    */
   @Roles('superadmin')
   @Put('config')

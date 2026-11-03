@@ -27,6 +27,7 @@ import {
   patchAuthProviderAvailability,
 } from "@/lib/api/adminModulesApi";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
+import { isSuperadminApiRole } from "@/lib/rbac/roles";
 
 const PLATFORM_LABEL: Record<AuthPlatform, string> = {
   ios: "iOS",
@@ -65,8 +66,9 @@ export default function AuthProviderAvailabilityMatrix({
   const queryClient = useQueryClient();
   const { apiRole, ready } = usePermissions();
   // The API requires `superadmin`; anything lower gets a 403. Showing a matrix of
-  // switches that all fail on save would be worse than showing none.
-  const canEdit = apiRole === "superadmin";
+  // switches that all fail on save would be worse than showing none. The mock
+  // sign-in reads `super_admin`, so the shared helper accepts both spellings.
+  const canEdit = isSuperadminApiRole(apiRole);
   const queryKey = authProviderAvailabilityQueryKey(market);
 
   const [pending, setPending] = useState<Map<CellKey, boolean>>(new Map());

@@ -7,6 +7,7 @@ import {
   emptyWithdrawUserEditDraft,
   mergeContactValue,
   rowNeedsOtp,
+  usernameForSave,
 } from "@/lib/withdrawUserContactState";
 
 describe("mergeContactValue", () => {
@@ -160,5 +161,23 @@ describe("buildWithdrawUserContactSavePlan", () => {
       mobiles: [],
       deferredChannels: [],
     });
+  });
+});
+
+describe("usernameForSave (#5314)", () => {
+  it("given the box still holds the starting username > then nothing is sent", () => {
+    expect(usernameForSave("somchai.p", "somchai.p")).toBeUndefined();
+    expect(usernameForSave(" somchai.p ", "somchai.p ")).toBeUndefined();
+  });
+
+  it("given an empty or blank box > then nothing is sent, so the username stays", () => {
+    expect(usernameForSave("somchai.p", "")).toBeUndefined();
+    expect(usernameForSave("somchai.p", "   ")).toBeUndefined();
+    expect(usernameForSave("", "")).toBeUndefined();
+  });
+
+  it("given a new username > then it is sent trimmed", () => {
+    expect(usernameForSave("somchai.p", " somchai.j ")).toBe("somchai.j");
+    expect(usernameForSave("", "somchai.j")).toBe("somchai.j");
   });
 });

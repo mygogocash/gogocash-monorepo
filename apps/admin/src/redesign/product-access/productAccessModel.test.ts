@@ -347,6 +347,20 @@ describe("emptyListConsequence", () => {
       emptyListConsequence("spend", ["Thailand"]),
     );
   });
+
+  // #5302 review r1 L1: a region lead's count covers only its own
+  // countries, so the list may hold members elsewhere, who keep access.
+  it("given a count of the admin's countries only > then says no member in your countries is on the list", () => {
+    expect(emptyListConsequence("spend", ["Thailand"], true)).toBe(
+      "No member in your countries is on the list. Every member in your countries loses access to GoGoSpend at once. Only members added to the list can use it.",
+    );
+    expect(emptyListConsequence("compare", ["Thailand"], true)).toBe(
+      "No member in your countries is on the list. Every member in your countries loses access to GoGoCompare at once, and so do visitors who are not signed in. Only members added to the list can use it.",
+    );
+    expect(emptyListConsequence("spend", [], true)).toBe(
+      "No member in your countries is on the list. GoGoSpend is switched on in no country, so no member can use it in the app now. Only members added to the list can use it.",
+    );
+  });
 });
 
 // Review r1 L4: the API returns the newest 200 rows; the heading counts all.

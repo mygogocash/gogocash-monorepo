@@ -220,6 +220,12 @@ describe('admin-activity-read', () => {
     expect(isAdminReadAction('mycashback.stranded_searched')).toBe(true);
   });
 
+  it('isAdminReadAction > registers the Transactions search by User ID (#5303)', () => {
+    expect(isAdminReadAction('transaction.member_searched')).toBe(true);
+    // Reading the list without a User ID search is not logged.
+    expect(isAdminReadAction('transaction.list_viewed')).toBe(false);
+  });
+
   it('isAdminReadAction > registers the MyCashback users summary (#4361)', () => {
     expect(isAdminReadAction('usermycashback.summary_viewed')).toBe(true);
   });

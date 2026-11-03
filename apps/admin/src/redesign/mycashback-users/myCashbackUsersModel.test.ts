@@ -113,7 +113,7 @@ describe("linkedMemberOf", () => {
     ).toEqual({ id: "64b0c0ffee0000000000a001", name: "somsak88" });
   });
 
-  it("with no username, the link says what it opens, never the bare word 'Member'", () => {
+  it("D3 (#3667): with no username the member has no name: never a placeholder, the email or the user ID", () => {
     expect(
       linkedMemberOf({
         user: {
@@ -122,7 +122,24 @@ describe("linkedMemberOf", () => {
           email: "somsak88@gmail.com",
         },
       }),
-    ).toEqual({ id: "64b0c0ffee0000000000a001", name: "Open member profile" });
+    ).toEqual({ id: "64b0c0ffee0000000000a001", name: "" });
+  });
+
+  it("D3 (#3667): never a first or last name; the admin mock's member summary carries them, the API's does not", () => {
+    const named = {
+      _id: "64b0c0ffee0000000000a001",
+      fullName: "Alice Smith",
+      firstName: "Alice",
+      lastName: "Smith",
+      email: "alice@example.com",
+    };
+    expect(
+      linkedMemberOf({ user: { ...named, username: " alice_smith_1 " } }),
+    ).toEqual({ id: "64b0c0ffee0000000000a001", name: "alice_smith_1" });
+    expect(linkedMemberOf({ user: named })).toEqual({
+      id: "64b0c0ffee0000000000a001",
+      name: "",
+    });
   });
 
   it("is no member when the server answers with the MyCashback account alone", () => {

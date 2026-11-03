@@ -43,7 +43,8 @@ export function profileEditStart(user: MemberUser): ProfileEditStart {
       mobileRows: mobiles.length
         ? mobiles.map((value) => createContactRow(value))
         : [createContactRow("")],
-      fullName: user.fullName ?? "",
+      // The Username box (#5314): the API sends no full name.
+      fullName: user.username ?? "",
       gender: user.gender ?? "",
       birthdate,
     },

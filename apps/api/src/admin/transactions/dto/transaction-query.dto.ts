@@ -36,8 +36,10 @@ export class TransactionQueryDto implements Pick<
 
   @ApiPropertyOptional({
     // #4195 BE-31b: what the service reads; email and username never were.
+    // #5303 review: an affiliate sub that names a member is found only by
+    // that member's whole User ID.
     description:
-      'Part of a shop name or affiliate sub (conversions), or of an account or bank name (withdrawals), case ignored; or a whole User ID, exactly',
+      'Part of a shop name, or of an affiliate sub that names no member (conversions), or of an account or bank name (withdrawals), case ignored; or a whole User ID, bare or as user_id:<id>, exactly',
   })
   @IsOptional()
   @IsString()

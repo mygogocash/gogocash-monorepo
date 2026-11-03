@@ -452,11 +452,28 @@ describe("Admin v2 Brands and Marketing mock matches the contract (#4377)", () =
       fields("AdminV2CampaignSendBackRecord"),
       "record",
     );
+    // The API sends back any campaign that has not started sending (draft,
+    // scheduled or review_required), and answers the same reviewer's same
+    // note as a no-op (#4232, review round 1, L6).
+    const repeat = await call(
+      "POST",
+      "admin/notification-campaigns/nc-send-back-1/send-back",
+      { note: "Fix the Thai copy" },
+    );
+    expect(repeat.status).toBe(200);
+    expect(repeat.body).toMatchObject({
+      changed: false,
+      campaign: { status: "draft", send_back: campaign.send_back },
+    });
     const again = await call(
       "POST",
       "admin/notification-campaigns/nc-send-back-1/send-back",
       { note: "Again" },
     );
-    expect(again.status).toBe(409);
+    expect(again.status).toBe(200);
+    expect(again.body).toMatchObject({
+      changed: true,
+      campaign: { status: "draft", send_back: { note: "Again" } },
+    });
   });
 });
