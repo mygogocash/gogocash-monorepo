@@ -21,6 +21,10 @@ import {
   WalletAdjustmentSchema,
 } from '../wallets/schemas/wallet-adjustment.schema';
 import { commitWalletAdjustment } from '../wallets/wallet-adjustment-command';
+import {
+  ScheduledReward,
+  ScheduledRewardSchema,
+} from './schemas/scheduled-reward.schema';
 import { RewardListService } from './reward-list.service';
 
 /**
@@ -91,6 +95,10 @@ describeLocalMongo(
         AdminActivityEvent.name,
         AdminActivityEventSchema,
       ) as AnyModel;
+      const scheduledModel = connection.model(
+        ScheduledReward.name,
+        ScheduledRewardSchema,
+      ) as AnyModel;
       await Promise.allSettled(
         Object.values(connection.models).map((model) => model.init()),
       );
@@ -99,6 +107,7 @@ describeLocalMongo(
         'conversions',
         'walletadjustments',
         'admin_activity_events',
+        'scheduled_rewards',
       ]) {
         await connection.createCollection(name);
       }
@@ -119,6 +128,7 @@ describeLocalMongo(
         conversionModel as never,
         connection as never,
         new AdminActivityService(activityModel as never),
+        scheduledModel as never,
       );
     });
 
