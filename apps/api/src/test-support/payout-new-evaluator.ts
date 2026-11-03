@@ -33,6 +33,26 @@ function compare(a: unknown, b: unknown): number {
   return left < right ? -1 : 1;
 }
 
+/**
+ * `$type` for the values the fixtures use. A JS number has no int or double
+ * of its own: a whole one reads as "int", any other as "double".
+ */
+function bsonTypeName(value: unknown): string {
+  if (value === undefined) return 'missing';
+  if (value === null) return 'null';
+  if (typeof value === 'string') return 'string';
+  if (typeof value === 'boolean') return 'bool';
+  if (typeof value === 'number') {
+    return Number.isInteger(value) ? 'int' : 'double';
+  }
+  if (value instanceof Date) return 'date';
+  if (Array.isArray(value)) return 'array';
+  if ((value as { _bsontype?: unknown })._bsontype === 'ObjectId') {
+    return 'objectId';
+  }
+  return 'object';
+}
+
 function fieldPath(doc: Doc, path: string): unknown {
   return path.split('.').reduce<unknown>((value, key) => {
     if (value === null || typeof value !== 'object') return undefined;
@@ -120,6 +140,19 @@ function evaluate(expr: unknown, doc: Doc, vars: Vars): unknown {
     }
     case '$isNumber':
       return typeof evaluate(arg, doc, vars) === 'number';
+    // #4366: the dashboard share's wallet owner (`heldByAWallet`).
+    case '$type':
+      return bsonTypeName(evaluate(arg, doc, vars));
+    case '$regexMatch': {
+      const spec = arg as Doc;
+      const input = evaluate(spec.input, doc, vars);
+      // MongoDB refuses any input but text (null and missing match nothing).
+      if (input === null || input === undefined) return false;
+      if (typeof input !== 'string') {
+        throw new Error('$regexMatch needs input to be of type string');
+      }
+      return new RegExp(String(spec.regex)).test(input);
+    }
     // #3106: the cut (`cutMoney2Expression`).
     case '$round': {
       const [value, place] = args() as number[];

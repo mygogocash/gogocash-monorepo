@@ -25,6 +25,18 @@ export const PARTNER_OPTIONS: readonly FormFieldOption[] = [
 /** "Refresh these conversion IDs": one request per ID, so a bounded batch. */
 export const MAX_REREAD_IDS = 20;
 
+/** The switch as the preview names it, when the switch read does not. */
+export const RECONCILIATION_SWITCH = "Involve reconciliation";
+
+/**
+ * Why a re-read is off: the switch read's own words, or the page's. Apply and
+ * the IDs box give the same reason, because one switch stops every partner
+ * re-read (founder, 2 Nov).
+ */
+export function switchOffReason(whenOff: string): string {
+  return whenOff || `${RECONCILIATION_SWITCH} is switched off on this server.`;
+}
+
 /** The server's confirm DTO: 10 to 500 characters. */
 const REASON_MIN = 10;
 const REASON_MAX = 500;
@@ -587,6 +599,23 @@ export function batchDoneWords(
     .filter((result) => !result.ok)
     .map((result) => result.id);
   const done = `Finished: ${countWords(read)} of ${countWords(total)} ${plural(total, "ID", "IDs")} read again.`;
+  return failed.length > 0 ? `${done} Not read: ${failed.join(", ")}.` : done;
+}
+
+/**
+ * The switch went off part-way through a batch: the batch stopped before the
+ * next ID, so how far it got and which IDs the partner could not read.
+ */
+export function batchStoppedWords(
+  results: readonly { id: string; ok: boolean }[],
+  total: number,
+  switchName: string,
+): string {
+  const read = results.filter((result) => result.ok).length;
+  const failed = results
+    .filter((result) => !result.ok)
+    .map((result) => result.id);
+  const done = `Stopped: ${switchName} is switched off. ${countWords(read)} of ${countWords(total)} ${plural(total, "ID", "IDs")} read again; the rest were not read.`;
   return failed.length > 0 ? `${done} Not read: ${failed.join(", ")}.` : done;
 }
 

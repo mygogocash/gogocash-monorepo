@@ -81,6 +81,13 @@ describe("PlatformActivityTable", () => {
     expect(PLATFORM_ACTIVITY_ENTITY_OPTIONS).not.toContain("wallet");
   });
 
+  it("offers the membership tier delete and its record type (#4367)", () => {
+    expect(PLATFORM_ACTIVITY_ACTION_OPTIONS).toContain(
+      "membership_tier.deleted",
+    );
+    expect(PLATFORM_ACTIVITY_ENTITY_OPTIONS).toContain("membership_tier");
+  });
+
   it("exposes metadata expansion as a real disclosure button", async () => {
     const user = userEvent.setup();
     renderTable();

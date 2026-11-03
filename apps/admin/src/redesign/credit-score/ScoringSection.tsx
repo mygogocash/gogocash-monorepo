@@ -57,13 +57,26 @@ type Props = {
   configQ: UseQueryResult<ScoringConfig>;
   /** Save weights is the Super Admin's (`PUT /admin/credit-scores/config`). */
   canEdit: boolean;
+  /**
+   * A Super Admin who is not head office (#5326): the set-up is read only
+   * here, and a note says why.
+   */
+  headOfficeOnly: boolean;
 };
+
+/** Why a Super Admin outside head office has no Edit (#5326). */
+const HEAD_OFFICE_NOTE =
+  "How a score is worked out is set by head office for every country, so it is read only here. You can still change a member's score.";
 
 /**
  * "How a score is worked out": board 1A's one line with Edit, and board 1B's
  * edit mode with the running total, the tier limits and Save weights.
  */
-export default function ScoringSection({ configQ, canEdit }: Props) {
+export default function ScoringSection({
+  configQ,
+  canEdit,
+  headOfficeOnly,
+}: Props) {
   const headingId = useId();
   const [draft, setDraft] = useState<ScoringDraft | null>(null);
   /** The last save's confirmation, until the next Edit. */
@@ -148,6 +161,9 @@ export default function ScoringSection({ configQ, canEdit }: Props) {
         <p className="text-ggc-caption text-ggc-ink-muted m-0">
           {bonusLine(configQ.data.maxScore)}
         </p>
+        {headOfficeOnly && !canEdit ? (
+          <Notice tone="rule">{HEAD_OFFICE_NOTE}</Notice>
+        ) : null}
         {saved ? <Notice tone="confirmation">{saved}</Notice> : null}
       </div>
     );

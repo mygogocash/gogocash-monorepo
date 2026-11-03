@@ -125,8 +125,10 @@ import { MembershipTier } from 'src/admin/membership/schemas/membership-tier.sch
 import {
   MEMBER_CREDIT_STATE_PROJECTION,
   closedAccountPointsRefusal,
+  disabledAccountPointsRefusal,
   frozenWalletPointsRefusal,
   isAccountClosed,
+  isAccountDisabled,
   isWalletFrozen,
 } from 'src/admin/wallets/frozen-wallet-refusal';
 import { NOT_MERGED, refuseIfMerged } from 'src/user/merged-account-lock';
@@ -723,11 +725,12 @@ export class PointService {
           }
 
           // #5124: no points to a frozen wallet (decision A on #3504) or to a
-          // closed account (anonymized, or deletion scheduled). The member row
-          // is locked in this transaction, the per-member serialization point
-          // withdrawals and wallet adjustments use, so a freeze or closure
-          // that lands after the recipient lookup is still refused. A replay
-          // of a grant committed before it returned above.
+          // closed account (anonymized, or deletion scheduled); #5325: nor to
+          // a disabled account, which cannot sign in. The member row is
+          // locked in this transaction, the per-member serialization point
+          // withdrawals and wallet adjustments use, so a freeze, closure or
+          // disabling that lands after the recipient lookup is still refused.
+          // A replay of a grant committed before it returned above.
           await this.assertAdminPointRecipientOpen(recipientId, session);
 
           const [created] = await this.pointModel.create([ledgerEffect], {
@@ -910,6 +913,7 @@ export class PointService {
    * #5124: lock the grant recipient's member row inside the grant transaction
    * and refuse a closed account or a frozen wallet. Throws to write nothing.
    * #4336 (#5199 review M2): a merged account is not locked: refused too.
+   * #5325: a disabled account is refused too, after closed and before frozen.
    */
   private async assertAdminPointRecipientOpen(
     recipientId: string,
@@ -934,6 +938,9 @@ export class PointService {
     }
     if (isAccountClosed(member)) {
       throw closedAccountPointsRefusal();
+    }
+    if (isAccountDisabled(member)) {
+      throw disabledAccountPointsRefusal();
     }
     if (isWalletFrozen(member)) {
       throw frozenWalletPointsRefusal();

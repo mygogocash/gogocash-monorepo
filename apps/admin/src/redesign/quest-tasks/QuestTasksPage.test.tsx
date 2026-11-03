@@ -61,6 +61,9 @@ vi.mock("next-auth/react", () => ({
   }),
 }));
 
+import { makeQueryClient } from "@/lib/query/queryClient";
+
+import { DetailPanelLayer } from "../ui/DetailPanelDock";
 import QuestTasksPage from "./QuestTasksPage";
 import {
   FIXTURE_DEEPLINK_SHOPEE,
@@ -193,5 +196,115 @@ describe("QuestTasksPage: drawn states (#4250)", () => {
       expect(screen.queryByRole("button", { name: "Save task" })).toBeNull();
       expect(screen.queryByRole("button", { name: "Remove task" })).toBeNull();
     });
+  });
+});
+
+describe("QuestTasksPage: only the side panel docks (#5317)", () => {
+  function renderInFrame() {
+    return render(
+      <QueryClientProvider client={makeQueryClient()}>
+        <DetailPanelLayer>
+          <div data-testid="page-column">
+            <QuestTasksPage />
+          </div>
+        </DetailPanelLayer>
+      </QueryClientProvider>,
+    );
+  }
+
+  /** The page body: what must scroll with the frame's page column. */
+  async function bodyParts(): Promise<HTMLElement[]> {
+    const lastRow = await screen.findByText(/Shop at Lazada/);
+    return [
+      screen.getByRole("heading", { name: "Quest tasks", level: 1 }),
+      screen.getByLabelText("Quest"),
+      screen.getByRole("region", { name: "Task list" }),
+      lastRow,
+      screen.getByText(/brands earning points/i),
+    ];
+  }
+
+  it("in the frame, the page body stays in the page column with the panel closed and open; only the task panel goes to the panel layer", async () => {
+    const user = userEvent.setup();
+    renderInFrame();
+    const layer = screen.getByTestId("detail-panel-layer");
+    const column = screen.getByTestId("page-column");
+
+    for (const part of await bodyParts()) {
+      expect(column.contains(part)).toBe(true);
+      expect(layer.contains(part)).toBe(false);
+    }
+
+    await user.click(screen.getByText(/Shop at Lazada/));
+    const panel = await screen.findByRole("dialog", { name: "Push on brand" });
+    expect(layer.contains(panel)).toBe(true);
+    expect(column.contains(panel)).toBe(false);
+    // With the panel open, the list still scrolls with the page column.
+    for (const part of await bodyParts()) {
+      expect(column.contains(part)).toBe(true);
+      expect(layer.contains(part)).toBe(false);
+    }
+  });
+
+  it("in the frame, a refused save after Remove shows its reason in the page column, not in the panel layer", async () => {
+    api.saveQuestTasks.mockRejectedValue({
+      response: { status: 409, data: { message: "The quest moved on" } },
+    });
+    const user = userEvent.setup();
+    renderInFrame();
+    const layer = screen.getByTestId("detail-panel-layer");
+    const column = screen.getByTestId("page-column");
+
+    await user.click(await screen.findByText(/Shop at Lazada/));
+    await user.click(screen.getByRole("button", { name: "Remove task" }));
+    const dialog = await screen.findByRole("dialog", {
+      name: "Remove this task?",
+    });
+    await user.click(
+      within(dialog).getByRole("button", { name: "Remove task" }),
+    );
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("The quest moved on");
+    expect(column.contains(alert)).toBe(true);
+    expect(layer.contains(alert)).toBe(false);
+  });
+
+  it("in the frame, a refused Save task shows its reason in the panel, in the panel layer", async () => {
+    api.saveQuestTasks.mockRejectedValue({
+      response: { status: 409, data: { message: "The quest moved on" } },
+    });
+    const user = userEvent.setup();
+    renderInFrame();
+    const layer = screen.getByTestId("detail-panel-layer");
+
+    await user.click(await screen.findByText(/Shop at Lazada/));
+    const panel = await screen.findByRole("dialog", { name: "Push on brand" });
+    await user.click(within(panel).getByRole("button", { name: "Save task" }));
+
+    const alert = await within(panel).findByRole("alert");
+    expect(alert.textContent).toContain("The quest moved on");
+    expect(layer.contains(alert)).toBe(true);
+    expect(api.saveQuestTasks).toHaveBeenCalledTimes(1);
+  });
+
+  it("on its own, the page root is positioned and the dock, rendered last in it, holds only the task panel", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const parts = await bodyParts();
+    const dock = screen.getByTestId("detail-panel-dock");
+    for (const part of parts) {
+      expect(dock.contains(part)).toBe(false);
+    }
+    const root = dock.parentElement as HTMLElement;
+    expect(root.lastElementChild).toBe(dock);
+    expect(root.className.split(/\s+/)).toContain("relative");
+    for (const part of parts) {
+      expect(root.contains(part)).toBe(true);
+    }
+
+    await user.click(screen.getByText(/Shop at Lazada/));
+    const panel = await screen.findByRole("dialog", { name: "Push on brand" });
+    expect(dock.contains(panel)).toBe(true);
   });
 });

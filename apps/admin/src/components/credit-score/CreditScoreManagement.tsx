@@ -25,6 +25,7 @@ import SortByDropdown from "@/components/ui/button/SortByDropdown";
 import SearchBar from "@/components/ui/button/SearchBar";
 import toast from "react-hot-toast";
 import { formatDate } from "@/lib/dateFormat";
+import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import { CREDIT_TIER_BADGE } from "@/lib/creditTier";
 import { downloadCsv, toCsv, type CsvColumn } from "@/lib/csvExport";
 import { useState } from "react";
@@ -93,6 +94,14 @@ export default function CreditScoreManagement() {
       void qc.invalidateQueries({ queryKey: ["admin", "credit"] });
       setEditingCfg(false);
     },
+    // #5326: the set-up applies to every country, so the API refuses a
+    // region lead or a country admin (403). Say why nothing saved, and keep
+    // the form open with the edits.
+    onError: (error) => {
+      toast.error(
+        `Not saved. ${getApiErrorMessage(error, "The server did not answer.")}`,
+      );
+    },
   });
 
   const submitConfig = () => {
@@ -115,7 +124,7 @@ export default function CreditScoreManagement() {
       toast.error("Each tier needs a valid min ≤ max.");
       return;
     }
-    void saveCfg.mutateAsync(cfg);
+    saveCfg.mutate(cfg);
   };
 
   const cancelEdit = () => {

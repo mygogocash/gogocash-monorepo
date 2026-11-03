@@ -125,6 +125,123 @@ describe('AdminActivityService', () => {
     ).rejects.toThrow('mongo down');
   });
 
+  // #4537: the program order notices a takeover from the event that caused
+  // it (a pause, a switch-off), so the brand history can say why.
+  describe('onAppended (#4537)', () => {
+    const event = {
+      actor_type: 'system' as const,
+      action: 'catalogue.brand_hidden',
+      entity_type: 'offer',
+      entity_id: 'offer-1',
+      summary: 'Involve paused Shopee TH - App',
+      metadata: { brand_id: 'brand-1' },
+    };
+    const flush = () => new Promise((resolve) => setImmediate(resolve));
+
+    it('given a saved event > then each listener hears it after the write, without the caller waiting', async () => {
+      const heard: unknown[] = [];
+      let created = false;
+      activityModel.create.mockImplementation(async () => {
+        created = true;
+        return {};
+      });
+      service.onAppended((input) => {
+        heard.push({ action: input.action, created });
+      });
+
+      await service.append(event);
+      await flush();
+
+      expect(heard).toEqual([
+        { action: 'catalogue.brand_hidden', created: true },
+      ]);
+    });
+
+    it('given a write that fails > then no listener hears it', async () => {
+      const listener = jest.fn();
+      service.onAppended(listener);
+      activityModel.create.mockRejectedValue(new Error('mongo down'));
+
+      await expect(service.append(event)).rejects.toThrow('mongo down');
+      await flush();
+
+      expect(listener).not.toHaveBeenCalled();
+    });
+
+    it('given a listener that throws > then the append still succeeds and the others still hear it', async () => {
+      const other = jest.fn();
+      service.onAppended(() => {
+        throw new Error('listener broke');
+      });
+      service.onAppended(async () => {
+        throw new Error('async listener broke');
+      });
+      service.onAppended(other);
+
+      await expect(service.append(event)).resolves.toBeUndefined();
+      await flush();
+
+      expect(other).toHaveBeenCalledTimes(1);
+    });
+
+    it('given a transaction session > then listeners hear it only once the session ends, so they read what was committed', async () => {
+      const listener = jest.fn();
+      service.onAppended(listener);
+      const handlers: Array<() => void> = [];
+      const session = {
+        once: jest.fn((name: string, fn: () => void) => {
+          if (name === 'ended') handlers.push(fn);
+        }),
+      };
+
+      await service.appendRequired(event, session as never);
+      await flush();
+      expect(listener).not.toHaveBeenCalled();
+
+      handlers.forEach((fn) => fn());
+      await flush();
+      expect(listener).toHaveBeenCalledTimes(1);
+    });
+
+    it('given appendRequired without a session > then listeners hear it at once', async () => {
+      const listener = jest.fn();
+      service.onAppended(listener);
+
+      await service.appendRequired(event);
+      await flush();
+
+      expect(listener).toHaveBeenCalledTimes(1);
+    });
+
+    it('given a listener removed > then it hears nothing more', async () => {
+      const listener = jest.fn();
+      const stop = service.onAppended(listener);
+      stop();
+
+      await service.append(event);
+      await flush();
+
+      expect(listener).not.toHaveBeenCalled();
+    });
+
+    it('given an admin read > then no listener hears it (reads change nothing)', async () => {
+      const listener = jest.fn();
+      service.onAppended(listener);
+
+      await service.appendRead({
+        actor_id: 'admin-1',
+        actor_label: 'ops@gogocash.com',
+        action: 'user.balance_viewed',
+        entity_type: 'user',
+        entity_id: 'u1',
+        summary: 'Viewed member balance',
+      });
+      await flush();
+
+      expect(listener).not.toHaveBeenCalled();
+    });
+  });
+
   it('list > given filters > then queries newest first with pagination', async () => {
     const result = await service.list({
       page: 2,

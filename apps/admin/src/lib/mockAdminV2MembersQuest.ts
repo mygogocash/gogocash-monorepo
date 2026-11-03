@@ -41,8 +41,11 @@
  * benefits and the cap of 100, with every count at 0.
  * Unset: every route answers success. Tests set it with vi.stubEnv.
  * The refusals drawn with their own words come from the data: deleting
- * either classic tier answers the 409 (both have active members), and the
- * same grant twice answers the duplicate 409.
+ * either classic tier answers the 409 (both have active members), the
+ * same grant twice answers the duplicate 409, and a grant to the member
+ * lookup's disabled member answers the API's 403 `MEMBER_ACCOUNT_DISABLED`
+ * (#5325). The grant's frozen-wallet and closed-account refusals are not
+ * modelled: the page never sends a frozen wallet.
  *
  * Errors use the API's envelope (`SanitisedExceptionFilter`): `statusCode`,
  * one `message` string, `timestamp` and `path` (the request path with each
@@ -124,6 +127,8 @@ import {
   ADMIN_V2_MEMBER_DELETION_GRACE_DAYS,
   ADMIN_V2_POINT_GRANT_AMBIGUOUS_MESSAGE,
   ADMIN_V2_POINT_GRANT_CONTROL_MESSAGE,
+  ADMIN_V2_POINT_GRANT_DISABLED_CODE,
+  ADMIN_V2_POINT_GRANT_DISABLED_MESSAGE,
   ADMIN_V2_POINT_GRANT_DUPLICATE_MESSAGE,
   ADMIN_V2_POINT_GRANT_MAX_POINTS,
   ADMIN_V2_POINT_GRANT_NAME_MAX_LENGTH,
@@ -175,6 +180,7 @@ import {
   type AdminV2MemberSignInsResponse,
   type AdminV2MembersQuestErrorBody,
   type AdminV2MembershipTierDeleteResponse,
+  type AdminV2PointGrantErrorBody,
   type AdminV2PointGrantResponse,
   type AdminV2QuestPrizeResponse,
   type AdminV2ScoreHistoryPoint,
@@ -183,6 +189,10 @@ import {
 import { mockMyCashback, mockUsers } from "@/app/api/mock/data";
 import { tierFromScore } from "@/lib/creditTier";
 import { tryMockAdminFeaturesRequest } from "@/lib/mockAdminFeatures";
+import {
+  isMockLookupMemberDisabled,
+  isMockLookupMemberId,
+} from "@/lib/mockAdminV2Shared";
 import { meetsApiRoleFloor } from "@/lib/rbac/roles";
 
 // Structural copies of mockApiCore's MockApiInput and MockApiResult. A type
@@ -838,7 +848,9 @@ function resolveRecipient(
 ): string | MockApiResult {
   if (OBJECT_ID_HEX.test(recipient)) {
     const id = recipient.toLowerCase();
-    return mockUsers.some((user) => user._id === id)
+    // The member lookup's own fixture too: Give points names the member the
+    // lookup found by ID (#4253).
+    return mockUsers.some((user) => user._id === id) || isMockLookupMemberId(id)
       ? id
       : apiError(400, ADMIN_V2_POINT_GRANT_NO_MEMBER_MESSAGE, path);
   }
@@ -856,6 +868,18 @@ function resolveRecipient(
   if (matches.length > 1)
     return apiError(409, ADMIN_V2_POINT_GRANT_AMBIGUOUS_MESSAGE, path);
   return matches[0]?._id ?? "";
+}
+
+/** The API's 403 for a disabled account (#5325): the envelope plus its allowlisted code. */
+function disabledRefusal(path: string): MockApiResult {
+  const body: AdminV2PointGrantErrorBody = {
+    statusCode: 403,
+    message: ADMIN_V2_POINT_GRANT_DISABLED_MESSAGE,
+    code: ADMIN_V2_POINT_GRANT_DISABLED_CODE,
+    timestamp: new Date().toISOString(),
+    path,
+  };
+  return { status: 403, body };
 }
 
 function grantPoints(body: unknown, path: string): MockApiResult {
@@ -886,6 +910,9 @@ function grantPoints(body: unknown, path: string): MockApiResult {
   const key = `${recipient}|admin_grant:${pointName}|${points}`;
   if (grantKeys.has(key))
     return apiError(409, ADMIN_V2_POINT_GRANT_DUPLICATE_MESSAGE, path);
+  // #5325: after the duplicate check, as the API's in-transaction member
+  // checks run after its ledger-key read. Nothing is written.
+  if (isMockLookupMemberDisabled(recipient)) return disabledRefusal(path);
   grantKeys.add(key);
   grantCount += 1;
   const answer: AdminV2PointGrantResponse = {

@@ -89,6 +89,20 @@ describe("funnelBars (board 1A)", () => {
     expect(bars.filter((bar) => bar.saidNo !== null)).toHaveLength(1);
   });
 
+  it("decision 1, a late row: when Said no plus Accepted out-count Saw the cookie banner, Accepted's loss floors at 0", () => {
+    const funnel = boardFunnel();
+    // Saw the banner 1,041; said no 500; accepted 612: 71 more than saw it.
+    funnel.steps = funnel.steps.map((row) =>
+      row.step === "consent_declined" ? { ...row, reached: 500 } : row,
+    );
+    expect(funnelBars(funnel)[3]).toMatchObject({
+      step: "consent_accepted",
+      lost: 0,
+      lostPercent: 0,
+      saidNo: { count: 500, percent: 48 },
+    });
+  });
+
   it("nobody opened: no share and no length (not measured, never 0%), and losses of 0 with no percent", () => {
     const bars = funnelBars(quietFunnel());
     expect(bars.map((bar) => bar.sharePercent)).toEqual([
@@ -138,17 +152,29 @@ describe("isQuietPeriod (board 1C)", () => {
     ).toBe(true);
   });
 
-  it("false as soon as any step was reached, any device counted, or any code went nowhere", () => {
+  it("false as soon as any visitor step was reached (Said no included), any device counted, or any code went nowhere", () => {
     const quiet = quietFunnel();
     expect(isQuietPeriod(boardFunnel())).toBe(false);
-    expect(
-      isQuietPeriod({
-        ...quiet,
-        steps: quiet.steps.map((row) =>
-          row.step === "signup_started" ? { ...row, reached: 1 } : row,
-        ),
-      }),
-    ).toBe(false);
+    // The API's visitor steps: the first seven of REFERRAL_VISIT_STEPS.
+    for (const step of [
+      "link_opened",
+      "inviter_shown",
+      "consent_shown",
+      "consent_declined",
+      "consent_accepted",
+      "signup_started",
+      "signup_completed",
+    ]) {
+      expect(
+        isQuietPeriod({
+          ...quiet,
+          steps: quiet.steps.map((row) =>
+            row.step === step ? { ...row, reached: 1 } : row,
+          ),
+        }),
+        step,
+      ).toBe(false);
+    }
     expect(
       isQuietPeriod({
         ...quiet,
@@ -165,6 +191,25 @@ describe("isQuietPeriod (board 1C)", () => {
         ],
       }),
     ).toBe(false);
+  });
+
+  it("the steps after an account exists never end 1C: a late phone check, first activation or first approved purchase is not a visit", () => {
+    const quiet = quietFunnel();
+    for (const step of [
+      "phone_verified",
+      "first_activation",
+      "first_conversion_approved",
+    ]) {
+      expect(
+        isQuietPeriod({
+          ...quiet,
+          steps: quiet.steps.map((row) =>
+            row.step === step ? { ...row, reached: 1 } : row,
+          ),
+        }),
+        step,
+      ).toBe(true);
+    }
   });
 });
 

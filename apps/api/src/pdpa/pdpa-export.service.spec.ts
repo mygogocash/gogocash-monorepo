@@ -43,6 +43,7 @@ const minimalBundle = (): PdpaDataBundle => ({
   campaignUpdatesReadState: null,
   trackingTaps: [],
   goGoPassBilling: [],
+  signIns: [],
 });
 
 async function readZipEntries(zip: Buffer): Promise<Map<string, Buffer>> {
@@ -310,6 +311,7 @@ describe('PdpaExportService', () => {
           'campaignUpdatesReadState',
           'trackingTaps',
           'goGoPassBilling',
+          'signIns',
         ]
           .map((key) => `<li>${key}: 0</li>`)
           .join('') +

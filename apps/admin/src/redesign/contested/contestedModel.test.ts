@@ -23,6 +23,7 @@ import {
   cutToSatang,
   hasServerAnswer,
   isRefusal,
+  isSearchNotApplied,
   largestBalanceFirst,
   linkBody,
   linkConsequence,
@@ -37,6 +38,8 @@ import {
   paidWithdrawalsText,
   pinLink,
   refusalWords,
+  searchLine,
+  searchProblem,
   serverWords,
   thbFigure,
   thbText,
@@ -377,6 +380,32 @@ describe("contestedModel (#4197)", () => {
     );
     expect(memberAccountWords({ exists: true, disabled: false })).toBe(
       "Active",
+    );
+  });
+
+  it("refuses only a search the API would refuse, in the API's own words", () => {
+    expect(searchProblem("4".repeat(254))).toBeNull();
+    expect(searchProblem("4".repeat(255))).toBe(
+      "q must be shorter than or equal to 254 characters",
+    );
+    expect(searchProblem("   ")).toBeNull();
+  });
+
+  it("knows a search the server ignored, and words the 200-row cut for a search", () => {
+    expect(
+      isSearchNotApplied(
+        new Error(
+          "Search is not available on this server yet. Find the account in the full list.",
+        ),
+      ),
+    ).toBe(true);
+    expect(isSearchNotApplied(new Error("down"))).toBe(false);
+    expect(isSearchNotApplied({ status: 500 })).toBe(false);
+    expect(searchLine({ total: 3, truncated: false })).toBe(
+      "Largest balance first.",
+    );
+    expect(searchLine({ total: 230, truncated: true })).toBe(
+      "Largest balance first. More than 200 accounts match this search, so only the first 200 by account ID are listed.",
     );
   });
 });

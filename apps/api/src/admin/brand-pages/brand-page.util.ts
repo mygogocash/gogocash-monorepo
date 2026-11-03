@@ -7,7 +7,11 @@
  * main link: the one the app opens for the brand. These helpers are pure so the
  * list, the page and the writes agree on the same rules.
  */
-import { isCashbackAllowedOffer } from 'src/offer/cashback-allowed';
+import { brandMintCircuitIsOpen } from 'src/involve/brand-mint-circuit';
+import {
+  isCashbackAllowedAnswered,
+  isCashbackAllowedOffer,
+} from 'src/offer/cashback-allowed';
 import {
   resolveTrackingPeriod,
   type TrackingPeriodFields,
@@ -61,6 +65,22 @@ export type ProgrammeView = {
   countries: string[];
   /** Countries where this link is the main link (filled on the brand page). */
   main_in: string[];
+  /**
+   * #4537: countries where it is the Primary of the order (filled on the
+   * brand page). Differs from `main_in` while another program took over.
+   */
+  primary_in?: string[];
+  /**
+   * #4537: "Partner allows cashback" answered (Yes or No). A program takes
+   * over from the Primary only when answered Yes (live), as Make main link.
+   */
+  cashback_answered?: boolean;
+  /**
+   * #4537: its Involve taps failed in a row at the mint circuit's threshold
+   * and the circuit is still open (its 6-hour cooldown has not passed), so
+   * the next program in the order is used instead.
+   */
+  taps_failing?: boolean;
 };
 
 export type ProgrammeOffer = TrackingPeriodFields & {
@@ -79,6 +99,8 @@ export type ProgrammeOffer = TrackingPeriodFields & {
   max_cap?: unknown;
   currency?: unknown;
   partner_hidden_at?: unknown;
+  consecutive_mint_failures?: unknown;
+  mint_circuit_last_failure_at?: unknown;
   createdAt?: unknown;
   created_at?: unknown;
   /** #3984 — Brand info Upsize rollup. */
@@ -323,7 +345,10 @@ export function linkCountries(offer: ProgrammeOffer): string[] {
   ].sort();
 }
 
-export function programmeView(offer: ProgrammeOffer): ProgrammeView {
+export function programmeView(
+  offer: ProgrammeOffer,
+  now: Date = new Date(),
+): ProgrammeView {
   const approval = totalApproval(offer);
   const period = resolveTrackingPeriod(offer);
   const id = String(offer._id ?? '');
@@ -347,6 +372,12 @@ export function programmeView(offer: ProgrammeOffer): ProgrammeView {
     is_worldwide: isWorldwideLink(offer),
     countries: linkCountries(offer),
     main_in: [],
+    cashback_answered: isCashbackAllowedAnswered(offer.cashback_allowed),
+    // Taps fail while the mint circuit is open (#2162). Once its cooldown
+    // has passed a trial tap may run, so the program serves again: a Primary
+    // is never skipped for good because members stopped reaching it. The
+    // customer list reads the same rule (`offer-market-dedupe.ts`).
+    taps_failing: brandMintCircuitIsOpen(offer, now),
   };
 }
 
@@ -442,6 +473,10 @@ export const BRAND_PAGE_OFFER_FIELDS = [
   'max_cap',
   'currency',
   'partner_hidden_at',
+  // #4537: a Primary whose taps fail hands over to the next in the order,
+  // until the mint circuit's cooldown has passed.
+  'consecutive_mint_failures',
+  'mint_circuit_last_failure_at',
   'createdAt',
   'countries',
   'countries_iso',
@@ -488,7 +523,7 @@ export type OfferMediaFields = {
 
 /** Brand fields the list and page read; media names stay in this read-only module. */
 export const BRAND_PAGE_BRAND_FIELDS =
-  '_id brand_name brand_slug former_slugs is_global default_country logo logo_circle banner logo_asset logo_circle_asset banner_asset main_links';
+  '_id brand_name brand_slug former_slugs is_global default_country logo logo_circle banner logo_asset logo_circle_asset banner_asset main_links program_orders';
 
 export type BrandPageMedia = Partial<
   Pick<

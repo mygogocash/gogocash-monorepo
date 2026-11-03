@@ -141,12 +141,13 @@ export function campaignUpdateFieldsError(
 }
 
 /**
- * True when a send needs `approved_by` from someone other than the author:
- * every promotional campaign, and in-app copy that makes a claim (a number,
- * `%`, a currency, or "up to"). Push-only and email-only campaigns keep their
- * existing single-operator flow.
+ * The approval rule before D5 (#4232): every promotional campaign, and in-app
+ * copy that makes a claim (a number, `%`, a currency, or "up to"). Push-only
+ * and email-only campaigns needed no second admin. Since D5 every campaign
+ * does; this only answers `approval_required` for a campaign that left draft
+ * before the D5 stamp existed.
  */
-export function campaignRequiresApproval(args: {
+export function campaignRequiredApprovalBeforeD5(args: {
   channels: readonly string[] | undefined;
   category?: string | null;
   copy?: NotificationCampaignCopyByLocale;

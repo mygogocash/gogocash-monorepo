@@ -28,6 +28,7 @@ import StateBlock from "../ui/StateBlock";
 import PayoutPanel from "./PayoutPanel";
 import RankPrizePanel from "./RankPrizePanel";
 import {
+  BANNER_ARTWORK_WARNING,
   LIVE_CHANGE_UNCONFIRMED,
   MAX_RANK,
   REVISION_CONFLICT,
@@ -608,10 +609,11 @@ export default function RankPrizesPage() {
       distribution,
       done: `Rank ${rankToAdd} added: ${prizeWords(amount)}.`,
       // Board 1C. The kit dialog takes one consequence, so the board's pool
-      // rows read as its last sentence.
+      // rows read as its next sentence, and the classic editor's banner
+      // warning (kept by the founder, 2 Nov) as its last.
       ask: {
         title: `${name} is running`,
-        consequence: `Members are competing for these prizes. Prizes already saved cannot be changed or removed while the quest runs. You can still add a new rank. Prize pool now ${poolWords(prizes)}; after adding rank ${rankToAdd} (${prizeWords(amount)}), ${poolWords(after)}.`,
+        consequence: `Members are competing for these prizes. Prizes already saved cannot be changed or removed while the quest runs. You can still add a new rank. Prize pool now ${poolWords(prizes)}; after adding rank ${rankToAdd} (${prizeWords(amount)}), ${poolWords(after)}. ${BANNER_ARTWORK_WARNING}`,
         confirmLabel: `Add rank ${rankToAdd}`,
       },
     });
@@ -655,6 +657,8 @@ export default function RankPrizesPage() {
       prizes,
       distribution: next,
       done: "How prizes are paid is saved.",
+      // No amount changes here, so no banner-artwork warning (founder, 2 Nov
+      // 2026, second batch): it stays on the Add a rank ask only.
       ask: {
         title: `${name} is running`,
         consequence: `Members are competing for these prizes. Every prize stays as saved, and the prize pool stays at ${poolWords(prizes)}; only how and when the prizes are paid changes.`,
