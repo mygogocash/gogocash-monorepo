@@ -4,7 +4,7 @@
  * plus the viewer permission gate.
  */
 import React from "react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import {
   act,
   cleanup,
@@ -16,6 +16,7 @@ import {
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
 import type { BannerData } from "@/types/banner";
 
 import {
@@ -87,9 +88,7 @@ vi.mock("@/utils/helper", () => ({
 import HomeBannerPage from "./HomeBannerPage";
 
 function renderPage() {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
+  const client = makeTestQueryClient();
   return render(
     <QueryClientProvider client={client}>
       <HomeBannerPage />

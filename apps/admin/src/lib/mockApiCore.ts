@@ -1131,7 +1131,7 @@ type WithdrawDetailUserPatch = Partial<{
   mobile: string;
   emails: string[];
   mobiles: string[];
-  fullName: string;
+  username: string;
   gender: string;
   birthdate: string;
   wallet: string;
@@ -3529,7 +3529,10 @@ async function handleMockPOST(
       patch.mobile = t;
       patch.mobiles = t ? [t] : [];
     }
-    if (typeof b.fullName === "string") patch.fullName = b.fullName.trim();
+    // As the API does (#5314): `fullName` is stored as the username, and a
+    // blank one leaves the username as it is.
+    const username = typeof b.fullName === "string" ? b.fullName.trim() : "";
+    if (username) patch.username = username;
     if (typeof b.gender === "string") patch.gender = b.gender.trim();
     if (typeof b.birthdate === "string") patch.birthdate = b.birthdate.trim();
     if (typeof b.wallet === "string") patch.wallet = b.wallet.trim();

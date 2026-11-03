@@ -39,7 +39,7 @@
    - Row 2: Type (as wide as Currency) and Reference.
    - Row 3: Currency, Amount, Paid date and Paid time.
    - Row 4: Reason, Given by (read-only, the signed-in admin), then Clear and the primary action.
-2. **The Member ID checks itself** once it holds 24 characters. Found shows a green tick and "username · name · country". Not found shows a red cross. A frozen wallet shows the red crossed wallet and the Freeze pill. The primary action stays off until everything is valid. An ID already in the list shows a red cross and "<username> is already in the list below".
+2. **The Member ID checks itself** once it holds 24 characters. Found shows a green tick and "username · country" (the username is the name, D3). Not found shows a red cross. A frozen wallet shows the red crossed wallet and the Freeze pill. The primary action stays off until everything is valid. An ID already in the list shows a red cross and "<username> is already in the list below".
 3. **Each review adds a card** to "Ready to give" (ReviewCard). The ID clears and the other settings stay for the next member.
 4. **Under the cards, one row:** the tick box, "Clear list" and "Give N rewards". The tick can be unticked until Give is pressed, and it resets whenever the list changes. Pressing Give is final.
 5. **After giving:**

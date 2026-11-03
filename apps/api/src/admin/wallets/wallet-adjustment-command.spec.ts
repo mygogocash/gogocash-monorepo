@@ -152,6 +152,38 @@ function adjust(
   });
 }
 
+/** Create Reward's call (#3504 S0): the same credit, refusing a closed account. */
+function adjustRefusingClosed(
+  h: ReturnType<typeof harness>,
+  effect: Row = {},
+  key = 'key-1',
+) {
+  return commitWalletAdjustment(h.deps as never, {
+    userId: h.userId,
+    effect: {
+      type: 'credit',
+      amount: 50,
+      currency: 'THB',
+      reason: 'Order not tracked',
+      reward_kind: 'prize',
+      ...effect,
+    } as never,
+    actor: ACTOR,
+    idempotencyKey: key,
+    refuseClosedAccount: true,
+    activity: (adjustmentId) => ({
+      actor_type: 'admin',
+      actor_id: ACTOR.id,
+      actor_label: ACTOR.label,
+      action: 'conversion.reward_granted',
+      entity_type: 'wallet_adjustment',
+      entity_id: adjustmentId,
+      summary: 'test',
+      metadata: {},
+    }),
+  });
+}
+
 const recordWrites = (h: ReturnType<typeof harness>) =>
   h.fake.calls.filter(
     (call) =>
@@ -488,4 +520,99 @@ describe('a merged account takes no adjustment (#4336)', () => {
     expect(refusal.getStatus()).toBe(404);
     expect(h.adjustments).toEqual([]);
   });
+});
+
+/**
+ * #3504 S0: with `refuseClosedAccount` (Create Reward), a CREDIT to a closed
+ * account (#5124's rule) is refused from the locked row, after the replay
+ * check and before the frozen check. Without it ("Add extra cashback")
+ * nothing changes. A debit still commits.
+ */
+describe('a closed account takes no Create Reward credit (#3504 S0)', () => {
+  const CLOSED_CREDIT = {
+    code: 'MEMBER_ACCOUNT_CLOSED',
+    message:
+      "This member's account is closed or is being deleted. Nothing was credited.",
+  };
+
+  it.each<[string, Row]>([
+    ['anonymized', { anonymized_at: new Date('2026-10-30T00:00:00.000Z') }],
+    [
+      'scheduled for deletion',
+      { deletion_scheduled_for: new Date('2026-11-30T00:00:00.000Z') },
+    ],
+  ])(
+    'given refuseClosedAccount and an account %s > 403 MEMBER_ACCOUNT_CLOSED, nothing is written',
+    async (_label, closed) => {
+      const h = harness({ lockedUser: closed });
+
+      const refusal = await refusalOf(adjustRefusingClosed(h));
+
+      expect(refusal.getStatus()).toBe(403);
+      expect(refusal.getResponse()).toEqual(CLOSED_CREDIT);
+      expect(h.adjustments).toEqual([]);
+      expect(h.activity).toEqual([]);
+    },
+  );
+
+  it('given refuseClosedAccount, a closed account with a frozen wallet > the closed refusal, checked first', async () => {
+    const h = harness({
+      lockedUser: {
+        anonymized_at: new Date('2026-10-30T00:00:00.000Z'),
+        wallet_frozen: true,
+      },
+    });
+
+    const refusal = await refusalOf(adjustRefusingClosed(h));
+
+    expect(refusal.getResponse()).toEqual(CLOSED_CREDIT);
+  });
+
+  it('given refuseClosedAccount, a credit committed before the account closed > its retry replays that row', async () => {
+    const h = harness();
+    const first = await adjustRefusingClosed(h);
+    h.lockedUser.anonymized_at = new Date('2026-10-30T00:00:00.000Z');
+
+    const retry = await adjustRefusingClosed(h);
+
+    expect(String(retry._id)).toBe(String(first._id));
+    expect(h.adjustments).toHaveLength(1);
+    expect(h.activity).toHaveLength(1);
+  });
+
+  it('given refuseClosedAccount, a debit on a closed account still commits', async () => {
+    const h = harness({
+      lockedUser: { anonymized_at: new Date('2026-10-30T00:00:00.000Z') },
+    });
+
+    await adjustRefusingClosed(
+      h,
+      { type: 'debit', reward_kind: undefined },
+      'key-debit',
+    );
+
+    expect(h.adjustments).toHaveLength(1);
+  });
+
+  it('control: without refuseClosedAccount ("Add extra cashback") > a credit to a closed account commits as before', async () => {
+    const h = harness({
+      lockedUser: { anonymized_at: new Date('2026-10-30T00:00:00.000Z') },
+    });
+
+    await adjust(h);
+
+    expect(h.adjustments).toHaveLength(1);
+    expect(h.activity).toHaveLength(1);
+  });
+
+  it.each([null, undefined])(
+    'control: given refuseClosedAccount and deletion_scheduled_for %p > the credit commits',
+    async (value) => {
+      const h = harness({ lockedUser: { deletion_scheduled_for: value } });
+
+      await adjustRefusingClosed(h);
+
+      expect(h.adjustments).toHaveLength(1);
+    },
+  );
 });

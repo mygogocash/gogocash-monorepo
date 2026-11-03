@@ -5,7 +5,7 @@
  * only for every role; accessible names and no panel. The fetch is mocked per
  * test, so the loading, error and partial states really render.
  */
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import {
   act,
   cleanup,
@@ -19,6 +19,7 @@ import userEvent from "@testing-library/user-event";
 import type { ComponentProps } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
 import {
   emptyUniversalSearchResult,
   type UniversalSearchResult,
@@ -86,9 +87,7 @@ function addressFor(typed: string): string {
 
 function renderAt(search: string) {
   navigation.search = search;
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
+  const client = makeTestQueryClient();
   const tree = () => (
     <QueryClientProvider client={client}>
       <LinkedRecordsRoute />
@@ -274,6 +273,97 @@ describe("LinkedRecordsPage: the boards", () => {
     expect(alert).toHaveTextContent("Could not load linked records");
     expect(alert).toHaveTextContent(FORBIDDEN);
     expect(screen.queryByRole("heading", { level: 2 })).toBeNull();
+  });
+});
+
+describe("LinkedRecordsPage: a member is named by username (D3, #3667)", () => {
+  const NO_NAME_ID = "66f1c2a9e4b07d3a1c5e8f2a";
+  const BARE_ID = "66f1c2a9e4b07d3a1c5e8f2c";
+
+  /** 1A's chain for a member with no username, then one with no username or email. */
+  function withoutUsernames(): UniversalSearchResult {
+    const whole = LINKED_RECORDS_SAMPLE_1A.chains[0];
+    return {
+      ...LINKED_RECORDS_SAMPLE_1A,
+      chains: [
+        {
+          ...whole,
+          member: {
+            _id: NO_NAME_ID,
+            email: "a***@example.com",
+            mobile: "***1234",
+            market: "TH",
+          },
+        },
+        {
+          ...whole,
+          member: { _id: BARE_ID },
+          taps: [],
+          conversions: [],
+          claims: [],
+          payouts: [],
+          compensations: [],
+        },
+      ],
+    };
+  }
+
+  it("a member with no username shows the user ID once with Copy user ID; the masked email stays a contact", async () => {
+    api.universalSearch.mockResolvedValue(withoutUsernames());
+    renderAt(addressFor(NO_NAME_ID));
+    const card = await screen.findByRole("region", { name: NO_NAME_ID });
+    expect(
+      within(card).getByRole("heading", { level: 2, name: NO_NAME_ID }),
+    ).toBeInTheDocument();
+    expect(within(card).getAllByText(NO_NAME_ID)).toHaveLength(1);
+    expect(
+      within(card).getByRole("button", { name: "Copy user ID" }),
+    ).toBeInTheDocument();
+    expect(
+      within(card).queryByRole("button", { name: /^Copy user ID of / }),
+    ).toBeNull();
+    // The masked email is the Email fact, never the name.
+    expect(
+      screen.queryByRole("heading", { name: "a***@example.com" }),
+    ).toBeNull();
+    expect(within(card).getAllByText("a***@example.com")).toHaveLength(1);
+    // Sentences name the member by the user ID.
+    expect(
+      within(card).getByRole("link", { name: `Open member ${NO_NAME_ID}` }),
+    ).toBeInTheDocument();
+    expect(
+      within(card).getByRole("list", {
+        name: `Linked records of ${NO_NAME_ID}, oldest first`,
+      }),
+    ).toBeInTheDocument();
+  });
+
+  it("never a placeholder name: a member with no username or email is named by the user ID", async () => {
+    api.universalSearch.mockResolvedValue(withoutUsernames());
+    renderAt(addressFor(NO_NAME_ID));
+    const card = await screen.findByRole("region", { name: BARE_ID });
+    expect(within(card).getAllByText(BARE_ID)).toHaveLength(1);
+    expect(
+      within(card).getByRole("button", { name: "Copy user ID" }),
+    ).toBeInTheDocument();
+    expect(
+      within(card).getByRole("link", { name: `Open member ${BARE_ID}` }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Unknown member")).toBeNull();
+  });
+
+  it("a member with a username keeps the username over the ID, with Copy user ID of the username", async () => {
+    renderAt(addressFor(LINKED_RECORDS_SAMPLE_MEMBER_ID));
+    const card = await screen.findByRole("region", { name: "somchai.j" });
+    expect(
+      within(card).getAllByText(LINKED_RECORDS_SAMPLE_MEMBER_ID),
+    ).toHaveLength(1);
+    expect(
+      within(card).queryByRole("button", { name: "Copy user ID" }),
+    ).toBeNull();
+    expect(
+      within(card).getByRole("button", { name: "Copy user ID of somchai.j" }),
+    ).toBeInTheDocument();
   });
 });
 

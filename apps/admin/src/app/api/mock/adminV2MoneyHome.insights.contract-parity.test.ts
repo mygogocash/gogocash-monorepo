@@ -6,6 +6,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   ADMIN_V2_DASHBOARD_DEFAULT_RANGE,
+  ADMIN_V2_DASHBOARD_INCLUDE_MESSAGE,
+  ADMIN_V2_DASHBOARD_INCLUDE_SHARE,
   ADMIN_V2_DASHBOARD_INSIGHTS_PATH,
   ADMIN_V2_DASHBOARD_MARKET_MESSAGE,
   ADMIN_V2_DASHBOARD_RANGE_PRESETS,
@@ -47,14 +49,18 @@ const INSIGHTS = "admin/dashboard/insights";
 
 type Fields = { required: string[]; optional: string[] };
 
+/** An interface's own keys plus, for `extends Parent`, the parent's. */
 function fields(name: string): Fields {
   const block = CONTRACT.match(
-    new RegExp(`export interface ${name} \\{([\\s\\S]*?)\\n\\}`),
+    new RegExp(
+      `export interface ${name}(?:\\s+extends\\s+([A-Za-z0-9_]+))? \\{([\\s\\S]*?)\\n\\}`,
+    ),
   );
   expect(block, `${name} not found in the contract`).toBeTruthy();
-  const required: string[] = [];
-  const optional: string[] = [];
-  for (const m of block![1].matchAll(/^ {2}([A-Za-z_][A-Za-z0-9_]*)(\?)?:/gm)) {
+  const parent = block![1] ? fields(block![1]) : null;
+  const required: string[] = [...(parent?.required ?? [])];
+  const optional: string[] = [...(parent?.optional ?? [])];
+  for (const m of block![2].matchAll(/^ {2}([A-Za-z_][A-Za-z0-9_]*)(\?)?:/gm)) {
     (m[2] ? optional : required).push(m[1]);
   }
   return { required: required.sort(), optional: optional.sort() };
@@ -193,6 +199,16 @@ const lineKeys = () =>
     ),
     2,
   );
+/** The optional keys a period line adds (`DashboardPeriodMoney`, #4366). */
+const periodLineKeys = () =>
+  [
+    ...serviceBlock(
+      /type DashboardPeriodMoney = DashboardCurrencyMoney & \{\n([\s\S]*?)\n\};/,
+      "the period line",
+    ).matchAll(/^ {2}([A-Za-z_][A-Za-z0-9_]*)\?:/gm),
+  ]
+    .map((m) => m[1])
+    .sort();
 
 function call(query: Record<string, string> = {}) {
   return handleMockApiRequest({
@@ -222,6 +238,11 @@ describe("Admin v2 dashboard insights: the mock matches the API and the contract
       "topOffers",
     ]);
     expect(lineKeys()).toEqual(["conversions", "currency", "gmv", "payout"]);
+    expect(fields("AdminV2DashboardPeriodMoney")).toEqual({
+      required: ["conversions", "currency", "gmv", "payout"],
+      optional: ["gogocashShare", "memberCashback"],
+    });
+    expect(periodLineKeys()).toEqual(["gogocashShare", "memberCashback"]);
     expect(topOfferKeys()).toHaveLength(11);
     expect(networkKeys()).toHaveLength(8);
     expect(answerKeys()).toHaveLength(27);
@@ -263,11 +284,36 @@ describe("Admin v2 dashboard insights: the mock matches the API and the contract
     expect(priorMoneyText()).toContain(
       "const priorCurrencyBreakdown = window.prior",
     );
+    // BE-27 (#4366): the period lines, and only they, may carry the share.
+    const period = fields("AdminV2DashboardPeriodMoney");
+    expect(period.required).toEqual(lineKeys());
+    expect(period.optional).toEqual(periodLineKeys());
+    expect(CONTRACT).toContain(
+      "currencyBreakdown: AdminV2DashboardPeriodMoney[];",
+    );
+    expect(CONTRACT).toContain(
+      "priorCurrencyBreakdown: AdminV2DashboardPeriodMoney[] | null;",
+    );
+    expect(priorMoneyText()).toContain("? periodMoneyLines(");
+    expect(
+      onlyCapture(
+        /(const currencyBreakdown = periodMoneyLines\([\s\S]*?\);)/,
+        "the period money mapping",
+      ),
+    ).toContain("shareRows?.current ?? null,");
+    const lines = functionText("periodMoneyLines");
+    expect(lines).toContain("memberCashback: memberCashback / 100,");
+    expect(lines).toContain(
+      "gogocashShare: (commission - memberCashback) / 100,",
+    );
   });
 
   it("the mock answers every top-level key the API answers, and the contract's rows exactly", async () => {
     for (const range of ["30d", "all"]) {
-      const { status, body } = await call({ range });
+      const { status, body } = await call({
+        range,
+        include: ADMIN_V2_DASHBOARD_INCLUDE_SHARE,
+      });
       expect(status, range).toBe(200);
       const answer = body as Record<string, unknown>;
       // growth_truth is optional on the API (absent when its read fails) and
@@ -288,7 +334,12 @@ describe("Admin v2 dashboard insights: the mock matches the API and the contract
       ];
       expect(lines.length, range).toBeGreaterThan(0);
       for (const line of lines) {
-        expectShape(line, "AdminV2DashboardCurrencyMoney", `${range} line`);
+        expectShape(line, "AdminV2DashboardPeriodMoney", `${range} line`);
+        // Asked for, the mock prices the share, as the API with a readable
+        // fee.
+        expect(Object.keys(line as object), `${range} line`).toEqual(
+          expect.arrayContaining(periodLineKeys()),
+        );
       }
       const rowLists: [string, unknown][] = [
         ["AdminV2DashboardTopOffer", answer.topOffers],
@@ -313,6 +364,17 @@ describe("Admin v2 dashboard insights: the mock matches the API and the contract
         }
       ).priorCurrencyBreakdown,
     ).toBeNull();
+    // Not asked for (page 7), no line carries the share, as on the API.
+    const plain = (await call({ range: "30d" })).body as {
+      currencyBreakdown: object[];
+      priorCurrencyBreakdown: object[];
+    };
+    for (const line of [
+      ...plain.currencyBreakdown,
+      ...plain.priorCurrencyBreakdown,
+    ]) {
+      expectShape(line, "AdminV2DashboardCurrencyMoney", "plain line");
+    }
   });
 
   it("pins the request words and limits as literals", () => {
@@ -329,6 +391,8 @@ describe("Admin v2 dashboard insights: the mock matches the API and the contract
     expect(ADMIN_V2_DASHBOARD_MARKET_MESSAGE).toBe(
       "market must be a two-letter ISO 3166-1 alpha-2 code",
     );
+    expect(ADMIN_V2_DASHBOARD_INCLUDE_SHARE).toBe("share");
+    expect(ADMIN_V2_DASHBOARD_INCLUDE_MESSAGE).toBe("include must be share");
     expect(ADMIN_V2_DASHBOARD_TOP_OFFERS_LIMIT).toBe(8);
     expect(ADMIN_V2_DASHBOARD_UNKNOWN_CURRENCY).toBe("UNKNOWN");
     expect(ADMIN_V2_OUT_OF_SCOPE_MESSAGE).toBe(
@@ -342,6 +406,19 @@ describe("Admin v2 dashboard insights: the mock matches the API and the contract
     expect(API_DTO).toContain("@Matches(/^([A-Za-z]{2})?$/, {");
     expect(API_DTO).toContain(
       `message: '${ADMIN_V2_DASHBOARD_MARKET_MESSAGE}',`,
+    );
+    // #4366 review round 2: GoGoCash's share only for include=share.
+    expect(API_DTO).toContain(
+      `@IsIn(['${ADMIN_V2_DASHBOARD_INCLUDE_SHARE}'], { message: '${ADMIN_V2_DASHBOARD_INCLUDE_MESSAGE}' })`,
+    );
+    expect(API_DTO).toContain(
+      `include?: '${ADMIN_V2_DASHBOARD_INCLUDE_SHARE}';`,
+    );
+    expect(API_CONTROLLER).toContain(
+      `{ share: query.include === '${ADMIN_V2_DASHBOARD_INCLUDE_SHARE}' },`,
+    );
+    expect(CONTRACT).toContain(
+      "include?: typeof ADMIN_V2_DASHBOARD_INCLUDE_SHARE;",
     );
     expect(API_RANGE).toContain(
       `const requested = rawRange?.trim() || '${ADMIN_V2_DASHBOARD_DEFAULT_RANGE}';`,
@@ -457,6 +534,39 @@ describe("Admin v2 dashboard insights: the mock matches the API and the contract
     expect(functionText("byConversionsThenCurrency")).toContain(
       "return a.currency < b.currency ? -1 : a.currency > b.currency ? 1 : 0;",
     );
+    // BE-27 (#4366): the share's orders and each order's member cashback,
+    // in a read of their own (review round 1: bounded, never in the main
+    // read), in the main read's own scope.
+    const shareStages = functionText("currencySharePipeline");
+    expect(shareStages).toContain("dashboardCommercialConversionScope(");
+    expect(shareStages).toContain(
+      "normalizedMongoString('$conversion_status', 'lower'),\n            FINANCIAL_INCLUDED_STATUSES,",
+    );
+    expect(shareStages).toContain("...buildConversionPayoutStages({");
+    expect(shareStages).toContain("currency: conversionCurrencyKey(),");
+    expect(shareStages).toContain(
+      "$sum: cutMoneyToMinorExpression(numericMongoField('$payout')),",
+    );
+    expect(shareStages).toContain(
+      "memberCashback: { $sum: walletCashbackMinor() },",
+    );
+    const cashback = functionText("walletCashbackMinor");
+    expect(cashback).toContain("heldByAWallet(),");
+    expect(cashback).toContain("{ $isNumber: '$payoutNew' },");
+    expect(cashback).toContain("{ $gt: ['$payoutNew', 0] },");
+    expect(cashback).toContain("cutMoneyToMinorExpression('$payoutNew'),");
+    // Read only when asked for, beside the other reads.
+    expect(API_SERVICE).toContain(
+      "{ share = false }: { share?: boolean } = {},",
+    );
+    expect(API_SERVICE).toContain(
+      "share\n        ? this.readShare(window, countrySet)\n        : Promise.resolve<CurrencyShareRows | null>(null),",
+    );
+    expect(API_SERVICE).toContain(
+      "return fee ? this.readCurrencyShare(window, countrySet, fee) : null;",
+    );
+    expect(API_SERVICE).toContain("{ maxTimeMS: SHARE_READ_MAX_TIME_MS },");
+    expect(API_SERVICE).not.toContain("currencyShare: currencyShareStages(");
     const names = functionText("networkName");
     expect(names).toContain("case 'involve':\n      return 'Involve Asia';");
     expect(names).toContain("case 'optimise':\n      return 'Optimise';");
@@ -465,6 +575,14 @@ describe("Admin v2 dashboard insights: the mock matches the API and the contract
   });
 
   it("refuses and fails in the API's envelope", async () => {
+    const badInclude = await call({ include: "Share" });
+    expect(badInclude.status).toBe(400);
+    expect(badInclude.body).toEqual({
+      statusCode: 400,
+      message: ADMIN_V2_DASHBOARD_INCLUDE_MESSAGE,
+      timestamp: expect.any(String),
+      path: "/admin/dashboard/insights?include=[redacted]",
+    });
     const bad = await call({ market: "VNM" });
     expect(bad.status).toBe(400);
     expect(bad.body).toEqual({

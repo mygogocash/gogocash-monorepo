@@ -31,6 +31,41 @@ const MOCK = readFileSync(
   resolve(REPO_ROOT, "apps/admin/src/lib/mockAdminV2MemberMerge.ts"),
   "utf8",
 );
+const API_MERGE = "apps/api/src/admin/member-merge";
+const API_FACTS = readFileSync(
+  resolve(REPO_ROOT, API_MERGE, "member-merge-facts.ts"),
+  "utf8",
+);
+const API_PREVIEW = readFileSync(
+  resolve(REPO_ROOT, API_MERGE, "member-merge-preview.service.ts"),
+  "utf8",
+);
+const API_WRITE = readFileSync(
+  resolve(REPO_ROOT, API_MERGE, "member-merge-write.ts"),
+  "utf8",
+);
+
+/**
+ * The one block that opens with `opening`, up to the first line that closes
+ * it at the same indent. Fails unless `opening` occurs exactly once, so a pin
+ * read inside it cannot match a twin elsewhere in the file.
+ */
+function block(source: string, opening: string): string {
+  expect(source.split(opening).length - 1, opening).toBe(1);
+  const from = source.indexOf(opening);
+  const indent = /^ */.exec(opening)?.[0] ?? "";
+  const to = source.indexOf(`\n${indent}}\n`, from);
+  expect(to, `${opening} closes`).toBeGreaterThan(from);
+  return source.slice(from, to + indent.length + 2);
+}
+
+/** The block's lines, trimmed, blank lines dropped. */
+function lines(text: string): string[] {
+  return text
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
+}
 
 type Fields = { required: string[]; optional: string[] };
 
@@ -273,5 +308,65 @@ describe("member merge contract parity (#4379)", () => {
     });
     expect(refused.status).toBe(409);
     expectShape(refused.body, fields("AdminV2MemberMergeErrorBody"), "error");
+  });
+});
+
+describe("member merge names, API and mock (D3, #3667)", () => {
+  it("the API names an account by its trimmed username, else its user ID, and an erased one 'Deleted member'; the preview and the write use that one rule", () => {
+    expect(
+      lines(
+        block(
+          API_FACTS,
+          "export function memberMergeName(user: MemberMergeUserRow): string {",
+        ),
+      ),
+    ).toEqual([
+      "export function memberMergeName(user: MemberMergeUserRow): string {",
+      "if (memberMergeDeletion(user) === 'erased') return MEMBER_MERGE_ERASED_NAME;",
+      "return text(user.username) || String(user._id);",
+      "}",
+    ]);
+    expect(
+      lines(block(API_FACTS, "function text(value: unknown): string {")),
+    ).toEqual([
+      "function text(value: unknown): string {",
+      "return typeof value === 'string' ? value.trim() : '';",
+      "}",
+    ]);
+    expect(API_FACTS.match(/const MEMBER_MERGE_ERASED_NAME = .*;/g)).toEqual([
+      "const MEMBER_MERGE_ERASED_NAME = 'Deleted member';",
+    ]);
+    // The compare sheet's account, built once per side.
+    const account = block(API_PREVIEW, "  private async account(");
+    expect(account.match(/^ {6}name: .*$/gm)).toEqual([
+      "      name: memberMergeName(user),",
+    ]);
+    // The write's answer names the kept account by the same rule.
+    const write = block(API_WRITE, "async function mergeInTransaction(");
+    expect(write.match(/const keptName = .*;/g)).toEqual([
+      "const keptName = memberMergeName(kept);",
+    ]);
+    expect(write).toContain("        keptName,\n");
+  });
+
+  it("the mock answers by the same rule: the username, else the user ID; never a full name", async () => {
+    const sheet = await handleMockApiRequest({
+      method: "GET",
+      path: ["admin", "member-merges", "preview"],
+      searchParams: new URLSearchParams({
+        userId: "u1",
+        otherUserId: "665f0c0ffee00000000000a3",
+      }),
+      body: undefined,
+      role: "super_admin",
+    });
+    expect(sheet.status).toBe(200);
+    const { member, other } = sheet.body as {
+      member: AdminV2MemberMergeAccount;
+      other: AdminV2MemberMergeAccount;
+    };
+    expect(member.name).toBe("alice_smith_1");
+    expect(other.name).toBe("665f0c0ffee00000000000a3");
+    expect(MOCK).not.toMatch(/name: "[A-Z][a-z]+ [A-Z]/);
   });
 });

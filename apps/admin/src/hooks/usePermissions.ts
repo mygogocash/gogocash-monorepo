@@ -2,6 +2,7 @@ import { useCallback } from "react";
 import { useSession } from "next-auth/react";
 import { useRolesQuery } from "@/hooks/useRoles";
 import {
+  canChangeGlobalSetting,
   canMutateGlobalBrand,
   canWithDynamicPermissions,
   HQ_ACCESS,
@@ -50,6 +51,8 @@ export function usePermissions() {
     countrySet: access.countrySet,
     isHq: isHqCountrySet(access.countrySet),
     canMutateGlobal: canMutateGlobalBrand(access.scope.kind),
+    /** Head office only: the settings that apply to every country (#5326). */
+    canChangeGlobalSetting: canChangeGlobalSetting(access.scope.kind),
     /** True once the session is known and the role list has settled (success or error). */
     ready: status !== "loading" && (sessionPerms != null || settled),
     /** True only when the role list actually loaded (false on fetch error). */

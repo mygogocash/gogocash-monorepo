@@ -356,13 +356,15 @@ describe("Referral program (#4233)", () => {
     expect(
       within(rows[0]).getByRole("button", { name: "View referral of mali.t" }),
     ).toBeInTheDocument();
-    expect(within(rows[1]).getByText("No username")).toBeInTheDocument();
+    // D3 (#3667): a friend with no username is the user ID alone, with Copy user ID.
+    expect(within(rows[1]).queryByText("No username")).toBeNull();
+    expect(within(rows[1]).getAllByText(NO_USERNAME.friendId)).toHaveLength(1);
     expect(
-      within(rows[1]).getByRole("button", { name: "Copy friend user ID" }),
+      within(rows[1]).getByRole("button", { name: "Copy user ID" }),
     ).toBeInTheDocument();
     expect(
       within(rows[1]).getByRole("button", {
-        name: "View referral of this friend",
+        name: `View referral of ${NO_USERNAME.friendId}`,
       }),
     ).toBeInTheDocument();
     expect(h.getReferrals).toHaveBeenCalledWith({
@@ -2227,6 +2229,77 @@ describe("Referral program (#4233)", () => {
     expect(
       screen.getByRole("dialog", { name: "Plan a bonus period" }),
     ).toBeInTheDocument();
+  });
+});
+
+describe("Referral program: members without a username (D3, #3667)", () => {
+  const NAMELESS: Referral = {
+    id: "66f1c2a9e4b07d3a1c5e8f41",
+    inviterId: "66f1c2a9e4b07d3a1c5e8f40",
+    inviterName: "   ",
+    friendId: "66f1c2a9e4b07d3a1c5e8f41",
+    friendName: "",
+    createdAt: new Date(2026, 9, 15, 8, 30).toISOString(),
+    conversions: 1,
+    earned: 0,
+    pending: 0,
+  };
+  const NAMELESS_RECEIPT: ReferralReceipt = {
+    inviter: { id: NAMELESS.inviterId, name: "" },
+    friend: { id: NAMELESS.friendId, name: " ", createdAt: NAMELESS.createdAt },
+    maxConversions: 10,
+    lines: [],
+    totals: { slots: 1, conversions: 1, friendReceived: 0, earned: 0 },
+  };
+
+  it("the table shows the inviter's and the friend's user ID once each, alone, with Copy user ID", async () => {
+    h.getReferrals.mockResolvedValue(listOf([NAMELESS]));
+    renderPage();
+    const table = await screen.findByRole("table", { name: "Referrals" });
+    const [row] = within(table).getAllByRole("row").slice(1);
+    const [inviter, friend] = within(row).getAllByRole("cell");
+    for (const [cell, id] of [
+      [inviter, NAMELESS.inviterId],
+      [friend, NAMELESS.friendId],
+    ] as const) {
+      expect(within(cell).getAllByText(id)).toHaveLength(1);
+      expect(
+        within(cell).getByRole("button", { name: "Copy user ID" }),
+      ).toBeInTheDocument();
+      // No bold name line: no placeholder, and the ID never stands in for it.
+      expect(cell.querySelector(".font-bold")).toBeNull();
+      expect(within(cell).queryByText(/username|unknown member/i)).toBeNull();
+    }
+    expect(
+      within(row).getByRole("button", {
+        name: `View referral of ${NAMELESS.friendId}`,
+      }),
+    ).toBeInTheDocument();
+  });
+
+  it("the panel says who invited by the user ID, and lists each user ID once, alone", async () => {
+    h.getReferrals.mockResolvedValue(listOf([NAMELESS]));
+    h.getReferralReceipt.mockResolvedValue(NAMELESS_RECEIPT);
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(
+      await screen.findByRole("button", {
+        name: `View referral of ${NAMELESS.friendId}`,
+      }),
+    );
+    const dialog = screen.getByRole("dialog", { name: "Referral" });
+    expect(
+      within(dialog).getByText(`Invited by ${NAMELESS.inviterId}`),
+    ).toBeInTheDocument();
+    expect(
+      await within(dialog).findByText("Friend user ID"),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByText("Inviter user ID")).toBeInTheDocument();
+    expect(within(dialog).queryByText("Friend")).toBeNull();
+    expect(within(dialog).queryByText("Inviter")).toBeNull();
+    expect(within(dialog).getAllByText(NAMELESS.friendId)).toHaveLength(1);
+    expect(within(dialog).getAllByText(NAMELESS.inviterId)).toHaveLength(1);
+    expect(within(dialog).queryByText(/username|unknown member/i)).toBeNull();
   });
 });
 

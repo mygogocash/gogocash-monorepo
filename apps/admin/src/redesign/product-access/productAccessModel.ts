@@ -256,6 +256,7 @@ export function everyoneConsequence(
 function whoLosesIt(
   product: ProductAccessProduct,
   countriesOn: readonly string[] | null,
+  who = "Every member",
 ): string {
   const name = PRODUCT_NAME[product];
   if (countriesOn !== null && countriesOn.length === 0) {
@@ -265,8 +266,8 @@ function whoLosesIt(
       : members;
   }
   return product === "compare"
-    ? `Every member loses access to ${name} at once, and so do visitors who are not signed in.`
-    : `Every member loses access to ${name} at once.`;
+    ? `${who} loses access to ${name} at once, and so do visitors who are not signed in.`
+    : `${who} loses access to ${name} at once.`;
 }
 
 /**
@@ -283,10 +284,21 @@ export function offConsequence(
 /**
  * The question before Everyone becomes "Only members on the list" while the
  * list is empty (review r5 M2): an empty list lets nobody in, as Off does.
+ * `inYourCountries`: the count covers only the admin's countries, as for a
+ * region lead (#5302). Members elsewhere may be on the list and keep access,
+ * so the words claim only the admin's countries (#5302 review r1 L1).
  */
 export function emptyListConsequence(
   product: ProductAccessProduct,
   countriesOn: readonly string[] | null,
+  inYourCountries = false,
 ): string {
+  if (inYourCountries) {
+    return `No member in your countries is on the list. ${whoLosesIt(
+      product,
+      countriesOn,
+      "Every member in your countries",
+    )} Only members added to the list can use it.`;
+  }
   return `The list is empty. ${whoLosesIt(product, countriesOn)} Only members added to the list can use it.`;
 }

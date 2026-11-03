@@ -4,7 +4,7 @@
  * plus viewer and country-team permission gates.
  */
 import React from "react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import {
   cleanup,
   fireEvent,
@@ -16,6 +16,7 @@ import {
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
 import type { CatalogBanner } from "@/types/catalog";
 
 const api = vi.hoisted(() => ({
@@ -74,9 +75,7 @@ import { FIXTURE_COULD_NOT_SAVE, FIXTURE_LIST } from "./bannerFixtures";
 import { draftFromBanner, emptyDraft } from "./bannerModel";
 
 function renderPage() {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
+  const client = makeTestQueryClient();
   return render(
     <QueryClientProvider client={client}>
       <StoreBannersPage />

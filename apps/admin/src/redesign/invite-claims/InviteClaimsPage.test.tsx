@@ -4,7 +4,7 @@
  * 1A to 1G, the role rule for Approve and Reject, the server's words for a
  * refusal, accessible names, and Escape.
  */
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import {
   cleanup,
   render,
@@ -15,6 +15,7 @@ import {
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
 import type { ReferralClaim } from "@/types/adminModules";
 
 const h = vi.hoisted(() => ({
@@ -176,9 +177,7 @@ function serverError(status: number, message: string) {
 }
 
 function renderPage() {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
+  const client = makeTestQueryClient();
   return render(
     <QueryClientProvider client={client}>
       <InviteClaimsPage />
@@ -852,5 +851,62 @@ describe("Invite claims (#4236)", () => {
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(opener).toHaveFocus();
+  });
+});
+
+describe("Invite claims: members without a username (D3, #3667)", () => {
+  const NAMELESS = claim({
+    id: "66f1c2a9e4b07d3a1c5e9a31",
+    claimantId: "66f1c2a9e4b07d3a1c5e8f32",
+    claimantName: "",
+    inviterId: "66f1c2a9e4b07d3a1c5e8f31",
+    inviterName: "   ",
+    namedBy: "user_id",
+    masked: "•••8f32",
+    evidence: "route",
+    filedAt: new Date(NOW - 2 * HOUR).toISOString(),
+  });
+
+  it("the list shows the inviter's and the friend's user ID once each, alone, with Copy user ID, and names the claim by the inviter's ID", async () => {
+    serve({ pending: [NAMELESS] });
+    renderPage();
+    const table = await screen.findByRole("table", { name: "Invite claims" });
+    const [row] = within(table).getAllByRole("row").slice(1);
+    const cells = within(row).getAllByRole("cell");
+    // The Inviter column, then the Friend's account column.
+    for (const [cell, id] of [
+      [cells[1], NAMELESS.inviterId],
+      [cells[3], NAMELESS.claimantId],
+    ] as const) {
+      expect(within(cell).getAllByText(id)).toHaveLength(1);
+      expect(
+        within(cell).getByRole("button", { name: "Copy user ID" }),
+      ).toBeInTheDocument();
+      // No bold name line: no placeholder, and the ID never stands in for it.
+      expect(cell.querySelector(".font-bold")).toBeNull();
+      expect(within(cell).queryByText(/username|unknown member/i)).toBeNull();
+    }
+    expect(
+      within(row).getByRole("button", {
+        name: `Review claim from ${NAMELESS.inviterId}`,
+      }),
+    ).toBeInTheDocument();
+  });
+
+  it("the panel is titled by the inviter's user ID and shows each user ID once, alone", async () => {
+    serve({ pending: [NAMELESS] });
+    const user = userEvent.setup();
+    renderPage();
+    const dialog = await openClaim(
+      user,
+      `Review claim from ${NAMELESS.inviterId}`,
+    );
+    expect(dialog).toHaveAccessibleName(`Claim from ${NAMELESS.inviterId}`);
+    expect(within(dialog).getAllByText(NAMELESS.inviterId)).toHaveLength(1);
+    expect(within(dialog).getAllByText(NAMELESS.claimantId)).toHaveLength(1);
+    expect(
+      within(dialog).getAllByRole("button", { name: "Copy user ID" }),
+    ).toHaveLength(2);
+    expect(within(dialog).queryByText(/username|unknown member/i)).toBeNull();
   });
 });
