@@ -47,14 +47,23 @@ export const REJECTED_DONE =
 /**
  * No clear answer to a decision, in its claim's panel (#5226). The decide
  * call carries no idempotency key, so the claim decides nothing more until a
- * list read that landed after the answer still lists it.
+ * list read sent after the answer still lists it.
  */
 export const DECISION_UNKNOWN =
   "We could not confirm the result, so the decision may have been saved. The list is read again before this claim can be decided again.";
 
+/** The same panel once a list read sent after that answer still lists the claim. */
+export const DECISION_UNKNOWN_READ =
+  "We could not confirm the result of the last decision. A list read since still shows this claim waiting, so it can be decided again.";
+
 /** The same, on the page, for a claim whose panel is not showing it. */
 export const DECISION_UNKNOWN_AWAY =
   "We could not confirm the result, so the decision may have been saved. Open the claim again from the list to see where it stands.";
+
+/** The page's line when a list read closes the open panel: its claim is not on the page shown. */
+export function leftListWords(name: string): string {
+  return `Claim from ${name} is no longer on this page of the list, so its panel closed.`;
+}
 
 export const LIST_LINE: Record<ClaimTab, string> = {
   pending:

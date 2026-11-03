@@ -29,14 +29,19 @@ import FormField from "../ui/FormField";
 import KeyValueList, { type KeyValueItem } from "../ui/KeyValueList";
 import MemberCell from "../ui/MemberCell";
 import MemberLookupField from "../ui/MemberLookupField";
+import Notice from "../ui/Notice";
 import StateBlock from "../ui/StateBlock";
 import StatusPill from "../ui/StatusPill";
+import { holdClaim, type HeldClaim } from "./claimHolds";
 import {
+  APPROVED_DONE,
   APPROVE_EFFECT,
   APPROVE_FROZEN_NOTE,
   CLAIMS_QUERY_ROOT,
   DECISION_UNKNOWN,
+  DECISION_UNKNOWN_READ,
   REASON_MAX_LENGTH,
+  REJECTED_DONE,
   REJECT_EFFECT,
   VIEWER_NOTE,
   answerStatus,
@@ -121,7 +126,7 @@ export type ClaimAnswer =
 export type ClaimWords = { text: string; n: number };
 
 type Props = {
-  /** The claim open in the panel, as its row was when opened; null closes it. */
+  /** The claim open in the panel, as the latest list read has it; null closes it. */
   claim: ReferralClaim | null;
   canDecide: boolean;
   /** The time ages count from: the page's latest list read. */
@@ -129,11 +134,11 @@ type Props = {
   /** The last refusal or failure of the open claim, answered while its panel was open. */
   words: ClaimWords | null;
   /**
-   * The claim's last decision got no clear answer: the panel says it may have
-   * been saved, and `locked` keeps the decision off until a list read that
-   * landed after that answer still lists the claim.
+   * The claim is held after its last decision's answer: no clear answer, or
+   * a settled one. `locked` keeps the decision off until a list read sent
+   * after that answer still lists the claim.
    */
-  unsure: { locked: boolean } | null;
+  held: { locked: boolean; outcome: HeldClaim["outcome"] } | null;
   onClose: () => void;
   /**
    * The server answered a decision, even one whose panel has closed since:
@@ -153,7 +158,7 @@ export default function ClaimReviewPanel({
   canDecide,
   nowMs,
   words,
-  unsure,
+  held,
   onClose,
   onAnswered,
 }: Props) {
@@ -176,7 +181,7 @@ export default function ClaimReviewPanel({
           claim={claim}
           canDecide={canDecide}
           words={words}
-          unsure={unsure}
+          held={held}
           onAnswered={onAnswered}
         />
       ) : null}
@@ -193,13 +198,13 @@ function ClaimBody({
   claim,
   canDecide,
   words,
-  unsure,
+  held,
   onAnswered,
 }: {
   claim: ReferralClaim;
   canDecide: boolean;
   words: ClaimWords | null;
-  unsure: Props["unsure"];
+  held: Props["held"];
   onAnswered: Props["onAnswered"];
 }) {
   const queryClient = useQueryClient();
@@ -212,12 +217,23 @@ function ClaimBody({
   // The words a step change or a new press has moved past.
   const [past, setPast] = useState<ClaimWords | null>(null);
   const wordsRef = useRef<HTMLParagraphElement>(null);
+  // A claim held after no clear answer says so: off until a list read sent
+  // after the answer, then what that read showed. One held after a settled
+  // answer says what was settled while it waits for that read.
   const shown =
-    unsure !== null
-      ? DECISION_UNKNOWN
+    held?.outcome === "unknown"
+      ? held.locked
+        ? DECISION_UNKNOWN
+        : DECISION_UNKNOWN_READ
       : words !== null && words !== past
         ? words.text
         : null;
+  const settled =
+    held?.locked && held.outcome !== "unknown"
+      ? held.outcome === "approved"
+        ? APPROVED_DONE
+        : REJECTED_DONE
+      : null;
 
   // The key names the claim, so a panel reopened while its decision runs sees it.
   const decisionKey = [...CLAIMS_QUERY_ROOT, "decide", claim.id];
@@ -228,8 +244,7 @@ function ClaimBody({
     // even after the panel closed, so the page can still say what happened.
     // A known refusal saved nothing; a 200 the page cannot read may have.
     onSuccess: (answer, sent) => {
-      onAnswered(
-        claim,
+      settle(
         answer.settled
           ? { kind: "settled", outcome: sent.approve ? "approved" : "rejected" }
           : isRefusal(answer.status)
@@ -243,8 +258,7 @@ function ClaimBody({
     // Only a 4xx is the server's answer; a 5xx or no answer may have saved.
     onError: (error) => {
       const status = answerStatus(error);
-      onAnswered(
-        claim,
+      settle(
         status === null
           ? { kind: "unknown" }
           : {
@@ -255,15 +269,31 @@ function ClaimBody({
     },
     // Any answer can move a claim between tabs, a refusal too. Returning the
     // read keeps the claim's decision running until the list has been read
-    // again. The page draws the panel from that read, and after no clear
-    // answer keeps the claim off until a successful read still lists it, so
-    // no panel decides twice from a row read before the answer.
+    // again, and the page draws the panel from that read.
     onSettled: () =>
       queryClient.invalidateQueries({ queryKey: CLAIMS_QUERY_ROOT }),
   });
   const deciding = useIsMutating({ mutationKey: decisionKey }) > 0;
-  // After no clear answer, the page keeps the claim off until a later read.
-  const locked = decide.isPending || deciding || unsure?.locked === true;
+  // A held claim stays off until a list read sent after its answer lists it.
+  const locked = decide.isPending || deciding || held?.locked === true;
+
+  // No clear answer or a settled one first holds the claim, in a store kept
+  // per query client that every mount of the page reads; then the page hears
+  // of it. The decide call has no idempotency key, so nothing decides the
+  // claim again from a row read before the answer.
+  function settle(answer: ClaimAnswer) {
+    holdClaim(
+      queryClient,
+      claim.id,
+      answer.kind === "words"
+        ? null
+        : {
+            name: inviterWord(claim),
+            outcome: answer.kind === "unknown" ? "unknown" : answer.outcome,
+          },
+    );
+    onAnswered(claim, answer);
+  }
 
   // The pressed button was off while the request ran, so focus may have left
   // the panel: a refusal or a failure moves it to the words, never the body.
@@ -403,6 +433,7 @@ function ClaimBody({
                 {APPROVE_EFFECT}
               </p>
             ) : null}
+            {settled ? <Notice tone="confirmation">{settled}</Notice> : null}
             {shown ? <AlertLine ref={wordsRef} text={shown} /> : null}
             {step === "review" ? (
               <div className="flex flex-wrap gap-2">
