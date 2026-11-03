@@ -12,12 +12,18 @@
  * key again, and the server replays it instead of paying twice. A refusal of
  * the whole list keeps every key. A row's key is released only when the
  * server's answer for that row proves the key holds nothing (`rowReleased`).
+ *
+ * Slice 2b: a reward that pays later carries its `pay_at` text in its
+ * intent, saved with its key, so a retry sends the same text; one that pays
+ * now sends none. `scheduled` proves a row only when that row sent `pay_at`,
+ * at that instant.
  */
 import {
   ADMIN_V2_REWARD_LIST_MAX_ROWS,
   ADMIN_V2_REWARD_NOT_GIVEN_CODES,
   adminV2RewardAmountMinor,
   adminV2RewardListProblem,
+  adminV2RewardPayAtMs,
 } from "@gogocash/contracts";
 import type {
   AdminV2RewardCurrency,
@@ -149,7 +155,13 @@ type Opened =
   | { ok: true; ownerId: string; current: RewardListCommand | null }
   | { ok: false; words: string };
 
-type SendingRow = { id: string; give: AdminV2RewardGiveRow; retry: boolean };
+type SendingRow = {
+  id: string;
+  give: AdminV2RewardGiveRow;
+  retry: boolean;
+  /** The row's answer before this send, given back by a refusal before any write. */
+  earlier: RewardListAnswer | null;
+};
 type Settled = { answer: RewardListAnswer | undefined; retry: boolean };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -199,7 +211,8 @@ function parseIntent(value: unknown): RewardListIntent {
     typeof amount !== "string" ||
     adminV2RewardAmountMinor(amount) === null ||
     (currency !== "THB" && currency !== "USD") ||
-    (pay_at !== null && typeof pay_at !== "string")
+    (pay_at !== null &&
+      (typeof pay_at !== "string" || adminV2RewardPayAtMs(pay_at) === null))
   ) {
     throw new Error("invalid intent");
   }
@@ -442,7 +455,8 @@ function proveAnswer(
       row.pay_at !== undefined &&
       typeof value.scheduled_id === "string" &&
       SAVED_ID.test(value.scheduled_id) &&
-      isIsoInstant(value.pay_at)
+      isIsoInstant(value.pay_at) &&
+      Date.parse(value.pay_at) === adminV2RewardPayAtMs(row.pay_at)
     ) {
       answers.push({
         outcome: "scheduled",
@@ -476,9 +490,9 @@ function proveAnswer(
  * Whether a `not_given` answer releases the row's key (the table in the
  * slice 2a spec, from the server's order of checks):
  * - `failed` keeps it: the contract asks for the same key again.
- * - A first send (a key never sent, or only refused before any row was
- *   written) releases every other code: nothing is held under a key the
- *   server never kept.
+ * - A first send (a key never sent, refused before any row was written, or
+ *   answered `failed`) releases every other code: nothing is held under a
+ *   key the server never kept.
  * - A retry keeps it for every code. The earlier send of the same key had no
  *   answer and may still be running on the server: a retry answered
  *   `wallet_frozen` before it, and then an unfreeze, would let that earlier
@@ -591,6 +605,7 @@ export function sendRewardList(
         id: row.id,
         give: giveRow(key, row.intent),
         retry: row.sent,
+        earlier: row.answer,
       });
     }
     if (sending.length === 0) {
@@ -612,16 +627,19 @@ export function sendRewardList(
       if (!isDefiniteListRefusal(error)) {
         return { kind: "unsure", command: inFlight, error };
       }
-      // Refused before any row was written: every key stays, and a row is a
-      // retry again only if it was one before this send.
+      // Refused before any row was written: every key stays, and each row
+      // gets back what it had before this send: whether it was a retry, and
+      // its earlier answer (the 2a money review, round 2, INFO-2).
       const before = new Map(
-        sending.map((item): [string, boolean] => [item.id, item.retry]),
+        sending.map((item): [string, SendingRow] => [item.id, item]),
       );
       const refused: RewardListCommand = {
         ownerId,
         rows: staged.map((row) => {
-          const retry = before.get(row.id);
-          return retry === undefined ? row : { ...row, sent: retry };
+          const item = before.get(row.id);
+          return item === undefined
+            ? row
+            : { ...row, sent: item.retry, answer: item.earlier };
         }),
       };
       if (!save(input.storage, refused)) {

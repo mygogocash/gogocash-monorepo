@@ -6,12 +6,18 @@
  * The frames and Given rewards come from the server (#4177, #3483, #4178).
  * Give gives ONE reward now through `POST /withdraw/create-conversion-reward`
  * (slice 1), or, while the server reports `reward_list` on, a list of up to
- * 50 rewards through `POST /admin/rewards/give` (slice 2a, #3504 S1), each
- * paying on its own. A list kept in this browser is always drawn, and a
- * single reward still waiting for an answer comes before a new list. Only a
- * head-office Super Admin or the Accountant sees Give, as both routes allow.
+ * 50 rewards through `POST /admin/rewards/give` (slices 2a and 2b, #3504 S1
+ * and S2), each paying on its own, now or, while `reward_schedule` is on, at
+ * a later date and time. A single reward still waiting for an answer comes
+ * first, then a list kept in this browser, always. Only a head-office Super
+ * Admin or the Accountant sees Give, as both routes allow.
+ *
+ * What this browser holds is read at mount, again on every `storage` event
+ * (another tab), when the single reward drawn before a kept list gets its
+ * answer, and when the kept list closes (the 2a money review, LOW-1 and
+ * LOW-3).
  */
-import { useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useSession } from "next-auth/react";
 
@@ -27,7 +33,15 @@ import GiveReward from "./GiveReward";
 import GivenRewards from "./GivenRewards";
 import RewardsFrames from "./RewardsFrames";
 import type { GivenRewardsKindFilter } from "./givenRewardsModel";
-import { SINGLE_FIRST, giveMode, rewardListSwitch } from "./rewardListModel";
+import {
+  LIST_AFTER_SINGLE,
+  LIST_SCHEDULE_RULES,
+  SINGLE_FIRST,
+  SINGLE_FIRST_LIST_KEPT,
+  giveMode,
+  rewardListSwitch,
+  rewardScheduleOn,
+} from "./rewardListModel";
 import { GIVE_RULES, NO_GIVE_WORDS, mayGiveReward } from "./rewardsModel";
 
 function subscribeToClientReady(): () => void {
@@ -45,9 +59,9 @@ function serverReadySnapshot(): boolean {
 type Held = { key: string; singlePending: boolean; listSaved: boolean };
 
 /**
- * What this browser holds, read once per mount: a single reward with no
- * clear answer, and a kept list. One that cannot be verified counts as held,
- * so its own give shows why.
+ * What this browser holds: a single reward with no clear answer, and a kept
+ * list. One that cannot be verified counts as held, so its own give shows
+ * why.
  */
 function readHeld(key: string, ready: boolean): Held {
   if (!ready || typeof window === "undefined") {
@@ -85,12 +99,16 @@ export default function RewardsPage() {
   const mayGive = signedIn && mayGiveReward(role, apiRole, isHq);
   const [kind, setKind] = useState<GivenRewardsKindFilter>("");
   const [highlightId, setHighlightId] = useState<string | null>(null);
+  const [listAfterSingle, setListAfterSingle] = useState(false);
+  const giveHeadingRef = useRef<HTMLHeadingElement>(null);
+  const listAfterSingleRef = useRef<HTMLDivElement>(null);
   const heldKey = `${clientReady}:${ownerId}`;
   const [held, setHeld] = useState<Held>(() => readHeld(heldKey, clientReady));
   if (held.key !== heldKey) {
     setHeld(readHeld(heldKey, clientReady));
   }
   const listSwitch = rewardListSwitch(featureStatus);
+  const scheduleOn = rewardScheduleOn(featureStatus.data);
   const mode = giveMode({
     ready: clientReady,
     listSwitch,
@@ -98,10 +116,46 @@ export default function RewardsPage() {
     listSaved: held.listSaved,
   });
 
+  // Another tab saved, answered or closed a reward command (the 2a money
+  // review, LOW-1): read what this browser holds again, so the give drawn
+  // here is the one that may act.
+  useEffect(() => {
+    if (!clientReady) return;
+    function reread() {
+      setHeld(readHeld(heldKey, true));
+    }
+    window.addEventListener("storage", reread);
+    return () => window.removeEventListener("storage", reread);
+  }, [clientReady, heldKey]);
+
+  useEffect(() => {
+    if (listAfterSingle) listAfterSingleRef.current?.focus();
+  }, [listAfterSingle]);
+
   async function onGiven(recordId: string | null) {
     setHighlightId(recordId);
     // The server's list and totals, read again before the page says it worked.
     await queryClient.invalidateQueries({ queryKey: ["admin", "rewards"] });
+    // A list kept in this browser waited behind this single reward; that
+    // reward has its answer now, so the list is drawn without a reload.
+    if (mode === "single" && held.listSaved) {
+      setListAfterSingle(true);
+      setHeld(readHeld(heldKey, clientReady));
+    }
+  }
+
+  function onListClosed() {
+    const next = readHeld(heldKey, clientReady);
+    const nextMode = giveMode({
+      ready: clientReady,
+      listSwitch,
+      singlePending: next.singlePending,
+      listSaved: next.listSaved,
+    });
+    setListAfterSingle(false);
+    // The list goes away (its switch is off): focus stays in this section.
+    if (nextMode !== "list") giveHeadingRef.current?.focus();
+    setHeld(next);
   }
 
   return (
@@ -119,11 +173,15 @@ export default function RewardsPage() {
       >
         <h2
           id="give-reward-heading"
+          ref={giveHeadingRef}
+          tabIndex={-1}
           className="text-ggc-section-title text-ggc-ink m-0 font-bold"
         >
           Give a reward
         </h2>
-        <Notice tone="rule">{GIVE_RULES}</Notice>
+        <Notice tone="rule">
+          {mode === "list" && scheduleOn ? LIST_SCHEDULE_RULES : GIVE_RULES}
+        </Notice>
         {status === "loading" || (mayGive && mode === "loading") ? (
           <p className="text-ggc-body text-ggc-ink-muted m-0" aria-busy="true">
             Loading…
@@ -133,16 +191,33 @@ export default function RewardsPage() {
             {NO_GIVE_WORDS}
           </p>
         ) : mode === "list" ? (
-          <GiveList
-            key={ownerId}
-            ownerId={ownerId}
-            adminName={adminName}
-            listOn={listSwitch === "on"}
-            onGiven={onGiven}
-          />
+          <>
+            {listAfterSingle ? (
+              <Notice
+                ref={listAfterSingleRef}
+                tabIndex={-1}
+                tone="confirmation"
+              >
+                {LIST_AFTER_SINGLE}
+              </Notice>
+            ) : null}
+            <GiveList
+              key={ownerId}
+              ownerId={ownerId}
+              adminName={adminName}
+              listOn={listSwitch === "on"}
+              scheduleOn={scheduleOn}
+              onGiven={onGiven}
+              onClosed={onListClosed}
+            />
+          </>
         ) : (
           <>
-            {listSwitch === "on" && held.singlePending ? (
+            {held.singlePending && held.listSaved ? (
+              <p className="text-ggc-body text-ggc-ink-muted m-0">
+                {SINGLE_FIRST_LIST_KEPT}
+              </p>
+            ) : listSwitch === "on" && held.singlePending ? (
               <p className="text-ggc-body text-ggc-ink-muted m-0">
                 {SINGLE_FIRST}
               </p>

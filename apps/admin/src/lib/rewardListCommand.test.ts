@@ -245,6 +245,22 @@ const BAD_SAVES: ReadonlyArray<[string, string]> = [
     }),
   ],
   [
+    "a paid time that is not the contract's form",
+    JSON.stringify({
+      version: 1,
+      ownerId: OWNER,
+      rows: [
+        {
+          id: "r1",
+          intent: intent(MEMBER_A, { pay_at: "2026-11-20 10:00" }),
+          key: "admin-reward:k1",
+          sent: true,
+          answer: null,
+        },
+      ],
+    }),
+  ],
+  [
     "a row marked sent with no key",
     JSON.stringify({
       version: 1,
@@ -419,13 +435,25 @@ describe("rewardListCommand (#4373 slice 2a)", () => {
     async (code, first, retry) => {
       const notGiven = { [MEMBER_A]: { outcome: "not_given", code } };
       const fresh = memoryStorage();
-      await send(fresh, [draft("r1", MEMBER_A)], async (rows) =>
-        answer(rows, notGiven),
+      // One key maker for the whole branch: a released row's next key is k2.
+      const freshKeys = keys();
+      await send(
+        fresh,
+        [draft("r1", MEMBER_A)],
+        async (rows) => answer(rows, notGiven),
+        freshKeys,
       );
       expect(saved(fresh)?.rows[0]).toMatchObject(
         first
           ? { key: null, sent: false }
           : { key: "admin-reward:k1", sent: false },
+      );
+      const freshNext = vi.fn(async (rows: AdminV2RewardGiveRow[]) =>
+        answer(rows),
+      );
+      await send(fresh, [], freshNext, freshKeys);
+      expect(sentRows(freshNext)[0]?.key).toBe(
+        first ? "admin-reward:k2" : "admin-reward:k1",
       );
       const again = memoryStorage();
       const createKey = keys();
@@ -440,6 +468,12 @@ describe("rewardListCommand (#4373 slice 2a)", () => {
         outcome: "not_given",
         code,
       });
+      // The next Give sends a kept row under its old key (round 2, LOW-1).
+      const next = vi.fn(async (rows: AdminV2RewardGiveRow[]) => answer(rows));
+      await send(again, [], next, createKey);
+      expect(sentRows(next)[0]?.key).toBe(
+        retry ? "admin-reward:k2" : "admin-reward:k1",
+      );
     },
   );
 
@@ -703,5 +737,148 @@ describe("rewardListCommand (#4373 slice 2a)", () => {
     expect(one.kind).toBe("answered");
     expect(two).toEqual({ kind: "blocked", words: CHANGED });
     expect(request).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps a later reward's pay_at text with its key, and sends the same text on every retry", async () => {
+    const later = "2026-11-20T10:00:00+07:00";
+    const storage = memoryStorage();
+    const createKey = keys();
+    await send(
+      storage,
+      [draft("r1", MEMBER_A, { pay_at: later }), draft("r2", MEMBER_B)],
+      lost,
+      createKey,
+    );
+    expect(
+      saved(storage)?.rows.map((row) => [row.key, row.sent, row.intent.pay_at]),
+    ).toEqual([
+      ["admin-reward:k1", true, later],
+      ["admin-reward:k2", true, null],
+    ]);
+    const request = vi.fn(async (rows: AdminV2RewardGiveRow[]) =>
+      answer(rows, {
+        [MEMBER_A]: {
+          outcome: "scheduled",
+          scheduled_id: "sch-1",
+          pay_at: "2026-11-20T03:00:00.000Z",
+        },
+      }),
+    );
+    await send(storage, [], request, createKey);
+    expect(sentRows(request)).toEqual([
+      {
+        key: "admin-reward:k1",
+        user: MEMBER_A,
+        reward_kind: "giveaway",
+        reason: "Quiz winner",
+        amount: "30",
+        currency: "THB",
+        pay_at: later,
+      },
+      {
+        key: "admin-reward:k2",
+        user: MEMBER_B,
+        reward_kind: "giveaway",
+        reason: "Quiz winner",
+        amount: "30",
+        currency: "THB",
+      },
+    ]);
+    expect(saved(storage)?.rows[0]?.answer).toEqual({
+      outcome: "scheduled",
+      scheduled_id: "sch-1",
+      pay_at: "2026-11-20T03:00:00.000Z",
+      replayed: false,
+    });
+  });
+
+  it.each([
+    ["503 REWARD_SCHEDULE_DISABLED", refused(503, "REWARD_SCHEDULE_DISABLED")],
+    ["400, a row's pay_at outside the window", refused(400)],
+  ])(
+    "a list refused %s keeps every key and every pay_at text, and the next Give sends them unchanged",
+    async (_name, error) => {
+      const later = "2026-11-20T10:00:00+07:00";
+      const storage = memoryStorage();
+      const createKey = keys();
+      await send(
+        storage,
+        [draft("r1", MEMBER_A, { pay_at: later }), draft("r2", MEMBER_B)],
+        () => Promise.reject(error),
+        createKey,
+      );
+      expect(
+        saved(storage)?.rows.map((row) => [row.key, row.intent.pay_at]),
+      ).toEqual([
+        ["admin-reward:k1", later],
+        ["admin-reward:k2", null],
+      ]);
+      const request = vi.fn(async (rows: AdminV2RewardGiveRow[]) =>
+        answer(rows),
+      );
+      await send(storage, [], request, createKey);
+      expect(
+        sentRows(request).map((row) => [row.key, row.pay_at ?? null]),
+      ).toEqual([
+        ["admin-reward:k1", later],
+        ["admin-reward:k2", null],
+      ]);
+    },
+  );
+
+  it("a scheduled answer proves a row only at the instant that row sent", async () => {
+    const storage = memoryStorage();
+    const result = await send(
+      storage,
+      [draft("r1", MEMBER_A, { pay_at: "2026-11-20T10:00:00+07:00" })],
+      async (rows) =>
+        answer(rows, {
+          [MEMBER_A]: {
+            outcome: "scheduled",
+            scheduled_id: "sch-1",
+            pay_at: "2026-11-21T03:00:00.000Z",
+          },
+        }),
+    );
+    expect(result.kind).toBe("unsure");
+    expect(
+      saved(storage)?.rows.map((row) => [row.key, row.sent, row.answer]),
+    ).toEqual([["admin-reward:k1", true, null]]);
+  });
+
+  it("a re-send refused before any write gives each row back its earlier answer, so a retried not given reward can still be removed", async () => {
+    const storage = memoryStorage();
+    const createKey = keys();
+    await send(storage, [draft("r1", MEMBER_A)], lost, createKey);
+    await send(
+      storage,
+      [],
+      async (rows) =>
+        answer(rows, {
+          [MEMBER_A]: { outcome: "not_given", code: "wallet_frozen" },
+        }),
+      createKey,
+    );
+    const result = await send(
+      storage,
+      [],
+      () => Promise.reject(refused(503, "REWARD_BATCH_DISABLED")),
+      createKey,
+    );
+    expect(result.kind).toBe("refused");
+    expect(saved(storage)?.rows[0]).toEqual({
+      id: "r1",
+      intent: intent(MEMBER_A),
+      key: "admin-reward:k1",
+      sent: true,
+      answer: { outcome: "not_given", code: "wallet_frozen" },
+    });
+    const removed = await removeRewardListRow({
+      storage,
+      ownerId: OWNER,
+      shown: rewardListFingerprint(saved(storage)),
+      rowId: "r1",
+    });
+    expect(removed.kind).toBe("saved");
   });
 });
