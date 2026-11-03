@@ -25,8 +25,6 @@ export const OFFER_PROGRAMME_AUDIT_FIELDS = [
   'upsize_end_time',
   'upsize_special_commission',
   'upsize_max_cap',
-  // #4365: the upsize Max cap's currency, recorded in the same event.
-  'upsize_max_cap_currency',
   'upsize_all_product_types',
   'upsize_product_types',
   'tracking_period_mode',
@@ -74,7 +72,6 @@ const FIELD_LABELS: Record<string, string> = {
   upsize_end_time: 'upsize end time',
   upsize_special_commission: 'upsize rate',
   upsize_max_cap: 'upsize max cap',
-  upsize_max_cap_currency: 'upsize max cap currency',
   upsize_all_product_types: 'upsize all product types',
   upsize_product_types: 'upsize product types',
   tracking_period_mode: 'tracking period mode',

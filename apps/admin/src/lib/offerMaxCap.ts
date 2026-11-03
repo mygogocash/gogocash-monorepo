@@ -1,3 +1,7 @@
+import {
+  adminV2MaxCapCurrency,
+  type AdminV2MaxCapCurrency,
+} from "@gogocash/contracts";
 import { formatMoney } from "@/lib/currencyFormat";
 
 /**
@@ -6,20 +10,18 @@ import { formatMoney } from "@/lib/currencyFormat";
  * since #4110: a cap of 0 or none is Off). The form never sends 0.
  */
 
-export type MaxCapCurrency = "THB" | "USD";
+export type MaxCapCurrency = AdminV2MaxCapCurrency;
 
 /**
  * The cap is checked against the purchase in the money the shop pays in. THB
  * purchases stay THB; every other currency is converted to USD when the
- * purchase comes in, so a non-THB shop's cap is in USD.
+ * purchase comes in, so a non-THB shop's cap is in USD. The one rule the API
+ * applies to the upsize Max cap too (#4365, `adminV2MaxCapCurrency`).
  */
 export function maxCapCurrency(
   offerCurrency: string | null | undefined,
 ): MaxCapCurrency {
-  const code = String(offerCurrency ?? "")
-    .trim()
-    .toUpperCase();
-  return !code || code === "THB" ? "THB" : "USD";
+  return adminV2MaxCapCurrency(offerCurrency);
 }
 
 function isMaxCapOn(cap: number): boolean {

@@ -28,6 +28,7 @@ import {
   BrandCountriesDto,
   BrandShopSlugCheckQueryDto,
 } from './dto/brand-create-gaps.dto';
+import { BrandCountriesService } from './brand-countries.service';
 import { AuthAdminGuard } from '../admin/jwt-auth-admin.guard';
 import { RolesGuard } from '../admin/roles.guard';
 import { Roles } from '../admin/roles.decorator';
@@ -79,6 +80,8 @@ export class BrandController {
   constructor(
     private readonly brandService: BrandService,
     private readonly adminScope: AdminScopeService,
+    // #4365: the country list and shop slug check routes.
+    private readonly brandCountries: BrandCountriesService,
   ) {}
 
   /**
@@ -123,7 +126,7 @@ export class BrandController {
   @Roles('viewer')
   @Get('shop-slug-check')
   checkShopSlug(@Query() query: BrandShopSlugCheckQueryDto) {
-    return this.brandService.checkShopSlug(query.slug, query.brand_id);
+    return this.brandCountries.checkShopSlug(query.slug, query.brand_id);
   }
 
   @UseGuards(AuthAdminGuard, RolesGuard)
@@ -241,7 +244,7 @@ export class BrandController {
     return this.adminScope
       .resolveFromRequest(req)
       .then((access) =>
-        this.brandService.setCountries(
+        this.brandCountries.setCountries(
           id,
           dto.countries,
           access,

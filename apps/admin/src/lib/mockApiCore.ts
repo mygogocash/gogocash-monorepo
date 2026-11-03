@@ -143,7 +143,7 @@ import {
   type HomeLayoutModule,
   BANGKOK_UTC_OFFSET_MS,
   isSettledWithdrawStatus,
-  resolveAdminV2UpsizeMaxCapCurrency,
+  checkAdminV2UpsizeMaxCapCurrency,
   sumMoneyLines,
 } from "@gogocash/contracts";
 import { resolveWithdrawAmountBreakdown } from "@/components/withdraw/withdrawAmountBreakdown";
@@ -5933,9 +5933,9 @@ async function handleMockPATCH(
       return jsonErr(404, { message: "Offer not found" });
     }
     const b = body as Record<string, string | undefined>;
-    // #4365: the upsize Max cap currency, by the API's rule, refused before
-    // anything changes.
-    const upsizeCurrency = resolveAdminV2UpsizeMaxCapCurrency({
+    // #4365: a sent upsize Max cap currency, checked by the API's rule before
+    // anything changes and never stored (read it from the program currency).
+    const upsizeCurrency = checkAdminV2UpsizeMaxCapCurrency({
       sentCap:
         b.upsize_max_cap === undefined
           ? undefined
@@ -5949,7 +5949,7 @@ async function handleMockPATCH(
       storedCap: offer.upsize_max_cap,
       programCurrency: offer.currency,
     });
-    if (upsizeCurrency.kind === "refuse") {
+    if (!upsizeCurrency.ok) {
       return jsonErr(400, { message: upsizeCurrency.message });
     }
     if (b.offer_name_display != null) {
@@ -6009,9 +6009,6 @@ async function handleMockPATCH(
         b.upsize_max_cap === "" || b.upsize_max_cap == null
           ? null
           : Number(b.upsize_max_cap);
-    }
-    if (upsizeCurrency.kind === "set") {
-      offer.upsize_max_cap_currency = upsizeCurrency.currency;
     }
     if (b.upsize_product_types != null) {
       try {

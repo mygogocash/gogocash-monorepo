@@ -17,6 +17,7 @@ import {
   type AdminGeoAccess,
 } from 'src/admin/scope/admin-geo-scope';
 
+import { BrandCountriesService } from './brand-countries.service';
 import { BrandService } from './brand.service';
 import { BrandSchema } from './schemas/brand.schema';
 
@@ -134,24 +135,11 @@ function harness(
       ? jest.fn().mockRejectedValue(new Error('connection reset'))
       : jest.fn().mockResolvedValue(REGISTRY),
   };
-  const unused = {} as never;
-  const service = new BrandService(
+  const service = new BrandCountriesService(
     brandModel as never,
     offerModel as never,
-    unused, // BrandRoute
-    unused, // AffiliateProductImport
-    unused, // CatalogProduct
-    unused, // FeeRate
-    unused, // CatalogService
     categoryIntegrity as never,
-    unused, // PolicyMediaAssetRegistryService
-    unused, // PolicyMediaWriteService
     adminActivity as never,
-    unused, // AffiliateProviderRegistry
-    unused, // BrandGrouping
-    unused, // ProgrammeRulesService
-    undefined, // BrandTermsVersion
-    undefined, // Category
     options.registry === false ? undefined : (countries as never),
   );
   return {
@@ -165,6 +153,15 @@ function harness(
 }
 
 describe('Brand country list (#4365)', () => {
+  // Review round 2, finding M1: the new routes live in their own service, so
+  // a later fix does not touch the founder-locked brand.service.ts.
+  it('lives outside the founder-locked BrandService', () => {
+    for (const name of ['setCountries', 'checkShopSlug']) {
+      expect(name in BrandService.prototype).toBe(false);
+      expect(name in BrandCountriesService.prototype).toBe(true);
+    }
+  });
+
   it('keeps the countries as ISO-2 codes: trimmed, upper case, a repeat dropped, order kept', async () => {
     const { service, brandModel, brandId } = harness();
 

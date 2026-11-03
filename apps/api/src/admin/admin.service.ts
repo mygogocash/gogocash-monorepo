@@ -200,7 +200,7 @@ import {
   ADMIN_V2_CONVERSION_EXPORT_MAX_ROWS,
   ADMIN_V2_CONVERSION_EXPORT_TOO_LARGE_MESSAGE,
   parseIso2,
-  resolveAdminV2UpsizeMaxCapCurrency,
+  checkAdminV2UpsizeMaxCapCurrency,
 } from '@gogocash/contracts';
 import {
   CONVERSION_EXPORT_MARKET_MESSAGE,
@@ -365,9 +365,9 @@ type AdminOfferUpdateData = {
   upsize_special_commission?: number | null;
   upsize_max_cap?: number | null;
   /**
-   * #4365: ISO-4217 currency of `upsize_max_cap`; absent leaves it, null
-   * clears it. Resolved by `resolveAdminV2UpsizeMaxCapCurrency` before any
-   * write.
+   * #4365: ISO-4217 currency of `upsize_max_cap`, checked by
+   * `checkAdminV2UpsizeMaxCapCurrency` before any write and never stored
+   * (it is derived from the program currency on read).
    */
   upsize_max_cap_currency?: string | null;
   upsize_all_product_types?: boolean;
@@ -484,9 +484,6 @@ function upsizePersistPatch(
       : {}),
     ...(updateData.upsize_max_cap !== undefined
       ? { upsize_max_cap: updateData.upsize_max_cap }
-      : {}),
-    ...(updateData.upsize_max_cap_currency !== undefined
-      ? { upsize_max_cap_currency: updateData.upsize_max_cap_currency }
       : {}),
     ...(updateData.upsize_all_product_types !== undefined
       ? { upsize_all_product_types: updateData.upsize_all_product_types }
@@ -3041,9 +3038,9 @@ export class AdminService {
       }
       assertOfferWritable(tokensFromOffer(existingOffer), access);
     }
-    // #4365: the upsize Max cap carries a currency. Resolved (and a bad one
-    // refused) before any upload, sync or write.
-    updateData = await this.withResolvedUpsizeMaxCapCurrency(id, updateData);
+    // #4365: a sent upsize Max cap currency is checked (a wrong one refused)
+    // before any upload, sync or write, and never stored.
+    updateData = await this.withCheckedUpsizeMaxCapCurrency(id, updateData);
     // #3808: only an AccessTrade row can take an AccessTrade link. Refused here,
     // before checkCashbackAnswerForSave and the Top Brands sync in
     // writeOfferUpdate (extra_store), so a refused save leaves the curated list
@@ -3178,20 +3175,21 @@ export class AdminService {
   }
 
   /**
-   * #4365 (BE-26): what the save does with `upsize_max_cap_currency`, by the
-   * contract rule the admin mock applies too. The payout reads the cap in
-   * the program's currency, so a currency other than the program's is
-   * refused. Reads the stored cap and the program currency only when the
-   * save sends the cap or the currency.
+   * #4365 (BE-26): a sent `upsize_max_cap_currency` is checked by the
+   * contract rule the admin mock applies too, then dropped from the write.
+   * The payout counts a THB purchase in THB and converts any other to USD at
+   * ingest, so the cap is in THB on a THB program and in USD on any other;
+   * another currency is refused. Nothing is stored: the currency is derived
+   * from the program currency on read (`adminV2UpsizeMaxCapCurrencyOf`), so
+   * a partner resync cannot leave a stale one. Reads the program only when
+   * the save sends a currency; a missing row is left to the not-found answer.
    */
-  private async withResolvedUpsizeMaxCapCurrency(
+  private async withCheckedUpsizeMaxCapCurrency(
     id: string,
     updateData: AdminOfferUpdateData,
   ): Promise<AdminOfferUpdateData> {
     const { upsize_max_cap_currency: sentCurrency, ...rest } = updateData;
-    if (updateData.upsize_max_cap === undefined && sentCurrency === undefined) {
-      return updateData;
-    }
+    if (sentCurrency === undefined) return rest;
     const stored = (await this.offerModel
       .findById(requireObjectId(id))
       .select('upsize_max_cap currency')
@@ -3200,18 +3198,15 @@ export class AdminService {
       upsize_max_cap?: unknown;
       currency?: unknown;
     } | null;
-    const outcome = resolveAdminV2UpsizeMaxCapCurrency({
+    if (!stored) return rest;
+    const check = checkAdminV2UpsizeMaxCapCurrency({
       sentCap: updateData.upsize_max_cap,
       sentCurrency,
-      storedCap: stored?.upsize_max_cap,
-      programCurrency: stored?.currency,
+      storedCap: stored.upsize_max_cap,
+      programCurrency: stored.currency,
     });
-    if (outcome.kind === 'refuse') {
-      throw new BadRequestException(outcome.message);
-    }
-    return outcome.kind === 'set'
-      ? { ...rest, upsize_max_cap_currency: outcome.currency }
-      : rest;
+    if (check.ok === false) throw new BadRequestException(check.message);
+    return rest;
   }
 
   /**

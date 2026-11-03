@@ -1,29 +1,35 @@
 import {
   ADMIN_V2_UPSIZE_MAX_CAP_CURRENCY_MESSAGE,
-  ADMIN_V2_UPSIZE_MAX_CAP_NO_PROGRAM_CURRENCY_MESSAGE,
+  adminV2MaxCapCurrency,
   adminV2UpsizeMaxCapCurrencyMismatchMessage,
-  resolveAdminV2UpsizeMaxCapCurrency,
+  adminV2UpsizeMaxCapCurrencyOf,
+  checkAdminV2UpsizeMaxCapCurrency,
 } from '@gogocash/contracts';
 
+import { buildManagedAffiliateSyncUpdate } from 'src/affiliate/affiliate-commercial-sync';
+import { LEDGER_CURRENCIES } from 'src/involve/conversion-currency-normalization';
+
 /*
- * #4365 (BE-26): the one rule `PATCH /admin/update-offer/:id` and the admin
- * mock apply to the upsize Max cap currency (`upsize_max_cap_currency`).
+ * #4365 (BE-26): the currency of the upsize Max cap (`upsize_max_cap`).
  *
- * The payout reads the upsize cap as a number in the program's own currency
- * (`upsizeMaxCapForConversion`), so the currency saved with it is always the
- * program's: any other is refused, never stored as a label the payout ignores
- * (review round 1, finding 1).
+ * The payout compares the cap, a plain number, with the purchase as it is
+ * paid out. A THB purchase stays THB; a purchase in any other currency is
+ * converted to USD when it comes in (`normalizeConversionCurrency`). So the
+ * cap is in THB on a THB program and in USD on every other one, the same
+ * rule as the base Max cap (#2849). Review round 2, finding 1: tying it to
+ * the raw program currency stored "VND" on a VND program and refused "USD",
+ * so a cap typed as 100,000 VND paid out up to 100,000 USD.
+ *
+ * The currency is derived from the program currency on read and never
+ * stored, so a partner resync that changes the program currency cannot leave
+ * a stale one behind (review round 2, finding L1). A write may send it only
+ * to have it checked.
  */
 
-const refuse = {
-  kind: 'refuse',
-  message: ADMIN_V2_UPSIZE_MAX_CAP_CURRENCY_MESSAGE,
-};
-
-function resolve(
-  input: Partial<Parameters<typeof resolveAdminV2UpsizeMaxCapCurrency>[0]>,
+function check(
+  input: Partial<Parameters<typeof checkAdminV2UpsizeMaxCapCurrency>[0]>,
 ) {
-  return resolveAdminV2UpsizeMaxCapCurrency({
+  return checkAdminV2UpsizeMaxCapCurrency({
     sentCap: undefined,
     sentCurrency: undefined,
     storedCap: undefined,
@@ -32,54 +38,156 @@ function resolve(
   });
 }
 
-describe('resolveAdminV2UpsizeMaxCapCurrency (#4365)', () => {
-  it('leaves the currency alone when the write sends neither key', () => {
-    expect(resolve({ storedCap: 500, programCurrency: 'THB' })).toEqual({
-      kind: 'leave',
+const ok = { ok: true };
+const refuseWords = {
+  ok: false,
+  message: ADMIN_V2_UPSIZE_MAX_CAP_CURRENCY_MESSAGE,
+};
+
+describe('adminV2MaxCapCurrency (#4365)', () => {
+  it.each([
+    ['THB', 'THB'],
+    [' thb ', 'THB'],
+    ['', 'THB'],
+    ['   ', 'THB'],
+    [null, 'THB'],
+    [undefined, 'THB'],
+    ['USD', 'USD'],
+    ['usd', 'USD'],
+    ['VND', 'USD'],
+    ['PHP', 'USD'],
+    ['IDR', 'USD'],
+    ['Thai baht', 'USD'],
+  ])('reads program currency %j as a cap in %s', (currency, expected) => {
+    expect(adminV2MaxCapCurrency(currency)).toBe(expected);
+  });
+
+  it('is always one of the currencies a purchase is paid out in', () => {
+    for (const currency of ['THB', 'USD', 'VND', 'PHP', '', null]) {
+      expect(LEDGER_CURRENCIES).toContain(adminV2MaxCapCurrency(currency));
+    }
+  });
+});
+
+describe('adminV2UpsizeMaxCapCurrencyOf (#4365)', () => {
+  it.each([
+    ['THB', 'THB'],
+    ['USD', 'USD'],
+    ['VND', 'USD'],
+    ['PHP', 'USD'],
+    [undefined, 'THB'],
+  ])(
+    'gives a positive cap on a %j program the currency %s',
+    (currency, expected) => {
+      expect(
+        adminV2UpsizeMaxCapCurrencyOf({ upsize_max_cap: 500, currency }),
+      ).toBe(expected);
+    },
+  );
+
+  it.each([[null], [0], [-5], [undefined], [Number.NaN], ['500']])(
+    'gives no currency to a cap of %j',
+    (cap) => {
+      expect(
+        adminV2UpsizeMaxCapCurrencyOf({ upsize_max_cap: cap, currency: 'THB' }),
+      ).toBeNull();
+    },
+  );
+
+  it('follows the program currency when a partner resync changes it', () => {
+    const program = { upsize_max_cap: 500, currency: 'THB' };
+    expect(adminV2UpsizeMaxCapCurrencyOf(program)).toBe('THB');
+
+    const resync = buildManagedAffiliateSyncUpdate('involve', {
+      offer_id: 7,
+      currency: 'USD',
     });
+    expect(resync).not.toBeNull();
+    const after = { ...program, ...resync!.$set };
+
+    expect(after.currency).toBe('USD');
+    expect(adminV2UpsizeMaxCapCurrencyOf(after)).toBe('USD');
+    // Nothing stored to go stale.
+    expect(resync!.$set).not.toHaveProperty('upsize_max_cap_currency');
+  });
+});
+
+describe('checkAdminV2UpsizeMaxCapCurrency (#4365)', () => {
+  it('accepts a write that sends no currency, whatever the cap', () => {
+    expect(check({ sentCap: 900, programCurrency: 'VND' })).toEqual(ok);
+    expect(check({ storedCap: 500, programCurrency: 'THB' })).toEqual(ok);
   });
 
-  it('saves a sent currency in upper case with a positive cap', () => {
+  it('accepts THB on a THB program, in any case', () => {
     expect(
-      resolve({ sentCap: 500, sentCurrency: ' vnd ', programCurrency: 'VND' }),
-    ).toEqual({ kind: 'set', currency: 'VND' });
+      check({ sentCap: 500, sentCurrency: ' thb ', programCurrency: 'THB' }),
+    ).toEqual(ok);
   });
 
-  it('takes a sent currency with the stored positive cap', () => {
+  it('accepts USD on a USD program', () => {
     expect(
-      resolve({ sentCurrency: 'usd', storedCap: 500, programCurrency: 'usd' }),
-    ).toEqual({ kind: 'set', currency: 'USD' });
+      check({ sentCurrency: 'usd', storedCap: 500, programCurrency: 'usd' }),
+    ).toEqual(ok);
   });
 
-  it('refuses a currency other than the program currency, as the payout reads the cap in it', () => {
+  // Review round 2, finding 1.
+  it.each([['VND'], ['PHP'], ['IDR']])(
+    'accepts USD on a %s program, the currency its purchases are paid out in',
+    (programCurrency) => {
+      expect(
+        check({ sentCap: 100000, sentCurrency: 'USD', programCurrency }),
+      ).toEqual(ok);
+    },
+  );
+
+  it.each([['VND'], ['PHP']])(
+    'refuses the raw program currency %s, which the payout never counts in',
+    (programCurrency) => {
+      expect(
+        check({
+          sentCap: 100000,
+          sentCurrency: programCurrency,
+          programCurrency,
+        }),
+      ).toEqual({
+        ok: false,
+        message: adminV2UpsizeMaxCapCurrencyMismatchMessage('USD'),
+      });
+    },
+  );
+
+  it('refuses USD on a THB program and names THB', () => {
     expect(
-      resolve({ sentCap: 10, sentCurrency: 'USD', programCurrency: 'THB' }),
+      check({ sentCap: 10, sentCurrency: 'USD', programCurrency: 'THB' }),
     ).toEqual({
-      kind: 'refuse',
+      ok: false,
       message: adminV2UpsizeMaxCapCurrencyMismatchMessage('THB'),
     });
     expect(adminV2UpsizeMaxCapCurrencyMismatchMessage('THB')).toBe(
-      'Use the program currency (THB) for the upsize Max cap.',
+      "Use THB for this program's upsize Max cap: its purchases are paid out in THB.",
     );
   });
 
-  it('refuses another currency sent alone against the stored positive cap', () => {
+  it('refuses THB sent alone against the stored positive cap of a VND program', () => {
     expect(
-      resolve({ sentCurrency: 'THB', storedCap: 500, programCurrency: 'VND' }),
+      check({ sentCurrency: 'THB', storedCap: 500, programCurrency: 'VND' }),
     ).toEqual({
-      kind: 'refuse',
-      message: adminV2UpsizeMaxCapCurrencyMismatchMessage('VND'),
+      ok: false,
+      message: adminV2UpsizeMaxCapCurrencyMismatchMessage('USD'),
     });
   });
 
-  it.each([[undefined], ['Thai baht'], ['']])(
-    'refuses a sent currency on a program whose currency %j cannot be read',
+  it.each([[undefined], ['']])(
+    'reads a program with currency %j as THB, as a purchase with none is counted',
     (programCurrency) => {
       expect(
-        resolve({ sentCap: 500, sentCurrency: 'THB', programCurrency }),
+        check({ sentCap: 500, sentCurrency: 'THB', programCurrency }),
+      ).toEqual(ok);
+      expect(
+        check({ sentCap: 500, sentCurrency: 'USD', programCurrency }),
       ).toEqual({
-        kind: 'refuse',
-        message: ADMIN_V2_UPSIZE_MAX_CAP_NO_PROGRAM_CURRENCY_MESSAGE,
+        ok: false,
+        message: adminV2UpsizeMaxCapCurrencyMismatchMessage('THB'),
       });
     },
   );
@@ -88,54 +196,36 @@ describe('resolveAdminV2UpsizeMaxCapCurrency (#4365)', () => {
     'refuses a sent currency %j that is not three letters',
     (currency) => {
       expect(
-        resolve({
-          sentCap: 500,
-          sentCurrency: currency,
-          programCurrency: 'THB',
-        }),
-      ).toEqual(refuse);
+        check({ sentCap: 500, sentCurrency: currency, programCurrency: 'THB' }),
+      ).toEqual(refuseWords);
     },
   );
 
+  it('refuses a malformed currency even with no cap', () => {
+    expect(
+      check({ sentCap: null, sentCurrency: 'TH1', programCurrency: 'THB' }),
+    ).toEqual(refuseWords);
+  });
+
   it.each([[null], [''], ['   ']])(
-    'refuses a positive cap with an empty currency %j (required)',
+    'refuses a positive cap with an empty currency %j (required when sent)',
     (currency) => {
       expect(
-        resolve({
-          sentCap: 500,
-          sentCurrency: currency,
-          programCurrency: 'THB',
-        }),
-      ).toEqual(refuse);
+        check({ sentCap: 500, sentCurrency: currency, programCurrency: 'THB' }),
+      ).toEqual(refuseWords);
     },
   );
 
   it.each([[null], [0], [-0]])(
-    'clears the currency when the cap after the write is %j, whatever currency is sent',
+    'accepts any well-formed currency when the cap after the write is %j',
     (cap) => {
       expect(
-        resolve({ sentCap: cap, sentCurrency: 'USD', programCurrency: 'THB' }),
-      ).toEqual({ kind: 'set', currency: null });
+        check({ sentCap: cap, sentCurrency: 'USD', programCurrency: 'THB' }),
+      ).toEqual(ok);
     },
   );
 
-  it('clears the currency when only a currency is sent and there is no cap', () => {
-    expect(resolve({ sentCurrency: null, storedCap: null })).toEqual({
-      kind: 'set',
-      currency: null,
-    });
-  });
-
-  it('takes the program currency for a form that sends a cap and no currency', () => {
-    expect(resolve({ sentCap: 900, programCurrency: 'thb' })).toEqual({
-      kind: 'set',
-      currency: 'THB',
-    });
-  });
-
-  it('leaves the currency alone when the program currency cannot be read, so old forms keep saving', () => {
-    expect(resolve({ sentCap: 900, programCurrency: 'Thai baht' })).toEqual({
-      kind: 'leave',
-    });
+  it('accepts an empty currency when there is no cap', () => {
+    expect(check({ sentCurrency: null, storedCap: null })).toEqual(ok);
   });
 });

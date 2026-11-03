@@ -1,6 +1,6 @@
 import { Types } from 'mongoose';
 
-import { BrandService } from './brand.service';
+import { BrandCountriesService } from './brand-countries.service';
 import { isShopSlugFormat, normalizeBrandSlugInput } from './brand-slug';
 
 /*
@@ -22,26 +22,16 @@ function serviceWith(holder: { _id: Types.ObjectId } | null = null) {
   };
   const brandModel = { findOne: jest.fn().mockReturnValue(query) };
   const unused = {} as never;
-  const service = new BrandService(
+  const service = new BrandCountriesService(
     brandModel as never,
     unused, // Offer
-    unused, // BrandRoute
-    unused, // AffiliateProductImport
-    unused, // CatalogProduct
-    unused, // FeeRate
-    unused, // CatalogService
     unused, // CategoryIntegrityService
-    unused, // PolicyMediaAssetRegistryService
-    unused, // PolicyMediaWriteService
     unused, // AdminActivityService
-    unused, // AffiliateProviderRegistry
-    unused, // BrandGrouping
-    unused, // ProgrammeRulesService
   );
   return { service, brandModel };
 }
 
-describe('BrandService.checkShopSlug (#4365)', () => {
+describe('BrandCountriesService.checkShopSlug (#4365)', () => {
   it('answers free for a well-formed slug no other brand holds', async () => {
     const { service, brandModel } = serviceWith(null);
 

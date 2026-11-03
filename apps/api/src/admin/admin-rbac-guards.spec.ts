@@ -27,6 +27,7 @@ import { DiscoverController } from './discover/discover.controller';
 import { PERMISSIONS_KEY } from './permissions.decorator';
 import { ADMIN_MCP_READ_KEY, ADMIN_MCP_WRITE_KEY } from './admin-mcp-write';
 import { BrandController } from 'src/brand/brand.controller';
+import { AdminCountriesWithRegionsController } from 'src/countries/admin-countries-with-regions.controller';
 import { BrandPagesController } from './brand-pages/brand-pages.controller';
 import { AdminCatalogController } from 'src/catalog/catalog.controller';
 import { AdminGoGoPassController } from './gogopass/admin-gogopass.controller';
@@ -1499,6 +1500,23 @@ describe('Brand country list and shop slug check guards (#4365)', () => {
     expect(run(proto.checkShopSlug, { sub: 'viewer-1', role: 'viewer' })).toBe(
       true,
     );
+  });
+
+  // Review round 2, finding L3: the picker read is pinned here too.
+  it('GET /admin/countries-with-regions sits behind the admin guards and lets a viewer read it', () => {
+    const handler = AdminCountriesWithRegionsController.prototype.list;
+    expect(
+      Reflect.getMetadata(GUARDS_METADATA, AdminCountriesWithRegionsController),
+    ).toEqual([AuthAdminGuard, RolesGuard]);
+    expect(Reflect.getMetadata(ROLES_KEY, handler)).toEqual(['viewer']);
+    expect(Reflect.getMetadata(PERMISSIONS_KEY, handler)).toBeUndefined();
+    const read = (user: Record<string, unknown>) =>
+      guard.canActivate({
+        switchToHttp: () => ({ getRequest: () => ({ user }) }),
+        getHandler: () => handler,
+        getClass: () => AdminCountriesWithRegionsController,
+      } as unknown as ExecutionContext);
+    expect(read({ sub: 'viewer-1', role: 'viewer' })).toBe(true);
   });
 
   it('declares the shop slug check before GET /brand/:id, so the path is not read as a brand id', () => {

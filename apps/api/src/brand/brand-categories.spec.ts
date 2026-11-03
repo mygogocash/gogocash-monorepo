@@ -6,6 +6,7 @@ import { Types } from 'mongoose';
 import { ADMIN_V2_UNKNOWN_CATEGORY_MESSAGE } from '@gogocash/contracts';
 
 import { BrandService } from './brand.service';
+import { BrandCategoryResolver } from './brand-category-resolver';
 
 /*
  * #4365 (BE-26): Create brand takes categories from the category list
@@ -28,6 +29,8 @@ function harness(
   options: {
     categories?: Array<{ _id: Types.ObjectId; name: string }> | null;
     stored?: Record<string, unknown>;
+    /** The category list read rejects (a timeout or a lost connection). */
+    categoriesReadFails?: boolean;
   } = {},
 ) {
   const brandId = new Types.ObjectId();
@@ -63,7 +66,9 @@ function harness(
     select: jest.fn().mockReturnThis(),
     maxTimeMS: jest.fn().mockReturnThis(),
     lean: jest.fn().mockReturnThis(),
-    exec: jest.fn().mockResolvedValue(ACTIVE_CATEGORIES),
+    exec: options.categoriesReadFails
+      ? jest.fn().mockRejectedValue(new Error('operation exceeded time limit'))
+      : jest.fn().mockResolvedValue(ACTIVE_CATEGORIES),
   };
   const categoryModel = { find: jest.fn().mockReturnValue(categoryQuery) };
   const categoryIntegrity = {
@@ -109,7 +114,10 @@ function harness(
     unused, // BrandGrouping
     unused, // ProgrammeRulesService
     undefined, // BrandTermsVersion
-    options.categories === null ? undefined : (categoryModel as never),
+    // No provider: the service's own resolver has no category model.
+    options.categories === null
+      ? undefined
+      : new BrandCategoryResolver(categoryModel as never),
   );
   return { service, brandModel, categoryModel, brandId, policyMediaWrite };
 }
@@ -249,6 +257,47 @@ describe('Create brand categories come from the category list (#4365)', () => {
     ).rejects.toThrow(ServiceUnavailableException);
     expect(brandModel.create).not.toHaveBeenCalled();
   });
+
+  // Review round 2, finding L2: a failed or slow read is the defined 503,
+  // not a generic 500.
+  it.each([['create'], ['createWithMedia'], ['update']] as const)(
+    '%s answers 503 with the category list words when the list read fails, and writes nothing',
+    async (path) => {
+      const { service, brandModel, categoryModel, brandId, policyMediaWrite } =
+        harness({ categoriesReadFails: true });
+
+      const attempt =
+        path === 'create'
+          ? service.create(
+              { brand_name: 'Acme', categories: ['Shopping'] },
+              undefined,
+              ACTOR,
+            )
+          : path === 'createWithMedia'
+            ? service.createWithMedia(
+                { brand_name: 'Acme', categories: ['Shopping'] },
+                { logo: [LOGO] },
+                undefined,
+                ACTOR,
+              )
+            : service.update(
+                String(brandId),
+                { categories: ['Shopping'] },
+                undefined,
+                ACTOR,
+              );
+
+      const failure = await attempt.catch((error: unknown) => error);
+      expect(failure).toBeInstanceOf(ServiceUnavailableException);
+      expect(failure).toMatchObject({
+        message: 'The category list cannot be read right now. Try again.',
+      });
+      expect(categoryModel.find).toHaveBeenCalledTimes(1);
+      expect(brandModel.create).not.toHaveBeenCalled();
+      expect(brandModel.findByIdAndUpdate).not.toHaveBeenCalled();
+      expect(policyMediaWrite.execute).not.toHaveBeenCalled();
+    },
+  );
 
   it('a brand save keeps a category the brand already has, and checks only the new ones', async () => {
     const { service, brandModel, brandId } = harness({

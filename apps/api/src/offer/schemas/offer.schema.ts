@@ -333,17 +333,14 @@ export class Offer {
   @Prop({ required: false, type: Number, default: null })
   upsize_special_commission?: number | null;
 
+  /**
+   * #4365: its currency is not stored. The payout counts a THB purchase in
+   * THB and converts any other to USD at ingest, so the cap is THB on a THB
+   * program and USD on any other: `adminV2UpsizeMaxCapCurrencyOf` reads it
+   * from `currency`, so a resync that changes `currency` moves it too.
+   */
   @Prop({ required: false, type: Number, default: null })
   upsize_max_cap?: number | null;
-
-  /**
-   * #4365: ISO-4217 currency of `upsize_max_cap` (upper case), always the
-   * program's own `currency`, the one the payout reads the cap in; null when
-   * there is no upsize Max cap. Absent on programs saved before it; an admin
-   * save with a positive cap fills it (`resolveAdminV2UpsizeMaxCapCurrency`).
-   */
-  @Prop({ required: false, type: String })
-  upsize_max_cap_currency?: string | null;
 
   /**
    * When true, upsize uses `upsize_special_commission` for all products.

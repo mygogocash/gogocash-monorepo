@@ -551,11 +551,18 @@ export interface AdminV2SearchRuleClashCheckResponse {
 /**
  * NEW route, `GET`, `viewer`: every country the Create brand / brand country
  * picker shows, grouped by region. Launch markets sit under Southeast Asia
- * today (`sea`); other ISO-3166 browse countries follow under their region
- * once authored. Path confirmed on #4365.
+ * today (`sea`); a registry country no region names is listed last under
+ * ADMIN_V2_OTHER_COUNTRIES_REGION, so every code a brand can hold can be
+ * shown. Path confirmed on #4365.
  */
 export const ADMIN_V2_COUNTRIES_WITH_REGIONS_PATH =
   "/admin/countries-with-regions";
+
+/** The last group: registry countries no admin region names, by name. */
+export const ADMIN_V2_OTHER_COUNTRIES_REGION = {
+  slug: "other",
+  label: "Other countries",
+} as const;
 
 export interface AdminV2CountryWithRegionItem {
   /** ISO-3166-1 alpha-2. */
@@ -647,70 +654,93 @@ export const ADMIN_V2_UNKNOWN_CATEGORY_MESSAGE =
 
 /**
  * NEW field on today's program / offer write (path confirmed on #4365): the
- * ISO-4217 currency for `upsize_max_cap`. Required when `upsize_max_cap` is a
- * positive number on a program with a currency; null clears both. Cashback
- * Max cap keeps `max_cap_currency`.
+ * ISO-4217 currency for `upsize_max_cap`. Cashback Max cap keeps
+ * `max_cap_currency`.
  *
- * The payout reads the upsize cap as a number in the program's own currency
- * (`upsizeMaxCapForConversion`), so the currency is always the program's:
- * any other is refused until the payout converts currencies.
+ * The payout compares the upsize cap, a plain number, with the purchase as it
+ * is paid out. A THB purchase stays THB; a purchase in any other currency is
+ * converted to USD when it comes in (the API's `normalizeConversionCurrency`).
+ * So the cap is in THB on a THB program and in USD on every other one, the
+ * same rule as the base Max cap (#2849): `adminV2MaxCapCurrency`.
+ *
+ * The currency is derived from the program's `currency` on read
+ * (`adminV2UpsizeMaxCapCurrencyOf`) and never stored, so a partner resync
+ * that changes the program currency cannot leave a stale one behind. A write
+ * may send it only to have it checked (`checkAdminV2UpsizeMaxCapCurrency`).
  */
 export const ADMIN_V2_UPSIZE_MAX_CAP_CURRENCY_MESSAGE =
   "Pick a currency for the upsize Max cap, e.g. THB.";
 export const ADMIN_V2_UPSIZE_MAX_CAP_CURRENCY_MAX_LENGTH = 3;
 
-/** A sent upsize Max cap currency that is not the program's (400). */
-export function adminV2UpsizeMaxCapCurrencyMismatchMessage(
-  programCurrency: string,
-): string {
-  return `Use the program currency (${programCurrency}) for the upsize Max cap.`;
-}
+/** The two currencies a purchase is paid out in (the API's ledger currencies). */
+export type AdminV2MaxCapCurrency = "THB" | "USD";
 
-/** A sent upsize Max cap currency on a program with no readable currency (400). */
-export const ADMIN_V2_UPSIZE_MAX_CAP_NO_PROGRAM_CURRENCY_MESSAGE =
-  "This program has no valid currency, so its upsize Max cap cannot take one.";
-
-/** Fields the program write gains for upsize Max cap currency. */
-export interface AdminV2UpsizeMaxCapCurrencyFields {
-  upsize_max_cap?: number | null;
-  /** ISO-4217, upper case; null when there is no upsize Max cap. */
-  upsize_max_cap_currency?: string | null;
-}
-
-/** What a program write does with `upsize_max_cap_currency`. */
-type AdminV2UpsizeMaxCapCurrencyOutcome =
-  | { kind: "leave" }
-  | { kind: "set"; currency: string | null }
-  | { kind: "refuse"; message: string };
-
-function upsizeCurrencyCode(value: unknown): string | null {
-  if (typeof value !== "string") return null;
-  const code = value.trim().toUpperCase();
-  return /^[A-Z]{3}$/.test(code) ? code : null;
+/**
+ * #2849, #4365: the currency a program's Max cap and upsize Max cap are
+ * checked in. THB, or a blank currency (a purchase with none is counted as
+ * THB), stays THB; every other currency is converted to USD when the
+ * purchase comes in, so the cap is in USD.
+ */
+export function adminV2MaxCapCurrency(
+  programCurrency: unknown,
+): AdminV2MaxCapCurrency {
+  const code = String(programCurrency ?? "")
+    .trim()
+    .toUpperCase();
+  return !code || code === "THB" ? "THB" : "USD";
 }
 
 /**
- * #4365: the one rule the API (`PATCH /admin/update-offer/:id`) and the admin
- * mock apply to the upsize Max cap currency on a program write.
- *
- * - A write that sends neither `upsize_max_cap` nor `upsize_max_cap_currency`
- *   leaves the currency alone.
- * - A sent currency must be three letters (any case; stored upper case), else
- *   the write is refused with ADMIN_V2_UPSIZE_MAX_CAP_CURRENCY_MESSAGE.
- * - No positive upsize Max cap after the write (null, 0 or none): the
- *   currency is cleared (`null`), so null on the cap clears both.
- * - A positive cap and a sent empty or null currency: refused (required).
- * - A positive cap and a sent currency: it must be the program's own
- *   `currency`, the one the payout reads the cap in; another is refused
- *   (`adminV2UpsizeMaxCapCurrencyMismatchMessage`), and so is any on a
- *   program whose currency cannot be read
- *   (ADMIN_V2_UPSIZE_MAX_CAP_NO_PROGRAM_CURRENCY_MESSAGE).
- * - A positive cap from a form that does not send the key (today's forms):
- *   the program's currency. On a program whose currency cannot be read the
- *   currency is left alone, so those forms keep saving; that is the one case
- *   a positive cap can have no currency.
+ * #4365: the currency of a program's upsize Max cap, read from the program as
+ * it is now: `adminV2MaxCapCurrency` of its `currency` with a positive cap,
+ * null with none.
  */
-export function resolveAdminV2UpsizeMaxCapCurrency(input: {
+export function adminV2UpsizeMaxCapCurrencyOf(program: {
+  upsize_max_cap?: unknown;
+  currency?: unknown;
+}): AdminV2MaxCapCurrency | null {
+  const cap = program.upsize_max_cap;
+  return typeof cap === "number" && Number.isFinite(cap) && cap > 0
+    ? adminV2MaxCapCurrency(program.currency)
+    : null;
+}
+
+/** A sent upsize Max cap currency the payout does not count the cap in (400). */
+export function adminV2UpsizeMaxCapCurrencyMismatchMessage(
+  capCurrency: AdminV2MaxCapCurrency,
+): string {
+  return `Use ${capCurrency} for this program's upsize Max cap: its purchases are paid out in ${capCurrency}.`;
+}
+
+/**
+ * Fields the program write takes for the upsize Max cap. The currency is
+ * checked and never stored; read it with `adminV2UpsizeMaxCapCurrencyOf`.
+ */
+export interface AdminV2UpsizeMaxCapCurrencyFields {
+  upsize_max_cap?: number | null;
+  /** ISO-4217, any case; checked against `adminV2MaxCapCurrency`. */
+  upsize_max_cap_currency?: string | null;
+}
+
+/** Whether a program write's `upsize_max_cap_currency` may go through. */
+export type AdminV2UpsizeMaxCapCurrencyCheck =
+  { ok: true } | { ok: false; message: string };
+
+/**
+ * #4365: the one check the API (`PATCH /admin/update-offer/:id`) and the
+ * admin mock apply to a sent upsize Max cap currency. Nothing is stored.
+ *
+ * - A write that does not send `upsize_max_cap_currency` passes (today's
+ *   forms send only the cap).
+ * - A sent currency must be three letters in any case, else refused with
+ *   ADMIN_V2_UPSIZE_MAX_CAP_CURRENCY_MESSAGE.
+ * - No positive upsize Max cap after the write (null, 0 or none): passes.
+ * - A positive cap and a sent empty or null currency: refused.
+ * - A positive cap and a sent currency: it must be the program's
+ *   `adminV2MaxCapCurrency` (USD on a VND program, never VND); another is
+ *   refused (`adminV2UpsizeMaxCapCurrencyMismatchMessage`).
+ */
+export function checkAdminV2UpsizeMaxCapCurrency(input: {
   /** The cap on the write: undefined when the key is not sent. */
   sentCap: number | null | undefined;
   /** The currency on the write: undefined when the key is not sent. */
@@ -718,53 +748,30 @@ export function resolveAdminV2UpsizeMaxCapCurrency(input: {
   storedCap: unknown;
   /** The program's `currency`. */
   programCurrency: unknown;
-}): AdminV2UpsizeMaxCapCurrencyOutcome {
-  if (input.sentCap === undefined && input.sentCurrency === undefined) {
-    return { kind: "leave" };
-  }
-  let sent: string | null | undefined;
-  if (input.sentCurrency !== undefined) {
-    const raw =
-      typeof input.sentCurrency === "string" ? input.sentCurrency.trim() : "";
-    if (!raw) {
-      sent = null;
-    } else {
-      sent = upsizeCurrencyCode(raw);
-      if (!sent) {
-        return {
-          kind: "refuse",
-          message: ADMIN_V2_UPSIZE_MAX_CAP_CURRENCY_MESSAGE,
-        };
-      }
-    }
+}): AdminV2UpsizeMaxCapCurrencyCheck {
+  if (input.sentCurrency === undefined) return { ok: true };
+  const raw =
+    typeof input.sentCurrency === "string" ? input.sentCurrency.trim() : "";
+  const sent = raw.toUpperCase();
+  if (raw && !/^[A-Z]{3}$/.test(sent)) {
+    return { ok: false, message: ADMIN_V2_UPSIZE_MAX_CAP_CURRENCY_MESSAGE };
   }
   const capAfter =
     input.sentCap !== undefined ? input.sentCap : input.storedCap;
-  const positive =
-    typeof capAfter === "number" && Number.isFinite(capAfter) && capAfter > 0;
-  if (!positive) return { kind: "set", currency: null };
-  if (sent === null) {
-    return {
-      kind: "refuse",
-      message: ADMIN_V2_UPSIZE_MAX_CAP_CURRENCY_MESSAGE,
-    };
+  const currency = adminV2UpsizeMaxCapCurrencyOf({
+    upsize_max_cap: capAfter,
+    currency: input.programCurrency,
+  });
+  if (currency === null) return { ok: true };
+  if (!raw) {
+    return { ok: false, message: ADMIN_V2_UPSIZE_MAX_CAP_CURRENCY_MESSAGE };
   }
-  const program = upsizeCurrencyCode(input.programCurrency);
-  if (sent) {
-    if (!program) {
-      return {
-        kind: "refuse",
-        message: ADMIN_V2_UPSIZE_MAX_CAP_NO_PROGRAM_CURRENCY_MESSAGE,
+  return sent === currency
+    ? { ok: true }
+    : {
+        ok: false,
+        message: adminV2UpsizeMaxCapCurrencyMismatchMessage(currency),
       };
-    }
-    if (sent !== program) {
-      return {
-        kind: "refuse",
-        message: adminV2UpsizeMaxCapCurrencyMismatchMessage(program),
-      };
-    }
-  }
-  return program ? { kind: "set", currency: program } : { kind: "leave" };
 }
 
 /* ---------- BE-18 (#4232): Send back with a note (page 50) ---------- */

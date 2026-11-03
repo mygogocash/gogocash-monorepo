@@ -1635,74 +1635,92 @@ describe("update-offer competitor_rates", () => {
 });
 
 describe("update-offer upsize Max cap currency (#4365)", () => {
-  it("saves the program currency in upper case with a positive cap, as the API does", async () => {
-    // o3 is a USD program in the mock data.
-    const res = await call("PATCH", ["admin", "update-offer", "o3"], {
-      body: { upsize_max_cap: "500", upsize_max_cap_currency: "usd" },
+  type UpsizeCap = {
+    upsize_max_cap?: number | null;
+    upsize_max_cap_currency?: string | null;
+  };
+
+  /** Runs `work` with mock offer `id` set to `currency`, then restores it. */
+  async function withProgramCurrency(
+    id: string,
+    currency: string,
+    work: () => Promise<void>,
+  ) {
+    const { mockOffers } = await import("@/app/api/mock/data");
+    const target = mockOffers.find((offer) => offer._id === id) as
+      { currency?: string; upsize_max_cap?: number | null } | undefined;
+    expect(target).toBeTruthy();
+    const previous = {
+      currency: target!.currency,
+      cap: target!.upsize_max_cap,
+    };
+    target!.currency = currency;
+    try {
+      await work();
+    } finally {
+      target!.currency = previous.currency;
+      target!.upsize_max_cap = previous.cap;
+    }
+  }
+
+  it("takes the cap with THB on a THB program and stores no currency, as the API does", async () => {
+    // o6 is a THB program in the mock data.
+    const res = await call("PATCH", ["admin", "update-offer", "o6"], {
+      body: { upsize_max_cap: "500", upsize_max_cap_currency: "thb" },
     });
     expect(res.status).toBe(200);
-    const offer = (await call("GET", ["offer", "o3"])).body as {
-      upsize_max_cap?: number;
-      upsize_max_cap_currency?: string | null;
-    };
+    const offer = (await call("GET", ["offer", "o6"])).body as UpsizeCap;
     expect(offer.upsize_max_cap).toBe(500);
-    expect(offer.upsize_max_cap_currency).toBe("USD");
+    expect(offer).not.toHaveProperty("upsize_max_cap_currency");
   });
 
-  it("refuses a currency other than the program's and changes nothing, as the API does", async () => {
-    // o6 is a THB program; the payout reads the cap in THB.
-    type UpsizeCap = {
-      upsize_max_cap?: number | null;
-      upsize_max_cap_currency?: string | null;
-    };
+  // Review round 2, finding 1: a VND purchase is paid out in USD.
+  it("takes USD on a VND program and refuses VND, as the API does", async () => {
+    await withProgramCurrency("o4", "VND", async () => {
+      const refused = await call("PATCH", ["admin", "update-offer", "o4"], {
+        body: { upsize_max_cap: "100000", upsize_max_cap_currency: "VND" },
+      });
+      expect(refused.status).toBe(400);
+      expect(JSON.stringify(refused.body)).toContain(
+        "Use USD for this program's upsize Max cap: its purchases are paid out in USD.",
+      );
+      const saved = await call("PATCH", ["admin", "update-offer", "o4"], {
+        body: { upsize_max_cap: "100000", upsize_max_cap_currency: "USD" },
+      });
+      expect(saved.status).toBe(200);
+      const offer = (await call("GET", ["offer", "o4"])).body as UpsizeCap;
+      expect(offer.upsize_max_cap).toBe(100000);
+      expect(offer).not.toHaveProperty("upsize_max_cap_currency");
+    });
+  });
+
+  it("refuses USD on a THB program and changes nothing, as the API does", async () => {
     const before = (await call("GET", ["offer", "o6"])).body as UpsizeCap;
     const res = await call("PATCH", ["admin", "update-offer", "o6"], {
       body: { upsize_max_cap: "10", upsize_max_cap_currency: "USD" },
     });
     expect(res.status).toBe(400);
     expect(JSON.stringify(res.body)).toContain(
-      "Use the program currency (THB) for the upsize Max cap.",
+      "Use THB for this program's upsize Max cap: its purchases are paid out in THB.",
     );
     const after = (await call("GET", ["offer", "o6"])).body as UpsizeCap;
     expect(after.upsize_max_cap).not.toBe(10);
     expect(after.upsize_max_cap).toEqual(before.upsize_max_cap);
-    expect(after.upsize_max_cap_currency).toEqual(
-      before.upsize_max_cap_currency,
-    );
   });
 
   it("refuses a currency that is not three letters and changes nothing", async () => {
-    await call("PATCH", ["admin", "update-offer", "o4"], {
+    await call("PATCH", ["admin", "update-offer", "o5"], {
       body: { upsize_max_cap: "800", upsize_max_cap_currency: "THB" },
     });
-    const res = await call("PATCH", ["admin", "update-offer", "o4"], {
+    const res = await call("PATCH", ["admin", "update-offer", "o5"], {
       body: { upsize_max_cap: "900", upsize_max_cap_currency: "TH1" },
     });
     expect(res.status).toBe(400);
     expect(JSON.stringify(res.body)).toContain(
       "Pick a currency for the upsize Max cap, e.g. THB.",
     );
-    const offer = (await call("GET", ["offer", "o4"])).body as {
-      upsize_max_cap?: number;
-      upsize_max_cap_currency?: string | null;
-    };
+    const offer = (await call("GET", ["offer", "o5"])).body as UpsizeCap;
     expect(offer.upsize_max_cap).toBe(800);
-    expect(offer.upsize_max_cap_currency).toBe("THB");
-  });
-
-  it("clears the currency with the cap", async () => {
-    await call("PATCH", ["admin", "update-offer", "o5"], {
-      body: { upsize_max_cap: "800", upsize_max_cap_currency: "THB" },
-    });
-    await call("PATCH", ["admin", "update-offer", "o5"], {
-      body: { upsize_max_cap: "" },
-    });
-    const offer = (await call("GET", ["offer", "o5"])).body as {
-      upsize_max_cap?: number | null;
-      upsize_max_cap_currency?: string | null;
-    };
-    expect(offer.upsize_max_cap).toBeNull();
-    expect(offer.upsize_max_cap_currency).toBeNull();
   });
 });
 

@@ -34,6 +34,8 @@ import {
 import { ProgrammeRulesModule } from '../programme-rules/programme-rules.module';
 import { Category, CategorySchema } from '../offer/schemas/category.schema';
 import { CountriesModule } from '../countries/countries.module';
+import { BrandCountriesService } from './brand-countries.service';
+import { BrandCategoryResolver } from './brand-category-resolver';
 
 /**
  * Brand parent collection + admin CRUD endpoints + customer variant resolver.
@@ -73,7 +75,16 @@ import { CountriesModule } from '../countries/countries.module';
     ]),
   ],
   controllers: [BrandController],
-  providers: [BrandService, JwtService, AuthAdminGuard, RolesGuard],
+  providers: [
+    BrandService,
+    // #4365: the brand country list, the shop slug check and the category
+    // check, kept out of brand.service.ts.
+    BrandCountriesService,
+    BrandCategoryResolver,
+    JwtService,
+    AuthAdminGuard,
+    RolesGuard,
+  ],
   exports: [BrandService],
 })
 export class BrandModule {}
