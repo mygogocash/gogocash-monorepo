@@ -73,6 +73,14 @@ const EMPTY_PAGE = {
   data: [],
   meta: { total: 0, page: 1, limit: 20, totalPages: 0 },
 };
+/**
+ * #5341 review round 2: a page past the last one. It sends no row, and its
+ * count says how many rows the search finds.
+ */
+const PAST_THE_END = {
+  data: [],
+  meta: { total: 3, page: 2, limit: 100, totalPages: 1 },
+};
 
 /** The entry the member page read would keep, for this member and this page. */
 const entryFor = (
@@ -111,17 +119,24 @@ const FILE = {
 /**
  * `personal`: what the service answers for a search that is not a User ID
  * (#5341), about the rows the read returned; null when none of them is found
- * by a person's own data.
+ * by a person's own data. `counted` (review round 2): whether the count of a
+ * list page past the last one finds a person by their own data.
  */
 function controllerWith(
   page: unknown = MEMBER_PAGE,
   personal: { subjectIds: string[] } | null = null,
   file: typeof FILE = FILE,
+  counted = false,
 ) {
   const service = {
-    findAll: jest.fn(async (_query: unknown, _access: unknown) => page),
+    findAll: jest.fn(
+      async (_query: unknown, _access: unknown, _now?: Date) => page,
+    ),
     personalDataMatchesOf: jest.fn(
       async (_search: string | undefined, _rows: unknown) => personal,
+    ),
+    countsPersonalData: jest.fn(
+      async (_query: unknown, _access: unknown, _now?: Date) => counted,
     ),
     exportCsv: jest.fn(async (_query: unknown, _access: unknown) => file),
   };
@@ -411,7 +426,10 @@ describe('Transactions search by User ID is a personal-data read (#5303)', () =>
  * Review round 1: the service is asked about the rows the read returned, so
  * it is asked after the read. Which of those rows are found that way, and
  * who they name, is the service's, proven over stored rows in
- * `transactions.range-flagged.spec.ts`.
+ * `transactions.range-flagged.spec.ts`. Review round 2: a list page past the
+ * last one sends no row, so the service is asked about its count instead
+ * (`countsPersonalData`), with the list's query, scope and clock; a yes
+ * writes the entry with the count, naming no one.
  */
 const OTHER = '665f0c0ffee0000000000005';
 const MATCH = { subjectIds: [MEMBER, OTHER] };
@@ -532,7 +550,11 @@ describe('A Transactions read that finds a person by their own data, and the exp
     const query = { search: NAME_SEARCH, type: 'withdrawal', range: '7d' };
     await controller.findAll(query as never, ADMIN_REQ as never);
     expect(adminScope.resolveFromRequest).toHaveBeenCalledTimes(1);
-    expect(service.findAll).toHaveBeenCalledWith(query, TH_ACCESS);
+    expect(service.findAll).toHaveBeenCalledWith(
+      query,
+      TH_ACCESS,
+      expect.any(Date),
+    );
     expect(service.personalDataMatchesOf).toHaveBeenCalledTimes(1);
     const [search, rows] = service.personalDataMatchesOf.mock.calls[0];
     expect(search).toBe(NAME_SEARCH);
@@ -667,6 +689,144 @@ describe('A Transactions read that finds a person by their own data, and the exp
     expect(adminActivity.appendRead).not.toHaveBeenCalled();
   });
 
+  describe('a list page past the last one (review round 2)', () => {
+    const PHONE = { query_kind: 'phone', query_len: 10 };
+
+    it('a search whose count finds a person by their own data writes exactly one entry: the count, naming no one, never the search', async () => {
+      const { controller, adminActivity } = controllerWith(
+        PAST_THE_END,
+        null,
+        FILE,
+        true,
+      );
+      const answer = await controller.findAll(
+        {
+          search: '0898765432',
+          type: 'conversion',
+          page: '2',
+          limit: '100',
+        } as never,
+        ADMIN_REQ as never,
+      );
+      expect(answer).toBe(PAST_THE_END);
+      expect(adminActivity.appendRead).toHaveBeenCalledTimes(1);
+      expect(adminActivity.appendRead).toHaveBeenCalledWith(
+        ownDataEntryFor([], PAST_THE_END.meta, PHONE),
+      );
+      expect(JSON.stringify(adminActivity.appendRead.mock.calls)).not.toContain(
+        '0898',
+      );
+    });
+
+    it("asks about the count with the list's query, scope and clock, once the list has answered", async () => {
+      const { controller, service } = controllerWith(
+        PAST_THE_END,
+        null,
+        FILE,
+        true,
+      );
+      const query = {
+        search: '0898765432',
+        status: 'approved',
+        range: '7d',
+        page: '2',
+        limit: '100',
+      };
+      await controller.findAll(query as never, ADMIN_REQ as never);
+      expect(service.countsPersonalData).toHaveBeenCalledTimes(1);
+      const [asked, access, now] = service.countsPersonalData.mock.calls[0];
+      expect(asked).toBe(query);
+      expect(access).toBe(TH_ACCESS);
+      // The list's own clock, so the count is checked over the list's window.
+      expect(now).toBeInstanceOf(Date);
+      expect(now).toBe(service.findAll.mock.calls[0][2]);
+      expect(service.findAll.mock.invocationCallOrder[0]).toBeLessThan(
+        service.countsPersonalData.mock.invocationCallOrder[0],
+      );
+    });
+
+    it('a search whose count finds no one by their own data writes no entry', async () => {
+      const { controller, service, adminActivity } = controllerWith(
+        PAST_THE_END,
+        null,
+        FILE,
+        false,
+      );
+      await controller.findAll(
+        { search: 'Kasikorn', page: '2', limit: '100' } as never,
+        ADMIN_REQ as never,
+      );
+      expect(service.countsPersonalData).toHaveBeenCalledTimes(1);
+      expect(adminActivity.appendRead).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['a page that sends rows (its rows are checked)', MEMBER_PAGE],
+      ['a search that finds nothing', EMPTY_PAGE],
+    ])('the count is not checked on %s', async (_label, page) => {
+      const { controller, service, adminActivity } = controllerWith(
+        page,
+        null,
+        FILE,
+        true,
+      );
+      await controller.findAll(
+        { search: NAME_SEARCH } as never,
+        ADMIN_REQ as never,
+      );
+      expect(service.countsPersonalData).not.toHaveBeenCalled();
+      expect(adminActivity.appendRead).not.toHaveBeenCalled();
+    });
+
+    it('a whole User ID is not checked by its count, and writes its own entry, naming the member', async () => {
+      const { controller, service, adminActivity } = controllerWith(
+        PAST_THE_END,
+        null,
+        FILE,
+        true,
+      );
+      await controller.findAll({ search: MEMBER } as never, ADMIN_REQ as never);
+      expect(service.countsPersonalData).not.toHaveBeenCalled();
+      expect(adminActivity.appendRead).toHaveBeenCalledTimes(1);
+      expect(adminActivity.appendRead).toHaveBeenCalledWith(
+        entryFor(MEMBER, PAST_THE_END.meta),
+      );
+    });
+
+    it('a read with no search is not checked by its count, and writes no entry', async () => {
+      const { controller, service, adminActivity } = controllerWith(
+        PAST_THE_END,
+        null,
+        FILE,
+        true,
+      );
+      await controller.findAll(
+        { page: '2', limit: '100' } as never,
+        ADMIN_REQ as never,
+      );
+      expect(service.countsPersonalData).not.toHaveBeenCalled();
+      expect(adminActivity.appendRead).not.toHaveBeenCalled();
+    });
+
+    it('if the count check cannot read, the search fails and writes nothing', async () => {
+      const { controller, service, adminActivity } = controllerWith(
+        PAST_THE_END,
+        null,
+        FILE,
+        true,
+      );
+      const down = new Error('conversions unavailable');
+      service.countsPersonalData.mockRejectedValueOnce(down);
+      await expect(
+        controller.findAll(
+          { search: NAME_SEARCH } as never,
+          ADMIN_REQ as never,
+        ),
+      ).rejects.toBe(down);
+      expect(adminActivity.appendRead).not.toHaveBeenCalled();
+    });
+  });
+
   describe('the export', () => {
     it.each([
       ['a whole User ID', MEMBER],
@@ -728,6 +888,26 @@ describe('A Transactions read that finds a person by their own data, and the exp
       expect(adminActivity.appendRead).toHaveBeenCalledWith(
         memberExportEntryFor(MEMBER, 0),
       );
+    });
+
+    it('never checks a count (review round 2): the file is page 1, so a file with no row is a search that found none', async () => {
+      const header =
+        '_id,type,user_id,amount,currency,status,date,offer_name,flagged';
+      const { controller, service, adminActivity } = controllerWith(
+        MEMBER_PAGE,
+        null,
+        { csv: header, rowCount: 0, rows: [] },
+        true,
+      );
+      const res = responseStub();
+      await controller.exportCsv(
+        { search: NAME_SEARCH } as never,
+        res as never,
+        ADMIN_REQ as never,
+      );
+      expect(service.countsPersonalData).not.toHaveBeenCalled();
+      expect(adminActivity.appendRead).not.toHaveBeenCalled();
+      expect(res.send).toHaveBeenCalledWith(header);
     });
 
     it("searched by part of a phone sub or an account name writes one entry naming the people of the file's rows", async () => {
@@ -890,13 +1070,19 @@ describe('GET /admin/transactions and /export write the read at the HTTP boundar
   const EXPORT = '/admin/transactions/export';
   let app: INestApplication;
   const service = {
-    findAll: jest.fn(async (_query: unknown, _access: unknown) => MEMBER_PAGE),
+    findAll: jest.fn(
+      async (_query: unknown, _access: unknown, _now?: Date) => MEMBER_PAGE,
+    ),
     // #5341: these searches' rows name no one by their own data.
     personalDataMatchesOf: jest.fn(
       async (
         _search: string | undefined,
         _rows: unknown,
       ): Promise<{ subjectIds: string[] } | null> => null,
+    ),
+    // Review round 2: nor does a count past the last page.
+    countsPersonalData: jest.fn(
+      async (_query: unknown, _access: unknown, _now?: Date) => false,
     ),
     exportCsv: jest.fn(async (_query: unknown, _access: unknown) => FILE),
   };
@@ -996,6 +1182,7 @@ describe('GET /admin/transactions and /export write the read at the HTTP boundar
     expect(service.findAll).toHaveBeenCalledWith(
       expect.objectContaining({ search: NAME_SEARCH }),
       TH_ACCESS,
+      expect.any(Date),
     );
     expect(service.personalDataMatchesOf).toHaveBeenCalledWith(
       NAME_SEARCH,
@@ -1004,6 +1191,25 @@ describe('GET /admin/transactions and /export write the read at the HTTP boundar
     expect(adminActivity.appendRead).toHaveBeenCalledTimes(1);
     expect(adminActivity.appendRead).toHaveBeenCalledWith(
       ownDataEntryFor(MATCH.subjectIds, MEMBER_PAGE.meta),
+    );
+  });
+
+  it('#5341 review round 2: a search past the last page whose count finds a person by their own data answers the empty page and writes exactly one entry, naming no one', async () => {
+    service.findAll.mockResolvedValueOnce(PAST_THE_END);
+    service.countsPersonalData.mockResolvedValueOnce(true);
+    const res = await request(app.getHttpServer())
+      .get(LIST)
+      .query({ search: NAME_SEARCH, page: '2', limit: '100' })
+      .expect(200);
+    expect(res.body).toEqual(PAST_THE_END);
+    expect(service.countsPersonalData).toHaveBeenCalledWith(
+      expect.objectContaining({ search: NAME_SEARCH, page: '2', limit: '100' }),
+      TH_ACCESS,
+      expect.any(Date),
+    );
+    expect(adminActivity.appendRead).toHaveBeenCalledTimes(1);
+    expect(adminActivity.appendRead).toHaveBeenCalledWith(
+      ownDataEntryFor([], PAST_THE_END.meta),
     );
   });
 

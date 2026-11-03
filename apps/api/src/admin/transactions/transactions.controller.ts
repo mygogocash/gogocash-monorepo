@@ -11,6 +11,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { Request, Response } from 'express';
+import type { AdminV2TransactionsResponse } from '@gogocash/contracts';
 import { requireAdminActor } from '../activity/admin-activity.actor';
 import { recordAdminRead } from '../activity/admin-activity-read';
 import { AdminActivityService } from '../activity/admin-activity.service';
@@ -20,7 +21,7 @@ import { RolesGuard } from '../roles.guard';
 import { Roles } from '../roles.decorator';
 import { RequirePermission } from '../permissions.decorator';
 import { AdminScopeService } from '../scope/admin-scope.service';
-import { HQ_ACCESS } from '../scope/admin-geo-scope';
+import { HQ_ACCESS, type AdminGeoAccess } from '../scope/admin-geo-scope';
 import {
   TransactionsService,
   memberIdOfSearch,
@@ -52,9 +53,11 @@ const PERSON_READS = {
  * names its member as the entity. A search whose returned rows are found by
  * part of a MyCashback phone sub or an account name names the people of
  * those rows as subjects (`personalDataMatchesOf`), and no one as the
- * entity. Either way the entry keeps the count the read answered (and on the
- * list its page and size) and the kind and length of the search: never the
- * search, a phone number, a name or a row.
+ * entity; past the last page, where its count finds such a row, it names no
+ * one (`countsPersonalData`, review round 2). Either way the entry keeps the
+ * count the read answered (and on the list its page and size) and the kind
+ * and length of the search: never the search, a phone number, a name or a
+ * row.
  */
 function personReadOf(
   read: keyof typeof PERSON_READS,
@@ -128,6 +131,31 @@ export class TransactionsController {
   }
 
   /**
+   * #5341 review round 2: the list's check. A page past the last one sends
+   * no row, but its count still says how many rows the search finds. When
+   * one of those rows is found by a person's own data (`countsPersonalData`,
+   * over the list's own filter at the list's clock), the count is a
+   * personal-data read: the entry keeps it and names no one, as no row was
+   * sent. Any other page is checked by its rows.
+   */
+  private async listMatchesByOwnData(
+    query: TransactionQueryDto,
+    memberId: string | null,
+    page: AdminV2TransactionsResponse,
+    access: AdminGeoAccess,
+    now: Date,
+  ): Promise<{ subjectIds: string[] } | null> {
+    if (page.data.length > 0 || page.meta.total === 0) {
+      return this.matchesByOwnData(query.search, memberId, page.data);
+    }
+    const counted =
+      Boolean(query.search) &&
+      !memberId &&
+      (await this.transactionsService.countsPersonalData(query, access, now));
+    return counted ? { subjectIds: [] } : null;
+  }
+
+  /**
    * #5303 (founder decision, 2 Nov 2026): a search by a member's whole User ID
    * is a personal-data read, like opening the member's page. It writes one
    * access-log entry naming the admin and the member id, with the page, size
@@ -139,21 +167,25 @@ export class TransactionsController {
    * #5341 (founder decision, 3 Nov 2026): so is a search that returns rows
    * found by part of a MyCashback phone sub or an account name. It writes one
    * entry with the same action, naming the people of the returned rows found
-   * that way, and no one else, never the search. Other searches and plain
-   * list reads write none.
+   * that way, and no one else, never the search. Review round 2: so is such
+   * a search past the last page, when its count finds a row that way; that
+   * entry names no one. Other searches and plain list reads write none.
    */
   @Roles('viewer')
   @Get()
   async findAll(@Query() query: TransactionQueryDto, @Req() req?: Request) {
-    const result = await this.transactionsService.findAll(
-      query,
-      await this.resolveAccess(req),
-    );
+    const access = await this.resolveAccess(req);
+    // One clock, so a count checked past the last page is read over the
+    // window the list read (review round 2).
+    const now = new Date();
+    const result = await this.transactionsService.findAll(query, access, now);
     const memberId = memberIdOfSearch(query.search);
-    const personal = await this.matchesByOwnData(
-      query.search,
+    const personal = await this.listMatchesByOwnData(
+      query,
       memberId,
-      result.data,
+      result,
+      access,
+      now,
     );
     const entry = personReadOf(
       'searched',

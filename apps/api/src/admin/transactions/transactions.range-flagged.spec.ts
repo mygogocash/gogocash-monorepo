@@ -1020,9 +1020,11 @@ describe('GET /admin/transactions and /export HTTP boundary (#4195 BE-31)', () =
         .get(LIST)
         .query({ range, flagged: 'true' })
         .expect(200);
+      // #5341 review round 2: with the clock the list reads its window at.
       expect(service.findAll).toHaveBeenCalledWith(
         expect.objectContaining({ range, flagged: 'true' }),
         TH_ACCESS,
+        expect.any(Date),
       );
     },
   );
@@ -1056,6 +1058,7 @@ describe('GET /admin/transactions and /export HTTP boundary (#4195 BE-31)', () =
     expect(service.findAll).toHaveBeenCalledWith(
       expect.objectContaining(sent),
       expect.anything(),
+      expect.any(Date),
     );
   });
 
@@ -1835,7 +1838,7 @@ describe("Transactions search by a person's own data (#5341)", () => {
     }
   });
 
-  it('a read that returned no row finds no one, and reads nothing', async () => {
+  it('no row to check names no one, and reads nothing (a list page past the last one is checked by its count, below)', async () => {
     const { service, conversions, withdraws } = over();
     await expect(service.personalDataMatchesOf('krit', [])).resolves.toBeNull();
     expect(conversions.find).not.toHaveBeenCalled();
@@ -2029,6 +2032,24 @@ describe("Transactions search by a person's own data (#5341)", () => {
     ]);
   });
 
+  it('names every account stored under one buyer key, and the member who linked each (review round 2)', async () => {
+    // `buyerId` is unique as stored, so the same sub in upper and in lower
+    // case can be two accounts. A sub in upper case reads both.
+    const { service } = over(
+      [bought('c34', 1, 'TMN.0866666666', 'Grab')],
+      [],
+      [account('a34', 'tmn.0866666666'), account('a35', 'TMN.0866666666')],
+      [linked(20, 'a34'), linked(21, 'a35')],
+    );
+    const page = await service.findAll({ search: '0866' }, HQ_ACCESS, NOW);
+    expect(ids(page)).toEqual([id('c34')]);
+    const match = await service.personalDataMatchesOf('0866', page.data);
+    // Mongo answers the two accounts in no set order: the set is pinned.
+    expect([...(match?.subjectIds ?? [])].sort()).toEqual(
+      [id('a34'), member(20), id('a35'), member(21)].sort(),
+    );
+  });
+
   /**
    * A buyer's Involve row held as `unattributed_manual_link` and then given
    * the member who filed a missing-order claim for it. The claim-attach
@@ -2080,6 +2101,331 @@ describe("Transactions search by a person's own data (#5341)", () => {
     ).resolves.toEqual({ subjectIds: [] });
     // No account, so no member is looked up.
     expect(members.find).not.toHaveBeenCalled();
+  });
+
+  /**
+   * #5341 review round 2: three purchases by one MyCashback buyer (the
+   * review's probe). Two are approved, and the newest two are inside 7 days.
+   */
+  const REPEAT_BUYS: Doc[] = [
+    {
+      ...bought('c31', 1, 'tmn.0898765432', 'Grab'),
+      conversion_status: 'approved',
+    },
+    bought('c32', 3, 'tmn.0898765432', 'Lazada TH'),
+    {
+      ...bought('c33', 20, 'tmn.0898765432', 'Agoda'),
+      conversion_status: 'approved',
+    },
+  ];
+
+  /**
+   * Makes the model's reads with a projection fail. Those are the check's
+   * own reads: the list reads every field, with none.
+   */
+  const failChecks = (model: ReturnType<typeof modelOver>, down: Error) => {
+    const read = model.find.getMockImplementation();
+    if (!read) throw new Error('the fake model has no find');
+    model.find.mockImplementation((filter: Filter, projection?: Filter) => {
+      const query = read(filter, projection);
+      if (projection !== undefined) {
+        query.exec = async () => {
+          throw down;
+        };
+      }
+      return query;
+    });
+  };
+
+  describe('a list page past the last one is checked by its count (review round 2)', () => {
+    /**
+     * Such a page sends no row, but its count still says how many rows the
+     * search finds under the list's filters. The list read, then the count
+     * check, as the controller runs them on such a page.
+     */
+    const pastTheEnd = async (
+      query: ListQuery,
+      access: AdminGeoAccess = HQ_ACCESS,
+      conversionDocs: readonly Doc[] = REPEAT_BUYS,
+      withdrawDocs: readonly Doc[] = WITHDRAWS,
+    ) => {
+      const { service } = over(conversionDocs, withdrawDocs);
+      const page = await service.findAll(query, access, NOW);
+      return {
+        sent: page.data.length,
+        total: page.meta.total,
+        counted: await service.countsPersonalData(query, access, NOW),
+      };
+    };
+
+    it.each([
+      [
+        'a whole phone number, page 2 of 100 rows',
+        { search: '0898765432', type: 'conversion', page: '2', limit: '100' },
+        3,
+      ],
+      [
+        'a whole phone number beside a status',
+        { search: '0898765432', status: 'approved', page: '9', limit: '100' },
+        2,
+      ],
+      [
+        'a whole phone number beside a window',
+        { search: '0898765432', range: '7d', page: '2' },
+        2,
+      ],
+      ['part of a phone number', { search: '0898', page: '5' }, 3],
+      [
+        'a whole account name',
+        { search: 'Krit Sombat', type: 'withdrawal', page: '50' },
+        1,
+      ],
+      ['part of an account name', { search: 'krit', page: '50' }, 1],
+    ])(
+      '%s: no row is sent, and the count finds a person by their own data',
+      async (_label, query, total) => {
+        await expect(pastTheEnd(query)).resolves.toEqual({
+          sent: 0,
+          total,
+          counted: true,
+        });
+      },
+    );
+
+    it.each([
+      ['a bank name', { search: 'Kasikorn', page: '9' }, 2],
+      ['a shop name', { search: 'Grab', page: '9' }, 1],
+    ])(
+      "%s: the count finds rows, and none by a person's own data",
+      async (_label, query, total) => {
+        await expect(pastTheEnd(query)).resolves.toEqual({
+          sent: 0,
+          total,
+          counted: false,
+        });
+      },
+    );
+
+    /**
+     * "Siam" finds a person by their own data in one row only, d21's account
+     * name (in VN, 40 days ago, pending). It also finds a shop (c36) and a
+     * bank (d22, paid and flagged), which name no one. Each filter keeps d21
+     * in the count, or out of it.
+     */
+    const SIAM_CONVERSIONS: Doc[] = [
+      bought('c36', 2, 'user_id:guest', 'Siam Paragon'),
+    ];
+    const SIAM_WITHDRAWS: Doc[] = [
+      {
+        ...storedWithdrawal('d21', daysAgo(40)),
+        user_id: oid('021'),
+        account_name: 'Siam Rattana',
+        bank_name: 'Kasikorn Bank',
+        market: 'VN',
+      },
+      {
+        ...storedWithdrawal('d22', daysAgo(2)),
+        user_id: oid('022'),
+        account_name: 'Ann Lee',
+        bank_name: 'Siam Commercial Bank',
+        status: 'paid',
+        flagged: true,
+      },
+    ];
+
+    it.each([
+      [
+        'a status it does not have',
+        { search: 'Siam', status: 'paid', page: '9' },
+        HQ_ACCESS,
+        1,
+        false,
+      ],
+      [
+        'the status it has',
+        { search: 'Siam', status: 'pending', page: '9' },
+        HQ_ACCESS,
+        2,
+        true,
+      ],
+      [
+        'a window it is outside',
+        { search: 'Siam', range: '7d', page: '9' },
+        HQ_ACCESS,
+        2,
+        false,
+      ],
+      [
+        'a window it is inside',
+        { search: 'Siam', range: '90d', page: '9' },
+        HQ_ACCESS,
+        3,
+        true,
+      ],
+      [
+        'flagged, which it is not',
+        { search: 'Siam', flagged: 'true', page: '9' },
+        HQ_ACCESS,
+        1,
+        false,
+      ],
+      [
+        'the other type',
+        { search: 'Siam', type: 'conversion', page: '9' },
+        HQ_ACCESS,
+        1,
+        false,
+      ],
+      [
+        'its own type',
+        { search: 'Siam', type: 'withdrawal', page: '9' },
+        HQ_ACCESS,
+        2,
+        true,
+      ],
+      ['a Thai admin', { search: 'Siam', page: '9' }, TH_ACCESS, 2, false],
+      ['head office', { search: 'Siam', page: '9' }, HQ_ACCESS, 3, true],
+    ])(
+      "reads the list's own filter: %s",
+      async (_label, query, access, total, counted) => {
+        await expect(
+          pastTheEnd(query, access, SIAM_CONVERSIONS, SIAM_WITHDRAWS),
+        ).resolves.toEqual({ sent: 0, total, counted });
+      },
+    );
+
+    it("reads at most one row of each list, only its id, by the list's own filter beside the clause that finds a person by their own data", async () => {
+      const { service, conversions, withdraws, accounts, members } = over();
+      const query = {
+        search: 'n',
+        status: 'pending',
+        range: '30d',
+        flagged: 'true',
+        page: '9',
+      };
+      await service.findAll(query, TH_ACCESS, NOW);
+      const [conversionList] = conversions.finds;
+      const [withdrawalList] = withdraws.finds;
+      await service.countsPersonalData(query, TH_ACCESS, NOW);
+      expect(conversions.finds).toEqual([
+        conversionList,
+        {
+          $and: [
+            conversionList,
+            { aff_sub1: TEXT('n') },
+            { aff_sub1: /^\s*tmn\./i },
+          ],
+        },
+      ]);
+      expect(withdraws.finds).toEqual([
+        withdrawalList,
+        { $and: [withdrawalList, { account_name: TEXT('n') }] },
+      ]);
+      // The list asks for skip + limit rows; the count check for one.
+      expect(conversions.limits).toEqual([180, 1]);
+      expect(withdraws.limits).toEqual([180, 1]);
+      expect(conversions.projections).toEqual([{ _id: 1 }]);
+      expect(withdraws.projections).toEqual([{ _id: 1 }]);
+      // It names no one, so it reads no account and no member.
+      expect(accounts.find).not.toHaveBeenCalled();
+      expect(members.find).not.toHaveBeenCalled();
+    });
+
+    it('reads the window at the clock it is given, the one the list read', async () => {
+      // A buyer's row at the 7D window's start: inside the window at NOW,
+      // outside it 1 ms later.
+      const edge: Doc[] = [
+        {
+          ...bought('c37', 0, 'tmn.0898765432', 'Grab'),
+          datetime_conversion: at(-7 * DAY),
+        },
+      ];
+      const query = { search: '0898', range: '7d', page: '2' };
+      await expect(pastTheEnd(query, HQ_ACCESS, edge, [])).resolves.toEqual({
+        sent: 0,
+        total: 1,
+        counted: true,
+      });
+      const { service } = over(edge, []);
+      await expect(
+        service.countsPersonalData(query, HQ_ACCESS, at(1)),
+      ).resolves.toBe(false);
+    });
+
+    it.each([
+      ['no search', {}],
+      ['an empty search', { search: '' }],
+      ['a whole User ID', { search: member(3) }],
+      ['the stored form of one', { search: ` user_id:${member(3)} ` }],
+    ])(
+      '%s is not checked by its count: false, and no read',
+      async (_label, query) => {
+        const { service, conversions, withdraws } = over();
+        await expect(
+          service.countsPersonalData({ ...query, page: '9' }, HQ_ACCESS, NOW),
+        ).resolves.toBe(false);
+        expect(conversions.find).not.toHaveBeenCalled();
+        expect(withdraws.find).not.toHaveBeenCalled();
+      },
+    );
+
+    it('an admin with no country lists nothing, so the count is not checked', async () => {
+      const none: AdminGeoAccess = {
+        scope: { kind: 'country', countryCodes: [] },
+        countrySet: [],
+      };
+      const { service, conversions, withdraws } = over();
+      await expect(
+        service.countsPersonalData({ search: 'krit', page: '9' }, none, NOW),
+      ).resolves.toBe(false);
+      expect(conversions.find).not.toHaveBeenCalled();
+      expect(withdraws.find).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('fails closed: a read the check cannot make fails the check (review round 2)', () => {
+    const down = new Error('read unavailable');
+    /** "n" finds both rows by their own data: the buyer's sub, and Tor Nakorn. */
+    const BOTH_KINDS = [
+      { _id: id('c22'), type: 'conversion' as const },
+      { _id: id('d04'), type: 'withdrawal' as const },
+    ];
+
+    it.each([
+      ['the rows of conversions', 'conversions'],
+      ['the rows of withdrawals', 'withdraws'],
+      ['the MyCashback accounts', 'accounts'],
+      ['the members who linked them', 'members'],
+    ] as const)(
+      'if the check cannot read %s, it fails instead of naming fewer people',
+      async (_label, failing) => {
+        const models = over();
+        await expect(
+          models.service.personalDataMatchesOf('n', BOTH_KINDS),
+        ).resolves.toEqual({ subjectIds: [id('a22'), member(11), member(8)] });
+        failChecks(models[failing], down);
+        await expect(
+          models.service.personalDataMatchesOf('n', BOTH_KINDS),
+        ).rejects.toBe(down);
+      },
+    );
+
+    it.each([
+      ['conversions', 'conversions', { search: '0898', page: '9' }],
+      ['withdrawals', 'withdraws', { search: 'krit', page: '9' }],
+    ] as const)(
+      'if the count check cannot read the %s, it fails instead of answering no',
+      async (_label, failing, query) => {
+        const models = over(REPEAT_BUYS, WITHDRAWS);
+        await expect(
+          models.service.countsPersonalData(query, HQ_ACCESS, NOW),
+        ).resolves.toBe(true);
+        failChecks(models[failing], down);
+        await expect(
+          models.service.countsPersonalData(query, HQ_ACCESS, NOW),
+        ).rejects.toBe(down);
+      },
+    );
   });
 
   describe('behind the real controller', () => {
@@ -2292,6 +2638,145 @@ describe("Transactions search by a person's own data (#5341)", () => {
       ]);
     });
 
+    describe('past the last page (review round 2)', () => {
+      it('a whole phone number sends no row and writes one entry with the count, naming no one, never the number or a row', async () => {
+        const { controller, entries } = readsOver(REPEAT_BUYS);
+        const answer = await controller.findAll(
+          {
+            search: '0898765432',
+            type: 'conversion',
+            page: '2',
+            limit: '100',
+          } as never,
+          ADMIN_REQ as never,
+        );
+        expect(answer).toEqual({
+          data: [],
+          meta: { total: 3, page: 2, limit: 100, totalPages: 1 },
+        });
+        expect(entries()).toEqual([
+          {
+            ...ADMIN,
+            action: 'transaction.member_searched',
+            entity_type: 'user',
+            summary: OWN_DATA,
+            metadata: {
+              result_count: 3,
+              page: 2,
+              limit: 100,
+              query_kind: 'phone',
+              query_len: 10,
+              subject_ids: [],
+            },
+          },
+        ]);
+        const written = JSON.stringify(entries());
+        for (const shown of [
+          '0898',
+          'tmn.',
+          id('c31'),
+          id('c32'),
+          id('c33'),
+          id('a22'),
+        ]) {
+          expect(written).not.toContain(shown);
+        }
+      });
+
+      it.each([
+        [
+          'an account name',
+          { search: 'Krit Sombat', type: 'withdrawal', page: '50' },
+          {
+            result_count: 1,
+            page: 50,
+            limit: 20,
+            query_kind: 'text',
+            query_len: 11,
+          },
+        ],
+        [
+          'a phone number beside a status',
+          {
+            search: '0898765432',
+            status: 'approved',
+            page: '9',
+            limit: '100',
+          },
+          {
+            result_count: 2,
+            page: 9,
+            limit: 100,
+            query_kind: 'phone',
+            query_len: 10,
+          },
+        ],
+      ])(
+        '%s writes one entry with the count, naming no one',
+        async (_label, query, counts) => {
+          const { controller, entries } = readsOver(REPEAT_BUYS);
+          const answer = await controller.findAll(
+            query as never,
+            ADMIN_REQ as never,
+          );
+          expect(answer.data).toEqual([]);
+          expect(entries()).toEqual([
+            {
+              ...ADMIN,
+              action: 'transaction.member_searched',
+              entity_type: 'user',
+              summary: OWN_DATA,
+              metadata: { ...counts, subject_ids: [] },
+            },
+          ]);
+        },
+      );
+
+      it.each([
+        ['a bank name', { search: 'Kasikorn', page: '9' }],
+        ['a shop name', { search: 'Grab', page: '9' }],
+      ])(
+        '%s writes no entry: its count finds no one by their own data',
+        async (_label, query) => {
+          const { controller, entries } = readsOver(REPEAT_BUYS);
+          const answer = await controller.findAll(
+            query as never,
+            ADMIN_REQ as never,
+          );
+          expect(answer.data).toEqual([]);
+          expect(answer.meta.total).toBeGreaterThan(0);
+          expect(entries()).toEqual([]);
+        },
+      );
+
+      it('a whole User ID is not checked by its count, and still writes its own entry', async () => {
+        const { controller, service, entries } = readsOver(REPEAT_BUYS);
+        const counted = jest.spyOn(service, 'countsPersonalData');
+        await controller.findAll(
+          { search: member(3), type: 'withdrawal', page: '50' } as never,
+          ADMIN_REQ as never,
+        );
+        expect(counted).not.toHaveBeenCalled();
+        expect(entries()).toEqual([
+          {
+            ...ADMIN,
+            action: 'transaction.member_searched',
+            entity_type: 'user',
+            entity_id: member(3),
+            summary: 'Searched transactions by User ID',
+            metadata: {
+              result_count: 1,
+              page: 50,
+              limit: 20,
+              query_kind: 'objectid',
+              query_len: 24,
+              subject_ids: [],
+            },
+          },
+        ]);
+      });
+    });
+
     it('an export searched by User ID writes one entry: the member and the rows in the file', async () => {
       const { csv, entries } = await exported({ search: member(3) });
       expect(csvIds(csv)).toEqual([id('d01')]);
@@ -2396,5 +2881,106 @@ describe("Transactions search by a person's own data (#5341)", () => {
       expect(csv.split('\n')[0]).toBe(HEADER);
       expect(entries()).toEqual([]);
     });
+  });
+
+  describe('over HTTP, the real service behind the real controller: a check that cannot read answers 500 and writes nothing (review round 2)', () => {
+    const allow = {
+      canActivate: (context: {
+        switchToHttp(): { getRequest(): Record<string, unknown> };
+      }) => {
+        context.switchToHttp().getRequest().user = {
+          sub: 'admin-1',
+          email: 'ops@gogocash.co',
+          role: 'support',
+        };
+        return true;
+      },
+    };
+    /** The real service over these rows; the check's reads of one model fail. */
+    const serve = async (
+      failing: 'conversions' | 'withdraws' | 'accounts' | null,
+      conversionDocs?: readonly Doc[],
+    ) => {
+      const models = over(conversionDocs);
+      if (failing) failChecks(models[failing], new Error('read unavailable'));
+      const appendRead = jest.fn(async (_entry: unknown) => undefined);
+      const moduleRef = await Test.createTestingModule({
+        controllers: [TransactionsController],
+        providers: [
+          Reflector,
+          { provide: TransactionsService, useValue: models.service },
+          {
+            provide: AdminScopeService,
+            useValue: { resolveFromRequest: async () => HQ_ACCESS },
+          },
+          { provide: AdminActivityService, useValue: { appendRead } },
+        ],
+      })
+        .overrideGuard(AuthAdminGuard)
+        .useValue(allow)
+        .overrideGuard(RolesGuard)
+        .useValue(allow)
+        .compile();
+      const app = moduleRef.createNestApplication({ logger: false });
+      app.useGlobalPipes(new ValidationPipe(GLOBAL_VALIDATION_PIPE_OPTIONS));
+      await app.init();
+      return { app, appendRead };
+    };
+
+    it.each([
+      [
+        'the list, its rows found by an account name',
+        '/admin/transactions',
+        { search: 'krit' },
+        'withdraws',
+        undefined,
+      ],
+      [
+        "the list, its rows found by a phone sub, the buyer's account unread",
+        '/admin/transactions',
+        { search: '0898' },
+        'accounts',
+        undefined,
+      ],
+      [
+        'the export, its rows found by an account name',
+        '/admin/transactions/export',
+        { search: 'krit' },
+        'withdraws',
+        undefined,
+      ],
+      [
+        'the list past the last page, its count found by a phone sub',
+        '/admin/transactions',
+        { search: '0898765432', type: 'conversion', page: '2', limit: '100' },
+        'conversions',
+        REPEAT_BUYS,
+      ],
+    ] as const)(
+      '%s: 200 and one entry when the check reads, 500 and none when it cannot',
+      async (_label, path, query, failing, conversionDocs) => {
+        const healthy = await serve(null, conversionDocs);
+        try {
+          await request(healthy.app.getHttpServer())
+            .get(path)
+            .query(query)
+            .expect(200);
+          expect(healthy.appendRead).toHaveBeenCalledTimes(1);
+        } finally {
+          await healthy.app.close();
+        }
+        const broken = await serve(failing, conversionDocs);
+        try {
+          const res = await request(broken.app.getHttpServer())
+            .get(path)
+            .query(query)
+            .expect(500);
+          expect(res.headers['content-type']).not.toContain('text/csv');
+          expect(broken.appendRead).not.toHaveBeenCalled();
+        } finally {
+          await broken.app.close();
+        }
+      },
+    );
   });
 });

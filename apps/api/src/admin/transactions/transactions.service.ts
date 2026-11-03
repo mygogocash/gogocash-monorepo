@@ -91,7 +91,9 @@ const AFF_SUB_NAMES_A_MEMBER = /[0-9a-f]{24}/i;
  * `tmn.<phone>` (`usermycashbacks.buyerId`, prefix included; the reward
  * reconciler reads the same shape, `isMyCashbackConversion`), so part of it
  * is part of a phone number. Case and leading spaces are ignored, so no
- * spelling of the prefix escapes the personal-data check.
+ * spelling of the prefix escapes the personal-data check. A search that
+ * matches only the prefix (`n`, `.`) counts too: the literal reading of the
+ * decision, left to the owner on #5341 (review round 2).
  */
 const MYCASHBACK_PHONE_SUB = /^\s*tmn\./i;
 
@@ -118,6 +120,33 @@ function rowIdsOf(
 /** A phone sub as one key for its buyer: trimmed, in lower case. */
 function buyerKeyOf(sub: unknown): string {
   return typeof sub === 'string' ? sub.trim().toLowerCase() : '';
+}
+
+/**
+ * #5341: the clauses that find a row by its person's own data, with the
+ * search read as the list reads it (`buildConversionFilter`,
+ * `buildWithdrawFilter`: as text, untrimmed, case ignored). On a conversion,
+ * part of a MyCashback phone sub; on a withdrawal, part of the account name.
+ */
+function ownDataClauses(
+  kind: 'conversion' | 'withdrawal',
+  search: string,
+): Record<string, unknown>[] {
+  const text = { $regex: escapeRegexLiteral(search), $options: 'i' };
+  return kind === 'conversion'
+    ? [{ aff_sub1: text }, { aff_sub1: MYCASHBACK_PHONE_SUB }]
+    : [{ account_name: text }];
+}
+
+/** The lists a query reads: the one its type names, or both. */
+function listsReadBy(type: string | undefined): {
+  conversion: boolean;
+  withdrawal: boolean;
+} {
+  return {
+    conversion: type === 'conversion' || !type,
+    withdrawal: type === 'withdrawal' || !type,
+  };
 }
 
 /**
@@ -280,21 +309,19 @@ export class TransactionsService {
       };
     }
 
-    const queryOnlyConversion = query.type === 'conversion' || !query.type;
-    const queryOnlyWithdrawal = query.type === 'withdrawal' || !query.type;
+    const lists = listsReadBy(query.type);
 
     let conversions: any[] = [];
     let conversionTotal = 0;
     let withdrawals: any[] = [];
     let withdrawalTotal = 0;
 
-    if (queryOnlyConversion) {
-      const conversionFilter = mergeMarketScope(
-        {
-          ...this.buildConversionFilter(query.search, query.status),
-          ...narrowingClauses(narrowing, 'datetime_conversion'),
-        },
-        access.countrySet,
+    if (lists.conversion) {
+      const conversionFilter = this.listFilterOf(
+        'conversion',
+        query,
+        narrowing,
+        access,
       );
       [conversions, conversionTotal] = await Promise.all([
         this.conversionModel
@@ -312,13 +339,12 @@ export class TransactionsService {
       ]);
     }
 
-    if (queryOnlyWithdrawal) {
-      const withdrawFilter = mergeMarketScope(
-        {
-          ...this.buildWithdrawFilter(query.search, query.status),
-          ...narrowingClauses(narrowing, 'createdAt'),
-        },
-        access.countrySet,
+    if (lists.withdrawal) {
+      const withdrawFilter = this.listFilterOf(
+        'withdrawal',
+        query,
+        narrowing,
+        access,
       );
       [withdrawals, withdrawalTotal] = await Promise.all([
         this.withdrawModel
@@ -392,7 +418,9 @@ export class TransactionsService {
    *
    * Null when none of those rows matches that way, and when nothing is
    * checked: no search, a whole User ID (logged by its member,
-   * `memberIdOfSearch`), or no row. Otherwise the people of the matching
+   * `memberIdOfSearch`), or no row (review round 2: a list page past the
+   * last one is checked by its count, `countsPersonalData`; an empty file is
+   * a search that found nothing). Otherwise the people of the matching
    * rows, each once, in the rows' order, to the read log's cap of 200:
    * - a withdrawal: its member (`user_id`);
    * - a buyer's row: the MyCashback account its sub names and the member who
@@ -410,9 +438,6 @@ export class TransactionsService {
     if (!search || memberIdOfSearch(search)) return null;
     const conversionIds = rowIdsOf(rows, 'conversion');
     const withdrawalIds = rowIdsOf(rows, 'withdrawal');
-    // The clause the list reads the search with (`buildConversionFilter`,
-    // `buildWithdrawFilter`): the search as text, untrimmed, case ignored.
-    const text = { $regex: escapeRegexLiteral(search), $options: 'i' };
     const [conversions, withdrawals] = await Promise.all([
       conversionIds.length > 0
         ? this.conversionModel
@@ -420,8 +445,7 @@ export class TransactionsService {
               {
                 $and: [
                   { _id: { $in: conversionIds } },
-                  { aff_sub1: text },
-                  { aff_sub1: MYCASHBACK_PHONE_SUB },
+                  ...ownDataClauses('conversion', search),
                 ],
               },
               { user_id: 1, aff_sub1: 1 },
@@ -433,7 +457,10 @@ export class TransactionsService {
         ? this.withdrawModel
             .find(
               {
-                $and: [{ _id: { $in: withdrawalIds } }, { account_name: text }],
+                $and: [
+                  { _id: { $in: withdrawalIds } },
+                  ...ownDataClauses('withdrawal', search),
+                ],
               },
               { user_id: 1 },
             )
@@ -460,6 +487,78 @@ export class TransactionsService {
     );
     // Each once, as hex, to the read log's own cap (`subjectIdsFrom`).
     return { subjectIds: subjectIdsFrom(people.map((id) => ({ _id: id }))) };
+  }
+
+  /**
+   * #5341 review round 2: whether a list read's count counts a row found by
+   * a person's own data. A page past the last one sends no row, but its
+   * count still says how many rows the search finds under the list's
+   * filters: a whole phone number or name past the last page tells how many
+   * of that person's rows there are, and beside `status` or `range` how many
+   * are approved, or recent. A searched count is an existence check (#4361
+   * BE-02, #5041), so the controller logs such a count as it logs the rows
+   * (`personalDataMatchesOf`).
+   *
+   * One read for each list the query reads: the list's own filter
+   * (`listFilterOf`, at the clock the list read), beside the clauses that
+   * find a row by its person's own data (`ownDataClauses`), for at most one
+   * row and only its id. False when nothing is checked: no search, a whole
+   * User ID (logged by its member, `memberIdOfSearch`), or an admin with no
+   * country, who lists nothing. A read that fails fails the check. It takes
+   * the list's query as sent; its page and size are not read, as the count
+   * is the whole list's.
+   */
+  async countsPersonalData(
+    query: {
+      page?: string;
+      limit?: string;
+      search?: string;
+      type?: string;
+      status?: string;
+      range?: string;
+      flagged?: string;
+    },
+    access: AdminGeoAccess = HQ_ACCESS,
+    now: Date = new Date(),
+  ): Promise<boolean> {
+    const { search } = query;
+    if (!search || memberIdOfSearch(search)) return false;
+    const narrowing = transactionNarrowing(query, now);
+    if (isEmptyCountryAssignment(access.countrySet)) return false;
+    const lists = listsReadBy(query.type);
+    const [conversions, withdrawals] = await Promise.all([
+      lists.conversion
+        ? this.conversionModel
+            .find(
+              {
+                $and: [
+                  this.listFilterOf('conversion', query, narrowing, access),
+                  ...ownDataClauses('conversion', search),
+                ],
+              },
+              { _id: 1 },
+            )
+            .limit(1)
+            .lean()
+            .exec()
+        : [],
+      lists.withdrawal
+        ? this.withdrawModel
+            .find(
+              {
+                $and: [
+                  this.listFilterOf('withdrawal', query, narrowing, access),
+                  ...ownDataClauses('withdrawal', search),
+                ],
+              },
+              { _id: 1 },
+            )
+            .limit(1)
+            .lean()
+            .exec()
+        : [],
+    ]);
+    return conversions.length > 0 || withdrawals.length > 0;
   }
 
   /**
@@ -665,6 +764,34 @@ export class TransactionsService {
     }
 
     throw new NotFoundException(`Unknown transaction type: ${type}`);
+  }
+
+  /**
+   * The filter one list reads for a query: its search and status, the two
+   * narrowing filters (#4195 BE-31), in the admin's scope. `findAll` and the
+   * count check (`countsPersonalData`, #5341 review round 2) read this one.
+   */
+  private listFilterOf(
+    kind: 'conversion' | 'withdrawal',
+    query: { search?: string; status?: string },
+    narrowing: TransactionNarrowing,
+    access: AdminGeoAccess,
+  ): Record<string, any> {
+    return kind === 'conversion'
+      ? mergeMarketScope(
+          {
+            ...this.buildConversionFilter(query.search, query.status),
+            ...narrowingClauses(narrowing, 'datetime_conversion'),
+          },
+          access.countrySet,
+        )
+      : mergeMarketScope(
+          {
+            ...this.buildWithdrawFilter(query.search, query.status),
+            ...narrowingClauses(narrowing, 'createdAt'),
+          },
+          access.countrySet,
+        );
   }
 
   private buildConversionFilter(
