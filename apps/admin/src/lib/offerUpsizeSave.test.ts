@@ -101,5 +101,38 @@ describe("appendUpsizePatchFields", () => {
         expect(fd.has("upsize_max_cap_currency")).toBe(false);
       },
     );
+
+    // Review round 5, finding L1: the API refuses a positive cap sent with
+    // no currency, and it reads the sent text as a number. So the currency
+    // goes with every cap it reads as above 0, a cap held as text included
+    // (a program read back with a string cap), or that save would be refused.
+    it.each([["500"], [" 25 "], ["1e3"]])(
+      "given a cap held as the text %j > then it sends the cap and its currency",
+      (cap) => {
+        const fd = new FormData();
+        appendUpsizePatchFields(
+          fd,
+          { ...event, upsize_max_cap: cap as unknown as number },
+          "USD",
+        );
+
+        expect(fd.get("upsize_max_cap")).toBe(cap);
+        expect(fd.getAll("upsize_max_cap_currency")).toEqual(["USD"]);
+      },
+    );
+
+    it.each([[""], ["0"], ["abc"]])(
+      "given a cap held as the text %j > then it sends no currency, as the API reads no cap above 0",
+      (cap) => {
+        const fd = new FormData();
+        appendUpsizePatchFields(
+          fd,
+          { ...event, upsize_max_cap: cap as unknown as number },
+          "USD",
+        );
+
+        expect(fd.has("upsize_max_cap_currency")).toBe(false);
+      },
+    );
   });
 });

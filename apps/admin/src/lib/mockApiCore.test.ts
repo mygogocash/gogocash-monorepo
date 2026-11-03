@@ -1722,6 +1722,64 @@ describe("update-offer upsize Max cap currency (#4365)", () => {
     const offer = (await call("GET", ["offer", "o5"])).body as UpsizeCap;
     expect(offer.upsize_max_cap).toBe(800);
   });
+
+  // Review round 5, finding L1: a positive cap sent with no currency comes
+  // from a page loaded before both upsize saves sent one, so its number may
+  // be in the wrong currency. Refused with the API's code and words.
+  it("refuses a positive cap sent with no currency, with the API's code and reload words, and changes nothing", async () => {
+    await withProgramCurrency("o4", "VND", async () => {
+      await call("PATCH", ["admin", "update-offer", "o4"], {
+        body: { upsize_max_cap: "25", upsize_max_cap_currency: "USD" },
+      });
+      const res = await call("PATCH", ["admin", "update-offer", "o4"], {
+        body: { upsize_max_cap: "140000" },
+      });
+      expect(res.status).toBe(400);
+      expect(res.body).toEqual({
+        code: "UPSIZE_MAX_CAP_CURRENCY_REQUIRED",
+        message:
+          "This page is out of date. Reload it, check the upsize Max cap against the currency it shows, then save again.",
+      });
+      const offer = (await call("GET", ["offer", "o4"])).body as UpsizeCap;
+      expect(offer.upsize_max_cap).toBe(25);
+    });
+  });
+
+  it.each([
+    ["0", 0],
+    ["", null],
+  ])(
+    "takes a cap of %j with no currency, as no upsize cap needs none",
+    async (sent, stored) => {
+      await withProgramCurrency("o4", "VND", async () => {
+        const res = await call("PATCH", ["admin", "update-offer", "o4"], {
+          body: { upsize_max_cap: sent },
+        });
+        expect(res.status).toBe(200);
+        const offer = (await call("GET", ["offer", "o4"])).body as UpsizeCap;
+        expect(offer.upsize_max_cap).toBe(stored);
+      });
+    },
+  );
+
+  // Review round 5, finding L4 (mutant R5-17): a currency sent alone is
+  // checked against the stored cap, as the API does.
+  it("refuses VND sent alone against the stored positive cap of a VND program, and names USD", async () => {
+    await withProgramCurrency("o4", "VND", async () => {
+      const saved = await call("PATCH", ["admin", "update-offer", "o4"], {
+        body: { upsize_max_cap: "500", upsize_max_cap_currency: "USD" },
+      });
+      expect(saved.status).toBe(200);
+
+      const refused = await call("PATCH", ["admin", "update-offer", "o4"], {
+        body: { upsize_max_cap_currency: "VND" },
+      });
+      expect(refused.status).toBe(400);
+      expect(JSON.stringify(refused.body)).toContain(
+        "Use USD for this program's upsize Max cap: its purchases are paid out in USD.",
+      );
+    });
+  });
 });
 
 describe("update-offer numeric guard", () => {

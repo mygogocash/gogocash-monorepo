@@ -46,6 +46,28 @@ export function formatMaxCap(
 export const MAX_CAP_OFF_COPY =
   "Off: no shop cap, so the platform-wide safety cap applies.";
 
+/**
+ * #4365, review round 5: an upsize Max cap of 0, below 0 or none. The payout
+ * then has no upsize cap and the base Max cap applies, so no currency is
+ * shown with it.
+ */
+const UPSIZE_MAX_CAP_NONE_COPY = "No upsize cap, so the Max cap above applies";
+
+/**
+ * #4365: how the classic program form prints a saved upsize Max cap. Above 0
+ * it is cut to 2 decimals, never rounded (#3106), with the currency it is
+ * checked in, as `formatMaxCap` prints the base cap; anything else is
+ * UPSIZE_MAX_CAP_NONE_COPY, as the payout reads it.
+ */
+export function formatUpsizeMaxCap(
+  value: number | null | undefined,
+  capCurrency: MaxCapCurrency | string,
+): string {
+  return typeof value === "number" && isMaxCapOn(value)
+    ? formatMoney(value, capCurrency, { decimals: 2 })
+    : UPSIZE_MAX_CAP_NONE_COPY;
+}
+
 /** The refusal when the switch is On without an amount above 0. */
 export const MAX_CAP_REQUIRED_MESSAGE =
   "Enter a Max cap above 0, or switch Max cap Off.";

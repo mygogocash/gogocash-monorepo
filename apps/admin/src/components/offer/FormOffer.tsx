@@ -100,6 +100,7 @@ import {
   MAX_CAP_OFF_COPY,
   MAX_CAP_REQUIRED_MESSAGE,
   MAX_CAP_USE_DOT_MESSAGE,
+  formatUpsizeMaxCap,
   maxCapCurrency,
   maxCapHasComma,
   parseMaxCapAmount,
@@ -4034,9 +4035,7 @@ const FormOffer = ({
                         </p>
                         <p className={CASHBACK_READONLY_VALUE}>
                           Max cap:{" "}
-                          {form.upsize_max_cap != null
-                            ? `${form.upsize_max_cap} ${capCurrency}`
-                            : "—"}
+                          {formatUpsizeMaxCap(form.upsize_max_cap, capCurrency)}
                         </p>
                         <p className={CASHBACK_READONLY_VALUE}>
                           Period:{" "}
@@ -4741,7 +4740,7 @@ const FormOffer = ({
                                               <Input
                                                 type="number"
                                                 name="upsize_max_cap"
-                                                ariaLabel="Max cap for upsize amount"
+                                                ariaLabel={`Max cap for upsize amount, in ${capCurrency}`}
                                                 onChange={(e) =>
                                                   setForm({
                                                     ...form,
@@ -4769,7 +4768,10 @@ const FormOffer = ({
                                       ) : (
                                         <p className={CASHBACK_READONLY_VALUE}>
                                           {form.upsize_max_cap != null
-                                            ? `${form.upsize_max_cap} ${capCurrency}`
+                                            ? formatUpsizeMaxCap(
+                                                form.upsize_max_cap,
+                                                capCurrency,
+                                              )
                                             : "—"}
                                         </p>
                                       )}

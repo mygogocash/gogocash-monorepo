@@ -24,6 +24,10 @@ export type UpsizePatchFields = Pick<
  * label that no longer matches the program. No cap, no currency: the API
  * needs none to clear one. Both upsize saves (the classic program form and
  * the program page) build their body here.
+ *
+ * The API refuses a positive cap sent with no currency (review round 5), and
+ * reads the sent text as a number. So "positive" is judged on that text, as
+ * the API reads it: a cap held as text ("500") goes with its currency too.
  */
 export function appendUpsizePatchFields(
   fd: FormData,
@@ -44,9 +48,11 @@ export function appendUpsizePatchFields(
       ? ""
       : String(fields.upsize_special_commission),
   );
-  const cap = fields.upsize_max_cap;
-  fd.append("upsize_max_cap", cap == null ? "" : String(cap));
-  if (typeof cap === "number" && Number.isFinite(cap) && cap > 0) {
+  const cap =
+    fields.upsize_max_cap == null ? "" : String(fields.upsize_max_cap);
+  fd.append("upsize_max_cap", cap);
+  const capAsRead = Number(cap);
+  if (Number.isFinite(capAsRead) && capAsRead > 0) {
     fd.append("upsize_max_cap_currency", capCurrency);
   }
   fd.append(

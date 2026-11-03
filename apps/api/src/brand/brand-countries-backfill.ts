@@ -29,6 +29,7 @@
  * brand, with an overwrite mode and a diff report, not only fill absent
  * lists (#4365, review round 3).
  */
+import { SEEDED_COUNTRY_CODES } from '@gogocash/contracts';
 import type { Types } from 'mongoose';
 
 import {
@@ -39,6 +40,26 @@ import {
 import { toIso2Server } from 'src/utils/country';
 
 import { brandCountriesSummary } from './brand-countries';
+
+/**
+ * The country registry the backfill keeps codes from, read as
+ * `CountriesService.list` reads it: the collection's codes, in upper case,
+ * or the seeded countries until it has rows. A row without a two-letter code
+ * adds none, so no brand is given an empty code (review round 5, L4).
+ */
+export function countryRegistryFromRows(
+  rows: ReadonlyArray<{ iso2?: unknown }>,
+): ReadonlySet<string> {
+  if (rows.length === 0) return new Set(SEEDED_COUNTRY_CODES);
+  const codes = new Set<string>();
+  for (const row of rows) {
+    const code = String(row.iso2 ?? '')
+      .trim()
+      .toUpperCase();
+    if (/^[A-Z]{2}$/.test(code)) codes.add(code);
+  }
+  return codes;
+}
 
 export type BrandCountriesBackfillOptions = {
   apply: boolean;

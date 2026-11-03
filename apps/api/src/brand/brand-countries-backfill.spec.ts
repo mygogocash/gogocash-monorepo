@@ -1,10 +1,12 @@
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 
+import { SEEDED_COUNTRY_CODES } from '@gogocash/contracts';
 import { Types } from 'mongoose';
 
 import {
   brandCountriesFromPrograms,
+  countryRegistryFromRows,
   parseBrandCountriesBackfillOptions,
   runBrandCountriesBackfill,
 } from './brand-countries-backfill';
@@ -115,6 +117,52 @@ describe('brandCountriesFromPrograms (#4365)', () => {
         REGISTRY,
       ),
     ).toEqual({ countries: null, dropped: ['US'] });
+  });
+});
+
+// Review round 5, finding L4 (mutants R5-28, R5-29): the registry the script
+// keeps codes from, read as `CountriesService.list` reads it. Always the
+// seeded countries, or codes not in upper case, would drop every code the
+// collection adds, seen only in `dropped`.
+describe('countryRegistryFromRows (#4365)', () => {
+  it("given the collection's rows > then it is their codes in upper case, not the seeded countries", () => {
+    const registry = countryRegistryFromRows([{ iso2: 'TH' }, { iso2: 'my' }]);
+
+    expect([...registry].sort()).toEqual(['MY', 'TH']);
+  });
+
+  it('given no rows yet > then it is the seeded countries', () => {
+    expect([...countryRegistryFromRows([])].sort()).toEqual(
+      [...SEEDED_COUNTRY_CODES].sort(),
+    );
+  });
+
+  it('given a row with no two-letter code > then it adds no code, so a brand with no default country is never given an empty one', () => {
+    const registry = countryRegistryFromRows([
+      { iso2: 'TH' },
+      {},
+      { iso2: null },
+      { iso2: '  ' },
+    ]);
+
+    expect([...registry]).toEqual(['TH']);
+    expect(
+      brandCountriesFromPrograms(
+        { is_global: false },
+        [{ countries_iso: ['TH'] }],
+        registry,
+      ),
+    ).toEqual({ countries: ['TH'], dropped: [] });
+  });
+
+  it('given registry rows > then the backfill keeps a code only the collection holds', () => {
+    expect(
+      brandCountriesFromPrograms(
+        { is_global: false, default_country: 'Malaysia' },
+        [{ countries_iso: ['VN'] }],
+        countryRegistryFromRows([{ iso2: 'my' }, { iso2: 'VN' }]),
+      ),
+    ).toEqual({ countries: ['MY', 'VN'], dropped: [] });
   });
 });
 

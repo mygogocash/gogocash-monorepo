@@ -1,5 +1,7 @@
 import {
   ADMIN_V2_UPSIZE_MAX_CAP_CURRENCY_MESSAGE,
+  ADMIN_V2_UPSIZE_MAX_CAP_CURRENCY_REQUIRED_CODE,
+  ADMIN_V2_UPSIZE_MAX_CAP_CURRENCY_REQUIRED_MESSAGE,
   adminV2MaxCapCurrency,
   adminV2UpsizeMaxCapCurrencyMismatchMessage,
   adminV2UpsizeMaxCapCurrencyOf,
@@ -113,8 +115,52 @@ describe('adminV2UpsizeMaxCapCurrencyOf (#4365)', () => {
 });
 
 describe('checkAdminV2UpsizeMaxCapCurrency (#4365)', () => {
-  it('accepts a write that sends no currency, whatever the cap', () => {
-    expect(check({ sentCap: 900, programCurrency: 'VND' })).toEqual(ok);
+  // Review round 5, finding L1: both admin upsize saves send the currency
+  // with a positive cap, so a cap without one comes from a page loaded before
+  // they did. Its help pointed at the partner cap in the program's own
+  // currency, so 140000 typed from a VND partner cap would pay out as a
+  // 140,000 USD cap. Refused, never stored unchecked.
+  const reload = {
+    ok: false,
+    code: ADMIN_V2_UPSIZE_MAX_CAP_CURRENCY_REQUIRED_CODE,
+    message: ADMIN_V2_UPSIZE_MAX_CAP_CURRENCY_REQUIRED_MESSAGE,
+  };
+
+  it.each([
+    [140000, 'VND'],
+    [500, 'THB'],
+    [0.01, 'USD'],
+    [25, undefined],
+  ])(
+    'refuses a positive cap of %j sent with no currency on a %j program, and says to reload',
+    (sentCap, programCurrency) => {
+      expect(check({ sentCap, programCurrency })).toEqual(reload);
+      expect(check({ sentCap, storedCap: 500, programCurrency })).toEqual(
+        reload,
+      );
+    },
+  );
+
+  it('names the code and words the admin sees for a cap sent with no currency', () => {
+    expect(ADMIN_V2_UPSIZE_MAX_CAP_CURRENCY_REQUIRED_CODE).toBe(
+      'UPSIZE_MAX_CAP_CURRENCY_REQUIRED',
+    );
+    expect(ADMIN_V2_UPSIZE_MAX_CAP_CURRENCY_REQUIRED_MESSAGE).toBe(
+      'This page is out of date. Reload it, check the upsize Max cap against the currency it shows, then save again.',
+    );
+  });
+
+  it.each([[0], [-0], [null]])(
+    'accepts a cap of %j sent with no currency: no upsize cap needs none',
+    (sentCap) => {
+      expect(
+        check({ sentCap, storedCap: 500, programCurrency: 'VND' }),
+      ).toEqual(ok);
+    },
+  );
+
+  it('accepts a save that sends neither the cap nor its currency, whatever is stored', () => {
+    expect(check({ storedCap: 500, programCurrency: 'VND' })).toEqual(ok);
     expect(check({ storedCap: 500, programCurrency: 'THB' })).toEqual(ok);
   });
 
@@ -208,7 +254,7 @@ describe('checkAdminV2UpsizeMaxCapCurrency (#4365)', () => {
   });
 
   it.each([[null], [''], ['   ']])(
-    'refuses a positive cap with an empty currency %j (required when sent)',
+    'refuses a positive cap with an empty currency %j (required with a positive cap)',
     (currency) => {
       expect(
         check({ sentCap: 500, sentCurrency: currency, programCurrency: 'THB' }),

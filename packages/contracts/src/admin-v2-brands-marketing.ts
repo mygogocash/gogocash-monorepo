@@ -670,11 +670,27 @@ export const ADMIN_V2_UNKNOWN_CATEGORY_MESSAGE =
  * The currency is derived from the program's `currency` on read
  * (`adminV2UpsizeMaxCapCurrencyOf`) and never stored, so a partner resync
  * that changes the program currency cannot leave a stale one behind. A write
- * may send it only to have it checked (`checkAdminV2UpsizeMaxCapCurrency`).
+ * sends it only to have it checked (`checkAdminV2UpsizeMaxCapCurrency`), and
+ * must send it with a positive cap.
  */
 export const ADMIN_V2_UPSIZE_MAX_CAP_CURRENCY_MESSAGE =
   "Pick a currency for the upsize Max cap, e.g. THB.";
 export const ADMIN_V2_UPSIZE_MAX_CAP_CURRENCY_MAX_LENGTH = 3;
+
+/**
+ * #4365, review round 5: the 400 for a positive upsize Max cap sent with no
+ * `upsize_max_cap_currency`. Both admin upsize saves send the currency with a
+ * positive cap, so only a page loaded before they did (a tab left open
+ * across the deploy) sends a cap without it. That page's help pointed at the
+ * partner cap in the program's own currency, so its number may be in the
+ * wrong one: 140000 typed from a VND partner cap pays out as a 140,000 USD
+ * cap. The admin reloads, checks the cap against the currency shown, and
+ * saves again. On the API error filter's allowlist.
+ */
+export const ADMIN_V2_UPSIZE_MAX_CAP_CURRENCY_REQUIRED_CODE =
+  "UPSIZE_MAX_CAP_CURRENCY_REQUIRED";
+export const ADMIN_V2_UPSIZE_MAX_CAP_CURRENCY_REQUIRED_MESSAGE =
+  "This page is out of date. Reload it, check the upsize Max cap against the currency it shows, then save again.";
 
 /** The two currencies a purchase is paid out in (the API's ledger currencies). */
 export type AdminV2MaxCapCurrency = "THB" | "USD";
@@ -694,6 +710,11 @@ export function adminV2MaxCapCurrency(
   return !code || code === "THB" ? "THB" : "USD";
 }
 
+/** A cap the payout applies: a number above 0. 0, below 0 or none is no cap. */
+function isPositiveCap(cap: unknown): boolean {
+  return typeof cap === "number" && Number.isFinite(cap) && cap > 0;
+}
+
 /**
  * #4365: the currency of a program's upsize Max cap, read from the program as
  * it is now: `adminV2MaxCapCurrency` of its `currency` with a positive cap,
@@ -703,8 +724,7 @@ export function adminV2UpsizeMaxCapCurrencyOf(program: {
   upsize_max_cap?: unknown;
   currency?: unknown;
 }): AdminV2MaxCapCurrency | null {
-  const cap = program.upsize_max_cap;
-  return typeof cap === "number" && Number.isFinite(cap) && cap > 0
+  return isPositiveCap(program.upsize_max_cap)
     ? adminV2MaxCapCurrency(program.currency)
     : null;
 }
@@ -726,20 +746,32 @@ export interface AdminV2UpsizeMaxCapCurrencyFields {
   upsize_max_cap_currency?: string | null;
 }
 
-/** Whether a program write's `upsize_max_cap_currency` may go through. */
+/**
+ * Whether a program write's upsize Max cap and its currency may go through.
+ * A refusal is a 400 with `message`, and with `code` when it has one.
+ */
 export type AdminV2UpsizeMaxCapCurrencyCheck =
-  { ok: true } | { ok: false; message: string };
+  | { ok: true }
+  | {
+      ok: false;
+      message: string;
+      code?: typeof ADMIN_V2_UPSIZE_MAX_CAP_CURRENCY_REQUIRED_CODE;
+    };
 
 /**
  * #4365: the one check the API (`PATCH /admin/update-offer/:id`) and the
- * admin mock apply to a sent upsize Max cap currency. Nothing is stored.
+ * admin mock apply to the upsize Max cap's currency. Nothing is stored.
  *
- * - A write that does not send `upsize_max_cap_currency` passes (a writer
- *   that sends only the cap, such as an admin build from before #4365; both
- *   admin upsize saves send it with a positive cap).
+ * - A positive cap sent with no `upsize_max_cap_currency` is refused with
+ *   ADMIN_V2_UPSIZE_MAX_CAP_CURRENCY_REQUIRED_CODE and its message (review
+ *   round 5): both admin upsize saves send the currency with a positive
+ *   cap, so only a page from before they did sends one without it.
+ * - A write that sends no currency and no positive cap passes: a cap of 0,
+ *   a cleared cap, or a save that leaves the cap alone.
  * - A sent currency must be three letters in any case, else refused with
  *   ADMIN_V2_UPSIZE_MAX_CAP_CURRENCY_MESSAGE.
- * - No positive upsize Max cap after the write (null, 0 or none): passes.
+ * - A sent currency with no positive upsize Max cap after the write (null,
+ *   0 or none): passes.
  * - A positive cap and a sent empty or null currency: refused.
  * - A positive cap and a sent currency: it must be the program's
  *   `adminV2MaxCapCurrency` (USD on a VND program, never VND); another is
@@ -754,7 +786,15 @@ export function checkAdminV2UpsizeMaxCapCurrency(input: {
   /** The program's `currency`. */
   programCurrency: unknown;
 }): AdminV2UpsizeMaxCapCurrencyCheck {
-  if (input.sentCurrency === undefined) return { ok: true };
+  if (input.sentCurrency === undefined) {
+    return isPositiveCap(input.sentCap)
+      ? {
+          ok: false,
+          code: ADMIN_V2_UPSIZE_MAX_CAP_CURRENCY_REQUIRED_CODE,
+          message: ADMIN_V2_UPSIZE_MAX_CAP_CURRENCY_REQUIRED_MESSAGE,
+        }
+      : { ok: true };
+  }
   const raw =
     typeof input.sentCurrency === "string" ? input.sentCurrency.trim() : "";
   const sent = raw.toUpperCase();

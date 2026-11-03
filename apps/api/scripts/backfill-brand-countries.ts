@@ -20,7 +20,6 @@
  */
 import 'dotenv/config';
 import mongoose, { Model } from 'mongoose';
-import { SEEDED_COUNTRY_CODES } from '@gogocash/contracts';
 
 import { Brand, BrandSchema } from '../src/brand/schemas/brand.schema';
 import { Offer, OfferSchema } from '../src/offer/schemas/offer.schema';
@@ -29,6 +28,7 @@ import {
   CountryEntrySchema,
 } from '../src/countries/schemas/country.schema';
 import {
+  countryRegistryFromRows,
   parseBrandCountriesBackfillOptions,
   runBrandCountriesBackfill,
   type BrandCountriesBackfillDeps,
@@ -91,15 +91,11 @@ async function main() {
       CountryEntrySchema,
     );
     // The registry as `CountriesService.list` reads it: the seeded countries
-    // until the collection has rows.
-    const rows = (await countryModel
-      .find({}, { iso2: 1 })
-      .lean()
-      .exec()) as Array<{ iso2?: unknown }>;
-    const registry = new Set(
-      rows.length > 0
-        ? rows.map((row) => String(row.iso2 ?? '').toUpperCase())
-        : SEEDED_COUNTRY_CODES,
+    // until the collection has rows (`countryRegistryFromRows`).
+    const registry = countryRegistryFromRows(
+      (await countryModel.find({}, { iso2: 1 }).lean().exec()) as Array<{
+        iso2?: unknown;
+      }>,
     );
 
     // Each written brand records one Platform activity event in the same

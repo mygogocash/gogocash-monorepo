@@ -251,7 +251,10 @@ describe("FormOffer > the upsize Max cap is in the currency the payout counts it
         upsize().getByTestId("offer-upsize-max-cap-currency"),
       ).toHaveTextContent(new RegExp(`^${capCurrency}$`));
       expect(upsize().getByText(RULE)).toBeInTheDocument();
-      expect(capBox()).toHaveAccessibleName("Max cap for upsize amount");
+      // Review round 5, finding L3: a screen reader hears the currency too.
+      expect(capBox()).toHaveAccessibleName(
+        `Max cap for upsize amount, in ${capCurrency}`,
+      );
 
       await userEvent.type(capBox(), "140000");
       await save();
@@ -275,18 +278,50 @@ describe("FormOffer > the upsize Max cap is in the currency the payout counts it
     expect(body.has("upsize_max_cap_currency")).toBe(false);
   });
 
-  it("given a VND program with a saved upsize Max cap of 25 > then the saved event reads 25 USD, never VND", () => {
+  it("given a VND program with a saved upsize Max cap of 25 > then the saved event reads 25.00 USD, never VND", () => {
     renderProgram("VND", { upsize_max_cap: 25 });
 
-    expect(upsize().getByText("Max cap: 25 USD")).toBeInTheDocument();
+    expect(upsize().getByText("Max cap: 25.00 USD")).toBeInTheDocument();
     expect(upsize().queryByText(/VND/)).toBeNull();
   });
 
-  it("given a THB program with a saved upsize Max cap of 800 > then the saved event reads 800 THB", () => {
+  it("given a THB program with a saved upsize Max cap of 800 > then the saved event reads 800.00 THB", () => {
     renderProgram("THB", { upsize_max_cap: 800 });
 
-    expect(upsize().getByText("Max cap: 800 THB")).toBeInTheDocument();
+    expect(upsize().getByText("Max cap: 800.00 THB")).toBeInTheDocument();
   });
+
+  // Review round 5, finding L2: the amount is cut to 2 decimals, never
+  // rounded (#3106), as the base Max cap prints.
+  it.each([
+    [99.999, "Max cap: 99.99 USD"],
+    [140000, "Max cap: 140,000.00 USD"],
+    [0.019, "Max cap: 0.01 USD"],
+  ])(
+    "given a VND program with a saved upsize Max cap of %j > then the saved event reads %j",
+    (cap, line) => {
+      renderProgram("VND", { upsize_max_cap: cap });
+
+      expect(upsize().getByText(line)).toBeInTheDocument();
+    },
+  );
+
+  // Review round 5, finding L2: the payout reads 0 (or none) as no upsize
+  // cap, so the base Max cap applies; a currency beside it would read as a
+  // cap of 0.
+  it.each([[0], [null]])(
+    "given a VND program with a saved upsize event and an upsize Max cap of %j > then the saved event says there is no upsize cap, with no currency",
+    (cap) => {
+      renderProgram("VND", { upsize_max_cap: cap });
+
+      expect(
+        upsize().getByText(
+          "Max cap: No upsize cap, so the Max cap above applies",
+        ),
+      ).toBeInTheDocument();
+      expect(upsize().queryByText(/\bUSD\b/)).toBeNull();
+    },
+  );
 
   it("given the API refuses the sent currency (the program changed since the form loaded) > then the API's words are shown and the edit stays open", async () => {
     const refused =

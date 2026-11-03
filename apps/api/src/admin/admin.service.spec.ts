@@ -14,6 +14,8 @@ import {
 import { createConnection, Types } from 'mongoose';
 import {
   ADMIN_V2_UPSIZE_MAX_CAP_CURRENCY_MESSAGE,
+  ADMIN_V2_UPSIZE_MAX_CAP_CURRENCY_REQUIRED_CODE,
+  ADMIN_V2_UPSIZE_MAX_CAP_CURRENCY_REQUIRED_MESSAGE,
   SEEDED_COUNTRY_CODES,
 } from '@gogocash/contracts';
 import { HQ_ACCESS } from 'src/admin/scope/admin-geo-scope';
@@ -10069,18 +10071,59 @@ describe('AdminService', () => {
         }
       });
 
-      it('updateOffer > given a positive cap from a form that sends no currency > then saves the cap without a currency', async () => {
+      // Review round 5, finding L1: both admin upsize saves send the currency
+      // with a positive cap, so a cap without one comes from a page loaded
+      // before they did (a tab left open across the deploy). Its help
+      // pointed at the partner cap in VND, so 140000 typed from it would pay
+      // out as a 140,000 USD cap. Refused with the reload words and a code
+      // the error filter passes, before any write.
+      it('updateOffer > given a positive cap from a page that sends no currency > then refuses with the reload words and the code before any write', async () => {
         offerModel.findById.mockReturnValue(
-          makeQuery({ _id: offerId, currency: 'VND' }),
+          makeQuery({ _id: offerId, currency: 'VND', upsize_max_cap: 500 }),
         );
 
-        await service.updateOffer(offerId, {
-          upsize_max_cap: 500,
-          product_type: [],
-        });
+        const failure = await service
+          .updateOffer(offerId, {
+            upsize_max_cap: 140000,
+            product_type: [],
+          })
+          .catch((error: unknown) => error);
 
-        expect(persistedSet()).toMatchObject({ upsize_max_cap: 500 });
-        expect(persistedSet()).not.toHaveProperty('upsize_max_cap_currency');
+        expect(failure).toBeInstanceOf(BadRequestException);
+        expect((failure as BadRequestException).getResponse()).toEqual({
+          code: ADMIN_V2_UPSIZE_MAX_CAP_CURRENCY_REQUIRED_CODE,
+          message: ADMIN_V2_UPSIZE_MAX_CAP_CURRENCY_REQUIRED_MESSAGE,
+        });
+        expect(offerModel.findByIdAndUpdate).not.toHaveBeenCalled();
+        expect(categoryIntegrity.withNormalWrite).not.toHaveBeenCalled();
+      });
+
+      it('updateOffer > given a country team saving a positive cap with no currency > then refuses it the same way', async () => {
+        offerModel.findById.mockReturnValue(
+          makeQuery({
+            _id: offerId,
+            currency: 'VND',
+            countries_iso: ['VN'],
+            upsize_max_cap: 500,
+          }),
+        );
+
+        const failure = await service
+          .updateOffer(
+            offerId,
+            { upsize_max_cap: 140000, product_type: [] },
+            {
+              scope: { kind: 'country' as const, countryCodes: ['VN'] },
+              countrySet: ['VN'] as const,
+            },
+          )
+          .catch((error: unknown) => error);
+
+        expect(failure).toBeInstanceOf(BadRequestException);
+        expect((failure as BadRequestException).getResponse()).toMatchObject({
+          code: ADMIN_V2_UPSIZE_MAX_CAP_CURRENCY_REQUIRED_CODE,
+        });
+        expect(offerModel.findByIdAndUpdate).not.toHaveBeenCalled();
       });
 
       it.each([['TH1'], ['BAHT'], [null]])(

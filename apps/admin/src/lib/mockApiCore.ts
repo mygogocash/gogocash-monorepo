@@ -5933,8 +5933,9 @@ async function handleMockPATCH(
       return jsonErr(404, { message: "Offer not found" });
     }
     const b = body as Record<string, string | undefined>;
-    // #4365: a sent upsize Max cap currency, checked by the API's rule before
+    // #4365: the upsize Max cap's currency, checked by the API's rule before
     // anything changes and never stored (read it from the program currency).
+    // A positive cap sent with none is refused with the API's code too.
     const upsizeCurrency = checkAdminV2UpsizeMaxCapCurrency({
       sentCap:
         b.upsize_max_cap === undefined
@@ -5950,7 +5951,10 @@ async function handleMockPATCH(
       programCurrency: offer.currency,
     });
     if (!upsizeCurrency.ok) {
-      return jsonErr(400, { message: upsizeCurrency.message });
+      return jsonErr(400, {
+        ...(upsizeCurrency.code ? { code: upsizeCurrency.code } : {}),
+        message: upsizeCurrency.message,
+      });
     }
     if (b.offer_name_display != null) {
       offer.offer_name_display = b.offer_name_display;
