@@ -38,10 +38,11 @@ vi.mock("@/lib/api/adminV2RewardCancelApi", () => ({
   cancelScheduledReward: writes.cancelScheduledReward,
 }));
 
+const auth = vi.hoisted(() => ({ id: "admin-1" }));
 vi.mock("next-auth/react", () => ({
   useSession: () => ({
     status: "authenticated",
-    data: { user: { id: "admin-1", name: "admin.ad" } },
+    data: { user: { id: auth.id, name: "admin.ad" } },
   }),
 }));
 
@@ -85,6 +86,7 @@ function renderList() {
 }
 
 beforeEach(() => {
+  auth.id = "admin-1";
   perms.role = "super_admin";
   perms.apiRole = "superadmin";
   perms.isHq = true;
@@ -149,8 +151,10 @@ describe("GivenRewards filters (#4178)", () => {
         given_by: ADMIN_A,
         q: "TICKET-42",
       });
-      expect(last.from).toMatch(/^\d{4}-\d{2}-\d{2}$/);
-      expect(last.to).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+      expect(last.from).toMatch(
+        /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/,
+      );
+      expect(last.to).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
     });
   });
 
@@ -522,6 +526,101 @@ describe("GivenRewards: later payouts by status, and cancel (#4373 slice 2b)", (
       ).toBe(sees);
     },
   );
+
+  it("with Status Scheduled and This month, the request runs to the end of the month's last day, so a payout due later this month is kept (2b-2 review, LOW-1)", async () => {
+    const user = userEvent.setup();
+    renderList();
+    await user.click(
+      await screen.findByRole("button", { name: "More filters" }),
+    );
+    await user.selectOptions(screen.getByLabelText("Status"), "scheduled");
+    await user.selectOptions(screen.getByLabelText("Date"), "month");
+    const now = new Date();
+    await waitFor(() => {
+      const last = api.getRewardHistory.mock.calls.at(-1)?.[0];
+      expect(last?.status).toBe("scheduled");
+      expect(last?.to).toBe(
+        new Date(
+          now.getFullYear(),
+          now.getMonth() + 1,
+          0,
+          23,
+          59,
+          59,
+          999,
+        ).toISOString(),
+      );
+    });
+  });
+
+  it.each([
+    ["a 404", () => refusedCancel("Scheduled reward not found.", 404)],
+    ["a 403", () => refusedCancel("Minting stays HQ-only.", 403)],
+    [
+      "a 409 ADMIN_ACTOR_PRECONDITION_FAILED",
+      () =>
+        refusedCancel(
+          "The signed-in admin changed after this reward was reviewed. Review it again before submitting.",
+          409,
+          "ADMIN_ACTOR_PRECONDITION_FAILED",
+        ),
+    ],
+    ["no answer", () => new Error("Couldn't reach the server.")],
+  ])(
+    "%s keeps the dialog open with the words, never says cancelled, and reads the list again (2b-2 review, LOW-2)",
+    async (_name, error) => {
+      api.getRewardHistory.mockImplementation(async () => listOf([PAYOUT]));
+      writes.cancelScheduledReward.mockRejectedValue(error());
+      renderList();
+      const user = userEvent.setup();
+      const dialog = await cancelDialog(user);
+      const reads = api.getRewardHistory.mock.calls.length;
+      await user.click(
+        within(dialog).getByRole("button", { name: "Cancel the payout" }),
+      );
+      expect(await within(dialog).findByRole("alert")).toBeInTheDocument();
+      expect(screen.getByRole("dialog")).toBeInTheDocument();
+      expect(screen.queryByText(/^Cancelled by you:/)).toBeNull();
+      await waitFor(() =>
+        expect(api.getRewardHistory.mock.calls.length).toBeGreaterThan(reads),
+      );
+    },
+  );
+
+  it("a session that changes to another admin while the dialog is open closes it, and nothing is sent (2b-2 review, LOW-3)", async () => {
+    api.getRewardHistory.mockImplementation(async () => listOf([PAYOUT]));
+    const client = makeTestQueryClient();
+    const view = render(
+      <QueryClientProvider client={client}>
+        <GivenRewards />
+      </QueryClientProvider>,
+    );
+    const user = userEvent.setup();
+    await cancelDialog(user);
+    auth.id = "admin-2";
+    // ConfirmDialog keeps the reason in its own state, so typing never
+    // re-renders the page: re-render it with the same client, as a session
+    // change does in the app.
+    view.rerender(
+      <QueryClientProvider client={client}>
+        <GivenRewards />
+      </QueryClientProvider>,
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(writes.cancelScheduledReward).not.toHaveBeenCalled();
+  });
+
+  it("choosing Given after Scheduled keeps More filters open and the Status select focused (2b-2 review, LOW-4)", async () => {
+    const user = userEvent.setup();
+    renderList();
+    await user.click(
+      await screen.findByRole("button", { name: "More filters" }),
+    );
+    await user.selectOptions(screen.getByLabelText("Status"), "scheduled");
+    await user.click(screen.getByRole("button", { name: "More filters" }));
+    await user.selectOptions(screen.getByLabelText("Status"), "given");
+    expect(screen.getByLabelText("Status")).toHaveFocus();
+  });
 
   it("a reason over 200 characters is refused in words before anything is sent", async () => {
     api.getRewardHistory.mockImplementation(async () => listOf([PAYOUT]));

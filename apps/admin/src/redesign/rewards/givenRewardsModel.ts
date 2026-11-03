@@ -99,37 +99,43 @@ export function rewardKindLabel(
   return KIND_LABEL[kind];
 }
 
-/** ISO date (yyyy-mm-dd) for the API's inclusive `from` / `to`. */
-function isoDate(date: Date): string {
-  const y = date.getFullYear();
-  const m = String(date.getMonth() + 1).padStart(2, "0");
-  const d = String(date.getDate()).padStart(2, "0");
-  return `${y}-${m}-${d}`;
+/** The first millisecond of a local calendar day, as the instant the API compares. */
+function startOfLocalDay(
+  year: number,
+  monthIndex: number,
+  day: number,
+): string {
+  return new Date(year, monthIndex, day, 0, 0, 0, 0).toISOString();
+}
+
+/** The last millisecond of a local calendar day, as the instant the API compares. */
+function endOfLocalDay(year: number, monthIndex: number, day: number): string {
+  return new Date(year, monthIndex, day, 23, 59, 59, 999).toISOString();
 }
 
 /**
- * Map the Date select to inclusive `from` / `to` (local calendar days).
- * Empty → no date params.
+ * Map the Date select to inclusive `from` / `to` instants on local calendar
+ * days. The API compares them as instants, so a date-only text would be
+ * midnight UTC and drop the rest of the day. This month runs to the end of
+ * its last day, so with Status Scheduled a payout due later this month is
+ * kept (the 2b-2 money review, LOW-1). Empty gives no date params.
  */
 export function dateFilterBounds(
   filter: GivenRewardsDateFilter,
   now: Date = new Date(),
 ): { from?: string; to?: string } {
   if (!filter) return {};
-  const to = isoDate(now);
+  const y = now.getFullYear();
+  const m = now.getMonth();
+  const d = now.getDate();
   if (filter === "7d") {
-    const from = new Date(now);
-    from.setDate(from.getDate() - 6);
-    return { from: isoDate(from), to };
+    return { from: startOfLocalDay(y, m, d - 6), to: endOfLocalDay(y, m, d) };
   }
   if (filter === "30d") {
-    const from = new Date(now);
-    from.setDate(from.getDate() - 29);
-    return { from: isoDate(from), to };
+    return { from: startOfLocalDay(y, m, d - 29), to: endOfLocalDay(y, m, d) };
   }
-  // This month (local).
-  const from = new Date(now.getFullYear(), now.getMonth(), 1);
-  return { from: isoDate(from), to };
+  // This month (local), to the end of its last day.
+  return { from: startOfLocalDay(y, m, 1), to: endOfLocalDay(y, m + 1, 0) };
 }
 
 /** Trim and cap `q` to the server's 100-character limit. */

@@ -139,8 +139,18 @@ export default function GivenRewards({
   const searchDebounced = useDebounced(searchInput, SEARCH_DEBOUNCE_MS);
   const q = normalizeRewardSearch(searchDebounced);
   const [target, setTarget] = useState<RewardHistoryRow | null>(null);
+  const [cancelOwner, setCancelOwner] = useState("");
   const [busy, setBusy] = useState(false);
   const [dialogError, setDialogError] = useState<string | null>(null);
+
+  // The cancel is bound to the admin who opened it (the 2b-2 money review,
+  // LOW-3): a session that changes to another admin closes the dialog.
+  // Adjusted during render, as RewardsPage's held key is, so no effect sets
+  // state.
+  if (target !== null && cancelOwner !== ownerId) {
+    setTarget(null);
+    setDialogError(null);
+  }
   const [done, setDone] = useState<string | null>(null);
   const [alertWords, setAlertWords] = useState<string | null>(null);
   // One cancel per press: set inside the click handler, before any render.
@@ -223,6 +233,7 @@ export default function GivenRewards({
     setDone(null);
     setAlertWords(null);
     setDialogError(null);
+    setCancelOwner(ownerId);
     setTarget(row);
   }
 
@@ -247,7 +258,7 @@ export default function GivenRewards({
       const answer = await cancelScheduledReward(
         row.scheduled_id,
         reason.trim(),
-        ownerId,
+        cancelOwner,
       );
       setTarget(null);
       if (cancelProven(answer, row.scheduled_id)) {
@@ -467,6 +478,7 @@ export default function GivenRewards({
             value={status}
             options={GIVEN_REWARDS_STATUS_OPTIONS}
             onChange={(event) => {
+              setMoreOpen(true);
               setStatus(event.target.value as AdminV2RewardHistoryStatus);
               setPage(1);
             }}

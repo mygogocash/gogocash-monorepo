@@ -21,20 +21,20 @@ import { historyRow } from "./rewardsFixtures";
 const SCHEDULED_ID = "665f0c0ffee0e00000000001";
 
 describe("givenRewardsModel", () => {
-  it("maps date presets to inclusive from/to", () => {
-    const now = new Date(2026, 9, 27); // 27 Oct 2026 local
+  it("maps date presets to inclusive from/to instants on local days; this month runs to its last day (2b-2 review, LOW-1)", () => {
+    const now = new Date(2026, 9, 27, 15, 30); // 27 Oct 2026, 15:30 local
     expect(dateFilterBounds("", now)).toEqual({});
     expect(dateFilterBounds("7d", now)).toEqual({
-      from: "2026-10-21",
-      to: "2026-10-27",
+      from: new Date(2026, 9, 21, 0, 0, 0, 0).toISOString(),
+      to: new Date(2026, 9, 27, 23, 59, 59, 999).toISOString(),
     });
     expect(dateFilterBounds("30d", now)).toEqual({
-      from: "2026-09-28",
-      to: "2026-10-27",
+      from: new Date(2026, 8, 28, 0, 0, 0, 0).toISOString(),
+      to: new Date(2026, 9, 27, 23, 59, 59, 999).toISOString(),
     });
     expect(dateFilterBounds("month", now)).toEqual({
-      from: "2026-10-01",
-      to: "2026-10-27",
+      from: new Date(2026, 9, 1, 0, 0, 0, 0).toISOString(),
+      to: new Date(2026, 9, 31, 23, 59, 59, 999).toISOString(),
     });
   });
 
