@@ -157,18 +157,57 @@ describe("BrandFirstCreateForm categories come from the category list (#4365)", 
     await expect(submitAndReadCategories()).resolves.toEqual([]);
   });
 
-  it("says when the list cannot be read and still creates the brand, with no category", async () => {
-    mocks.fetcher.mockRejectedValue(new Error("503"));
+  // Review round 1, finding 8: the states are announced, a failed read can be
+  // retried, and the form never creates a brand with no category without
+  // saying so.
+  it("announces the loading line and does not create the brand while the list loads", async () => {
+    mocks.fetcher.mockReturnValue(new Promise(() => {}));
+    renderForm();
+
+    expect(categoryPicker().getByRole("status")).toHaveTextContent(
+      "Loading categories…",
+    );
+
+    fireEvent.submit(
+      screen.getByRole("button", { name: "Create Brand" }).closest("form")!,
+    );
+
+    await waitFor(() =>
+      expect(mocks.toastError).toHaveBeenCalledWith(
+        "Wait for the category list to load, then create the brand.",
+      ),
+    );
+    expect(mocks.createCanonicalBrand).not.toHaveBeenCalled();
+  });
+
+  it("announces a failed list read, does not create the brand, and offers Retry", async () => {
+    mocks.fetcher.mockRejectedValueOnce(new Error("503"));
+    mocks.fetcher.mockResolvedValue(LIST);
     mocks.createCanonicalBrand.mockResolvedValue({ _id: "b1" });
     renderForm();
 
-    expect(
-      await categoryPicker().findByText(
-        "The category list cannot be read right now. Reload the page to pick categories.",
-      ),
-    ).toBeInTheDocument();
+    const alert = await categoryPicker().findByRole("alert");
+    expect(alert).toHaveTextContent(
+      "The category list cannot be read right now.",
+    );
 
-    await expect(submitAndReadCategories()).resolves.toEqual([]);
+    fireEvent.submit(
+      screen.getByRole("button", { name: "Create Brand" }).closest("form")!,
+    );
+    await waitFor(() =>
+      expect(mocks.toastError).toHaveBeenCalledWith(
+        "The category list cannot be read, so the brand would have no category. Press Retry, then create the brand.",
+      ),
+    );
+    expect(mocks.createCanonicalBrand).not.toHaveBeenCalled();
+
+    fireEvent.click(categoryPicker().getByRole("button", { name: "Retry" }));
+
+    const shopping = (await categoryPicker().findByRole("checkbox", {
+      name: "Shopping",
+    })) as HTMLInputElement;
+    expect(shopping.checked).toBe(true);
+    await expect(submitAndReadCategories()).resolves.toEqual(["Shopping"]);
   });
 
   it("says when the list is empty", async () => {

@@ -542,8 +542,9 @@ export class UpdateOfferAdminDto {
 
   /**
    * #4365: ISO-4217 currency of `upsize_max_cap`, e.g. THB. Trimmed; the
-   * service upper-cases it, requires it with a positive cap, and clears it
-   * with the cap. "" clears it.
+   * service upper-cases it, requires it with a positive cap, refuses any but
+   * the program's own currency (the payout reads the cap in it), and clears
+   * it with the cap. "" clears it.
    */
   @ApiProperty({ required: false, example: 'THB', nullable: true })
   @IsOptional()

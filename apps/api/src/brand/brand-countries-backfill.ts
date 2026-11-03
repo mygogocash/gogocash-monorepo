@@ -4,22 +4,33 @@
  * (`Brand.countries`) one from its programs.
  *
  * - A worldwide brand (`is_global`) gets the empty list (worldwide).
+ * - So does a brand with a program sold in every market: an `is_global`
+ *   program, or one with an INTERNATIONAL or GLOBAL token. Every country
+ *   read lists such a brand today (#728, #2186: `countryIsoInTokens`,
+ *   `globalOrCountryIsoClause`), so the list keeps it in every market.
  * - Any other brand gets its default country first, then its programs'
  *   countries in code order. Only codes the country registry holds are kept;
- *   availability markers (INTERNATIONAL, GLOBAL) and unknown codes are
- *   dropped and counted.
+ *   unknown codes are dropped and counted.
  * - A brand with no country to give is skipped: the empty list would make it
  *   worldwide.
  *
  * Only brands with no list are read and written, each with a guarded
  * `updateOne` (`countries: { $exists: false }`), so a list an admin set is
- * never overwritten and a re-run writes nothing new. Run through
- * `scripts/backfill-brand-countries.ts`; dry run by default.
+ * never overwritten and a re-run writes nothing new. Each write records one
+ * Platform activity event (`brand.countries.updated`, a system actor) in the
+ * same transaction, so a brand an admin set in between leaves no event. Run
+ * through `scripts/backfill-brand-countries.ts`; dry run by default.
  */
 import type { Types } from 'mongoose';
 
-import { tokensFromOffer } from 'src/admin/scope/admin-geo-scope';
+import {
+  HQ_ACCESS,
+  activityGeoMetadata,
+  tokensFromOffer,
+} from 'src/admin/scope/admin-geo-scope';
 import { toIso2Server } from 'src/utils/country';
+
+import { brandCountriesSummary } from './brand-countries';
 
 export type BrandCountriesBackfillOptions = {
   apply: boolean;
@@ -43,9 +54,24 @@ type BackfillBrand = {
 
 type BackfillProgram = {
   brand_id?: unknown;
+  is_global?: unknown;
   countries_iso?: readonly string[] | null;
   countries?: string | null;
 };
+
+/** The availability markers that put a program in every market (#728). */
+const EVERY_MARKET_TOKENS: ReadonlySet<string> = new Set([
+  'INTERNATIONAL',
+  'GLOBAL',
+]);
+
+/** A program sold in every market: `is_global`, or a worldwide token. */
+function programSoldEverywhere(program: BackfillProgram): boolean {
+  if (program.is_global === true) return true;
+  return tokensFromOffer(program).some((token) =>
+    EVERY_MARKET_TOKENS.has(toIso2Server(token)),
+  );
+}
 
 /**
  * The list a brand gets, or `countries: null` when it has none to give.
@@ -56,7 +82,9 @@ export function brandCountriesFromPrograms(
   programs: readonly BackfillProgram[],
   registry: ReadonlySet<string>,
 ): { countries: string[] | null; dropped: string[] } {
-  if (brand.is_global === true) return { countries: [], dropped: [] };
+  if (brand.is_global === true || programs.some(programSoldEverywhere)) {
+    return { countries: [], dropped: [] };
+  }
   const dropped = new Set<string>();
   const fromPrograms = new Set<string>();
   for (const program of programs) {
@@ -94,6 +122,7 @@ export type BrandCountriesBackfillDeps = {
     updateOne(
       filter: Record<string, unknown>,
       update: Record<string, unknown>,
+      options: { session: unknown },
     ): Promise<{ modifiedCount?: number }>;
   };
   offerModel: {
@@ -101,8 +130,19 @@ export type BrandCountriesBackfillDeps = {
       filter: Record<string, unknown>,
     ): Omit<Query<BackfillProgram[]>, 'sort' | 'limit'>;
   };
+  /** `admin_activity_events`, written in the brand's transaction. */
+  activity: {
+    insertOne(
+      doc: Record<string, unknown>,
+      options: { session: unknown },
+    ): Promise<unknown>;
+  };
+  /** Runs `work` in one transaction; a throw rolls it back. */
+  runInTransaction(work: (session: unknown) => Promise<void>): Promise<void>;
   /** ISO-2 codes from the country registry. */
   registry: ReadonlySet<string>;
+  /** This run: its id (in each event) and time. */
+  run: { id: string; at: Date };
 };
 
 export type BrandCountriesBackfillReport = {
@@ -114,6 +154,8 @@ export type BrandCountriesBackfillReport = {
   written: number;
   /** Given the empty list (worldwide). */
   worldwide: number;
+  /** Of those, not `is_global` but with a program sold in every market. */
+  worldwide_from_programs: number;
   /** No country to give: left without a list. */
   skipped_no_country: number;
   /** Set by someone else between the read and the write: left alone. */
@@ -126,6 +168,42 @@ export type BrandCountriesBackfillReport = {
 
 const NO_LIST = { countries: { $exists: false } };
 
+const BRAND_COUNTRIES_BACKFILL_ACTOR = {
+  id: 'script:backfill-brand-countries',
+  label: 'Brand countries backfill (#4365)',
+} as const;
+
+/** The Platform activity event for one brand the backfill gives a list. */
+function brandCountriesBackfillEvent(input: {
+  brandId: string;
+  brandName: string;
+  countries: readonly string[];
+  run: { id: string; at: Date };
+}): Record<string, unknown> {
+  return {
+    occurred_at: input.run.at,
+    actor_type: 'system',
+    actor_id: BRAND_COUNTRIES_BACKFILL_ACTOR.id,
+    actor_label: BRAND_COUNTRIES_BACKFILL_ACTOR.label,
+    action: 'brand.countries.updated',
+    entity_type: 'brand',
+    entity_id: input.brandId,
+    summary: brandCountriesSummary(input.countries, null),
+    metadata: {
+      ...activityGeoMetadata([...input.countries], HQ_ACCESS),
+      brand_name: input.brandName,
+      countries_before: null,
+      countries: [...input.countries],
+      worldwide: input.countries.length === 0,
+      run_id: input.run.id,
+      script: 'backfill-brand-countries',
+    },
+  };
+}
+
+/** The guarded write missed: someone set the list since the read. */
+class BrandCountriesSetSinceRead extends Error {}
+
 export async function runBrandCountriesBackfill(
   deps: BrandCountriesBackfillDeps,
   options: BrandCountriesBackfillOptions,
@@ -137,6 +215,7 @@ export async function runBrandCountriesBackfill(
     would_write: 0,
     written: 0,
     worldwide: 0,
+    worldwide_from_programs: 0,
     skipped_no_country: 0,
     raced: 0,
     dropped: {},
@@ -155,7 +234,7 @@ export async function runBrandCountriesBackfill(
     after = brands[brands.length - 1]._id;
     const programs = await deps.offerModel
       .find({ brand_id: { $in: brands.map((brand) => brand._id) } })
-      .select('brand_id countries_iso countries')
+      .select('brand_id is_global countries_iso countries')
       .lean()
       .exec();
     for (const brand of brands) {
@@ -176,22 +255,47 @@ export async function runBrandCountriesBackfill(
         continue;
       }
       report.would_write += 1;
-      if (countries.length === 0) report.worldwide += 1;
+      if (countries.length === 0) {
+        report.worldwide += 1;
+        if (brand.is_global !== true) report.worldwide_from_programs += 1;
+      }
+      const brandName =
+        typeof brand.brand_name === 'string' ? brand.brand_name : '';
       if (report.samples.length < 20) {
         report.samples.push({
           brand_id: String(brand._id),
-          brand_name:
-            typeof brand.brand_name === 'string' ? brand.brand_name : '',
+          brand_name: brandName,
           countries,
         });
       }
       if (!options.apply) continue;
-      const result = await deps.brandModel.updateOne(
-        { _id: brand._id as Types.ObjectId, ...NO_LIST },
-        { $set: { countries } },
-      );
-      if ((result.modifiedCount ?? 0) > 0) report.written += 1;
-      else report.raced += 1;
+      try {
+        await deps.runInTransaction(async (session) => {
+          // The event first, in the same transaction: a write never lands
+          // unrecorded, and a raced brand rolls its event back.
+          await deps.activity.insertOne(
+            brandCountriesBackfillEvent({
+              brandId: String(brand._id),
+              brandName,
+              countries,
+              run: deps.run,
+            }),
+            { session },
+          );
+          const result = await deps.brandModel.updateOne(
+            { _id: brand._id as Types.ObjectId, ...NO_LIST },
+            { $set: { countries } },
+            { session },
+          );
+          if ((result.modifiedCount ?? 0) !== 1) {
+            throw new BrandCountriesSetSinceRead();
+          }
+        });
+        report.written += 1;
+      } catch (error) {
+        if (!(error instanceof BrandCountriesSetSinceRead)) throw error;
+        report.raced += 1;
+      }
     }
     if (brands.length < pageSize) break;
   }

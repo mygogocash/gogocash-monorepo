@@ -143,6 +143,7 @@ import { pickPublicOfferDetail } from 'src/offer/public-offer-fields';
 import { toPublicBrand, type PublicBrand } from './public-brand';
 import {
   ADMIN_V2_BRAND_COUNTRIES_BAD_CODE_MESSAGE,
+  ADMIN_V2_BRAND_COUNTRIES_CHANGED_MESSAGE,
   ADMIN_V2_BRAND_COUNTRIES_NOT_FOUND_MESSAGE,
   ADMIN_V2_BRAND_SWITCH_REASON_MAX_LENGTH,
   ADMIN_V2_BRAND_SWITCH_REASON_REQUIRED_MESSAGE,
@@ -4041,7 +4042,8 @@ export class BrandService {
    * the other brand writes: the brand in the admin's markets, every country
    * added or removed in them, and worldwide (either side) only for head office
    * or a region. One Platform activity event per change, recorded before the
-   * write and in its transaction once integrity v2 is on.
+   * write and in its transaction once integrity v2 is on. The write lands
+   * only while the stored list is still the one read; otherwise 409.
    *
    * Expand phase: `is_global` and `default_country` are not touched, and
    * nothing customer-facing reads the list yet.
@@ -4076,26 +4078,28 @@ export class BrandService {
     }
     const before = storedBrandCountries(brand.countries);
     const hq = isHqCountrySet(access.countrySet);
-    // A brand with no list yet reads, for a market-scoped admin, as the
-    // backfill would fill it from its programs, so a country team cannot drop
-    // another market's country before the backfill has run.
-    let scopedBefore: readonly string[] = before ?? [];
+    // A brand with no list yet reads as the backfill would fill it from its
+    // programs (worldwide when one is sold in every market), so a country
+    // team cannot drop another market's country, or narrow a brand sold
+    // everywhere, before the backfill has run; and the event names the
+    // markets it read as.
+    const variants =
+      !hq || before === null
+        ? await this.offerModel
+            .find({ brand_id: brand._id })
+            .select('countries_iso countries is_global')
+            .lean()
+        : [];
     if (!hq) {
-      const variants = await this.offerModel
-        .find({ brand_id: brand._id })
-        .select('countries_iso countries')
-        .lean();
       assertBrandMutable({
         isGlobal: brand.is_global,
         defaultCountry: brand.default_country,
         variantTokens: variants.flatMap((variant) => tokensFromOffer(variant)),
         access,
       });
-      if (before === null) {
-        scopedBefore =
-          brandCountriesFromPrograms(brand, variants, registry).countries ?? [];
-      }
     }
+    const readBefore: readonly string[] | null =
+      before ?? brandCountriesFromPrograms(brand, variants, registry).countries;
     const response: AdminV2BrandCountriesResponse = {
       id: String(brandId),
       countries: next,
@@ -4103,10 +4107,9 @@ export class BrandService {
     };
     if (sameBrandCountries(before, next)) return response;
     if (!hq) {
-      const wasWorldwide =
-        before === null ? brand.is_global === true : before.length === 0;
+      const wasWorldwide = readBefore !== null && readBefore.length === 0;
       if (wasWorldwide || next.length === 0) assertCanMutateGlobal(access);
-      const changed = changedBrandCountries(scopedBefore, next);
+      const changed = changedBrandCountries(readBefore ?? [], next);
       if (changed.length > 0) assertInScope(changed, access.countrySet);
     }
     const event = {
@@ -4119,7 +4122,7 @@ export class BrandService {
       summary: brandCountriesSummary(next, before),
       metadata: {
         ...activityGeoMetadata(
-          [...new Set([...(before ?? []), ...next])],
+          [...new Set([...(readBefore ?? []), ...next])],
           access,
         ),
         brand_name: brand.brand_name,
@@ -4128,19 +4131,27 @@ export class BrandService {
         worldwide: next.length === 0,
       },
     };
+    // Written only while the list is still the one read above, so a save
+    // that landed in between (and the markets it set) is never overwritten.
+    const unchanged: QueryFilter<Brand> =
+      brand.countries === undefined
+        ? { _id: brandId, countries: { $exists: false } }
+        : ({ _id: brandId, countries: brand.countries } as QueryFilter<Brand>);
     const write = async (session?: ClientSession) => {
       // The event first: before integrity v2 there is no transaction, and a
-      // change must never land unrecorded.
+      // change must never land unrecorded. On that legacy path a save that
+      // loses the race below leaves its event behind; with integrity v2 the
+      // transaction drops it.
       await this.adminActivity.appendRequired(event, session);
       const updated = await this.brandModel
         .findOneAndUpdate(
-          { _id: brandId },
+          unchanged,
           { $set: { countries: next } },
           { returnDocument: 'after', ...(session ? { session } : {}) },
         )
         .lean();
       if (!updated) {
-        throw new NotFoundException(ADMIN_V2_BRAND_COUNTRIES_NOT_FOUND_MESSAGE);
+        throw new ConflictException(ADMIN_V2_BRAND_COUNTRIES_CHANGED_MESSAGE);
       }
     };
     await this.categoryIntegrity.withNormalWrite({

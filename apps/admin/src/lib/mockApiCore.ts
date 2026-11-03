@@ -5944,7 +5944,6 @@ async function handleMockPATCH(
           ? undefined
           : (b.upsize_max_cap_currency ?? null),
       storedCap: offer.upsize_max_cap,
-      storedCurrency: offer.upsize_max_cap_currency,
       programCurrency: offer.currency,
     });
     if (upsizeCurrency.kind === "refuse") {

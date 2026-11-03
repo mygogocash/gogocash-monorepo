@@ -31,19 +31,26 @@ function harness(
   } = {},
 ) {
   const brandId = new Types.ObjectId();
-  const lean = (value: unknown) => ({
-    lean: jest.fn().mockResolvedValue(value),
-  });
+  const lean = (value: unknown) => {
+    const query = {
+      session: jest.fn(() => query),
+      lean: jest.fn().mockResolvedValue(value),
+    };
+    return query;
+  };
   const brandModel = {
     // Slug availability: nothing holds the slug.
     findOne: jest.fn(() => lean(null)),
     findById: jest.fn(() =>
       lean({ _id: brandId, brand_name: 'Acme', ...(options.stored ?? {}) }),
     ),
-    create: jest.fn(async (payload: Record<string, unknown>) => ({
-      _id: brandId,
-      ...payload,
-    })),
+    // `create(doc)` on the plain path; `create([doc], { session })` inside
+    // the media write's transaction.
+    create: jest.fn(async (payload: unknown) =>
+      Array.isArray(payload)
+        ? payload.map((doc: Record<string, unknown>) => ({ ...doc }))
+        : { _id: brandId, ...(payload as Record<string, unknown>) },
+    ),
     findByIdAndUpdate: jest.fn(
       async (_id: unknown, update: { $set: Record<string, unknown> }) => ({
         _id: brandId,
@@ -66,6 +73,25 @@ function harness(
   };
   const adminActivity = { append: jest.fn().mockResolvedValue(undefined) };
   const offerModel = { updateMany: jest.fn() };
+  // The durable media write: uploads the files, then runs `commit` in its
+  // transaction with the stored assets.
+  const session = { id: 'media-write-session' };
+  const policyMediaWrite = {
+    execute: jest.fn(
+      async (input: {
+        commit: (assets: unknown, session: unknown) => Promise<unknown>;
+      }) =>
+        input.commit(
+          {
+            logo: {
+              url: 'https://cdn.example/brands/logo.png',
+              key: 'brands/logo.png',
+            },
+          },
+          session,
+        ),
+    ),
+  };
   const unused = {} as never;
   const service = new BrandService(
     brandModel as never,
@@ -77,7 +103,7 @@ function harness(
     unused, // CatalogService
     categoryIntegrity as never,
     unused, // PolicyMediaAssetRegistryService
-    unused, // PolicyMediaWriteService
+    policyMediaWrite as never,
     adminActivity as never,
     unused, // AffiliateProviderRegistry
     unused, // BrandGrouping
@@ -85,8 +111,17 @@ function harness(
     undefined, // BrandTermsVersion
     options.categories === null ? undefined : (categoryModel as never),
   );
-  return { service, brandModel, categoryModel, brandId };
+  return { service, brandModel, categoryModel, brandId, policyMediaWrite };
 }
+
+/** The square logo the classic Create Brand form always sends. */
+const LOGO = {
+  fieldname: 'logo',
+  originalname: 'logo.png',
+  mimetype: 'image/png',
+  size: 1,
+  buffer: Buffer.from('x'),
+} as Express.Multer.File;
 
 const ACTOR = { id: 'admin-1', label: 'ops@gogocash.co' };
 
@@ -116,6 +151,50 @@ describe('Create brand categories come from the category list (#4365)', () => {
         { lifecycle_status: { $exists: false } },
       ],
     });
+  });
+
+  // Review round 1, finding 2: the classic form always sends a logo, so it
+  // always takes the upload branch of createWithMedia.
+  it('on the upload path the classic form takes, stores each category as the list names it', async () => {
+    const { service, brandModel, policyMediaWrite } = harness();
+
+    await service.createWithMedia(
+      {
+        brand_name: 'Acme',
+        categories: ['  shopping ', String(TRAVEL_ID)],
+      },
+      { logo: [LOGO] },
+      undefined,
+      ACTOR,
+    );
+
+    expect(policyMediaWrite.execute).toHaveBeenCalledTimes(1);
+    expect(brandModel.create).toHaveBeenCalledTimes(1);
+    const [docs] = brandModel.create.mock.calls[0] as unknown as [
+      Array<Record<string, unknown>>,
+    ];
+    expect(docs).toHaveLength(1);
+    expect(docs[0]).toMatchObject({
+      brand_name: 'Acme',
+      categories: ['Shopping', 'Travel & Hotels'],
+      logo: 'https://cdn.example/brands/logo.png',
+    });
+  });
+
+  it('on the upload path, refuses an unknown category before any upload or write', async () => {
+    const { service, brandModel, policyMediaWrite } = harness();
+
+    const attempt = service.createWithMedia(
+      { brand_name: 'Acme', categories: ['Shopping', 'Gadgets'] },
+      { logo: [LOGO] },
+      undefined,
+      ACTOR,
+    );
+
+    await expect(attempt).rejects.toThrow(BadRequestException);
+    await expect(attempt).rejects.toThrow(ADMIN_V2_UNKNOWN_CATEGORY_MESSAGE);
+    expect(policyMediaWrite.execute).not.toHaveBeenCalled();
+    expect(brandModel.create).not.toHaveBeenCalled();
   });
 
   it('drops a repeat and a blank entry', async () => {

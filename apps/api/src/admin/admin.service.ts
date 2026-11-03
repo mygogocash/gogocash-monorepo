@@ -3179,8 +3179,10 @@ export class AdminService {
 
   /**
    * #4365 (BE-26): what the save does with `upsize_max_cap_currency`, by the
-   * contract rule the admin mock applies too. Reads the stored cap and
-   * currencies only when the save sends the cap or the currency.
+   * contract rule the admin mock applies too. The payout reads the cap in
+   * the program's currency, so a currency other than the program's is
+   * refused. Reads the stored cap and the program currency only when the
+   * save sends the cap or the currency.
    */
   private async withResolvedUpsizeMaxCapCurrency(
     id: string,
@@ -3192,18 +3194,16 @@ export class AdminService {
     }
     const stored = (await this.offerModel
       .findById(requireObjectId(id))
-      .select('upsize_max_cap upsize_max_cap_currency currency')
+      .select('upsize_max_cap currency')
       .lean()
       .exec()) as {
       upsize_max_cap?: unknown;
-      upsize_max_cap_currency?: unknown;
       currency?: unknown;
     } | null;
     const outcome = resolveAdminV2UpsizeMaxCapCurrency({
       sentCap: updateData.upsize_max_cap,
       sentCurrency,
       storedCap: stored?.upsize_max_cap,
-      storedCurrency: stored?.upsize_max_cap_currency,
       programCurrency: stored?.currency,
     });
     if (outcome.kind === 'refuse') {

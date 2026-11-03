@@ -1616,9 +1616,10 @@ describe("update-offer competitor_rates", () => {
 });
 
 describe("update-offer upsize Max cap currency (#4365)", () => {
-  it("saves the currency in upper case with a positive cap, as the API does", async () => {
+  it("saves the program currency in upper case with a positive cap, as the API does", async () => {
+    // o3 is a USD program in the mock data.
     const res = await call("PATCH", ["admin", "update-offer", "o3"], {
-      body: { upsize_max_cap: "500", upsize_max_cap_currency: "vnd" },
+      body: { upsize_max_cap: "500", upsize_max_cap_currency: "usd" },
     });
     expect(res.status).toBe(200);
     const offer = (await call("GET", ["offer", "o3"])).body as {
@@ -1626,7 +1627,29 @@ describe("update-offer upsize Max cap currency (#4365)", () => {
       upsize_max_cap_currency?: string | null;
     };
     expect(offer.upsize_max_cap).toBe(500);
-    expect(offer.upsize_max_cap_currency).toBe("VND");
+    expect(offer.upsize_max_cap_currency).toBe("USD");
+  });
+
+  it("refuses a currency other than the program's and changes nothing, as the API does", async () => {
+    // o6 is a THB program; the payout reads the cap in THB.
+    type UpsizeCap = {
+      upsize_max_cap?: number | null;
+      upsize_max_cap_currency?: string | null;
+    };
+    const before = (await call("GET", ["offer", "o6"])).body as UpsizeCap;
+    const res = await call("PATCH", ["admin", "update-offer", "o6"], {
+      body: { upsize_max_cap: "10", upsize_max_cap_currency: "USD" },
+    });
+    expect(res.status).toBe(400);
+    expect(JSON.stringify(res.body)).toContain(
+      "Use the program currency (THB) for the upsize Max cap.",
+    );
+    const after = (await call("GET", ["offer", "o6"])).body as UpsizeCap;
+    expect(after.upsize_max_cap).not.toBe(10);
+    expect(after.upsize_max_cap).toEqual(before.upsize_max_cap);
+    expect(after.upsize_max_cap_currency).toEqual(
+      before.upsize_max_cap_currency,
+    );
   });
 
   it("refuses a currency that is not three letters and changes nothing", async () => {

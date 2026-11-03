@@ -5,7 +5,11 @@
  * changes nothing members see. See `src/brand/brand-countries-backfill.ts`
  * for what each brand gets and how each write is guarded.
  *
- * Run (dry run is the DEFAULT; apply writes one field on brands with none):
+ * Apply writes one field on each brand with none, and one Platform activity
+ * row (`brand.countries.updated`, with the run id) in the same transaction,
+ * so it needs a replica set (Atlas is one).
+ *
+ * Run (dry run is the DEFAULT):
  *   npm run backfill:brand-countries -w gogocash-api
  *   npm run backfill:brand-countries -w gogocash-api -- \
  *     --apply --confirm-target=<hosts>/<database>
@@ -98,15 +102,47 @@ async function main() {
         : SEEDED_COUNTRY_CODES,
     );
 
+    // Each written brand records one Platform activity event in the same
+    // transaction as its guarded write.
+    const at = new Date();
+    const run = {
+      id: `brand-countries-${at.toISOString().replace(/[-:.]/g, '')}`,
+      at,
+    };
+    const activity = mongoose.connection.collection('admin_activity_events');
+    const runInTransaction = async (
+      work: (session: mongoose.ClientSession) => Promise<void>,
+    ) => {
+      const session = await mongoose.startSession();
+      try {
+        await session.withTransaction(() => work(session));
+      } finally {
+        await session.endSession();
+      }
+    };
+
     const report = await runBrandCountriesBackfill(
       {
         brandModel,
         offerModel,
+        activity,
+        runInTransaction,
         registry,
+        run,
       } as unknown as BrandCountriesBackfillDeps,
       options,
     );
-    console.log(JSON.stringify({ target: expectedTarget, ...report }, null, 2));
+    console.log(
+      JSON.stringify(
+        {
+          target: expectedTarget,
+          ...(options.apply ? { run_id: run.id } : {}),
+          ...report,
+        },
+        null,
+        2,
+      ),
+    );
     if (!options.apply) log('dry run complete: nothing was written.');
   } finally {
     await mongoose.disconnect();

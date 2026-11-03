@@ -193,6 +193,18 @@ export default function BrandFirstCreateForm() {
       toast.error("Upload the canonical square logo. It will be stored in R2.");
       return;
     }
+    // #4365: with the list unread the form would send no category, so a new
+    // brand would silently lose the Shopping default.
+    if (categoryList.isPending) {
+      toast.error("Wait for the category list to load, then create the brand.");
+      return;
+    }
+    if (categoryList.isError) {
+      toast.error(
+        "The category list cannot be read, so the brand would have no category. Press Retry, then create the brand.",
+      );
+      return;
+    }
     if (integrationMode !== "none" && !canManageAffiliateRoutes) {
       toast.error(
         routingOff
@@ -364,14 +376,29 @@ export default function BrandFirstCreateForm() {
               Categories
             </legend>
             {categoryList.isPending ? (
-              <p className="text-head-md-desc mt-1.5 text-gray-600 dark:text-gray-400">
+              <p
+                role="status"
+                className="text-head-md-desc mt-1.5 text-gray-600 dark:text-gray-400"
+              >
                 Loading categories…
               </p>
             ) : categoryList.isError ? (
-              <p className="text-head-md-desc mt-1.5 text-red-600 dark:text-red-300">
-                The category list cannot be read right now. Reload the page to
-                pick categories.
-              </p>
+              <div
+                role="alert"
+                className="mt-1.5 flex flex-wrap items-center gap-3"
+              >
+                <p className="text-head-md-desc text-red-600 dark:text-red-300">
+                  The category list cannot be read right now.
+                </p>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={categoryList.isFetching}
+                  onClick={() => void categoryList.refetch()}
+                >
+                  {categoryList.isFetching ? "Retrying…" : "Retry"}
+                </Button>
+              </div>
             ) : listedCategoryNames.length === 0 ? (
               <p className="text-head-md-desc mt-1.5 text-gray-600 dark:text-gray-400">
                 No categories yet. Add one in Category first.
