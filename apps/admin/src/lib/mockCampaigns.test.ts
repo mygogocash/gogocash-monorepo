@@ -9,6 +9,7 @@ import {
   resetMockCampaigns,
   tryMockCampaignsRequest,
 } from "@/lib/mockCampaigns";
+import { isRefusal, serverWords } from "@/redesign/campaigns/campaignsModel";
 
 type Campaign = {
   id: string;
@@ -35,6 +36,40 @@ const REPO_ROOT = resolve(
   dirname(fileURLToPath(import.meta.url)),
   "../../../..",
 );
+
+/**
+ * The words the API's send answers a changed campaign with, read where the
+ * send method throws them (#5265 round 2, L2): the constant named in the
+ * send's one coded CAMPAIGN_CHANGED throw, then that constant's text. A new
+ * sentence, or a send that stops throwing the constant, fails here instead of
+ * leaving the mock's copy behind.
+ */
+function apiSendChangedWords(): string {
+  const service = readFileSync(
+    resolve(
+      REPO_ROOT,
+      "apps/api/src/notification-campaign/notification-campaign.service.ts",
+    ),
+    "utf8",
+  );
+  const sends = [
+    ...service.matchAll(/\n {2}async send\(\n[\s\S]*?\n {2}\}\n/g),
+  ];
+  expect(sends).toHaveLength(1);
+  const throws = [
+    ...sends[0]![0].matchAll(
+      /throw campaignHttpError\(\n\s+409,\n\s+'CAMPAIGN_CHANGED',\n\s+([A-Z_]+),\n/g,
+    ),
+  ];
+  expect(throws).toHaveLength(1);
+  const constants = [
+    ...service.matchAll(
+      new RegExp(`\\nconst ${throws[0]![1]} =\\n {2}'([^']+)';\\n`, "g"),
+    ),
+  ];
+  expect(constants).toHaveLength(1);
+  return constants[0]![1]!;
+}
 /** RolesGuard's words (apps/api/src/admin/roles.guard.ts). */
 const FORBIDDEN =
   "You don't have permission for this action. Ask an administrator if you need access.";
@@ -251,7 +286,7 @@ describe("mockCampaigns (#4239)", () => {
       "CAMPAIGN_CHANGED",
     );
     expect((stale?.body as Envelope | undefined)?.message).toBe(
-      "This campaign changed while you were reviewing it. Reload it and try again.",
+      apiSendChangedWords(),
     );
     // Nothing was written: the campaign keeps its status and its version.
     const row = listOf("board")?.campaigns.find(
@@ -287,6 +322,59 @@ describe("mockCampaigns (#4239)", () => {
     ).toEqual(["expected_recipient_count", "expected_updated_at"]);
     expect(block).toContain(
       "  @IsOptional()\n  @IsISO8601({ strict: true })\n  expected_updated_at?: string;",
+    );
+  });
+
+  it("send checks the version before its In-app and approval gates, as the API does (#5265)", () => {
+    mockState("board");
+    const send = (id: string, shown?: string) =>
+      tryMockCampaignsRequest(
+        request("POST", [...LIST, id, "send"], "editor", {
+          expected_recipient_count: 1420,
+          ...(shown === undefined ? {} : { expected_updated_at: shown }),
+        }),
+      );
+    // Without a pin each row stops at its gate: In-app is off for
+    // cmp-0001, and nobody approved cmp-0003.
+    expect(
+      (send("cmp-0001-aaaaaaaa")?.body as Envelope | undefined)?.code,
+    ).toBe("CAMPAIGN_INBOX_DISABLED");
+    expect(
+      (send("cmp-0003-cccccccc")?.body as Envelope | undefined)?.code,
+    ).toBe("APPROVAL_REQUIRED");
+    // A stale pin is answered first.
+    for (const id of ["cmp-0001-aaaaaaaa", "cmp-0003-cccccccc"]) {
+      const stale = send(id, "2000-01-01T00:00:00.000Z");
+      expect(stale?.status).toBe(409);
+      expect((stale?.body as Envelope | undefined)?.code).toBe(
+        "CAMPAIGN_CHANGED",
+      );
+    }
+  });
+
+  it("the board's In-app row, once approved, answers Send with the API's coded 503, which page 50 shows as the server's words (#5265 round 2, M1)", () => {
+    mockState("board");
+    // The other admin wrote cmp-0001 (push and In-app), so the signed-in admin may approve it.
+    const approved = tryMockCampaignsRequest(
+      request("POST", [...LIST, "cmp-0001-aaaaaaaa", "approve"], "admin", {}),
+    );
+    expect(approved?.status).toBe(200);
+    const sent = tryMockCampaignsRequest(
+      request("POST", [...LIST, "cmp-0001-aaaaaaaa", "send"], "editor", {
+        expected_recipient_count: 1420,
+        expected_updated_at: (approved?.body as CampaignBody | undefined)
+          ?.campaign.updated_at,
+      }),
+    );
+    expect(sent?.status).toBe(503);
+    expect((sent?.body as Envelope | undefined)?.code).toBe(
+      "CAMPAIGN_INBOX_DISABLED",
+    );
+    // What the shared client rejects with, as the campaign panel reads it.
+    const rejected = { status: sent?.status, data: sent?.body };
+    expect(isRefusal(rejected)).toBe(true);
+    expect(serverWords(rejected)).toBe(
+      (sent?.body as Envelope | undefined)?.message,
     );
   });
 

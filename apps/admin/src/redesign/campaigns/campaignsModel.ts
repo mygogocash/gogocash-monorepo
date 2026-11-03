@@ -15,6 +15,7 @@ import {
 } from "@/components/notification/campaignComposerModel";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import { marketDisplayName } from "@/lib/marketFilter";
+import { readNotificationCampaignError } from "@/lib/notificationCampaignApi";
 import {
   isSuperadminApiRole,
   meetsApiRoleFloor,
@@ -55,19 +56,18 @@ export function serverWords(error: unknown): string {
 }
 
 /**
- * True when a failed write got the server's own answer, a 4xx: nothing was
- * written. Anything else is no clear answer, so the write may have landed: a
- * 5xx (it can come after the write), an edge page, a timeout or no answer at
- * all (the page checklist's rule 9). The shared admin axios client rejects an
- * HTTP failure with the response (`status`, `data`) and no answer with a
- * plain Error, so only a 4xx `status` counts as a refusal.
+ * True when a failed write got the server's own answer, so nothing was
+ * written and its words say why: an answer that carries one of the API's
+ * contract codes, at any status (`readNotificationCampaignError`), such as the
+ * 503 `CAMPAIGN_INBOX_DISABLED` gate, or any 4xx. On send, approve and cancel
+ * every coded answer comes from a gate or a version that did not match,
+ * before any write. Anything else is no clear answer, so the write may have
+ * landed: an uncoded 5xx (it can come after the write), an edge page, a
+ * timeout or no answer at all (the page checklist's rule 9).
  */
 export function isRefusal(error: unknown): boolean {
-  const status =
-    error && typeof error === "object"
-      ? (error as { status?: unknown }).status
-      : undefined;
-  return typeof status === "number" && status >= 400 && status < 500;
+  const { status, code } = readNotificationCampaignError(error);
+  return code !== null || (status !== null && status >= 400 && status < 500);
 }
 
 /** A write on one campaign with no clear answer may have landed: the panel says so. */

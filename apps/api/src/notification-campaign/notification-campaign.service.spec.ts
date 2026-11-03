@@ -1791,6 +1791,57 @@ describe('send: pinned to the version the sender saw (#5265)', () => {
     expect(h.campaignModel.findOne).not.toHaveBeenCalled();
     expectNothingStarted(h);
   });
+
+  // Round 2 (the fresh review's L1): the compare is to the millisecond, by
+  // instant, and sits after the status check and before the payload check.
+  it('refuses a pin 1 ms older than the stored version', async () => {
+    const h = harness({
+      userCount: 3,
+      campaign: approvedBySecondAdmin({
+        ...PUSH_ONLY,
+        updatedAt: new Date('2026-10-30T00:00:00.001Z'),
+      }),
+    });
+
+    await expectCode(send(h, SHOWN), 409, 'CAMPAIGN_CHANGED');
+    expectNothingStarted(h);
+  });
+
+  it('takes the same instant written with a +07:00 offset or without milliseconds as the same version', async () => {
+    for (const pin of ['2026-10-30T07:00:00+07:00', '2026-10-30T00:00:00Z']) {
+      const h = harness({
+        userCount: 3,
+        campaign: approvedBySecondAdmin(PUSH_ONLY),
+      });
+      await expect(send(h, pin)).resolves.toMatchObject({ status: 'sending' });
+    }
+  });
+
+  it('answers a stale pin on a campaign already sending with "already sending": the status check comes first', async () => {
+    const h = harness({
+      userCount: 3,
+      campaign: approvedBySecondAdmin({ ...LATER, status: 'sending' }),
+    });
+
+    await expect(send(h, SHOWN)).rejects.toMatchObject({
+      status: 409,
+      message: 'This campaign is already sending.',
+    });
+    expectNothingStarted(h);
+  });
+
+  it('answers a stale pin on a campaign with no usable English copy with CAMPAIGN_CHANGED, before the payload check', async () => {
+    const h = harness({
+      userCount: 3,
+      campaign: approvedBySecondAdmin({
+        ...LATER,
+        copy: { th: { title: 'TH', body: 'TH body' } },
+      }),
+    });
+
+    await expectCode(send(h, SHOWN), 409, 'CAMPAIGN_CHANGED');
+    expectNothingStarted(h);
+  });
 });
 
 describe('approve', () => {

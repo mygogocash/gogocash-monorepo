@@ -185,6 +185,19 @@ const ALL = [
   PLAIN,
   CANCELLED,
 ];
+/**
+ * Bank holiday notice as the API answers a campaign it would send since D5
+ * (#4232): it needs a second admin, and admin-c approved it, which moved its
+ * save time. The Send tests of #5265 item 6 run on it (round 2, L3).
+ */
+const APPROVED_PLAIN: NotificationCampaign = {
+  ...PLAIN,
+  approval_required: true,
+  approved_by: "admin-c",
+  approved_at: "2026-11-01T04:00:00.000Z",
+  updated_at: "2026-11-01T04:00:00.000Z",
+};
+const WITH_APPROVED_PLAIN = [...ALL.slice(0, 6), APPROVED_PLAIN, CANCELLED];
 
 function listOf(
   campaigns: NotificationCampaign[],
@@ -285,6 +298,11 @@ beforeEach(() => {
   h.global = true;
   h.list.mockResolvedValue(listOf(ALL));
   h.preview.mockResolvedValue(PREVIEW);
+  // clearAllMocks keeps a mock's answer, so no test's write answers reach
+  // the next test (#5265 round 2, L3).
+  for (const write of [h.create, h.update, h.send, h.cancel, h.approve]) {
+    write.mockReset();
+  }
 });
 
 afterEach(() => {
@@ -787,8 +805,9 @@ describe("CampaignsPage (#4239, slice 1)", () => {
 
   it("Send asks first, with the count the server just gave, and sends exactly that count", async () => {
     const user = userEvent.setup();
-    h.send.mockResolvedValue({
-      ...PLAIN,
+    h.list.mockResolvedValue(listOf(WITH_APPROVED_PLAIN));
+    h.send.mockResolvedValueOnce({
+      ...APPROVED_PLAIN,
       status: "sending",
       recipient_count: 1420,
     });
@@ -824,7 +843,7 @@ describe("CampaignsPage (#4239, slice 1)", () => {
         "cmp-0007-gggggggg",
         1420,
         "TH",
-        "2026-11-01T03:00:00.000Z",
+        "2026-11-01T04:00:00.000Z",
       ),
     );
     expect(
@@ -1303,22 +1322,28 @@ describe("CampaignsPage: Send carries the version on screen (#5265 item 6)", () 
   /** The API's words for a send whose campaign changed since the page read it. */
   const CHANGED =
     "This campaign changed while you were reviewing it. Reload it and try again.";
-  /** Another admin's newer save of Bank holiday notice. */
-  const NEWER_PLAIN = {
-    ...PLAIN,
+  /** Another admin's newer save of Bank holiday notice, approved again by admin-c. */
+  const NEWER_APPROVED: NotificationCampaign = {
+    ...APPROVED_PLAIN,
     copy: {
       en: {
         title: "Bank holiday: shops open late",
         body: "Shop until 22:00.",
       },
     },
+    updated_by: "admin-b",
+    approved_at: "2026-11-15T04:00:00.000Z",
     updated_at: "2026-11-15T04:00:00.000Z",
   };
-  const WITH_NEWER_PLAIN = [...ALL.slice(0, 6), NEWER_PLAIN, CANCELLED];
+  const WITH_NEWER_APPROVED = [...ALL.slice(0, 6), NEWER_APPROVED, CANCELLED];
   /** What the shared axios client rejects with when no answer came back. */
   const NO_ANSWER = new Error(
     "Couldn't reach the server. Check your connection and try again.",
   );
+
+  beforeEach(() => {
+    h.list.mockResolvedValue(listOf(WITH_APPROVED_PLAIN));
+  });
 
   /** Count, press Send now, tick the check, and press Send in the question. */
   async function sendNow(user: User, panel: HTMLElement) {
@@ -1346,14 +1371,14 @@ describe("CampaignsPage: Send carries the version on screen (#5265 item 6)", () 
     renderPage();
     const panel = await openCampaign(user, "Bank holiday notice");
     // Every read after this one returns the other admin's newer save.
-    h.list.mockResolvedValue(listOf(WITH_NEWER_PLAIN));
+    h.list.mockResolvedValue(listOf(WITH_NEWER_APPROVED));
     await sendNow(user, panel);
     await waitFor(() => expect(h.send).toHaveBeenCalledTimes(1));
     expect(h.send).toHaveBeenCalledWith(
       "cmp-0007-gggggggg",
       1420,
       "TH",
-      "2026-11-01T03:00:00.000Z",
+      "2026-11-01T04:00:00.000Z",
     );
     await waitFor(() =>
       expect(
@@ -1373,16 +1398,33 @@ describe("CampaignsPage: Send carries the version on screen (#5265 item 6)", () 
     expect(screen.queryByText(/You started sending/)).toBeNull();
   });
 
+  it("Show it moves focus to the panel, which the campaign's title names, never the page body", async () => {
+    const user = userEvent.setup();
+    h.send.mockRejectedValueOnce(refusal(409, CHANGED, "CAMPAIGN_CHANGED"));
+    renderPage();
+    const panel = await openCampaign(user, "Bank holiday notice");
+    h.list.mockResolvedValue(listOf(WITH_NEWER_APPROVED));
+    await sendNow(user, panel);
+    await user.click(
+      await within(panel).findByRole("button", { name: "Show it" }),
+    );
+    expect(
+      within(panel).getByText("Bank holiday: shops open late"),
+    ).toBeInTheDocument();
+    expect(panel).toHaveFocus();
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
   it("a Send after Show it carries the newer version", async () => {
     const user = userEvent.setup();
-    h.send.mockResolvedValue({
-      ...NEWER_PLAIN,
+    h.send.mockResolvedValueOnce({
+      ...NEWER_APPROVED,
       status: "sending",
       recipient_count: 1420,
     });
     const { client } = renderPage();
     const panel = await openCampaign(user, "Bank holiday notice");
-    h.list.mockResolvedValue(listOf(WITH_NEWER_PLAIN));
+    h.list.mockResolvedValue(listOf(WITH_NEWER_APPROVED));
     await act(async () => {
       void client.invalidateQueries({ queryKey: ["admin", "campaigns"] });
     });
@@ -1441,6 +1483,46 @@ describe("CampaignsPage: Send carries the version on screen (#5265 item 6)", () 
     },
   );
 
+  it("a coded 503 is the server's answer: In-app switched off shows its words with focus, and Send now goes off until a fresh count, as before (round 2, M1)", async () => {
+    const user = userEvent.setup();
+    const words = "In-app updates are switched off on this environment.";
+    // Approved, with In-app, while the list says In-app is off.
+    h.list.mockResolvedValue(
+      listOf([
+        ...ALL.slice(0, 6),
+        { ...APPROVED_PLAIN, channels: ["push", "inbox"], category: "service" },
+        CANCELLED,
+      ]),
+    );
+    h.send.mockRejectedValueOnce(
+      refusal(503, words, "CAMPAIGN_INBOX_DISABLED"),
+    );
+    renderPage();
+    const panel = await openCampaign(user, "Bank holiday notice");
+    await sendNow(user, panel);
+    const alert = await within(panel).findByRole("alert");
+    expect(alert.textContent).toBe(words);
+    expect(alert).toHaveFocus();
+    expect(
+      within(panel).getByText("Count who gets it before you send it."),
+    ).toBeInTheDocument();
+    expect(
+      within(panel).getByRole("button", { name: "Send now" }),
+    ).toBeDisabled();
+  });
+
+  it("an older API's 400 for the version field shows its words with focus, never may have started sending (the deploy order)", async () => {
+    const user = userEvent.setup();
+    const words = "property expected_updated_at should not exist";
+    h.send.mockRejectedValueOnce(refusal(400, words));
+    renderPage();
+    const panel = await openCampaign(user, "Bank holiday notice");
+    await sendNow(user, panel);
+    const alert = await within(panel).findByRole("alert");
+    expect(alert.textContent).toBe(words);
+    expect(alert).toHaveFocus();
+  });
+
   it.each([
     [
       "an approval that gets a 502 page from the edge",
@@ -1482,7 +1564,7 @@ describe("CampaignsPage: Send carries the version on screen (#5265 item 6)", () 
 
   it("Send now is off for a campaign the server sent without a save time, and says why", async () => {
     const user = userEvent.setup();
-    const { updated_at: _dropped, ...noVersion } = PLAIN;
+    const { updated_at: _dropped, ...noVersion } = APPROVED_PLAIN;
     h.list.mockResolvedValue(
       listOf([...ALL.slice(0, 6), noVersion, CANCELLED]),
     );
@@ -1492,15 +1574,20 @@ describe("CampaignsPage: Send carries the version on screen (#5265 item 6)", () 
       within(panel).getByRole("button", { name: "Count who gets it" }),
     );
     await within(panel).findByText("1,420 members get it now.");
+    const sendNowButton = within(panel).getByRole("button", {
+      name: "Send now",
+    });
+    // Pressing it opens no question.
+    fireEvent.click(sendNowButton);
     expect(
-      within(panel).getByRole("button", { name: "Send now" }),
-    ).toBeDisabled();
+      screen.queryByRole("dialog", { name: "Send Bank holiday notice now?" }),
+    ).toBeNull();
+    expect(sendNowButton).toBeDisabled();
     expect(
       within(panel).getByText(
         "The server sent no save time for this campaign, so it cannot be sent here.",
       ),
     ).toBeInTheDocument();
-    expect(h.send).not.toHaveBeenCalled();
   });
 
   it("a 403 on Send shows the server's words with focus on them, and no Try again", async () => {

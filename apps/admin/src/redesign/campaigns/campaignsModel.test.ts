@@ -19,6 +19,7 @@ import {
   draftOf,
   draftProblems,
   filterCampaigns,
+  isRefusal,
   isWaitingForSecondAdmin,
   mayApprove,
   maskEmail,
@@ -455,5 +456,66 @@ describe("campaignsModel (#4239)", () => {
     ]) {
       expect(canSeeMemberEmails(role)).toBe(false);
     }
+  });
+
+  it("reads a coded answer at any status, and any 4xx, as the server's answer; an uncoded 5xx, an edge page or no answer as no clear answer (#5265)", () => {
+    const answer = (status: number, data: unknown) => ({ status, data });
+    // The server's answer: nothing was written, and its words say why.
+    expect(
+      isRefusal(
+        answer(503, {
+          statusCode: 503,
+          code: "CAMPAIGN_INBOX_DISABLED",
+          message: "In-app updates are switched off on this environment.",
+        }),
+      ),
+    ).toBe(true);
+    expect(
+      isRefusal(
+        answer(409, {
+          statusCode: 409,
+          code: "CAMPAIGN_CHANGED",
+          message: "This campaign changed. Reload it and try again.",
+        }),
+      ),
+    ).toBe(true);
+    expect(
+      isRefusal(
+        answer(400, {
+          statusCode: 400,
+          message: "property expected_updated_at should not exist",
+        }),
+      ),
+    ).toBe(true);
+    expect(isRefusal(answer(499, {}))).toBe(true);
+    expect(isRefusal({ response: { status: 403, data: {} } })).toBe(true);
+    // No clear answer: the write may have landed.
+    expect(
+      isRefusal(
+        answer(500, { statusCode: 500, message: "Internal server error" }),
+      ),
+    ).toBe(false);
+    expect(
+      isRefusal(
+        answer(503, {
+          statusCode: 503,
+          message: "Campaign indexes are not ready; the send was not started.",
+        }),
+      ),
+    ).toBe(false);
+    expect(
+      isRefusal(answer(503, { statusCode: 503, code: "NOT_A_CAMPAIGN_CODE" })),
+    ).toBe(false);
+    expect(
+      isRefusal(answer(502, "<html><body>502 Bad Gateway</body></html>")),
+    ).toBe(false);
+    expect(
+      isRefusal(
+        new Error(
+          "Couldn't reach the server. Check your connection and try again.",
+        ),
+      ),
+    ).toBe(false);
+    expect(isRefusal(undefined)).toBe(false);
   });
 });

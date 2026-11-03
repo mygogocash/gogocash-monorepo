@@ -176,6 +176,10 @@ function CampaignBody({
   }
 
   function showNewer() {
+    // Show it leaves with the newer save, so focus moves to the panel, which
+    // the campaign's title names, as when the panel opens (page checklist
+    // rule 8), never to the page body.
+    showItRef.current?.closest<HTMLElement>('[role="dialog"]')?.focus();
     setAsk(null);
     setPanelError(null);
     setShown(campaign);
