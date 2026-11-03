@@ -7,6 +7,7 @@ describe("profileEditStart (board 2B, owner, 25 Oct 2026)", () => {
     const start = profileEditStart({
       emails: ["Somchai@Example.com", " somchai.work@example.com "],
       mobiles: ["+66812345678"],
+      username: "somchai.p",
       fullName: "Somchai Jaidee",
       gender: "Male",
       birthdate: "1994-05-12T00:00:00.000Z",
@@ -23,7 +24,8 @@ describe("profileEditStart (board 2B, owner, 25 Oct 2026)", () => {
       "somchai.work@example.com",
     ]);
     expect([...start.initialMobiles]).toEqual(["+66812345678"]);
-    expect(start.draft.fullName).toBe("Somchai Jaidee");
+    // #5314: the box is the username; a full name never fills it.
+    expect(start.draft.fullName).toBe("somchai.p");
     expect(start.draft.gender).toBe("Male");
     expect(start.draft.birthdate).toBe("1994-05-12");
     expect(start.birthText).toBe("12/05/1994");

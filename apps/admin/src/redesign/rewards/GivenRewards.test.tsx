@@ -147,3 +147,31 @@ describe("GivenRewards filters (#4178)", () => {
     expect(await screen.findByText("Nothing yet")).toBeTruthy();
   });
 });
+
+describe("GivenRewards: a member is shown by username (D3, #3667)", () => {
+  it("the Member cell is the username over the ID, with Copy user ID of the username", async () => {
+    renderList();
+    const table = await screen.findByRole("table", { name: "Given rewards" });
+    expect(within(table).getByText("mina.k")).toBeTruthy();
+    expect(within(table).getAllByText(MEMBER)).toHaveLength(1);
+    expect(
+      within(table).getByRole("button", { name: "Copy user ID of mina.k" }),
+    ).toBeTruthy();
+  });
+
+  it("a member with no username: the user ID once, with Copy user ID", async () => {
+    api.getRewardHistory.mockResolvedValue({
+      data: [{ ...ROW, username: "  " }],
+      meta: { total: 1, page: 1, limit: 20, totalPages: 1 },
+    });
+    renderList();
+    const table = await screen.findByRole("table", { name: "Given rewards" });
+    expect(within(table).getAllByText(MEMBER)).toHaveLength(1);
+    expect(
+      within(table).getByRole("button", { name: "Copy user ID" }),
+    ).toBeTruthy();
+    expect(
+      within(table).queryByRole("button", { name: /^Copy (member|user) ID ./ }),
+    ).toBeNull();
+  });
+});

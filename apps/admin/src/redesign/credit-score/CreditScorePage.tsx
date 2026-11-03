@@ -26,7 +26,6 @@ import DateTimeCell from "../ui/DateTimeCell";
 import DetailPanelDock from "../ui/DetailPanelDock";
 import FilterBar from "../ui/FilterBar";
 import FormField from "../ui/FormField";
-import IdCopy from "../ui/IdCopy";
 import MemberCell from "../ui/MemberCell";
 import StateBlock from "../ui/StateBlock";
 import SummaryFrames, { type SummaryType } from "../ui/SummaryFrames";
@@ -425,13 +424,9 @@ function memberColumns(
       key: "member",
       header: "Member",
       width: "minmax(0, 1.4fr)",
-      cell: (row) =>
-        // D3: the username over the ID; the ID alone when there is none.
-        row.username ? (
-          <MemberCell name={row.username} id={row.userId} />
-        ) : (
-          <IdCopy id={row.userId} copyLabel={`Copy user ID ${row.userId}`} />
-        ),
+      // D3 (#3667): the kit's member cell, the username over the user ID;
+      // with none, the user ID alone with "Copy user ID".
+      cell: (row) => <MemberCell name={row.username} id={row.userId} />,
     },
     {
       key: "email",

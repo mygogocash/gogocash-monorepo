@@ -9,9 +9,19 @@ import { devApiError } from "@/lib/devConsole";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import type { NotificationCampaignEmailRow } from "@gogocash/contracts";
 
+/** A 403: since #4232 the API lists member emails to a Super Admin only. */
+function isRefusal(error: unknown): boolean {
+  if (typeof error !== "object" || error === null) return false;
+  const status =
+    (error as { response?: { status?: unknown } }).response?.status ??
+    (error as { status?: unknown }).status;
+  return status === 403;
+}
+
 export default function MemberEmailList({ market }: { market: string }) {
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
+  const [refused, setRefused] = useState(false);
   const [members, setMembers] = useState<NotificationCampaignEmailRow[]>([]);
   const [total, setTotal] = useState(0);
   const limit = 50;
@@ -20,9 +30,15 @@ export default function MemberEmailList({ market }: { market: string }) {
     setLoading(true);
     try {
       const result = await fetchAdminEmailMembers(market, page, limit);
+      setRefused(false);
       setMembers(result.members);
       setTotal(result.pagination.total);
     } catch (error) {
+      if (isRefusal(error)) {
+        // Not an empty list and not a fault: this admin may not see it.
+        setRefused(true);
+        return;
+      }
       devApiError("member emails", error);
       toast.error(getApiErrorMessage(error));
     } finally {
@@ -50,7 +66,11 @@ export default function MemberEmailList({ market }: { market: string }) {
           shown.
         </p>
       </div>
-      {loading ? (
+      {refused ? (
+        <p className="text-head-sm text-gray-600 dark:text-gray-400">
+          Only a Super Admin can see member emails.
+        </p>
+      ) : loading ? (
         <p className="text-head-sm text-gray-600 dark:text-gray-400">
           Loading…
         </p>
@@ -87,30 +107,32 @@ export default function MemberEmailList({ market }: { market: string }) {
           </table>
         </div>
       )}
-      <div className="text-head-sm flex items-center gap-3 text-gray-600 dark:text-gray-400">
-        <span>
-          {total} deliverable address{total === 1 ? "" : "es"}
-        </span>
-        <Button
-          size="sm"
-          variant="outline"
-          disabled={loading || page <= 1}
-          onClick={() => setPage((current) => Math.max(1, current - 1))}
-        >
-          Previous
-        </Button>
-        <span>
-          Page {page} of {lastPage}
-        </span>
-        <Button
-          size="sm"
-          variant="outline"
-          disabled={loading || page >= lastPage}
-          onClick={() => setPage((current) => current + 1)}
-        >
-          Next
-        </Button>
-      </div>
+      {refused ? null : (
+        <div className="text-head-sm flex items-center gap-3 text-gray-600 dark:text-gray-400">
+          <span>
+            {total} deliverable address{total === 1 ? "" : "es"}
+          </span>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={loading || page <= 1}
+            onClick={() => setPage((current) => Math.max(1, current - 1))}
+          >
+            Previous
+          </Button>
+          <span>
+            Page {page} of {lastPage}
+          </span>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={loading || page >= lastPage}
+            onClick={() => setPage((current) => current + 1)}
+          >
+            Next
+          </Button>
+        </div>
+      )}
     </section>
   );
 }

@@ -53,6 +53,9 @@ export const FEATURE_ERROR_CODES = [
   // member-rate-refusal.ts): FormOffer and the v2 Cashback section show the
   // message, which carries the numbers.
   'MEMBER_RATE_ABOVE_PARTNER',
+  // A reward above 10,000.00 THB or 300.00 USD on Create Reward (#3504 S0,
+  // src/admin/rewards/reward-cap.ts).
+  'REWARD_OVER_CAP',
   // Anyone but head office (a region lead or a country team) saving a setting
   // that applies to every country (#5301, #5326,
   // src/admin/scope/global-setting-write.ts): the referral offer card, a paid

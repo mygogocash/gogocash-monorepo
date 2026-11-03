@@ -451,6 +451,29 @@ describe("member name (#3667)", () => {
     expect(memberFullName({ username: "somchai.p" })).toBe("");
     expect(memberHeading({ username: "somchai.p" })).toBe("somchai.p");
   });
+
+  it("never a placeholder name: no name or username is the user ID (D3)", () => {
+    expect(memberHeading({ _id: "66f1c2a9e4b07d3a1c5e8f20" })).toBe(
+      "66f1c2a9e4b07d3a1c5e8f20",
+    );
+    expect(memberHeading({ username: "   " }, "66f1c2a9e4b07d3a1c5e8f21")).toBe(
+      "66f1c2a9e4b07d3a1c5e8f21",
+    );
+    expect(memberHeading(null, "66f1c2a9e4b07d3a1c5e8f22")).toBe(
+      "66f1c2a9e4b07d3a1c5e8f22",
+    );
+    expect(memberHeading({ email: "somchai@example.com" }, "u-1")).toBe("u-1");
+  });
+
+  it("the hub and the profile name a member with no username by the user ID, never the email (D3)", () => {
+    const user = { email: "somchai@example.com" };
+    const hub = buildMemberHub(source({ user }));
+    expect(hub.heading).toBe("66f1c2a9e4b07d3a1c5e8f20");
+    expect(hub.initials).toBe("66");
+    const profile = buildMemberProfile(source({ user }));
+    expect(profile.heading).toBe("66f1c2a9e4b07d3a1c5e8f20");
+    expect(profile.chip.text).toBe("66f1c2a9e4b07d3a1c5e8f20");
+  });
 });
 
 describe("member hub", () => {

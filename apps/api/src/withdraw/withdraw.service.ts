@@ -197,7 +197,9 @@ import { WalletAdjustment } from 'src/admin/wallets/schemas/wallet-adjustment.sc
 import { commitWalletAdjustment } from 'src/admin/wallets/wallet-adjustment-command';
 import {
   MEMBER_CREDIT_STATE_PROJECTION,
+  closedAccountCreditRefusal,
   frozenWalletCreditRefusal,
+  isAccountClosed,
   isWalletFrozen,
 } from 'src/admin/wallets/frozen-wallet-refusal';
 import { NOT_MERGED, refuseIfMerged } from 'src/user/merged-account-lock';
@@ -210,6 +212,7 @@ import {
   rewardRowFromAdjustment,
   rewardRowFromConversion,
 } from 'src/admin/rewards/reward-record';
+import { assertRewardWithinCap } from 'src/admin/rewards/reward-cap';
 import {
   recordPayoutAfterWrite,
   recordPayoutSource,
@@ -7427,6 +7430,12 @@ export class WithdrawService {
             message: COMPENSATION_FROM_MEMBER_WALLET_MESSAGE,
           });
         }
+        // #3504 S0: at most 10,000.00 THB or 300.00 USD per reward (decision
+        // A), after the replay and spent-key checks so a key that already
+        // paid replays. Quest rank prizes keep today's rules.
+        if (!questRank) {
+          assertRewardWithinCap(command.rewardAmount, command.rewardCurrency);
+        }
         // #5124: a frozen wallet takes no reward (decision A on #3504). The
         // member row is locked in this transaction, the per-member
         // serialization point withdrawals and wallet adjustments use, so a
@@ -7453,6 +7462,13 @@ export class WithdrawService {
         if (!member) {
           await refuseIfMerged(this.userModel, memberId, session);
           throw new HttpException({ message: 'User not found' }, 400);
+        }
+        // #3504 S0: a closed account (#5124's rule: anonymized, or a deletion
+        // scheduled) takes no reward either, read from the same locked row and
+        // checked before the frozen wallet. Quest rank prizes keep today's
+        // rules; a merged account was refused by the lock above.
+        if (!questRank && isAccountClosed(member)) {
+          throw closedAccountCreditRefusal();
         }
         if (!questRank && isWalletFrozen(member)) {
           throw frozenWalletCreditRefusal();
@@ -7600,6 +7616,7 @@ export class WithdrawService {
         },
         actor,
         idempotencyKey,
+        refuseClosedAccount: true,
         beforeWrite: async (session) => {
           const racing = await this.conversionModel
             .findOne({ reward_idempotency_key: idempotencyKey })
@@ -7620,6 +7637,8 @@ export class WithdrawService {
               message: COMPENSATION_FROM_MEMBER_WALLET_MESSAGE,
             });
           }
+          // #3504 S0: the cap, after the replay and racing-conversion checks.
+          assertRewardWithinCap(amount, command.rewardCurrency);
         },
         activity: (adjustmentId) => ({
           actor_type: 'admin',

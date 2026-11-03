@@ -20,6 +20,7 @@ import DataTable, { TextCell, type DataTableColumn } from "../ui/DataTable";
 import DetailPanel, { DetailPanelSection } from "../ui/DetailPanel";
 import IdCopy from "../ui/IdCopy";
 import KeyValueList, { type KeyValueItem } from "../ui/KeyValueList";
+import { memberWords } from "../ui/memberWords";
 import StateBlock from "../ui/StateBlock";
 import {
   QUERY_ROOT,
@@ -65,8 +66,13 @@ const FRIEND_LEDGER_LIMIT = 1000;
 const NO_FRIEND_ID =
   "This bonus has no friend User ID on record, so the friend's bonuses cannot be read.";
 
-function nameOf(name: string, fallback: string): string {
-  return name.trim() || fallback;
+/**
+ * A member's username line (D3, #3667). None when the account has no
+ * username: the user ID line under it then stands alone, never a placeholder.
+ */
+function nameItems(label: string, name: string): KeyValueItem[] {
+  const shown = name.trim();
+  return shown ? [{ label, value: shown }] : [];
 }
 
 function idItem(label: string, id: string, copyLabel: string): KeyValueItem {
@@ -211,19 +217,13 @@ function ReceiptBody({
         parts={[
           {
             items: [
-              {
-                label: "Inviter",
-                value: nameOf(receipt.inviter.name, "No username"),
-              },
+              ...nameItems("Inviter", receipt.inviter.name),
               idItem(
                 "Inviter user ID",
                 receipt.inviter.id,
                 "Copy inviter user ID",
               ),
-              {
-                label: "Friend",
-                value: nameOf(receipt.friend.name, "No username"),
-              },
+              ...nameItems("Friend", receipt.friend.name),
               idItem(
                 "Friend user ID",
                 receipt.friend.id,
@@ -445,11 +445,12 @@ export default function BonusPanel({
   return (
     <DetailPanel
       open={bonus !== null}
-      title={`Bonus for ${nameOf(bonus?.friendName ?? "", "this friend")}'s purchases`}
+      // D3 (#3667): the username, else the user ID, never a placeholder.
+      title={`Bonus for ${memberWords(bonus?.friendName, bonus?.friendId)}'s purchases`}
       meta={
         bonus ? (
           <span className="text-ggc-caption text-ggc-ink-faint">
-            {`Invited by ${nameOf(bonus.inviterName, "a member with no username")}`}
+            {`Invited by ${memberWords(bonus.inviterName, bonus.inviterId)}`}
           </span>
         ) : null
       }

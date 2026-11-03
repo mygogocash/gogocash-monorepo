@@ -45,10 +45,10 @@ export type Permission =
   | "payments:refund"
   | "partner:credentials"
   | "legal:publish"
-  // Second-admin sign-off on promotional or claim-making campaign copy before
-  // it can send (API `POST /admin/notification-campaigns/:id/approve`). Held
-  // by admin and super_admin only; editors can compose (`notification:manage`)
-  // but never approve their own claims.
+  // Second-admin sign-off on every campaign before it can send, and Send back
+  // with a note (D5, #4232; API `POST /admin/notification-campaigns/:id/approve`
+  // and `/send-back`). Held by admin and super_admin only; editors can compose
+  // (`notification:manage`) but never approve their own campaigns.
   | "notification:approve";
 
 // sponsor:view is support+ (editor) — not viewer. Matches API @Roles('support').
