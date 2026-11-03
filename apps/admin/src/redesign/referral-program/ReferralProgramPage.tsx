@@ -92,7 +92,7 @@ type Line = {
   /**
    * The save that drew the line (useSaveProgramme numbers each one), or null
    * when a 5xx or a failed connection ended it: no late answer follows those.
-   * A late answer changes only its own save's line (#5281 item 1).
+   * A late answer never replaces a newer save's line (lateTakesLine).
    */
   save: number | null;
 };
@@ -110,6 +110,18 @@ function withoutLine(lines: Lines, action: LineAction): Lines {
   const next: Lines = { ...lines };
   delete next[action];
   return next;
+}
+
+/**
+ * Whether save `save`'s late answer may take its action's line (#5281): when
+ * the action has none, or when the line shown is this save's own or an older
+ * save's (a smaller number), even one that came back after a Dismiss. A newer
+ * save's line stays. So does a line with no number (a 5xx or a failed
+ * connection): saves run one at a time, so it came from a save that started
+ * after this one's deadline.
+ */
+function lateTakesLine(shown: Line | undefined, save: number): boolean {
+  return !shown || (shown.save !== null && shown.save <= save);
 }
 
 /**
@@ -188,15 +200,15 @@ export default function ReferralProgramPage() {
   /**
    * A stalled save answered after its deadline (R3): its line says so, added
    * again if it was gone, and stays until dismissed or until the action
-   * answers again. A line another save drew stays as it is, so an older
-   * save's late answer never replaces a newer save's line (#5281 item 1). It
-   * takes no focus: it can arrive while the admin is in a dialog, a panel or
-   * the editor; the lines' status region reads it out (#5281 item 4).
+   * answers again. A newer save's line stays as it is, so an older save's
+   * late answer never replaces it (#5281 item 1), while a newer save's late
+   * answer replaces an older save's line (#5281 review L4). It takes no
+   * focus: it can arrive while the admin is in a dialog, a panel or the
+   * editor; the lines' status region reads it out (#5281 item 4).
    */
   function answeredLate(action: LineAction, what: string, save: number) {
     setLines((current) => {
-      const shown = current[action];
-      if (shown && shown.save !== save) return current;
+      if (!lateTakesLine(current[action], save)) return current;
       return withLine(current, action, { what, text: lateWords(what), save });
     });
   }

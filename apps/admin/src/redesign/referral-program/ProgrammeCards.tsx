@@ -119,10 +119,10 @@ export default function ProgrammeCards({
   // An open editor keeps its own copy, so a read that lands meanwhile does not disturb it.
   const reading = fetching && !editing;
 
-  let rules: ReactNode;
-  let period: ReactNode;
-  if (error) {
-    rules = isRefusal(error) ? (
+  // A failed read in the card's own words. The card shows it in place of the
+  // rules; an open editor shows it above its boxes (#5281 review M1).
+  const readProblem: ReactNode = error ? (
+    isRefusal(error) ? (
       <Refusal error={error} />
     ) : (
       <StateBlock
@@ -131,7 +131,13 @@ export default function ProgrammeCards({
         reason={serverWords(error)}
         onRetry={onRetry}
       />
-    );
+    )
+  ) : null;
+
+  let rules: ReactNode;
+  let period: ReactNode;
+  if (error) {
+    rules = readProblem;
     period = isRefusal(error) ? (
       <Refusal error={error} />
     ) : (
@@ -198,12 +204,17 @@ export default function ProgrammeCards({
   }
   // An open editor stays through a read that fails or lands without a rule:
   // unmounting it mid-save would drop its outcome and its "not confirmed" line
-  // (#5281 item 2). It keeps its own copy, so the read does not disturb it.
+  // (#5281 item 2). It keeps its own copy of the boxes, and it stays the one
+  // element here, so it is never rebuilt mid-save. Until a read answers, it
+  // shows a failed read above its boxes and a dash for Payouts and the start
+  // date, never the last good read as current (#5281 review M1).
   if (opened && programme) {
     rules = (
       <RulesEditor
         programme={programme}
         initial={opened}
+        readProblem={readProblem}
+        unknown={Boolean(error) || fetching}
         onCancel={() => setOpened(null)}
         onSaved={() => {
           setOpened(null);

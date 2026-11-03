@@ -143,12 +143,14 @@ function withDeadline<T>(
  * `onLateAnswer` hears that a save answered after its deadline, with the body
  * it sent (#5244 review R3) and the save's number, the one its
  * SaveNotConfirmedError carried (#5281): the page keeps that number in the
- * save's line, so a late answer changes only its own save's line. It runs
+ * save's line, so a late answer never replaces a newer save's line. It runs
  * inside the request's own promise handler, after the mutation has settled
  * and with nothing awaiting it, so it can neither hold the queue nor delay
- * the read; callers only update the page's state. TanStack builds each
- * mutation from the options of the render that sent it, so the callback is
- * the one that was current then.
+ * the read; callers only update the page's state. TanStack updates a queued
+ * save's options in place until it starts (MutationObserver.setOptions), so
+ * the callback is the one from the render current when the save started, not
+ * when it was sent; every caller's callback only reaches stable state
+ * setters, so either is safe.
  */
 export function useSaveProgramme(
   onLateAnswer?: (payload: SavePayload, save: number) => void,
