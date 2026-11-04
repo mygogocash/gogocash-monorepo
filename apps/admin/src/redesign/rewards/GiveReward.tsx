@@ -18,6 +18,13 @@
  *   sure refusals and a merged account; a retry releases it only on a 400 or
  *   a 422, and keeps it on every other refusal (`rewardKeyReleased`, #5410).
  * - Done shows only after the server's answer proves the reward.
+ * - A reward waiting for an answer is read from the stored command on every
+ *   render and on every `storage` event, so its card follows other tabs. A
+ *   send of a waiting reward this tab showed is refused inside the lock
+ *   unless that very command is still pending (#5377 item 5, the classic
+ *   form's guard from #5383). A compensation the classic form left waiting
+ *   is replayed with its stored key, and this page never stages a new one
+ *   (#5377 item 1).
  */
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -32,10 +39,12 @@ import {
   confirmDurableRewardGrantCommand,
   discardPendingDurableRewardGrantCommand,
   readDurableRewardGrantCommand,
+  REWARD_GRANT_COMMAND_STORAGE_KEY,
   rewardKeyReleased,
   stageDurableRewardGrantCommand,
   withRewardGrantCommandLock,
   type ConfirmedRewardGrantCommand,
+  type DurableRewardGrantCommand,
 } from "@/lib/rewardGrantCommand";
 
 import { formatDateTimeLine } from "../format";
@@ -65,6 +74,7 @@ import {
   pendingPayoutLine,
   pendingRewardOf,
   readyMember,
+  rewardIntent,
   rewardPayload,
   typedMoneyText,
   unsureWords,
@@ -83,8 +93,15 @@ const ONE_AT_A_TIME =
   "One reward at a time: give or clear the reward below before you review another.";
 const PENDING_WORDS =
   "This reward was sent from this browser and no clear answer came back, so it may have been given. Retry that exact reward: the same request is replayed and never pays twice. Another reward waits until this one has an answer.";
+/** #5377 item 1: an intent this page cannot rebuild exactly (one from before #3483). */
 const PENDING_ELSEWHERE =
-  "This page cannot send this one again. Retry it with the same settings on the page where it was started.";
+  "This page cannot send exactly this reward again, so it keeps waiting. Do not clear site data: that drops its key and could pay it twice. Ask a developer to release it on the server.";
+/** #5377 item 5: said when a waiting reward was answered elsewhere before this send. */
+const ANSWERED_ELSEWHERE =
+  "This reward was answered in another tab. Check Given rewards: if it was not paid, press Give reward again.";
+/** #5377 item 2: the card's own same-reference read is running. */
+const CHECKING_WORDS = "Checking earlier rewards with this reference…";
+const COULD_NOT_CHECK = "Could not check earlier rewards with this reference.";
 /** `GET /admin/rewards` takes at most 100 characters of search (`q`). */
 const SEARCH_MAX = 100;
 const SEARCH_PAUSE_MS = 300;
@@ -104,49 +121,97 @@ function serverReadySnapshot(): boolean {
 type RestoredRewardConfirmation = {
   sessionKey: string;
   command: ConfirmedRewardGrantCommand | null;
-  /** A reward this browser sent with no proven answer, for this admin. */
-  pending: PendingReward | null;
   error: string | null;
 };
 
 /**
  * What this browser kept for this admin: a confirmed receipt (as before
- * #4373), or a reward sent with no proven answer, read from its stored
- * intent (member ID, type, reference, amount and reason; never contact data).
+ * #4373), or why the stored reward cannot be read. The owner ID is trimmed,
+ * as the stored one is and as the classic form compares it (#5377 item 5).
  */
 function restoreRewardConfirmation(
   sessionKey: string,
   ownerId: string,
   ready: boolean,
 ): RestoredRewardConfirmation {
-  if (!ready || !ownerId || typeof window === "undefined") {
-    return { sessionKey, command: null, pending: null, error: null };
+  const owner = ownerId.trim();
+  if (!ready || !owner || typeof window === "undefined") {
+    return { sessionKey, command: null, error: null };
   }
   try {
     const saved = readDurableRewardGrantCommand(window.localStorage);
     return {
       sessionKey,
       command:
-        saved?.status === "confirmed" && saved.ownerId === ownerId
-          ? saved
-          : null,
-      pending:
-        saved?.status === "pending" && saved.ownerId === ownerId
-          ? pendingRewardOf(saved.intent)
-          : null,
+        saved?.status === "confirmed" && saved.ownerId === owner ? saved : null,
       error: null,
     };
   } catch (error) {
     return {
       sessionKey,
       command: null,
-      pending: null,
       error: getApiErrorMessage(
         error,
         "Could not restore the saved reward receipt",
       ),
     };
   }
+}
+
+/** Re-renders when another tab stages, answers or clears the stored reward. */
+function subscribeToStoredReward(onChange: () => void): () => void {
+  const listener = (event: StorageEvent) => {
+    if (event.key === null || event.key === REWARD_GRANT_COMMAND_STORAGE_KEY) {
+      onChange();
+    }
+  };
+  window.addEventListener("storage", listener);
+  return () => window.removeEventListener("storage", listener);
+}
+
+function storedRewardSnapshot(): string | null {
+  try {
+    return window.localStorage.getItem(REWARD_GRANT_COMMAND_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function serverStoredRewardSnapshot(): string | null {
+  return null;
+}
+
+/** A reward this browser sent with no proven answer, and the command it waits under. */
+type WaitingReward = PendingReward & { key: string; intent: string };
+
+/**
+ * The reward in `stored` (the saved value) still waiting for an answer for
+ * this admin, read from its intent (member ID, type, reference, amount and
+ * reason; never contact data), or null. A value that cannot be verified is
+ * not drawn here; the restore says why.
+ */
+function waitingRewardOf(
+  stored: string | null,
+  ownerId: string,
+): WaitingReward | null {
+  if (!stored) return null;
+  let command: DurableRewardGrantCommand | null;
+  try {
+    command = readDurableRewardGrantCommand({
+      getItem: () => stored,
+      setItem: () => undefined,
+      removeItem: () => undefined,
+    });
+  } catch {
+    return null;
+  }
+  if (command?.status !== "pending" || command.ownerId !== ownerId.trim()) {
+    return null;
+  }
+  const pending = pendingRewardOf(command.intent);
+  return pending
+    ? { ...pending, key: command.key, intent: command.intent }
+    : null;
 }
 
 function useDebouncedText(value: string, delayMs: number): string {
@@ -216,6 +281,27 @@ export default function GiveReward({ ownerId, adminName, onGiven }: Props) {
       restoreRewardConfirmation(sessionKey, ownerId, clientReady),
     );
   }
+  // The waiting reward is read from the stored command on every render and
+  // again on every `storage` event, so its card follows other tabs.
+  const storedReward = useSyncExternalStore(
+    subscribeToStoredReward,
+    storedRewardSnapshot,
+    serverStoredRewardSnapshot,
+  );
+  const waiting = waitingRewardOf(storedReward, ownerId);
+  // Every waiting reward this tab showed, intent to key, until this tab
+  // knows its outcome: a later send of that intent, retried or typed by
+  // hand, must still be that very pending command, or it is refused once
+  // rather than given a new key for a reward that may be paid. Kept per
+  // intent, so a different reward shown later never erases an earlier one.
+  const shownWaiting = useRef<Map<string, string>>(new Map());
+  const waitingKey = waiting?.key;
+  const waitingIntent = waiting?.intent;
+  useEffect(() => {
+    if (waitingKey && waitingIntent) {
+      shownWaiting.current.set(waitingIntent, waitingKey);
+    }
+  }, [waitingKey, waitingIntent]);
   const [memberText, setMemberText] = useState("");
   const [check, setCheck] = useState<MemberCheck | null>(null);
   const [kind, setKind] = useState<RewardKindChoice>("");
@@ -313,7 +399,6 @@ export default function GiveReward({ ownerId, adminName, onGiven }: Props) {
     member !== null && problem === null && review === null && !busy;
   const amountWords = amount.trim() ? amountProblem(amount, currency) : null;
   const confirmedCommand = confirmation.command;
-  const pending = confirmation.pending;
   const reviewId = review?.id ?? 0;
 
   // Each outcome takes focus, so it is read out and focus never drops to the page.
@@ -375,8 +460,11 @@ export default function GiveReward({ ownerId, adminName, onGiven }: Props) {
   }
 
   function onRetryPending() {
-    const again = pending?.review;
-    if (!again || review !== null || busy) return;
+    const again = waiting?.review;
+    if (!waiting || !again || review !== null || busy) return;
+    // Remembered at the press: the send checks, inside the lock, that this
+    // very command is still the one waiting.
+    shownWaiting.current.set(waiting.intent, waiting.key);
     const id = reviews + 1;
     setReviews(id);
     setReview({ id, ...again });
@@ -385,12 +473,44 @@ export default function GiveReward({ ownerId, adminName, onGiven }: Props) {
     setFailure(null);
   }
 
+  /**
+   * Read inside the lock, before anything is staged (#5377 item 5, the
+   * classic form's guard from #5383): a waiting reward this tab showed must
+   * still be that very pending command. If another tab answered it, sending
+   * now would stage a new key for a reward that may be paid, so the send is
+   * refused. Said once: the reward is forgotten and its card closes, and
+   * giving it again after checking is the admin's call.
+   *
+   * A compensation only ever reaches a send through Retry, which remembers
+   * it first, so this page replays one with its own key or refuses it, and
+   * never stages a new one (#5377 item 1).
+   */
+  function answeredElsewhere(sent: RewardReview): boolean {
+    const intent = rewardIntent(sent);
+    const shownKey = shownWaiting.current.get(intent);
+    if (shownKey === undefined) return false;
+    const saved = readDurableRewardGrantCommand(window.localStorage);
+    if (saved?.status === "pending" && saved.key === shownKey) return false;
+    shownWaiting.current.delete(intent);
+    return true;
+  }
+
+  /** This tab knows the outcome of `sent`: nothing of it is waiting any more. */
+  function forgetWaiting(sent: RewardReview) {
+    shownWaiting.current.delete(rewardIntent(sent));
+  }
+
   async function send(sent: RewardReview) {
     const payload = rewardPayload(sent);
     let requested = false;
     let released = false;
+    let answered = false;
     try {
       const result = await withRewardGrantCommandLock(async () => {
+        if (answeredElsewhere(sent)) {
+          answered = true;
+          throw new Error(ANSWERED_ELSEWHERE);
+        }
         // A retry sends a key that was already sent; a first send stages a
         // new key, which nothing on the server can have read yet.
         const prior = readDurableRewardGrantCommand(window.localStorage);
@@ -411,7 +531,6 @@ export default function GiveReward({ ownerId, adminName, onGiven }: Props) {
         setConfirmation({
           sessionKey,
           command: null,
-          pending: null,
           error: null,
         });
         requested = true;
@@ -430,6 +549,8 @@ export default function GiveReward({ ownerId, adminName, onGiven }: Props) {
               window.localStorage,
               command,
             );
+            // This tab knows the outcome: nothing is waiting any more.
+            forgetWaiting(sent);
           }
           throw error;
         }
@@ -440,11 +561,12 @@ export default function GiveReward({ ownerId, adminName, onGiven }: Props) {
         );
         return { command: confirmed, newlyConfirmed: true } as const;
       });
+      // This tab got the answer itself, so the guard has done its job.
+      forgetWaiting(sent);
       const { receipt } = result.command;
       setConfirmation({
         sessionKey,
         command: result.command,
-        pending: null,
         error: null,
       });
       setReview(null);
@@ -462,9 +584,12 @@ export default function GiveReward({ ownerId, adminName, onGiven }: Props) {
         ),
       );
     } catch (error) {
-      const words = getApiErrorMessage(error, "Could not give the reward.");
-      if (released) {
-        // The server refused before writing: the question closes, its words stay.
+      const words = answered
+        ? ANSWERED_ELSEWHERE
+        : getApiErrorMessage(error, "Could not give the reward.");
+      if (released || answered) {
+        // The server refused before writing, or nothing was sent because
+        // another tab answered this reward: the question closes, the words stay.
         setReview(null);
         setRefusal(words);
       } else {
@@ -473,7 +598,8 @@ export default function GiveReward({ ownerId, adminName, onGiven }: Props) {
         // the next press replays it and never pays twice.
         setFailure(requested ? unsureWords(words) : words);
       }
-      // What this browser still holds (a pending reward), read again.
+      // What this browser still holds, read again: a receipt, or why the
+      // stored reward cannot be read. The waiting card reads it on render.
       setConfirmation(restoreRewardConfirmation(sessionKey, ownerId, true));
     } finally {
       giving.current = false;
@@ -501,7 +627,6 @@ export default function GiveReward({ ownerId, adminName, onGiven }: Props) {
       setConfirmation({
         sessionKey,
         command: null,
-        pending: null,
         error: null,
       });
       setDone(null);
@@ -535,7 +660,7 @@ export default function GiveReward({ ownerId, adminName, onGiven }: Props) {
           {confirmation.error}
         </p>
       ) : null}
-      {pending && review === null ? (
+      {waiting && review === null ? (
         <section
           aria-labelledby="pending-reward-heading"
           className="border-ggc-line bg-ggc-surface rounded-ggc-xl flex flex-col gap-4 border px-5 py-5"
@@ -558,21 +683,21 @@ export default function GiveReward({ ownerId, adminName, onGiven }: Props) {
                 items: [
                   {
                     label: "Member ID",
-                    value: pending.memberId,
+                    value: waiting.memberId,
                     mono: true,
-                    copy: { text: pending.memberId, label: "Copy member ID" },
+                    copy: { text: waiting.memberId, label: "Copy member ID" },
                   },
-                  { label: "Payout", value: pendingPayoutLine(pending) },
+                  { label: "Payout", value: pendingPayoutLine(waiting) },
                   {
                     label: "Amount",
-                    value: moneyText(Number(pending.amount), pending.currency),
+                    value: moneyText(Number(waiting.amount), waiting.currency),
                   },
-                  { label: "Reason", value: pending.reason },
+                  { label: "Reason", value: waiting.reason },
                 ],
               },
             ]}
           />
-          {pending.review ? (
+          {waiting.review ? (
             <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
               <Button
                 variant="primary"
@@ -693,7 +818,7 @@ export default function GiveReward({ ownerId, adminName, onGiven }: Props) {
         {warning ? <Notice tone="rule">{warning}</Notice> : null}
         {earlierQ.isError ? (
           <p className="text-ggc-body text-ggc-ink-muted m-0">
-            {`Could not check earlier rewards with this reference. ${getApiErrorMessage(earlierQ.error)}`}
+            {`${COULD_NOT_CHECK} ${getApiErrorMessage(earlierQ.error)}`}
           </p>
         ) : null}
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
@@ -760,6 +885,15 @@ export default function GiveReward({ ownerId, adminName, onGiven }: Props) {
             ]}
           />
           {reviewWarning ? <Notice tone="rule">{reviewWarning}</Notice> : null}
+          {reviewEarlierQ.isError ? (
+            <p className="text-ggc-body text-ggc-ink-muted m-0">
+              {`${COULD_NOT_CHECK} ${getApiErrorMessage(reviewEarlierQ.error)}`}
+            </p>
+          ) : reviewEarlierQ.isFetching && !reviewWarning ? (
+            <p className="text-ggc-body text-ggc-ink-muted m-0">
+              {CHECKING_WORDS}
+            </p>
+          ) : null}
           {failure ? (
             <p
               ref={failureRef}

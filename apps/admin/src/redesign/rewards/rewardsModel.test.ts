@@ -28,6 +28,7 @@ import {
   pendingRewardOf,
   readyMember,
   rewardFrames,
+  rewardIntent,
   rewardPayload,
   typedMoneyText,
   unsureWords,
@@ -288,22 +289,37 @@ describe("rewardsModel (#4373)", () => {
     expect(pending && pendingPayoutLine(pending)).toBe(
       "Giveaway · Campaign LINE-1014",
     );
-    const compensation = pendingRewardOf(
-      normalizeRewardGrantIntent({
-        reward_type: "Order not tracked",
-        reward_amount: 75,
-        reward_currency: "THB",
-        user: MEMBER_A,
-        reward_kind: "compensation",
-        reason: "Order not tracked",
-        reference: "Ticket 4855",
-      }),
-    );
+    // #5377 item 1: a compensation the classic form left waiting is rebuilt
+    // too, so Retry replays exactly its stored intent (and so its key).
+    const compensationIntent = normalizeRewardGrantIntent({
+      reward_type: "Order not tracked",
+      reward_amount: 75,
+      reward_currency: "THB",
+      user: MEMBER_A,
+      reward_kind: "compensation",
+      reason: "Order not tracked",
+      reference: "Ticket 4855",
+    });
+    const compensation = pendingRewardOf(compensationIntent);
     expect(compensation).toMatchObject({
       kind: "compensation",
       amount: "75",
-      review: null,
+      review: {
+        memberId: MEMBER_A,
+        memberName: null,
+        kind: "compensation",
+        reference: "Ticket 4855",
+        currency: "THB",
+        amount: "75",
+        reason: "Order not tracked",
+      },
     });
+    expect(
+      compensation?.review && rewardIntent({ id: 3, ...compensation.review }),
+    ).toBe(compensationIntent);
+    expect(
+      compensation?.review && payoutLine({ id: 3, ...compensation.review }),
+    ).toBe("Compensation · Ticket 4855");
     expect(compensation && pendingPayoutLine(compensation)).toBe(
       "Compensation · Ticket 4855",
     );
