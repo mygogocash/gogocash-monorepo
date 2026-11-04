@@ -5,6 +5,9 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  ADMIN_V2_BRAND_MATCH_MAX_CANDIDATES,
+  ADMIN_V2_BRAND_MATCH_PARTNERS,
+  ADMIN_V2_BRAND_MATCH_REASONS,
   ADMIN_V2_BRAND_COUNTRIES_BAD_CODE_MESSAGE,
   ADMIN_V2_BRAND_COUNTRIES_CHANGED_MESSAGE,
   ADMIN_V2_BRAND_LIST_BAD_COUNTRY_MESSAGE,
@@ -119,6 +122,7 @@ const ROUTES: [string, string, unknown?][] = [
     { note: "Fix copy" },
   ],
   ["GET", "admin/referral-funnel/journeys"],
+  ["POST", "admin/brand-match", { partner: "involve", campaign_id: "7208" }],
 ];
 
 beforeEach(() => __resetMockAdminV2BrandsMarketingForTest());
@@ -630,6 +634,8 @@ describe("Find campaign mock matches the contract (#5486)", () => {
     { partner: "involve", link: "https://invl.me/aff_c?offer_id=4242" },
     { partner: "involve", link: "https://invl.me/aff_c?offer_id=5031" },
     { partner: "involve", link: "https://invl.me/aff_c?offer_id=6060" },
+    { partner: "involve", link: "https://invl.me/cl007208" },
+    { partner: "involve", link: "https://invl.me/cl007300" },
     { partner: "accesstrade", link: "https://atth.me/x?mcn=9001" },
     { partner: "optimise", link: "https://omgt1.com/c/1001" },
   ];
@@ -716,6 +722,170 @@ describe("Find campaign mock matches the contract (#5486)", () => {
     }
     // Both owner shapes are drawn, and at least one link is free.
     expect(owners.sort()).toEqual([false, true]);
+  });
+});
+
+/**
+ * #5486 slice B: the brand match per country (board 4B) and the Create new
+ * duplicate check (4E, 4F). The field lists, reasons and partners are pinned
+ * as literals, so a contract change fails here until the mock follows, and
+ * every fixture answer is checked against the parsed contract: both country
+ * shapes, both reasons, and at most one Recommended per country, only for a
+ * same name and website.
+ */
+describe("Brand match mock matches the contract (#5486 slice B)", () => {
+  const MATCH = "admin/brand-match";
+  // Every fixture campaign the mock knows, and the duplicate check.
+  const BODIES: Array<Record<string, unknown>> = [
+    { partner: "involve", campaign_id: "4242" },
+    { partner: "involve", campaign_id: "7208" },
+    { partner: "involve", campaign_id: "7208", name: "Shopee Mall" },
+    { partner: "involve", campaign_id: "7208", name: "Shopee", websites: [] },
+    { partner: "involve", campaign_id: "7300" },
+    { partner: "accesstrade", campaign_id: "9001" },
+    { partner: "optimise", campaign_id: "1001" },
+    { partner: "involve", campaign_id: "5031" },
+    { partner: "involve", campaign_id: "6060" },
+    { partner: "involve", campaign_id: "9999" },
+  ];
+
+  it("pins the request, the answers and the candidate's fields", () => {
+    expect(fields("AdminV2BrandMatchRequest")).toEqual({
+      required: ["campaign_id", "partner"],
+      optional: ["name", "websites"],
+    });
+    expect(fields("AdminV2BrandMatched")).toEqual({
+      required: ["countries", "from", "status"],
+      optional: [],
+    });
+    expect(fields("AdminV2BrandMatchFrom")).toEqual({
+      required: ["countries", "name", "websites"],
+      optional: [],
+    });
+    expect(fields("AdminV2BrandMatchCountryInYourMarkets")).toEqual({
+      required: ["candidates", "country", "in_your_markets"],
+      optional: [],
+    });
+    expect(fields("AdminV2BrandMatchCountryOutsideYourMarkets")).toEqual({
+      required: ["country", "in_your_markets"],
+      optional: [],
+    });
+    expect(fields("AdminV2BrandMatchCandidate")).toEqual({
+      required: [
+        "brand_id",
+        "country",
+        "logo",
+        "name",
+        "partners_in_country",
+        "programs_in_country",
+        "reason",
+        "recommended",
+        "switched_off",
+      ],
+      optional: [],
+    });
+    expect(fields("AdminV2BrandMatchNotFound")).toEqual({
+      required: ["message", "status"],
+      optional: [],
+    });
+    expect(fields("AdminV2BrandMatchAlreadyAdded")).toEqual({
+      required: ["message", "status"],
+      optional: [],
+    });
+    // Literals, not the constants: a renamed or reordered value must fail here.
+    expect(ADMIN_V2_BRAND_MATCH_REASONS).toEqual([
+      "same_name_and_website",
+      "similar_name",
+    ]);
+    expect(ADMIN_V2_BRAND_MATCH_PARTNERS).toEqual([
+      "involve",
+      "accesstrade",
+      "optimise",
+    ]);
+    expect(ADMIN_V2_BRAND_MATCH_MAX_CANDIDATES).toBe(10);
+  });
+
+  it("every fixture answer has the contract's fields; both country shapes, both reasons and every status are drawn", async () => {
+    const statuses = new Set<string>();
+    const shapes = new Set<boolean>();
+    const reasons = new Set<string>();
+    for (const body of BODIES) {
+      const label = JSON.stringify(body);
+      const { status, body: answer } = await call("POST", MATCH, body);
+      expect(status, label).toBe(200);
+      const result = answer as Record<string, unknown>;
+      statuses.add(result.status as string);
+      if (result.status === "not_found") {
+        expectShape(result, fields("AdminV2BrandMatchNotFound"), label);
+        continue;
+      }
+      if (result.status === "already_added") {
+        expectShape(result, fields("AdminV2BrandMatchAlreadyAdded"), label);
+        continue;
+      }
+      expectShape(result, fields("AdminV2BrandMatched"), label);
+      expectShape(
+        result.from,
+        fields("AdminV2BrandMatchFrom"),
+        `${label} from`,
+      );
+      const from = result.from as { countries: string[] };
+      const countries = result.countries as Array<Record<string, unknown>>;
+      expect(
+        countries.map((entry) => entry.country),
+        `${label} one entry per country, in order`,
+      ).toEqual(from.countries);
+      for (const entry of countries) {
+        shapes.add(entry.in_your_markets as boolean);
+        if (entry.in_your_markets === false) {
+          expectShape(
+            entry,
+            fields("AdminV2BrandMatchCountryOutsideYourMarkets"),
+            `${label} ${String(entry.country)}`,
+          );
+          continue;
+        }
+        expectShape(
+          entry,
+          fields("AdminV2BrandMatchCountryInYourMarkets"),
+          `${label} ${String(entry.country)}`,
+        );
+        const candidates = entry.candidates as Array<Record<string, unknown>>;
+        expect(candidates.length).toBeLessThanOrEqual(
+          ADMIN_V2_BRAND_MATCH_MAX_CANDIDATES,
+        );
+        const recommended = candidates.filter((c) => c.recommended === true);
+        expect(
+          recommended.length,
+          `${label} one Recommended`,
+        ).toBeLessThanOrEqual(1);
+        for (const candidate of candidates) {
+          expectShape(
+            candidate,
+            fields("AdminV2BrandMatchCandidate"),
+            `${label} candidate`,
+          );
+          expect(candidate.country).toBe(entry.country);
+          expect(ADMIN_V2_BRAND_MATCH_REASONS).toContain(candidate.reason);
+          reasons.add(candidate.reason as string);
+          if (candidate.recommended === true) {
+            expect(candidate.reason).toBe("same_name_and_website");
+            expect(candidate.switched_off).toBe(false);
+            // Recommended is listed first.
+            expect(candidates[0]).toBe(candidate);
+          }
+        }
+      }
+    }
+    expect([...statuses].sort()).toEqual([
+      "already_added",
+      "matched",
+      "not_found",
+    ]);
+    expect([...shapes].sort()).toEqual([false, true]);
+    expect([...reasons].sort()).toEqual(
+      [...ADMIN_V2_BRAND_MATCH_REASONS].sort(),
+    );
   });
 });
 

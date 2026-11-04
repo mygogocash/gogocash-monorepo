@@ -6936,6 +6936,8 @@ function requiredWritePermission(
   // like Create brand. Without this the fail-closed admin rule would demand
   // adminUsers:manage.
   if (p0 === "admin" && p1 === "find-campaign") return "brands:manage";
+  // #5486 slice B: the brand match per country is Find's bar.
+  if (p0 === "admin" && p1 === "brand-match") return "brands:manage";
   // #4377: search clash dry-run and brand country list write.
   if (
     p0 === "admin" &&

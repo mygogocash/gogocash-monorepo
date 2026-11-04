@@ -9,6 +9,7 @@ import client from "@/lib/axios/client";
 import {
   ADMIN_V2_BRAND_LIST_PATH,
   ADMIN_V2_BRAND_LIST_SUMMARY_PATH,
+  ADMIN_V2_BRAND_MATCH_PATH,
   ADMIN_V2_BRAND_SHOP_SLUG_CHECK_PATH,
   ADMIN_V2_CATEGORY_ORDER_PATH,
   ADMIN_V2_COUNTRIES_WITH_REGIONS_PATH,
@@ -25,6 +26,8 @@ import {
   type AdminV2BrandListResponse,
   type AdminV2BrandListSummary,
   type AdminV2BrandListSummaryQuery,
+  type AdminV2BrandMatchRequest,
+  type AdminV2BrandMatchResponse,
   type AdminV2BrandShopSlugCheck,
   type AdminV2BrandShopSlugCheckQuery,
   type AdminV2BrandSwitchedOff,
@@ -109,6 +112,20 @@ export async function findCampaign(
 ): Promise<AdminV2FindCampaignResponse> {
   const { data } = await client.post<AdminV2FindCampaignResponse>(
     ADMIN_V2_FIND_CAMPAIGN_PATH,
+    body,
+  );
+  return data;
+}
+
+/**
+ * #5486 slice B: our brands per country for a campaign Find returned (board
+ * 4B), or the Create new duplicate check with the typed name (4E, 4F).
+ */
+export async function matchBrands(
+  body: AdminV2BrandMatchRequest,
+): Promise<AdminV2BrandMatchResponse> {
+  const { data } = await client.post<AdminV2BrandMatchResponse>(
+    ADMIN_V2_BRAND_MATCH_PATH,
     body,
   );
   return data;

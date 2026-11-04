@@ -6,6 +6,7 @@ import {
   checkSearchRuleClash,
   findCampaign,
   getBrandList,
+  matchBrands,
   getBrandListSummary,
   getCountriesWithRegions,
   getInviteCodeJourneys,
@@ -93,6 +94,22 @@ describe("admin v2 Brands and Marketing client (#4377)", () => {
     } as const;
     await expect(findCampaign(body)).resolves.toEqual(response);
     expect(post).toHaveBeenCalledWith("/admin/find-campaign", body);
+  });
+
+  it("posts the brand match (#5486 slice B)", async () => {
+    const response = {
+      status: "matched",
+      from: { name: "Shopee", websites: [], countries: [] },
+      countries: [],
+    };
+    post.mockResolvedValue(reply(response));
+    const body = {
+      partner: "involve",
+      campaign_id: "7208",
+      name: "Shopee",
+    } as const;
+    await expect(matchBrands(body)).resolves.toEqual(response);
+    expect(post).toHaveBeenCalledWith("/admin/brand-match", body);
   });
 
   it("posts the search clash check", async () => {

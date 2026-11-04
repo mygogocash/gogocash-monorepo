@@ -1043,12 +1043,19 @@ describe('API route inventory', () => {
       //   INVOLVE_RECONCILIATION_ENABLED=false, both in the service. The
       //   apply re-reads up to 20 Involve IDs through runApply with a reason
       //   and a request id. Not MCP-allowlisted.
-      total: 710,
-      controllers: 119,
-      paths: 617,
+      // +1 controller / +1 path / +1 total / +1 role_gated 2026-11-04 (#5486
+      //   slice B): BrandMatchController with POST /admin/brand-match.
+      //   `support` + brands:manage like POST /admin/find-campaign. Per
+      //   country of a Find campaign, our matching brands with a reason and
+      //   a Recommended pick, and the Create new duplicate check by the same
+      //   rule; the admin's markets followed. Read only: no write, no
+      //   activity entry, not MCP-allowlisted.
+      total: 711,
+      controllers: 120,
+      paths: 618,
       public: 97,
       authenticated: 149,
-      role_gated: 451,
+      role_gated: 452,
       partner_scoped: 1,
       internal: 12,
     });
@@ -1984,6 +1991,11 @@ describe('API route inventory', () => {
     expect(findRoute(inventory, 'POST', '/admin/find-campaign')).toMatchObject({
       classification: 'role-gated',
       roles: ['support'],
+    });
+    // #5486 slice B: the brand match has Find's bar.
+    expect(findRoute(inventory, 'POST', '/admin/brand-match')).toMatchObject({
+      classification: 'role-gated',
+      roles: findRoute(inventory, 'POST', '/admin/find-campaign').roles,
     });
     // #4216: category order and search clash-check take brands:manage writes.
     expect(findRoute(inventory, 'PUT', '/admin/category-order')).toMatchObject({

@@ -2,6 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   ADMIN_V2_BRAND_LIST_BAD_COUNTRY_MESSAGE,
+  ADMIN_V2_BRAND_MATCH_ALREADY_ADDED_MESSAGE,
+  ADMIN_V2_BRAND_MATCH_BAD_CAMPAIGN_ID_MESSAGE,
+  ADMIN_V2_BRAND_MATCH_BAD_WEBSITE_MESSAGE,
   ADMIN_V2_CATEGORY_ORDER_CHANGED_MESSAGE,
   ADMIN_V2_FIND_CAMPAIGN_CASHBACK_UNAVAILABLE_MESSAGE,
   ADMIN_V2_FIND_CAMPAIGN_NOT_FOUND_MESSAGE,
@@ -1114,5 +1117,318 @@ describe("Find campaign (#3890)", () => {
     for (const key of ["owner", "max_cap", "currency", "category"]) {
       expect(optimise).not.toHaveProperty(key);
     }
+  });
+});
+
+describe("Brand match per country (#5486 slice B)", () => {
+  const MATCH = "admin/brand-match";
+  const SHOPEE_PROGRAM = {
+    brand_id: id("1001"),
+    name: "Shopee",
+    logo: "",
+    reason: "same_name_and_website",
+    recommended: true,
+    switched_off: false,
+  };
+
+  function match(body: unknown, role = "super_admin"): MockApiResult {
+    return answer(call("POST", MATCH, {}, body, role));
+  }
+
+  function countries(body: unknown) {
+    const result = match(body);
+    expect(result.status, JSON.stringify(result.body)).toBe(200);
+    const matched = result.body as {
+      status: string;
+      countries: Array<{
+        country: string;
+        in_your_markets: boolean;
+        candidates?: Array<Record<string, unknown>>;
+      }>;
+    };
+    expect(matched.status).toBe("matched");
+    return matched.countries;
+  }
+
+  it("board 4B: the Shopee link in Thailand, Singapore and Malaysia recommends Shopee in each, from the Brands list seed", () => {
+    const result = match({ partner: "involve", campaign_id: "7208" });
+    expect(result.status).toBe(200);
+    expect(result.body).toEqual({
+      status: "matched",
+      from: {
+        name: "Shopee",
+        websites: ["shopee.co.th"],
+        countries: ["TH", "SG", "MY"],
+      },
+      countries: [
+        {
+          country: "TH",
+          in_your_markets: true,
+          candidates: [
+            {
+              ...SHOPEE_PROGRAM,
+              country: "TH",
+              programs_in_country: 6,
+              partners_in_country: ["Involve Asia", "AccessTrade", "Optimise"],
+            },
+          ],
+        },
+        {
+          country: "SG",
+          in_your_markets: true,
+          candidates: [
+            {
+              ...SHOPEE_PROGRAM,
+              country: "SG",
+              programs_in_country: 1,
+              partners_in_country: ["Involve Asia"],
+            },
+          ],
+        },
+        {
+          // Add to Shopee: a new country for Shopee.
+          country: "MY",
+          in_your_markets: true,
+          candidates: [
+            {
+              ...SHOPEE_PROGRAM,
+              country: "MY",
+              programs_in_country: 0,
+              partners_in_country: [],
+            },
+          ],
+        },
+      ],
+    });
+    // The programs counted are the ones the Brands list shows under Shopee.
+    const shopee = rowNamed("TH", "Shopee");
+    expect((shopee!.programmes as unknown[]).length).toBe(6);
+  });
+
+  it("Find returns the same campaign: link 7208 is found, free, in the three countries", () => {
+    const found = answer(
+      call(
+        "POST",
+        "admin/find-campaign",
+        {},
+        {
+          partner: "involve",
+          link: "https://invl.me/cl007208",
+        },
+      ),
+    ).body as Record<string, unknown>;
+    expect(found).toMatchObject({
+      status: "found",
+      campaign_id: "7208",
+      name: "Shopee - CPS",
+      countries: ["TH", "SG", "MY"],
+    });
+    expect(found).not.toHaveProperty("owner");
+  });
+
+  it("board 4E: a typed name close to Shopee lists it as a similar name, never Recommended", () => {
+    const th = countries({
+      partner: "involve",
+      campaign_id: "7208",
+      name: "Shopee Mall",
+    })[0];
+    expect(th.candidates).toEqual([
+      expect.objectContaining({
+        brand_id: id("1001"),
+        reason: "similar_name",
+        recommended: false,
+      }),
+    ]);
+  });
+
+  it("board 4F: the typed name Shopee says, per country, where Shopee already is", () => {
+    const all = countries({
+      partner: "involve",
+      campaign_id: "7208",
+      name: "  Shopee ",
+    });
+    expect(
+      all.map((entry) => [
+        entry.country,
+        entry.candidates?.[0]?.programs_in_country,
+      ]),
+    ).toEqual([
+      ["TH", 6],
+      ["SG", 1],
+      ["MY", 0],
+    ]);
+  });
+
+  it("typed websites replace the campaign's; another site makes it a similar name", () => {
+    const th = countries({
+      partner: "involve",
+      campaign_id: "7208",
+      name: "Shopee",
+      websites: ["shopee-deals.example.com"],
+    })[0];
+    expect(th.candidates?.[0]).toMatchObject({
+      reason: "similar_name",
+      recommended: false,
+    });
+  });
+
+  it("a country outside the admin's markets names no brand", () => {
+    const all = countries({ partner: "involve", campaign_id: "7300" });
+    expect(all).toEqual([
+      {
+        country: "TH",
+        in_your_markets: true,
+        candidates: [
+          expect.objectContaining({
+            brand_id: id("1006"),
+            name: "Zalora",
+            recommended: true,
+            programs_in_country: 2,
+            partners_in_country: ["Involve Asia", "AccessTrade"],
+          }),
+        ],
+      },
+      { country: "ID", in_your_markets: false },
+    ]);
+  });
+
+  it("no match: the Optimise campaign has no brand of ours", () => {
+    expect(countries({ partner: "optimise", campaign_id: "1001" })).toEqual([
+      { country: "TH", in_your_markets: true, candidates: [] },
+    ]);
+  });
+
+  it("a switched-off brand is flagged and never Recommended", () => {
+    answer(
+      call(
+        "PATCH",
+        `brand/${id("1001")}/switch`,
+        {},
+        {
+          on: false,
+          reason: "Paused",
+        },
+      ),
+    );
+    const th = countries({ partner: "involve", campaign_id: "4242" })[0];
+    expect(th.candidates).toEqual([
+      expect.objectContaining({
+        brand_id: id("1001"),
+        reason: "same_name_and_website",
+        switched_off: true,
+        recommended: false,
+      }),
+    ]);
+  });
+
+  it("a link already in a brand answers already_added, inside or outside the admin's markets", () => {
+    for (const campaign_id of ["5031", "6060"]) {
+      expect(match({ partner: "involve", campaign_id }).body).toEqual({
+        status: "already_added",
+        message: ADMIN_V2_BRAND_MATCH_ALREADY_ADDED_MESSAGE,
+      });
+    }
+  });
+
+  it("an unknown campaign answers not_found in Find's words", () => {
+    expect(match({ partner: "involve", campaign_id: "9999" }).body).toEqual({
+      status: "not_found",
+      message: ADMIN_V2_FIND_CAMPAIGN_NOT_FOUND_MESSAGE,
+    });
+  });
+
+  it("refuses a bad body with the API's messages, in the pipe's order", () => {
+    expect(
+      match({ partner: "impact", campaign_id: 7208, name: 5, websites: "x" }),
+    ).toEqual({
+      status: 400,
+      body: apiError(
+        400,
+        [
+          "partner must be one of the following values: involve, accesstrade, optimise",
+          ADMIN_V2_BRAND_MATCH_BAD_CAMPAIGN_ID_MESSAGE,
+          "name must be shorter than or equal to 120 characters",
+          "name must be a string",
+          "websites must contain no more than 20 elements",
+          "websites must be an array",
+        ].join(", "),
+        `/${MATCH}`,
+      ),
+    });
+    expect(
+      match({
+        partner: "involve",
+        campaign_id: "1",
+        name: "  ",
+        websites: [7],
+        extra: true,
+      }),
+    ).toEqual({
+      status: 400,
+      body: apiError(
+        400,
+        [
+          "property extra should not exist",
+          "name should not be empty",
+          "each value in websites must be shorter than or equal to 253 characters",
+          "each value in websites must be a string",
+        ].join(", "),
+        `/${MATCH}`,
+      ),
+    });
+  });
+
+  it("refuses a typed website that is not a shop website", () => {
+    expect(
+      match({
+        partner: "involve",
+        campaign_id: "7208",
+        name: "Shopee",
+        websites: ["invl.me"],
+      }),
+    ).toEqual({
+      status: 400,
+      body: apiError(
+        400,
+        ADMIN_V2_BRAND_MATCH_BAD_WEBSITE_MESSAGE,
+        `/${MATCH}`,
+      ),
+    });
+  });
+
+  it("refuses a viewer without brands:manage", () => {
+    expect(
+      match({ partner: "involve", campaign_id: "7208" }, "viewer"),
+    ).toEqual({
+      status: 403,
+      body: apiError(403, FORBIDDEN, `/${MATCH}`),
+    });
+  });
+
+  it("draws empty as no brand matching, every country kept", () => {
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_V2_MOCK", "brand-match:empty");
+    expect(countries({ partner: "involve", campaign_id: "7300" })).toEqual([
+      { country: "TH", in_your_markets: true, candidates: [] },
+      { country: "ID", in_your_markets: false },
+    ]);
+  });
+
+  it("goes through mockApiCore with the brands:manage permission", async () => {
+    const editor = await handleMockApiRequest({
+      method: "POST",
+      path: MATCH.split("/"),
+      searchParams: new URLSearchParams(),
+      body: { partner: "involve", campaign_id: "4242" },
+      role: "editor",
+    });
+    expect(editor.status).toBe(200);
+    const viewer = await handleMockApiRequest({
+      method: "POST",
+      path: MATCH.split("/"),
+      searchParams: new URLSearchParams(),
+      body: { partner: "involve", campaign_id: "4242" },
+      role: "viewer",
+    });
+    expect(viewer.status).toBe(403);
   });
 });
