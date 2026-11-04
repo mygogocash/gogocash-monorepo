@@ -552,6 +552,10 @@ export class WalletsService {
         effect,
         actor,
         idempotencyKey,
+        // #5376 (founder, 3 Nov 2026): every admin credit refuses a closed, a
+        // disabled and a frozen account (frozen is the writer's own check).
+        refuseClosedAccount: true,
+        refuseDisabledAccount: true,
         beforeWrite:
           type === 'debit'
             ? async () => {

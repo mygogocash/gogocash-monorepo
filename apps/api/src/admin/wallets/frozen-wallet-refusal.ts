@@ -25,6 +25,10 @@ import { ForbiddenException } from '@nestjs/common';
  * disabled, frozen: anonymizing also sets `disabled`, so an anonymized
  * account is still refused as closed.
  *
+ * #5376 (founder, 3 Nov 2026): every admin credit refuses all three. "Add
+ * extra cashback" now refuses a closed and a disabled account too, in the
+ * same order.
+ *
  * Every code is on the client allowlist (`feature-error-codes.ts`), and the
  * admin shows the message as written.
  */
@@ -103,6 +107,19 @@ export function closedAccountCreditRefusal(): ForbiddenException {
     code: MEMBER_ACCOUNT_CLOSED,
     message:
       "This member's account is closed or is being deleted. Nothing was credited.",
+  });
+}
+
+/**
+ * #5376 (founder, 3 Nov 2026): "Add extra cashback" to a disabled account.
+ * The same code as "Give points now"; the words name a credit, as
+ * `closedAccountCreditRefusal` does.
+ */
+export function disabledAccountCreditRefusal(): ForbiddenException {
+  return new ForbiddenException({
+    code: MEMBER_ACCOUNT_DISABLED,
+    message:
+      "This member's account is disabled, so they cannot sign in. Nothing was credited.",
   });
 }
 

@@ -15,8 +15,10 @@ import { NOT_MERGED, refuseIfMerged } from 'src/user/merged-account-lock';
 import type { WalletAdjustment } from './schemas/wallet-adjustment.schema';
 import {
   closedAccountCreditRefusal,
+  disabledAccountCreditRefusal,
   frozenWalletCreditRefusal,
   isAccountClosed,
+  isAccountDisabled,
   isWalletFrozen,
 } from './frozen-wallet-refusal';
 import {
@@ -124,11 +126,18 @@ export type WalletAdjustmentWriteInput = {
    * #3504 S0: also refuse a CREDIT to a closed account (#5124's
    * `isAccountClosed`: anonymized, or a deletion scheduled), read from the
    * member row this write locks, after the replay check and `beforeWrite`,
-   * before the frozen check. Create Reward sets it; "Add extra cashback" does
-   * not, so it is unchanged. A merged account never gets here: the lock
-   * refuses it.
+   * before the frozen check. Create Reward and, since #5376, "Add extra
+   * cashback" set it. A merged account never gets here: the lock refuses it.
    */
   refuseClosedAccount?: boolean;
+  /**
+   * #5376: also refuse a CREDIT to a disabled account (#5325's
+   * `isAccountDisabled`), from the same locked row, after the closed check
+   * and before the frozen check, so an anonymized account (also disabled) is
+   * still refused as closed. "Add extra cashback" sets it; Create Reward
+   * does not yet.
+   */
+  refuseDisabledAccount?: boolean;
   /**
    * #3504 S2: the new row's `_id`, chosen by the caller so it can tell its
    * own row from one another request wrote under the same key (the reward
@@ -216,6 +225,16 @@ export async function commitWalletAdjustmentWithOutcome(
         isAccountClosed(user)
       ) {
         throw closedAccountCreditRefusal();
+      }
+
+      // #5376: a disabled account (it cannot sign in) takes no credit when
+      // the caller asks, after closed and before frozen.
+      if (
+        effect.type === 'credit' &&
+        input.refuseDisabledAccount === true &&
+        isAccountDisabled(user)
+      ) {
+        throw disabledAccountCreditRefusal();
       }
 
       // #5124: a frozen wallet takes no new credit (decision A on #3504),
