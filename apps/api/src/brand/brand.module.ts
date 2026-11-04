@@ -32,6 +32,10 @@ import {
   BrandGroupingSchema,
 } from 'src/admin/brand-grouping/brand-grouping.schema';
 import { ProgrammeRulesModule } from '../programme-rules/programme-rules.module';
+import { Category, CategorySchema } from '../offer/schemas/category.schema';
+import { CountriesModule } from '../countries/countries.module';
+import { BrandCountriesService } from './brand-countries.service';
+import { BrandCategoryResolver } from './brand-category-resolver';
 
 /**
  * Brand parent collection + admin CRUD endpoints + customer variant resolver.
@@ -49,6 +53,8 @@ import { ProgrammeRulesModule } from '../programme-rules/programme-rules.module'
     AffiliateModule,
     AdminScopeModule,
     AdminRoleModule,
+    // #4365: a brand's country list is checked against the country registry.
+    CountriesModule,
     MongooseModule.forFeature([
       { name: Brand.name, schema: BrandSchema },
       { name: Offer.name, schema: OfferSchema },
@@ -64,10 +70,21 @@ import { ProgrammeRulesModule } from '../programme-rules/programme-rules.module'
       // Read-only here (#2875): deleting a brand that an active grouping
       // made is refused until the grouping is undone.
       { name: BrandGrouping.name, schema: BrandGroupingSchema },
+      // Read-only here (#4365): Create brand takes categories from the list.
+      { name: Category.name, schema: CategorySchema },
     ]),
   ],
   controllers: [BrandController],
-  providers: [BrandService, JwtService, AuthAdminGuard, RolesGuard],
+  providers: [
+    BrandService,
+    // #4365: the brand country list, the shop slug check and the category
+    // check, kept out of brand.service.ts.
+    BrandCountriesService,
+    BrandCategoryResolver,
+    JwtService,
+    AuthAdminGuard,
+    RolesGuard,
+  ],
   exports: [BrandService],
 })
 export class BrandModule {}
