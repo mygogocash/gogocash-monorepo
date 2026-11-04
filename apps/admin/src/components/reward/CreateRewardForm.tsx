@@ -227,20 +227,22 @@ function CreateRewardFormForOwner({
     clientReady && authenticated && !confirmedCommand && storedReward
       ? waitingRewardOf(ownerId)
       : null;
-  // The last waiting reward this tab showed, filled in or typed by hand: a
-  // send of that intent must still be that very pending command, or it is
-  // refused once rather than given a new key for a reward that may be paid.
-  const lastWaiting = useRef<{ key: string; intent: string } | null>(null);
+  // Every waiting reward this tab showed, filled in or typed by hand, intent
+  // to key, until this tab knows its outcome: a send of that intent must
+  // still be that very pending command, or it is refused once rather than
+  // given a new key for a reward that may be paid. Kept per intent, so a
+  // different reward shown later never erases an earlier one (#5383 review).
+  const shownWaiting = useRef<Map<string, string>>(new Map());
   const waitingKey = waiting?.key;
   const waitingIntent = waiting?.intent;
   useEffect(() => {
     if (waitingKey && waitingIntent) {
-      lastWaiting.current = { key: waitingKey, intent: waitingIntent };
+      shownWaiting.current.set(waitingIntent, waitingKey);
     }
   }, [waitingKey, waitingIntent]);
   const fillWaiting = () => {
     if (!waiting?.canFill || !waiting.kind) return;
-    lastWaiting.current = { key: waiting.key, intent: waiting.intent };
+    shownWaiting.current.set(waiting.intent, waiting.key);
     setRewardKind(waiting.kind);
     setRewardReason(waiting.reason);
     setRewardReference(waiting.reference);
@@ -317,16 +319,16 @@ function CreateRewardFormForOwner({
         // A retry sends a key that was already sent; a first send stages a
         // new key, which nothing on the server can have read yet (#5358).
         const prior = readDurableRewardGrantCommand(window.localStorage);
-        const shown = lastWaiting.current;
+        const intent = normalizeRewardGrantIntent(payload);
+        const shownKey = shownWaiting.current.get(intent);
         if (
-          shown &&
-          normalizeRewardGrantIntent(payload) === shown.intent &&
-          (prior?.status !== "pending" || prior.key !== shown.key)
+          shownKey !== undefined &&
+          (prior?.status !== "pending" || prior.key !== shownKey)
         ) {
           // A waiting reward this tab showed was answered in another tab:
           // sending it now would mint a new key for a reward that may be paid.
           // Said once; a second press after checking is the admin's call.
-          lastWaiting.current = null;
+          shownWaiting.current.delete(intent);
           throw new Error(ANSWERED_ELSEWHERE);
         }
         const command = stageDurableRewardGrantCommand(
@@ -366,7 +368,7 @@ function CreateRewardFormForOwner({
               command,
             );
             // This tab knows the outcome: nothing is waiting any more.
-            lastWaiting.current = null;
+            shownWaiting.current.delete(command.intent);
           }
           throw error;
         }
@@ -381,7 +383,7 @@ function CreateRewardFormForOwner({
         } as const;
       });
       // This tab got the answer itself, so the guard has done its job.
-      lastWaiting.current = null;
+      shownWaiting.current.delete(result.command.intent);
       setConfirmation({
         sessionKey: confirmationSessionKey,
         command: result.command,
