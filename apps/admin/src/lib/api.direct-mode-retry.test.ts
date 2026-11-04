@@ -26,7 +26,7 @@ const session = vi.hoisted(() => ({
   refreshAccessToken: vi.fn(),
 }));
 const redirect = vi.hoisted(() => ({
-  shouldRedirectToSignInOn401: vi.fn(() => false),
+  shouldRedirectToSignInOn401: vi.fn((_input: { status: number }) => false),
 }));
 
 vi.mock("axios", () => ({
@@ -191,7 +191,7 @@ describe("apiClient direct mode: a request retried after a 401 reports the retry
     await failureOf(give);
 
     const statuses = redirect.shouldRedirectToSignInOn401.mock.calls.map(
-      (call) => (call[0] as { status: number }).status,
+      (call) => call[0].status,
     );
     expect(statuses).toEqual([409]);
 
