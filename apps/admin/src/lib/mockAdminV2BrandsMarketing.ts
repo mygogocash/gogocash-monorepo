@@ -2337,8 +2337,9 @@ function brandMatchBodyMessages(fields: Record<string, unknown>): string[] {
     if (name === "") messages.push("name should not be empty");
     if (typeof name !== "string") messages.push("name must be a string");
   }
+  // Only absence skips the checks, as the DTO's @ValidateIf: null is 400.
   const websites = fields.websites;
-  if (websites !== undefined && websites !== null) {
+  if (websites !== undefined) {
     const values = Array.isArray(websites) ? websites : [websites];
     if (
       values.some(

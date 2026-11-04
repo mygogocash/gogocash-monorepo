@@ -560,13 +560,17 @@ export type AdminV2FindCampaignResponse =
  * - Name: the partner's offer name (its display name first), or the typed
  *   name, with the partner's programme text removed as the customer list
  *   removes it (#2839: "Shopee TH - CPS" reads "Shopee"), then lower case,
- *   accents folded, and every other character a word break. Our brand's
- *   name is read the same way.
+ *   accents folded on Latin letters ("Café" reads "cafe", "Thế" reads
+ *   "the"; a letter with no accent to remove, such as đ, stays itself), and
+ *   every character that is not a letter, mark or digit a word break
+ *   ("@Home" reads "home"). Our brand's name is read the same way, by the
+ *   database read too, so a typed name with or without accents finds it.
  * - Website: the program's reviewed shop domains (`merchant_domains`), else
  *   the partner's website (`preview_url`); a partner's tracking host never
  *   counts. Two websites are the same when their site name is: the domain
  *   without its public ending (shopee.co.th, shopee.sg and shopee.com.my are
- *   all "shopee"). A brand's websites are those of all its programs.
+ *   all "shopee"). A brand's websites are those of its programs the
+ *   admin's markets may read (a program the Brands list hides never counts).
  * - Countries: the campaign's countries as ISO-2 codes, in the admin's tab
  *   order; a worldwide campaign brings every market tab, as on the brand
  *   page.
@@ -585,6 +589,10 @@ export type AdminV2FindCampaignResponse =
  * that country first, then the most programs there, then the older brand.
  * A similar name is never Recommended, so the page never ticks it for the
  * admin.
+ *
+ * Reads: a brand whose whole name reads as the compared one is always read
+ * (up to 50); close names (the same first word, or the same letters) are
+ * read up to 100 more, in name order.
  *
  * Followed markets: a country outside the admin's markets answers
  * `{ in_your_markets: false }` and names no brand; a brand is listed only
@@ -643,7 +651,7 @@ export interface AdminV2BrandMatchRequest {
   name?: string;
   /**
    * Create new: the shop website names typed (a full link gives its host).
-   * Absent: the campaign's own website; [] compares no website.
+   * Absent: the campaign's own website; [] compares no website; null is 400.
    */
   websites?: string[];
 }

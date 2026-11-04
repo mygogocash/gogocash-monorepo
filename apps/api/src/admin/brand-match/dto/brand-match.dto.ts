@@ -8,6 +8,7 @@ import {
   IsString,
   Matches,
   MaxLength,
+  ValidateIf,
 } from 'class-validator';
 import {
   ADMIN_V2_BRAND_MATCH_BAD_CAMPAIGN_ID_MESSAGE,
@@ -45,8 +46,12 @@ export class BrandMatchDto {
   @MaxLength(ADMIN_V2_BRAND_MATCH_NAME_MAX_LENGTH)
   name?: string;
 
-  /** Create new: the typed shop website names; checked as hosts by the service. */
-  @IsOptional()
+  /**
+   * Create new: the typed shop website names; checked as hosts by the
+   * service. Only absence skips the checks: null is 400, not "no websites"
+   * (send [] for that).
+   */
+  @ValidateIf((dto: BrandMatchDto) => dto.websites !== undefined)
   @IsArray()
   @ArrayMaxSize(ADMIN_V2_BRAND_MATCH_WEBSITES_MAX)
   @IsString({ each: true })

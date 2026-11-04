@@ -26,13 +26,14 @@ import {
 import {
   brandIsReadable,
   isHqCountrySet,
+  offerIsReadable,
   tokensFromOffer,
   type AdminCountrySet,
   type AdminGeoAccess,
 } from '../scope/admin-geo-scope';
 import {
   brandNameKey,
-  brandNameLookupPattern,
+  brandNameReadPatterns,
   matchReason,
   nameRelation,
   programWebsites,
@@ -42,11 +43,54 @@ import {
 } from './brand-match.rule';
 
 /**
- * Most brands one request reads. The read is narrowed to names that start
- * with the letters of the compared name's first word, so 50 is far above
- * any real set; the rule then keeps only the brands it matches.
+ * Most brands the same-name read returns: brands whose whole name reads as
+ * the compared name. Read on its own, so close names never push one out.
  */
-export const BRAND_MATCH_BRAND_READ_LIMIT = 50;
+export const BRAND_MATCH_SAME_NAME_READ_LIMIT = 50;
+/**
+ * Most brands the close-name read returns: the same first word as a whole
+ * word, or the same letters and digits. Far above any real set; a brand
+ * this cuts can only be a similar name (or a same name stored with
+ * programme text, "Shopee TH"), never one the same-name read finds.
+ */
+export const BRAND_MATCH_CLOSE_NAME_READ_LIMIT = 100;
+
+/** A live brand or a switched-off one; a deleted brand is left out (#3981). */
+const LIVE_OR_SWITCHED_OFF = [
+  { disabled: false },
+  { disabled: true, switched_off: { $type: 'object' } },
+];
+
+export type BrandMatchRead = {
+  filter: Record<string, unknown>;
+  sort: Record<string, 1>;
+  limit: number;
+};
+
+/**
+ * The brand reads for a name key, same name first (exported so the
+ * real-Mongo spec explains these exact queries). Each is an anchored,
+ * case-insensitive pattern on `brand_name` over the `{ disabled,
+ * brand_name }` index (the Brands list search reads the same index): it
+ * scans index keys and fetches only matching brands. Sorted by name then
+ * `_id`, so a cap always keeps the same brands.
+ */
+export function brandMatchReads(key: string): BrandMatchRead[] {
+  const patterns = brandNameReadPatterns(key);
+  if (!patterns) return [];
+  const read = (pattern: string, limit: number): BrandMatchRead => ({
+    filter: {
+      brand_name: { $regex: pattern, $options: 'i' },
+      $or: LIVE_OR_SWITCHED_OFF,
+    },
+    sort: { brand_name: 1, _id: 1 },
+    limit,
+  });
+  return [
+    read(patterns.same, BRAND_MATCH_SAME_NAME_READ_LIMIT),
+    read(patterns.close, BRAND_MATCH_CLOSE_NAME_READ_LIMIT),
+  ];
+}
 
 /** The campaign row: identity, brand, the partner's name, countries, website. */
 const CAMPAIGN_FIELDS =
@@ -136,7 +180,10 @@ export class BrandMatchService {
   ): Promise<AdminV2BrandMatchResponse> {
     let typedWebsites: string[] | null = null;
     if (input.websites !== undefined) {
-      typedWebsites = typedWebsiteHosts(input.websites);
+      // The DTO refuses null; this keeps a direct call from a 500.
+      typedWebsites = Array.isArray(input.websites)
+        ? typedWebsiteHosts(input.websites)
+        : null;
       if (!typedWebsites) {
         throw new BadRequestException(ADMIN_V2_BRAND_MATCH_BAD_WEBSITE_MESSAGE);
       }
@@ -224,38 +271,38 @@ export class BrandMatchService {
 
   /**
    * Our brands the rule matches and the admin's markets may read, with
-   * their programs.
+   * the programs the admin may read.
    *
-   * The brand read is an anchored, case-insensitive pattern on `brand_name`
-   * over the `{ disabled, brand_name }` index (the Brands list search reads
-   * the same index): it scans index keys and fetches only brands whose name
-   * starts with the letters of the compared name's first word. A deleted
-   * brand is left out in the query; a switched-off one is kept. Accents on
-   * our stored name are not folded by the database, so "Café" is not read
-   * for "Cafe" (the rule would match it).
+   * Two brand reads (`brandMatchReads`): the same name, then close names,
+   * merged by id. The patterns fold accents on Latin letters as the rule
+   * does ("Cafe" reads "Café") and skip leading punctuation ("@Home"). A
+   * deleted brand is left out in the query; a switched-off one is kept.
    */
   private async matchingBrands(
     key: string,
     websites: readonly string[],
     countrySet: AdminCountrySet,
   ): Promise<MatchedBrand[]> {
-    const pattern = brandNameLookupPattern(key);
-    if (!pattern) return [];
-    const read = (await this.brandModel
-      .find({
-        brand_name: { $regex: pattern, $options: 'i' },
-        $or: [
-          { disabled: false },
-          { disabled: true, switched_off: { $type: 'object' } },
-        ],
-      } as Record<string, unknown>)
-      .select(BRAND_FIELDS)
-      .sort({ brand_name: 1 })
-      .limit(BRAND_MATCH_BRAND_READ_LIMIT)
-      .lean()
-      .exec()) as unknown as BrandRow[];
+    const reads = brandMatchReads(key);
+    if (reads.length === 0) return [];
+    const results = await Promise.all(
+      reads.map(
+        async (read) =>
+          (await this.brandModel
+            .find(read.filter)
+            .select(BRAND_FIELDS)
+            .sort(read.sort)
+            .limit(read.limit)
+            .lean()
+            .exec()) as unknown as BrandRow[],
+      ),
+    );
+    const byId = new Map<string, BrandRow>();
+    for (const brand of results.flat()) {
+      if (!byId.has(String(brand._id))) byId.set(String(brand._id), brand);
+    }
 
-    const named = read
+    const named = [...byId.values()]
       .filter((brand) => !isDeletedBrand(brand))
       .map((brand) => ({
         brand,
@@ -280,7 +327,14 @@ export class BrandMatchService {
     const matched: MatchedBrand[] = [];
     for (const { brand, relation } of named) {
       const id = String(brand._id);
-      const own = byBrand.get(id) ?? [];
+      // Only the programs the admin's markets may read, as the Brands list
+      // shows them (`offerIsReadable`): a hidden program never lends its
+      // website to the reason. Counts per country already keep to them.
+      const own = (byBrand.get(id) ?? []).filter(
+        (row) =>
+          isHqCountrySet(countrySet) ||
+          offerIsReadable(tokensFromOffer(row as ProgrammeOffer), countrySet),
+      );
       const readable = brandIsReadable({
         isGlobal: brand.is_global === true,
         defaultCountry: text(brand.default_country) || undefined,

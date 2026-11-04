@@ -1378,6 +1378,24 @@ describe("Brand match per country (#5486 slice B)", () => {
     });
   });
 
+  it("refuses websites null with the API's words (#5486 slice B review)", () => {
+    expect(
+      match({ partner: "involve", campaign_id: "7208", websites: null }),
+    ).toEqual({
+      status: 400,
+      body: apiError(
+        400,
+        [
+          "each value in websites must be shorter than or equal to 253 characters",
+          "each value in websites must be a string",
+          "websites must contain no more than 20 elements",
+          "websites must be an array",
+        ].join(", "),
+        `/${MATCH}`,
+      ),
+    });
+  });
+
   it("refuses a typed website that is not a shop website", () => {
     expect(
       match({

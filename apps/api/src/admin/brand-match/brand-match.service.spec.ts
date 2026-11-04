@@ -10,7 +10,8 @@ import {
 
 import { HQ_ACCESS, type AdminGeoAccess } from '../scope/admin-geo-scope';
 import {
-  BRAND_MATCH_BRAND_READ_LIMIT,
+  BRAND_MATCH_CLOSE_NAME_READ_LIMIT,
+  BRAND_MATCH_SAME_NAME_READ_LIMIT,
   BrandMatchService,
 } from './brand-match.service';
 
@@ -85,6 +86,60 @@ const PROGRAMS: Row[] = [
   },
 ];
 
+type BrandCall = { filter: Row; sort?: Row; limit?: number };
+
+/**
+ * A brand model that answers as Mongo would: the `brand_name` pattern run
+ * case-insensitive with Unicode classes, the live-or-switched-off `$or`, the
+ * binary `brand_name` then `_id` sort, and the limit.
+ */
+function fakeBrandModel(rows: Row[]) {
+  const calls: BrandCall[] = [];
+  const isReadable = (brand: Row) =>
+    brand.disabled === false ||
+    (brand.disabled === true &&
+      typeof brand.switched_off === 'object' &&
+      brand.switched_off !== null);
+  const compare = (a: unknown, b: unknown) => {
+    const left = String(a);
+    const right = String(b);
+    return left < right ? -1 : left > right ? 1 : 0;
+  };
+  const find = jest.fn((filter: Row) => {
+    const call: BrandCall = { filter };
+    calls.push(call);
+    const query: Record<string, jest.Mock> = {};
+    query.select = jest.fn(() => query);
+    query.lean = jest.fn(() => query);
+    query.sort = jest.fn((sort: Row) => {
+      call.sort = sort;
+      return query;
+    });
+    query.limit = jest.fn((limit: number) => {
+      call.limit = limit;
+      return query;
+    });
+    query.exec = jest.fn(async () => {
+      const { $regex } = filter.brand_name as { $regex: string };
+      const pattern = new RegExp($regex, 'iu');
+      return rows
+        .filter(
+          (brand) =>
+            typeof brand.brand_name === 'string' &&
+            pattern.test(brand.brand_name) &&
+            isReadable(brand),
+        )
+        .sort(
+          (a, b) =>
+            compare(a.brand_name, b.brand_name) || compare(a._id, b._id),
+        )
+        .slice(0, call.limit);
+    });
+    return query;
+  });
+  return { find, calls };
+}
+
 function makeService(
   options: {
     campaigns?: Row[];
@@ -108,13 +163,12 @@ function makeService(
       return chain(campaigns);
     }),
   };
-  const brandQuery = chain(options.brands ?? BRANDS);
-  const brandModel = { find: jest.fn(() => brandQuery) };
+  const brandModel = fakeBrandModel(options.brands ?? BRANDS);
   const service = new BrandMatchService(
     offerModel as never,
     brandModel as never,
   );
-  return { service, offerModel, brandModel, brandQuery, offerQueries };
+  return { service, offerModel, brandModel, offerQueries };
 }
 
 const request = (
@@ -439,23 +493,67 @@ describe('BrandMatchService (#5486 slice B)', () => {
   });
 
   describe('the reads stay bounded', () => {
-    it('reads brands by an anchored, case-insensitive name pattern on the { disabled, brand_name } index, deleted brands left out, capped', async () => {
-      const { service, brandModel, brandQuery } = makeService();
+    it('reads brands twice on the { disabled, brand_name } index: the same name, then close names; deleted left out, sorted stably, capped', async () => {
+      const { service, brandModel } = makeService();
       await service.match(request(), HQ_ACCESS);
-      expect(brandModel.find).toHaveBeenCalledTimes(1);
-      const [filter] = brandModel.find.mock.calls[0] as unknown as [Row];
-      expect(filter).toEqual({
-        brand_name: { $regex: expect.stringMatching(/^\^s/), $options: 'i' },
-        $or: [
-          { disabled: false },
-          { disabled: true, switched_off: { $type: 'object' } },
-        ],
+      expect(brandModel.calls).toHaveLength(2);
+      for (const call of brandModel.calls) {
+        expect(call.filter).toEqual({
+          brand_name: { $regex: expect.stringMatching(/^\^/), $options: 'i' },
+          $or: [
+            { disabled: false },
+            { disabled: true, switched_off: { $type: 'object' } },
+          ],
+        });
+        expect(call.sort).toEqual({ brand_name: 1, _id: 1 });
+      }
+      expect(brandModel.calls.map((call) => call.limit)).toEqual([
+        BRAND_MATCH_SAME_NAME_READ_LIMIT,
+        BRAND_MATCH_CLOSE_NAME_READ_LIMIT,
+      ]);
+      expect(BRAND_MATCH_SAME_NAME_READ_LIMIT).toBe(50);
+      expect(BRAND_MATCH_CLOSE_NAME_READ_LIMIT).toBe(100);
+    });
+
+    it('a brand with the same name is never cut by close names that fill the cap (lower case sorts last)', async () => {
+      const decoys = Array.from({ length: 120 }, (_, i) => {
+        const n = String(i + 1).padStart(3, '0');
+        return {
+          _id: `665f0c0ffee00000000d0${n}`,
+          brand_name: `Shopee Mall ${n}`,
+          disabled: false,
+        };
       });
-      expect(brandQuery.sort).toHaveBeenCalledWith({ brand_name: 1 });
-      expect(brandQuery.limit).toHaveBeenCalledWith(
-        BRAND_MATCH_BRAND_READ_LIMIT,
-      );
-      expect(BRAND_MATCH_BRAND_READ_LIMIT).toBe(50);
+      const programs = [
+        ...decoys.map((decoy) => ({
+          brand_id: decoy._id,
+          source: 'involve',
+          countries_iso: ['TH'],
+          merchant_domains: ['shopee.co.th'],
+        })),
+        {
+          brand_id: SHOPEE,
+          source: 'involve',
+          countries_iso: ['TH'],
+          merchant_domains: ['shopee.co.th'],
+        },
+      ];
+      const { service } = makeService({
+        brands: [
+          ...decoys,
+          { _id: SHOPEE, brand_name: 'shopee', disabled: false },
+        ],
+        programs,
+      });
+      const answer = await service.match(request(), HQ_ACCESS);
+      if (answer.status !== 'matched') throw new Error(answer.status);
+      const th = inYourMarkets(answer.countries, 'TH');
+      expect(th[0]).toMatchObject({
+        brand_id: SHOPEE,
+        reason: 'same_name_and_website',
+        recommended: true,
+      });
+      expect(th).toHaveLength(10);
     });
 
     it('reads programs of the matching brands only, by the brand_id index', async () => {
@@ -469,6 +567,123 @@ describe('BrandMatchService (#5486 slice B)', () => {
       expect(offerQueries).toHaveLength(2);
       expect(offerQueries[1]).toEqual({
         brand_id: { $in: [SHOPEE, SHOPEE_MALL] },
+      });
+    });
+  });
+
+  describe('accented names (#5486 slice B review)', () => {
+    const CAFE = '665f0c0ffee00000000b1010';
+    const cafeBrands = [
+      { _id: CAFE, brand_name: 'Café Amazon', disabled: false },
+    ];
+    const cafePrograms = [
+      {
+        brand_id: CAFE,
+        source: 'involve',
+        countries_iso: ['TH'],
+        merchant_domains: ['cafe-amazon.com'],
+      },
+    ];
+
+    it('Create new finds a stored name whose first word has an accent, typed with or without it', async () => {
+      for (const name of ['Cafe Amazon', 'Café Amazon', 'CAFÉ AMAZON']) {
+        const { service } = makeService({
+          brands: cafeBrands,
+          programs: cafePrograms,
+        });
+        const answer = await service.match(
+          request({ name, websites: ['cafe-amazon.com'] }),
+          HQ_ACCESS,
+        );
+        if (answer.status !== 'matched') throw new Error(answer.status);
+        expect(inYourMarkets(answer.countries, 'TH')).toEqual([
+          expect.objectContaining({
+            brand_id: CAFE,
+            name: 'Café Amazon',
+            reason: 'same_name_and_website',
+            recommended: true,
+          }),
+        ]);
+      }
+    });
+
+    it('board 4B recommends it from the partner name without accents', async () => {
+      const { service } = makeService({
+        campaigns: [
+          {
+            ...CAMPAIGN,
+            offer_name: 'Cafe Amazon TH - CPS',
+            partner_display_name: '',
+            countries_iso: ['TH'],
+            preview_url: 'https://www.cafe-amazon.com',
+          },
+        ],
+        brands: cafeBrands,
+        programs: cafePrograms,
+      });
+      const answer = await service.match(request(), HQ_ACCESS);
+      if (answer.status !== 'matched') throw new Error(answer.status);
+      expect(inYourMarkets(answer.countries, 'TH')[0]).toMatchObject({
+        brand_id: CAFE,
+        recommended: true,
+      });
+    });
+  });
+
+  describe('programs the admin cannot see (#5486 slice B review)', () => {
+    const programs = [
+      {
+        brand_id: SHOPEE,
+        source: 'involve',
+        countries_iso: ['TH'],
+        merchant_domains: ['shopee-deals.example.com'],
+      },
+      {
+        brand_id: SHOPEE,
+        source: 'involve',
+        countries_iso: ['SG'],
+        merchant_domains: ['shopee.sg'],
+      },
+    ];
+
+    it('never give the website: a Thailand team gets no same website from a Singapore program', async () => {
+      const { service } = makeService({ brands: [BRANDS[0]], programs });
+      const th = await service.match(request(), countryTeam('TH'));
+      if (th.status !== 'matched') throw new Error(th.status);
+      expect(inYourMarkets(th.countries, 'TH')).toEqual([
+        expect.objectContaining({
+          brand_id: SHOPEE,
+          reason: 'similar_name',
+          recommended: false,
+        }),
+      ]);
+      // Head office sees the Singapore program, so the website is shared.
+      const hq = await service.match(request(), HQ_ACCESS);
+      if (hq.status !== 'matched') throw new Error(hq.status);
+      expect(inYourMarkets(hq.countries, 'TH')[0]).toMatchObject({
+        reason: 'same_name_and_website',
+        recommended: true,
+      });
+    });
+
+    it('a worldwide program is seen by every team, so its website counts', async () => {
+      const { service } = makeService({
+        brands: [BRANDS[0]],
+        programs: [
+          programs[0],
+          {
+            brand_id: SHOPEE,
+            source: 'optimise',
+            countries_iso: ['INTERNATIONAL'],
+            merchant_domains: ['shopee.com'],
+          },
+        ],
+      });
+      const answer = await service.match(request(), countryTeam('TH'));
+      if (answer.status !== 'matched') throw new Error(answer.status);
+      expect(inYourMarkets(answer.countries, 'TH')[0]).toMatchObject({
+        reason: 'same_name_and_website',
+        recommended: true,
       });
     });
   });
@@ -660,6 +875,19 @@ describe('BrandMatchService (#5486 slice B)', () => {
           new BadRequestException(ADMIN_V2_BRAND_MATCH_BAD_WEBSITE_MESSAGE),
         );
       }
+      expect(offerModel.find).not.toHaveBeenCalled();
+    });
+
+    it('websites null is 400 in words, never a server error', async () => {
+      const { service, offerModel } = makeService();
+      await expect(
+        service.match(
+          request({ name: 'Shopee', websites: null as unknown as string[] }),
+          HQ_ACCESS,
+        ),
+      ).rejects.toThrow(
+        new BadRequestException(ADMIN_V2_BRAND_MATCH_BAD_WEBSITE_MESSAGE),
+      );
       expect(offerModel.find).not.toHaveBeenCalled();
     });
 

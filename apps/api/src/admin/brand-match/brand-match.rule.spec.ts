@@ -2,7 +2,7 @@ import { ADMIN_V2_BRAND_MATCH_MAX_CANDIDATES } from '@gogocash/contracts';
 
 import {
   brandNameKey,
-  brandNameLookupPattern,
+  brandNameReadPatterns,
   matchReason,
   nameRelation,
   programWebsites,
@@ -83,35 +83,101 @@ describe('brand match rule (#5486 slice B)', () => {
     });
   });
 
-  describe('brandNameLookupPattern', () => {
-    const finds = (name: string, brandName: string) =>
-      new RegExp(brandNameLookupPattern(key(name))!, 'i').test(brandName);
+  describe('brandNameReadPatterns', () => {
+    // As Mongo runs them: case-insensitive, Unicode (\p classes).
+    const reads = (name: string) => brandNameReadPatterns(key(name))!;
+    const same = (name: string, stored: string) =>
+      new RegExp(reads(name).same, 'iu').test(stored);
+    const close = (name: string, stored: string) =>
+      new RegExp(reads(name).close, 'iu').test(stored);
 
-    it("is anchored on the first word's letters, case-insensitive", () => {
-      expect(finds('Shopee TH - CPS', 'Shopee')).toBe(true);
-      expect(finds('Shopee', 'SHOPEE Mall')).toBe(true);
-      expect(finds('Shopee Mall', 'Shopee')).toBe(true);
-      expect(finds('Shopee', 'My Shopee')).toBe(false);
-      expect(finds('Shopee', 'Lazada')).toBe(false);
+    it('same: the whole name, case and punctuation aside', () => {
+      expect(same('Shopee TH - CPS', 'Shopee')).toBe(true);
+      expect(same('Shopee', 'shopee')).toBe(true);
+      expect(same('Shopee', ' SHOPEE ')).toBe(true);
+      expect(same('Bangkok Airways', 'Bangkok-Airways')).toBe(true);
+      expect(same('Shopee', 'Shopee Mall')).toBe(false);
+      expect(same('Shopee', 'Shopeeland')).toBe(false);
+      expect(same('Shopee', 'My Shopee')).toBe(false);
     });
 
-    it('lets spacing and punctuation sit between the letters, so a compact name finds a spaced one', () => {
-      expect(finds('ShopeeFood', 'Shopee Food')).toBe(true);
-      expect(finds('ShopeeFood', 'Shopee-Food')).toBe(true);
-      expect(finds('Shopee Food', 'ShopeeFood')).toBe(true);
+    it('close: the same first word, or the same letters and digits, ending at a word break', () => {
+      expect(close('Shopee', 'Shopee')).toBe(true);
+      expect(close('Shopee', 'SHOPEE Mall')).toBe(true);
+      expect(close('Shopee Mall', 'Shopee')).toBe(true);
+      expect(close('ShopeeFood', 'Shopee Food')).toBe(true);
+      expect(close('ShopeeFood', 'Shopee-Food')).toBe(true);
+      expect(close('Shopee Food', 'ShopeeFood')).toBe(true);
+      expect(close('Shopee Food', 'ShopeeFood TH')).toBe(true);
+      // Never read: another first word, or a longer one.
+      expect(close('Shopee', 'Shopeeland')).toBe(false);
+      expect(close('Shopee', 'Shopee123')).toBe(false);
+      expect(close('Shopee', 'My Shopee')).toBe(false);
+      expect(close('Shopee', 'Lazada')).toBe(false);
+    });
+
+    it('reads a stored name with accents, typed with or without them (Latin letters folded)', () => {
+      const pairs = [
+        ['Cafe Amazon', 'Café Amazon'],
+        ['Café Amazon', 'Café Amazon'],
+        ['Café Amazon', 'Cafe Amazon'],
+        ['Estee Lauder', 'Estée Lauder'],
+        ['Lancome', 'LANCÔME'],
+        ['The Gioi Di Đong', 'Thế Giới Di Động'],
+        ['Thế Giới Di Động', 'thế giới di động'],
+      ];
+      // Every pair is read by both patterns: nothing is left over.
+      expect(pairs.filter(([typed, stored]) => !same(typed, stored))).toEqual(
+        [],
+      );
+      expect(pairs.filter(([typed, stored]) => !close(typed, stored))).toEqual(
+        [],
+      );
+      // A stored name in decomposed form (e + a combining accent).
+      expect(same('Cafe Amazon', 'Cafe\u0301 Amazon')).toBe(true);
+      // A letter with no decomposition stays itself, as the rule reads it.
+      expect(same('Dong', 'Động')).toBe(false);
+    });
+
+    it('reads a stored name that starts with or holds other punctuation and symbols', () => {
+      expect(same('Home', '@Home')).toBe(true);
+      expect(same('Brand', '[Brand]')).toBe(true);
+      expect(same('Quoted', '"Quoted"')).toBe(true);
+      expect(same('Brand X', 'Brand™ X')).toBe(true);
+      expect(close('ShopeeFood', 'Shopee–Food')).toBe(true);
+      expect(close('Shopee', '«Shopee» Mall')).toBe(true);
+    });
+
+    it('a Thai name is read as written, marks included', () => {
+      expect(same('ช้อปปี้', 'ช้อปปี้')).toBe(true);
+      expect(close('ช้อปปี้', 'ช้อปปี้ มอลล์')).toBe(true);
+      expect(same('ช้อปปี้', 'ชอปปี')).toBe(false);
     });
 
     it('holds only letters, marks and digits from the key, and escapes anything else', () => {
-      // The key breaks words on punctuation, so "A+" reads "a"...
       expect(key('A+')).toBe('a');
-      // ...and a raw key with a regex character is still escaped.
-      const pattern = brandNameLookupPattern('a+')!;
-      expect(new RegExp(pattern, 'i').test('A+ Store')).toBe(true);
-      expect(new RegExp(pattern, 'i').test('AAA')).toBe(false);
+      const { same: raw } = brandNameReadPatterns('a+')!;
+      expect(new RegExp(raw, 'iu').test('A+')).toBe(true);
+      expect(new RegExp(raw, 'iu').test('AAA')).toBe(false);
+    });
+
+    it('stays linear on a long hostile name, and uses at most the first 32 letters', () => {
+      const long = `${'a'.repeat(120)}`;
+      const { same: s, close: c } = brandNameReadPatterns(long)!;
+      const hostile = `${'a'.repeat(5000)}!`;
+      const started = Date.now();
+      expect(new RegExp(s, 'iu').test(hostile)).toBe(true);
+      expect(new RegExp(c, 'iu').test(hostile)).toBe(true);
+      expect(new RegExp(c, 'iu').test(`${'a-'.repeat(5000)}b`)).toBe(true);
+      expect(Date.now() - started).toBeLessThan(500);
+      // 32 letters, each its class, then no end anchor: a superset, still bounded.
+      expect(s.length).toBeLessThan(20_000);
+      expect(new RegExp(s, 'iu').test('a'.repeat(32))).toBe(true);
+      expect(new RegExp(s, 'iu').test('a'.repeat(31))).toBe(false);
     });
 
     it('is null for an empty key', () => {
-      expect(brandNameLookupPattern('')).toBe(null);
+      expect(brandNameReadPatterns('')).toBe(null);
     });
   });
 

@@ -7,8 +7,8 @@ import {
   optionalLocalMongoUri,
 } from 'src/test-support/local-mongo-uri';
 import { HQ_ACCESS } from '../scope/admin-geo-scope';
-import { brandNameKey, brandNameLookupPattern } from './brand-match.rule';
-import { BrandMatchService } from './brand-match.service';
+import { brandNameKey } from './brand-match.rule';
+import { BrandMatchService, brandMatchReads } from './brand-match.service';
 
 /**
  * #5486 slice B on a REAL MongoDB: the brand read's anchored,
@@ -56,6 +56,13 @@ describeLocalMongo(
     const shopeeFood = id();
     const deletedShopee = id();
     const switchedOffShopee = id();
+    // #5486 slice B review: accented, punctuated and crowded names.
+    const cafeAmazon = id();
+    const theGioiDiDong = id();
+    const lancome = id();
+    const atHome = id();
+    const zalora = id();
+    const zaloraDecoys = Array.from({ length: 120 }, () => id());
 
     beforeAll(async () => {
       connection = await mongoose
@@ -103,6 +110,15 @@ describeLocalMongo(
             offer_ids: [],
           },
         }),
+        brand(cafeAmazon, 'Café Amazon'),
+        brand(theGioiDiDong, 'Thế Giới Di Động'),
+        brand(lancome, '«LANCÔME»'),
+        brand(atHome, '@Home'),
+        // Lower case sorts after every "Zalora Mall NNN" in the index.
+        brand(zalora, 'zalora'),
+        ...zaloraDecoys.map((decoy, index) =>
+          brand(decoy, `Zalora Mall ${String(index + 1).padStart(3, '0')}`),
+        ),
       ]);
       const program = (
         brand_id: Types.ObjectId,
@@ -134,6 +150,16 @@ describeLocalMongo(
         program(shopeeFood, 4),
         program(deletedShopee, 5),
         program(switchedOffShopee, 6),
+        program(cafeAmazon, 7, { merchant_domains: ['cafe-amazon.com'] }),
+        program(theGioiDiDong, 8, {
+          merchant_domains: ['thegioididong.com'],
+        }),
+        program(lancome, 9, { merchant_domains: ['lancome.co.th'] }),
+        program(atHome, 10, { merchant_domains: ['athome.co.th'] }),
+        program(zalora, 11, { merchant_domains: ['zalora.co.th'] }),
+        ...zaloraDecoys.map((decoy, index) =>
+          program(decoy, 100 + index, { merchant_domains: ['zalora.co.th'] }),
+        ),
       ]);
       service = new BrandMatchService(offerModel as never, brandModel as never);
     });
@@ -184,22 +210,71 @@ describeLocalMongo(
       ]);
     });
 
-    it('the brand read uses the { disabled, brand_name } index, never a collection scan', async () => {
-      const pattern = brandNameLookupPattern(brandNameKey('Shopee'))!;
-      const plan = await brandModel
-        .find({
-          brand_name: { $regex: pattern, $options: 'i' },
-          $or: [
-            { disabled: false },
-            { disabled: true, switched_off: { $type: 'object' } },
-          ],
-        })
-        .sort({ brand_name: 1 })
-        .limit(50)
-        .explain('queryPlanner');
-      const stages = stageNames(plan);
-      expect(stages).toContain('IXSCAN');
-      expect(stages).not.toContain('COLLSCAN');
+    /** The Thailand candidates for a typed name and website (Create new). */
+    async function typed(name: string, website: string) {
+      const answer = await service.match(
+        {
+          partner: 'involve',
+          campaign_id: '7208',
+          name,
+          websites: [website],
+        },
+        HQ_ACCESS,
+      );
+      if (answer.status !== 'matched') throw new Error(answer.status);
+      const th = answer.countries[0];
+      if (!th.in_your_markets) throw new Error('TH must be in HQ markets');
+      return th.candidates.map((c) => [c.brand_id, c.reason, c.recommended]);
+    }
+
+    it('reads a stored name with an accented first word, typed with or without the accent', async () => {
+      for (const name of ['Cafe Amazon', 'Café Amazon', 'CAFÉ AMAZON']) {
+        expect(await typed(name, 'cafe-amazon.com')).toEqual([
+          [String(cafeAmazon), 'same_name_and_website', true],
+        ]);
+      }
+      for (const name of ['The Gioi Di Đong', 'Thế Giới Di Động']) {
+        expect(await typed(name, 'thegioididong.com')).toEqual([
+          [String(theGioiDiDong), 'same_name_and_website', true],
+        ]);
+      }
+    });
+
+    it('reads a stored name that starts with punctuation or a symbol', async () => {
+      expect(await typed('Lancome', 'lancome.co.th')).toEqual([
+        [String(lancome), 'same_name_and_website', true],
+      ]);
+      expect(await typed('Home', 'athome.co.th')).toEqual([
+        [String(atHome), 'same_name_and_website', true],
+      ]);
+    });
+
+    it('a same-name brand is never cut by 120 close names that sort before it', async () => {
+      const candidates = await typed('Zalora', 'zalora.co.th');
+      expect(candidates[0]).toEqual([
+        String(zalora),
+        'same_name_and_website',
+        true,
+      ]);
+      expect(candidates).toHaveLength(10);
+    });
+
+    it("the service's own brand reads use the { disabled, brand_name } index, never a collection scan, accented key included", async () => {
+      for (const name of ['Shopee', 'Thế Giới Di Động']) {
+        const reads = brandMatchReads(brandNameKey(name));
+        expect(reads).toHaveLength(2);
+        for (const read of reads) {
+          const plan = await brandModel
+            .find(read.filter)
+            .sort(read.sort)
+            .limit(read.limit)
+            .explain('queryPlanner');
+          const stages = stageNames(plan);
+          expect(stages).toContain('IXSCAN');
+          expect(stages).not.toContain('COLLSCAN');
+          expect(JSON.stringify(plan)).toContain('disabled_1_brand_name_1');
+        }
+      }
     });
 
     it('the campaign read uses the unique { source, offer_id } index', async () => {

@@ -168,6 +168,17 @@ describe('BrandMatchDto (#5486 slice B, global validation pipe)', () => {
     ]);
   });
 
+  it('refuses websites null in words (absent is the only way to leave them out)', async () => {
+    expect(
+      await messages({ partner: 'involve', campaign_id: '1', websites: null }),
+    ).toEqual([
+      `each value in websites must be shorter than or equal to ${ADMIN_V2_BRAND_MATCH_WEBSITE_MAX_LENGTH} characters`,
+      'each value in websites must be a string',
+      `websites must contain no more than ${ADMIN_V2_BRAND_MATCH_WEBSITES_MAX} elements`,
+      'websites must be an array',
+    ]);
+  });
+
   it('refuses any other key', async () => {
     expect(
       await messages({ partner: 'involve', campaign_id: '1', link: 'x' }),
