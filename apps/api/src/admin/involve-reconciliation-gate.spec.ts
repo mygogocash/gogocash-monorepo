@@ -153,6 +153,18 @@ describe('the runbook row for INVOLVE_RECONCILIATION_ENABLED (#5211)', () => {
     expect(row).not.toContain('that window is not re-read by it again');
   });
 
+  // #5211 PR 4 round 2 review R2-2: a late switch-off pays nothing by itself,
+  // but no code refuses a reviewed manifest, so the row promises no more.
+  it('says a late switch-off pays nothing automatically, without promising that code refuses a stale payout (#5211 PR 4 round 2 review)', () => {
+    expect(row).toContain(
+      "nothing pays automatically, and paying such a month needs a reviewed manifest and the founder's call",
+    );
+    expect(row).toContain(
+      'the manifest resolver and the rank payout do not check',
+    );
+    expect(row).not.toContain('nothing is paid on stale scores');
+  });
+
   it('says which service reads it for the break-glass and for the quest re-read (#5211)', () => {
     expect(row).toContain(
       '`gogocash-api` (the admin re-reads, the two break-glass routes,',
@@ -176,6 +188,12 @@ describe('the runbook row for INVOLVE_RECONCILIATION_ENABLED (#5211)', () => {
     );
     expect(doesNotStop).not.toContain('involve-reread-ids');
     expect(doesNotStop).not.toContain('partner-refresh/apply');
+    // #5211 PR 4 round 2 review: partner refresh appears among what it does
+    // not stop only as its preview, in any wording.
+    const partnerRefreshMentions = [
+      ...doesNotStop.matchAll(/partner[- ]refresh(\/[a-z]+)?/gi),
+    ].map((mention) => mention[0]);
+    expect(partnerRefreshMentions).toEqual(['partner-refresh/preview']);
   });
 
   // #5211 review L4: partner refresh checks its own opt-in before the switch,
