@@ -1,5 +1,9 @@
 "use client";
 
+import {
+  adminV2ProgramFeeModeOf,
+  type AdminV2ProgramFeeMode,
+} from "@gogocash/contracts";
 import { useState } from "react";
 
 import { formatDate } from "@/lib/dateFormat";
@@ -45,7 +49,7 @@ import SectionActions, { type SectionEdit } from "./SectionActions";
 const RATE_HELP = "Above 0, up to 100, up to 2 decimals.";
 const MONEY_HELP = "A number above 0, up to 2 decimals.";
 
-type FeeMode = "auto" | "manual";
+type FeeMode = AdminV2ProgramFeeMode;
 
 type CashDraft = {
   allTypes: boolean;
@@ -94,16 +98,32 @@ function hasUpsize(form: OfferRequestForm): boolean {
   );
 }
 
-function cashDraft(form: OfferRequestForm, feePercent: number): CashDraft {
-  const net = form.commission_store;
-  const partner =
-    net != null && net > 0
-      ? formatPercentAmount(reversePlatformFee(net, feePercent))
-      : "";
+/**
+ * #5466: a stored member rate as the rate box shows it in each GoGoCash fee
+ * mode. Manual shows it as the admin typed it (members get exactly that);
+ * Auto shows the partner rate it came from, so saving the box unchanged
+ * keeps the member rate. Empty when there is none.
+ */
+function rateTextFor(
+  mode: FeeMode,
+  net: number | null | undefined,
+  feePercent: number,
+): string {
+  if (net == null || !(net > 0)) return "";
+  return formatPercentAmount(
+    mode === "manual" ? net : reversePlatformFee(net, feePercent),
+  );
+}
+
+function cashDraft(
+  form: OfferRequestForm,
+  feeMode: FeeMode,
+  feePercent: number,
+): CashDraft {
   return {
     allTypes: form.all_product_types,
-    feeMode: "auto",
-    rateText: partner,
+    feeMode,
+    rateText: rateTextFor(feeMode, form.commission_store, feePercent),
     maxCap:
       form.max_cap != null && form.max_cap > 0 ? String(form.max_cap) : "",
     lines: (form.product_types ?? []).map((row) => ({ ...row })),
@@ -170,7 +190,12 @@ export default function CashbackSection({
   // THB on a THB (or blank) program and USD on any other, never the raw
   // program currency. The upsize save sends it with the cap for the API check.
   const capCurrency = maxCapCurrency(offer.currency);
-  const [cash, setCash] = useState(() => cashDraft(form, feePercent));
+  // #5466: the program's stored GoGoCash fee mode; a program that never
+  // saved one is Auto. The section opens on it.
+  const storedFeeMode = adminV2ProgramFeeModeOf(offer);
+  const [cash, setCash] = useState(() =>
+    cashDraft(form, storedFeeMode, feePercent),
+  );
   const [up, setUp] = useState(() => upsizeDraft(form));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -227,6 +252,9 @@ export default function CashbackSection({
           allProductTypes: cash.allTypes,
           productTypes: cash.lines,
           competitorRates: form.competitor_rates,
+          // #5466: sent only when the admin changed it, so a save that
+          // leaves the mode records no false change in the brand history.
+          feeMode: cash.feeMode !== storedFeeMode ? cash.feeMode : undefined,
         }),
       );
       edit.onSaved("Cashback saved.");
@@ -430,12 +458,16 @@ export default function CashbackSection({
   const previewNet = cash.rateText.trim()
     ? memberNet(cash.feeMode, cash.rateText, feePercent)
     : null;
+  // #5466: a Manual rate was typed by an admin and is shown as typed; an
+  // Auto one is worked back to what the partner pays.
+  const typedRate = (net: number) =>
+    storedFeeMode === "manual" ? net : reversePlatformFee(net, feePercent);
   const defaultRate = form.all_product_types
     ? form.commission_store != null && form.commission_store > 0
-      ? percentText(reversePlatformFee(form.commission_store, feePercent))
+      ? percentText(typedRate(form.commission_store))
       : "—"
     : topLine
-      ? percentText(reversePlatformFee(topRate ?? 0, feePercent))
+      ? percentText(typedRate(topRate ?? 0))
       : "—";
 
   return (
@@ -504,13 +536,15 @@ export default function CashbackSection({
             onChange={(event) => {
               const feeMode: FeeMode =
                 event.target.value === "manual" ? "manual" : "auto";
+              // #5466: the box follows the mode, from the stored member
+              // rate, so Auto > Manual > Auto shows the partner rate again
+              // instead of a member rate the fee would be taken off twice.
               setCash((prev) => ({
                 ...prev,
                 feeMode,
                 rateText:
-                  feeMode === "manual" && form.commission_store
-                    ? formatPercentAmount(form.commission_store)
-                    : prev.rateText,
+                  rateTextFor(feeMode, form.commission_store, feePercent) ||
+                  prev.rateText,
               }));
             }}
             help={
@@ -658,7 +692,13 @@ export default function CashbackSection({
                     : "Product types",
                 },
                 { label: "Default rate", value: defaultRate },
-                { label: "GoGoCash fee", value: `Auto · ${feePercent}%` },
+                {
+                  label: "GoGoCash fee",
+                  value:
+                    storedFeeMode === "manual"
+                      ? "Manual"
+                      : `Auto · ${feePercent}%`,
+                },
                 { label: "GoGoCash rate", value: members ?? "—" },
                 {
                   label: "Max cap",

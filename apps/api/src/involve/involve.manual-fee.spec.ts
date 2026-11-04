@@ -100,7 +100,48 @@ function setup(
   jest
     .spyOn(service, 'getOfferAll')
     .mockResolvedValue({ data: { data: [FEED_ROW], nextPage: null } } as never);
-  return { service, offerModel, adminActivity, feeRateModel };
+  return {
+    service,
+    offerModel,
+    adminActivity,
+    feeRateModel,
+    categoryIntegrity,
+  };
+}
+
+/**
+ * Production's write path (category integrity enforced): the sync runs
+ * inside `withIntegrityMutation`, a MongoDB `withTransaction`. `attempts`
+ * says how each run of the callback ends: `retry` is a transient error
+ * after the writes (a write conflict, say), so the driver runs the callback
+ * again; `abort` ends the transaction with nothing saved.
+ */
+function routeThroughTransaction(
+  categoryIntegrity: {
+    withNormalWrite: jest.Mock;
+    withIntegrityMutation: jest.Mock;
+  },
+  adminActivity: { append: jest.Mock },
+  attempts: Array<'retry' | 'abort' | 'commit'>,
+) {
+  const flaggedInsideTransaction: number[] = [];
+  categoryIntegrity.withNormalWrite.mockImplementation(
+    ({ enforced }: { enforced: () => unknown }) => enforced(),
+  );
+  categoryIntegrity.withIntegrityMutation.mockImplementation(
+    async (writer: (session: unknown) => Promise<unknown>) => {
+      for (const [index, end] of attempts.entries()) {
+        const result = await writer({ id: `integrity-session-${index}` });
+        flaggedInsideTransaction.push(flags(adminActivity).length);
+        if (end === 'commit') return result;
+        if (end === 'abort') {
+          throw new Error('Transaction aborted: nothing was saved');
+        }
+      }
+      throw new Error('the test gave no commit');
+    },
+  );
+  return { flaggedInsideTransaction };
 }
 
 /** The sync's write for offer 4969: by its id, or through a claimed card's `$or`. */
@@ -222,6 +263,80 @@ describe('Involve catalogue sync and the Manual GoGoCash fee (#4969)', () => {
       await service.findAll();
 
       expect(flags(adminActivity)).toEqual([]);
+    });
+
+    // #5466 (review round 2 of #5445): on the transactional path the flag is
+    // appended after the transaction commits, as finishCatalogueSweep does.
+    describe('on the transactional path (category integrity enforced) (#5466)', () => {
+      it('flags a change once when the transaction is retried, and only after it commits', async () => {
+        const { service, offerModel, adminActivity, categoryIntegrity } = setup(
+          storedProgram('manual'),
+        );
+        const { flaggedInsideTransaction } = routeThroughTransaction(
+          categoryIntegrity,
+          adminActivity,
+          ['retry', 'commit'],
+        );
+
+        await service.findAll();
+
+        // Both runs of the callback wrote the program; neither flagged it.
+        expect(
+          offerModel.updateOne.mock.calls.filter(
+            ([filter]) => (filter as { offer_id?: unknown }).offer_id === 4969,
+          ),
+        ).toHaveLength(2);
+        expect(flaggedInsideTransaction).toEqual([0, 0]);
+        expect(flags(adminActivity)).toEqual([
+          expect.objectContaining({
+            entity_id: STORED_ID,
+            metadata: expect.objectContaining({
+              fee_mode: 'manual',
+              findings: [
+                { field: 'commission_store', member: '3%', ceiling: '2.8%' },
+              ],
+            }),
+          }),
+        ]);
+      });
+
+      it('flags nothing when the transaction aborts', async () => {
+        const { service, adminActivity, categoryIntegrity } = setup(
+          storedProgram('manual'),
+        );
+        routeThroughTransaction(categoryIntegrity, adminActivity, ['abort']);
+
+        await expect(service.findAll()).rejects.toThrow('Transaction aborted');
+
+        expect(flags(adminActivity)).toEqual([]);
+      });
+
+      it('the recent-changes sync flags once after its retried transaction commits too', async () => {
+        const { service, adminActivity, categoryIntegrity } = setup(
+          storedProgram('manual'),
+        );
+        jest.spyOn(service, 'getOffersLastUpdatedRange').mockResolvedValue({
+          data: { data: [FEED_ROW], nextPage: null },
+        } as never);
+        const { flaggedInsideTransaction } = routeThroughTransaction(
+          categoryIntegrity,
+          adminActivity,
+          ['retry', 'commit'],
+        );
+
+        await service.syncRecentlyUpdatedOffers();
+
+        expect(flaggedInsideTransaction).toEqual([0, 0]);
+        expect(flags(adminActivity)).toHaveLength(1);
+      });
+
+      it('still flags at once on the legacy path, which has no transaction', async () => {
+        const { service, adminActivity } = setup(storedProgram('manual'));
+
+        await service.findAll();
+
+        expect(flags(adminActivity)).toHaveLength(1);
+      });
     });
   });
 

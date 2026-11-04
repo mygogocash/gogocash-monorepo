@@ -7058,6 +7058,152 @@ describe('AdminService', () => {
       expect(persisted).not.toHaveProperty('fee_mode');
     });
 
+    // #5466 (review round 2 of #5445): on the integrity path (production)
+    // the history row takes its before from the write's own transaction and
+    // is appended inside it. A before read ahead of the write could log
+    // "auto → manual" for a save that changed nothing, and an append after
+    // the commit could fail and leave a saved change with no row.
+    describe('on the integrity path, the history row is part of the write (#5466)', () => {
+      const SESSION = { id: 'integrity-session' };
+
+      /**
+       * The program as stored. Each read returns it as it is when the read
+       * is made, so a concurrent save can change what a later read sees.
+       */
+      function storedProgram(initial: Record<string, unknown>) {
+        const state = { row: { ...initial } };
+        offerModel.findById.mockImplementation(() =>
+          makeQuery({ ...state.row }),
+        );
+        return state;
+      }
+
+      function offerUpdatedRows(mock: jest.Mock) {
+        return mock.mock.calls.filter(
+          ([entry]) =>
+            (entry as { action?: string }).action === 'offer.updated',
+        );
+      }
+
+      beforeEach(() => {
+        routeWritesThrough('enforced');
+      });
+
+      it('updateOffer > given a change of mode > appends the row with the write, in its transaction', async () => {
+        const committed = { done: false };
+        let committedWhenAppended: boolean | null = null;
+        categoryIntegrity.withIntegrityMutation.mockImplementation(
+          async (writer: (session: unknown) => Promise<unknown>) => {
+            const result = await writer(SESSION);
+            committed.done = true;
+            return result;
+          },
+        );
+        adminActivity.appendRequired.mockImplementation(async (entry) => {
+          if (entry.action === 'offer.updated') {
+            committedWhenAppended = committed.done;
+          }
+        });
+        storedProgram(program);
+        offerModel.findByIdAndUpdate.mockReturnValue(
+          makeQuery({ ...program, fee_mode: 'manual' }),
+        );
+
+        await service.updateOffer(
+          offerId,
+          { fee_mode: 'manual' },
+          HQ_ACCESS,
+          ADMIN,
+        );
+
+        const rows = offerUpdatedRows(adminActivity.appendRequired);
+        expect(rows).toEqual([
+          [
+            expect.objectContaining({
+              actor_id: 'admin-7',
+              entity_id: offerId,
+              summary: 'Changed GoGoCash fee on Shopee TH - CPS: auto → manual',
+              metadata: expect.objectContaining({
+                changes: [{ field: 'fee_mode', from: 'auto', to: 'manual' }],
+              }),
+            }),
+            SESSION,
+          ],
+        ]);
+        expect(committedWhenAppended).toBe(false);
+        expect(offerUpdatedRows(adminActivity.append)).toEqual([]);
+      });
+
+      it('updateOffer > given a concurrent save set Manual before this one wrote > logs no change for this Manual save', async () => {
+        const state = storedProgram(program);
+        categoryIntegrity.withIntegrityMutation.mockImplementation(
+          async (writer: (session: unknown) => Promise<unknown>) => {
+            // Another admin's save commits first: the program is Manual by
+            // the time this save's transaction reads and writes it.
+            state.row = { ...state.row, fee_mode: 'manual' };
+            return writer(SESSION);
+          },
+        );
+        offerModel.findByIdAndUpdate.mockReturnValue(
+          makeQuery({ ...program, fee_mode: 'manual' }),
+        );
+
+        await service.updateOffer(
+          offerId,
+          { fee_mode: 'manual' },
+          HQ_ACCESS,
+          ADMIN,
+        );
+
+        expect(offerUpdatedRows(adminActivity.appendRequired)).toEqual([]);
+        expect(offerUpdatedRows(adminActivity.append)).toEqual([]);
+      });
+
+      it('updateOffer > given a row that cannot be saved > fails the save inside its transaction', async () => {
+        categoryIntegrity.withIntegrityMutation.mockImplementation(
+          async (writer: (session: unknown) => Promise<unknown>) =>
+            writer(SESSION),
+        );
+        adminActivity.appendRequired.mockRejectedValue(
+          new Error('activity write failed'),
+        );
+        storedProgram(program);
+        offerModel.findByIdAndUpdate.mockReturnValue(
+          makeQuery({ ...program, fee_mode: 'manual' }),
+        );
+
+        await expect(
+          service.updateOffer(
+            offerId,
+            { fee_mode: 'manual' },
+            HQ_ACCESS,
+            ADMIN,
+          ),
+        ).rejects.toThrow('activity write failed');
+        // The failure came from inside the transaction, before its commit.
+        expect(categoryIntegrity.withIntegrityMutation).toHaveBeenCalledTimes(
+          1,
+        );
+        expect(offerUpdatedRows(adminActivity.append)).toEqual([]);
+      });
+
+      it('updateOffer > given no admin identity > reads no before and appends no row', async () => {
+        categoryIntegrity.withIntegrityMutation.mockImplementation(
+          async (writer: (session: unknown) => Promise<unknown>) =>
+            writer(SESSION),
+        );
+        storedProgram(program);
+        offerModel.findByIdAndUpdate.mockReturnValue(
+          makeQuery({ ...program, max_cap: 25 }),
+        );
+
+        await service.updateOffer(offerId, { max_cap: 25 });
+
+        expect(offerUpdatedRows(adminActivity.appendRequired)).toEqual([]);
+        expect(offerUpdatedRows(adminActivity.append)).toEqual([]);
+      });
+    });
+
     // Review round 1, finding 1, end to end (the review's probe): the real
     // controller turns a section save into the request this service gets.
     // The Live toggle sends only `disabled`; on a Manual program the brand

@@ -215,6 +215,37 @@ describe("ProgramPage", () => {
     );
   });
 
+  // #5466: only the Cashback save sends the GoGoCash fee mode, and only when
+  // the admin changed it. Any other save of a Manual program sends no
+  // fee_mode key, so the stored mode and the brand history stay as they are.
+  it("given a Manual program > then the Live toggle and a partner link save send no fee_mode (#5466)", async () => {
+    mocks.apiRole = "superadmin";
+    mocks.fetcher.mockResolvedValue(
+      offer({ fee_mode: "manual", commission_store: 3 }),
+    );
+    renderPage();
+
+    fireEvent.click(await screen.findByRole("switch", { name: "Live" }));
+    await waitFor(() => expect(mocks.patch).toHaveBeenCalledTimes(1));
+    const live = mocks.patch.mock.calls[0]?.[1] as FormData;
+    expect(live.get("disabled")).toBe("true");
+    expect(live.has("fee_mode")).toBe(false);
+
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "Edit partner and tracking link",
+      }),
+    );
+    fireEvent.change(screen.getByLabelText("Tracking link"), {
+      target: { value: "https://invl.me/cl000099" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(mocks.patch).toHaveBeenCalledTimes(2));
+    const link = mocks.patch.mock.calls[1]?.[1] as FormData;
+    expect(link.get("tracking_link")).toBe("https://invl.me/cl000099");
+    expect(link.has("fee_mode")).toBe(false);
+  });
+
   it("keeps Approve off until Partner allows cashback is Yes, and Reject needs a reason", async () => {
     mocks.apiRole = "approver";
     mocks.perms = new Set(["brands:manage"]);

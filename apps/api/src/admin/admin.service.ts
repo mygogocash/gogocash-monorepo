@@ -96,7 +96,10 @@ import {
   selfVoidedWithdrawConflict,
   type DualPayoutCompanionRow,
 } from 'src/withdraw/withdraw-dual-payout';
-import { AdminActivityService } from './activity/admin-activity.service';
+import {
+  AdminActivityService,
+  type AppendActivityInput,
+} from './activity/admin-activity.service';
 import type { AdminActor } from './activity/admin-activity.actor';
 import {
   diffActivityFields,
@@ -333,6 +336,13 @@ import {
   adminV2SummaryBlock,
   noSummaryPart,
 } from './summary/admin-v2-summary';
+
+/**
+ * #3982, #5466: who saves and their scope, for the programme field history
+ * an admin save records (`recordOfferProgrammeActivity`). Absent when the
+ * save names no admin: no history row.
+ */
+type OfferProgrammeAudit = { actor: AdminActor; access: AdminGeoAccess };
 
 type AdminOfferUpdateData = {
   logo_desktop?: Express.Multer.File;
@@ -3132,27 +3142,16 @@ export class AdminService {
     if (updateData.shop_now_url !== undefined) {
       updateData = await this.withCheckedShopNowUrl(id, updateData);
     }
-    // #3982: before snapshot for programme field history (rates, caps, …).
-    const programmeBefore =
-      actor != null
-        ? await this.offerModel
-            .findById(requireObjectId(id))
-            .select(
-              [
-                '_id',
-                'brand_id',
-                'offer_name',
-                'offer_name_display',
-                'currency',
-                'countries',
-                'countries_iso',
-                ...OFFER_PROGRAMME_AUDIT_FIELDS,
-              ].join(' '),
-            )
-            .lean()
-            .exec()
-        : null;
-    const updated = await this.writeOfferUpdate(id, updateData, actor);
+    // #3982: programme field history (rates, caps, the fee mode, …) is
+    // recorded by the write itself (#5466): its before is the row as the
+    // write finds it, and on the integrity path it is saved in the write's
+    // transaction. See `offerProgrammeBefore`.
+    const updated = await this.writeOfferUpdate(
+      id,
+      updateData,
+      actor,
+      actor ? { actor, access } : undefined,
+    );
     if (memberRateFee !== undefined && actor && updated) {
       await this.flagMemberRateAbovePartner(
         id,
@@ -3168,7 +3167,7 @@ export class AdminService {
       // #2874 guard, so every change is in the activity log. Appended after
       // the write, as offer.approved is; a failed append is not swallowed.
       const next = updateData.cashback_allowed === true;
-      const brandId = brandIdOf(programmeBefore ?? {});
+      const brandId = brandIdOf((updated ?? {}) as { brand_id?: unknown });
       await this.adminActivity.append({
         actor_type: 'admin',
         actor_id: actor.id,
@@ -3183,16 +3182,6 @@ export class AdminService {
           cashback_allowed: next,
           ...(brandId ? { brand_id: brandId, subject_ids: [brandId] } : {}),
         },
-      });
-    }
-    if (actor && programmeBefore && updated) {
-      await this.recordOfferProgrammeActivity({
-        offerId: id,
-        before: programmeBefore as unknown as Record<string, unknown>,
-        after: updated as unknown as Record<string, unknown>,
-        patch: updateData as unknown as Record<string, unknown>,
-        actor,
-        access,
       });
     }
     return updated;
@@ -3260,6 +3249,12 @@ export class AdminService {
     patch: Record<string, unknown>;
     actor: AdminActor;
     access: AdminGeoAccess;
+    /**
+     * #5466: the write's integrity transaction. The row is appended in it,
+     * so it commits or aborts with the save, and a row that cannot be saved
+     * fails the save. Without one (the legacy path) it is appended after.
+     */
+    session?: import('mongoose').ClientSession;
   }): Promise<void> {
     const fields = OFFER_PROGRAMME_AUDIT_FIELDS.filter(
       (field) => input.patch[field] !== undefined,
@@ -3280,7 +3275,7 @@ export class AdminService {
     if (changes.length === 0) return;
     const brandId = brandIdOf(input.before) ?? brandIdOf(input.after);
     const program = programmeDisplayName(input.after);
-    await this.adminActivity.append({
+    const entry: AppendActivityInput = {
       actor_type: 'admin',
       actor_id: input.actor.id,
       actor_label: input.actor.label,
@@ -3299,7 +3294,46 @@ export class AdminService {
         ),
         ...offerProgrammeActivityMetadata({ brandId, changes }),
       },
-    });
+    };
+    if (input.session) {
+      await this.adminActivity.appendRequired(entry, input.session);
+      return;
+    }
+    await this.adminActivity.append(entry);
+  }
+
+  /**
+   * #3982: the programme history's before snapshot, the audited fields and
+   * who the program is. #5466: read by the write path. On the integrity path
+   * it is read in the write's transaction, just before the write: a save
+   * that commits after the transaction's snapshot makes this write a write
+   * conflict, and the transaction runs again with a fresh read, so the
+   * before is exactly the row the write replaces and a concurrent save cannot
+   * log a change that did not happen. The legacy path has no transaction and
+   * reads it before its uploads, as the save did before.
+   */
+  private async offerProgrammeBefore(
+    id: string,
+    session?: import('mongoose').ClientSession,
+  ): Promise<Record<string, unknown> | null> {
+    const query = this.offerModel.findById(requireObjectId(id));
+    if (session) query.session(session);
+    const row = await query
+      .select(
+        [
+          '_id',
+          'brand_id',
+          'offer_name',
+          'offer_name_display',
+          'currency',
+          'countries',
+          'countries_iso',
+          ...OFFER_PROGRAMME_AUDIT_FIELDS,
+        ].join(' '),
+      )
+      .lean()
+      .exec();
+    return row as unknown as Record<string, unknown> | null;
   }
 
   /**
@@ -3344,6 +3378,7 @@ export class AdminService {
     id: string,
     updateData: AdminOfferUpdateData,
     actor?: AdminActor,
+    programmeAudit?: OfferProgrammeAudit,
   ) {
     try {
       // #475 — enable Top Brand only after curated list accepts the offer
@@ -3352,8 +3387,10 @@ export class AdminService {
         await syncOfferTopBrandMembership(this.topBrandConfigModel, id, true);
       }
       const updated = await this.categoryIntegrity.withNormalWrite({
-        legacy: () => this.updateOfferLegacy(id, updateData, actor),
-        enforced: () => this.updateOfferWithIntegrity(id, updateData, actor),
+        legacy: () =>
+          this.updateOfferLegacy(id, updateData, actor, programmeAudit),
+        enforced: () =>
+          this.updateOfferWithIntegrity(id, updateData, actor, programmeAudit),
       });
       if (updateData.extra_store === false) {
         await syncOfferTopBrandMembership(this.topBrandConfigModel, id, false);
@@ -3750,6 +3787,7 @@ export class AdminService {
     id: string,
     updateData: AdminOfferUpdateData,
     actor?: AdminActor,
+    programmeAudit?: OfferProgrammeAudit,
   ) {
     const offer = await this.offerModel.findById(requireObjectId(id)).exec();
     if (!offer) throw new NotFoundException('Offer not found');
@@ -3757,6 +3795,10 @@ export class AdminService {
     assertAdminSaveGoLiveAnswered(offer, updateData);
     assertAdminSaveGoLiveMemberRate(offer, updateData);
     await this.assertSaveGoLiveProgrammeRules(id, offer, updateData);
+    // #3982: before any media upload, so a failed read changes nothing.
+    const programmeBefore = programmeAudit
+      ? await this.offerProgrammeBefore(id)
+      : null;
     // #493 — the wide hero and the square logo need different width caps.
     const logoFolder = MEDIA_FOLDER.BRANDS;
     const bannerFolder = MEDIA_FOLDER.BRAND_BANNERS;
@@ -3894,6 +3936,15 @@ export class AdminService {
       )
       .exec();
     await this.recordOfferTermsVersion(offer, saved, actor);
+    if (programmeAudit && programmeBefore && saved) {
+      await this.recordOfferProgrammeActivity({
+        offerId: id,
+        before: programmeBefore,
+        after: saved as unknown as Record<string, unknown>,
+        patch: updateData as unknown as Record<string, unknown>,
+        ...programmeAudit,
+      });
+    }
     return saved;
   }
 
@@ -3901,6 +3952,7 @@ export class AdminService {
     id: string,
     updateData: AdminOfferUpdateData,
     actor?: AdminActor,
+    programmeAudit?: OfferProgrammeAudit,
   ) {
     const offer = await this.offerModel.findById(requireObjectId(id)).exec();
     if (!offer) {
@@ -4092,6 +4144,10 @@ export class AdminService {
       if (unset_policy_category_id === true) {
         mutation.$unset = { policy_category_id: 1 };
       }
+      // #3982, #5466: the programme history's before, in this transaction.
+      const programmeBefore = programmeAudit
+        ? await this.offerProgrammeBefore(id, session)
+        : null;
       const saved = await this.offerModel
         .findByIdAndUpdate(requireObjectId(id), mutation, {
           returnDocument: 'after',
@@ -4148,6 +4204,16 @@ export class AdminService {
         );
       }
       await this.recordOfferTermsVersion(offer, saved, actor, session);
+      if (programmeAudit && programmeBefore && saved) {
+        await this.recordOfferProgrammeActivity({
+          offerId: id,
+          before: programmeBefore,
+          after: saved as unknown as Record<string, unknown>,
+          patch: updateData as unknown as Record<string, unknown>,
+          ...programmeAudit,
+          session,
+        });
+      }
       return saved;
     };
     let saved: unknown;
