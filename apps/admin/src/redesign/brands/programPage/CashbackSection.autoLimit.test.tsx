@@ -137,6 +137,7 @@ async function run(c: Case, commissions: unknown[]) {
       }
       feePercent={30}
       feeIsFallback={false}
+      feePending={false}
       edit={{
         canEdit: true,
         open: true,

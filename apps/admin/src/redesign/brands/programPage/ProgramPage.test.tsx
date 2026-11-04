@@ -51,7 +51,11 @@ vi.mock("@/lib/api/activityApi", () => ({
   listAdminActivity: async () => ({ data: [] }),
 }));
 vi.mock("@/hooks/useSystemFeePercent", () => ({
-  useSystemFeePercent: () => ({ feePercent: 30, isFallback: false }),
+  useSystemFeePercent: () => ({
+    feePercent: 30,
+    isFallback: false,
+    isPending: false,
+  }),
 }));
 vi.mock("@/hooks/usePermissions", () => ({
   usePermissions: () => ({

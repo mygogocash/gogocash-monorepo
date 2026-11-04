@@ -24,6 +24,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## admin
 
+### 2026-11-04 — A read view never prints the Fee Structure fallback as the fee
+- Lesson: `useSystemFeePercent()` returns the 30% fallback while Fee Structure loads, so any view that prints the fee or works a rate back through it branches on `isPending` (wait) and then `isFallback` (say it is a fallback), not just the draft.
+- Why: The program page read view showed "Auto · 30%" and a stored 2.94 as 4.2% until the real 5% landed, and kept 30% as if configured after a failed read.
+- Source: #5527 (follow-up to #5512)
+
 ### 2026-11-01 — Edit forms send only the fields that changed
 - Lesson: An admin edit or toggle must PATCH only the keys the operator changed, one change at a time (rename → `{ name }`; switch off → `{ disabled }`; name vs password as separate saves).
 - Why: A full-form resave rewrites unrelated fields from a stale form (UTC windows, currency, password) and can switch records back on.

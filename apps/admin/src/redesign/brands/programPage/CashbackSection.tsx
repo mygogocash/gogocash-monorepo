@@ -51,6 +51,7 @@ import {
 import { patchOffer } from "./patchOffer";
 import SectionActions, {
   SECTION_BLOCKED,
+  SECTION_FEE_LOADING,
   type SectionEdit,
 } from "./SectionActions";
 
@@ -124,6 +125,14 @@ function showDate(value: string | null | undefined): string {
 function percentText(value: number | null | undefined): string {
   if (value == null || !Number.isFinite(value) || value <= 0) return "—";
   return `${formatPercentAmount(value)}%`;
+}
+
+/**
+ * #5512, #5527: what the draft and the read view say when Fee Structure had
+ * no usable fee and the 30% fallback stands in for it.
+ */
+function feeFallbackText(feePercent: number): string {
+  return `Fee structure has not loaded, so ${feePercent}% is used.`;
 }
 
 function hasUpsize(form: OfferRequestForm): boolean {
@@ -470,6 +479,7 @@ export default function CashbackSection({
   offer,
   feePercent,
   feeIsFallback,
+  feePending,
   edit,
   upsizeOpen,
   onEditUpsize,
@@ -481,6 +491,11 @@ export default function CashbackSection({
    */
   feePercent: number;
   feeIsFallback: boolean;
+  /**
+   * #5527: Fee Structure has not answered yet, so `feePercent` is only the
+   * fallback. The read view of an Auto program waits for the answer.
+   */
+  feePending: boolean;
   edit: SectionEdit;
   upsizeOpen: boolean;
   onEditUpsize: () => void;
@@ -750,15 +765,34 @@ export default function CashbackSection({
     : null;
   // #5466: a Manual rate was typed by an admin and is shown as typed; an
   // Auto one is worked back to what the partner pays.
-  const typedRate = (net: number) =>
-    storedFeeMode === "manual" ? net : reversePlatformFee(net, feePercent);
-  const defaultRate = form.all_product_types
-    ? form.commission_store != null && form.commission_store > 0
-      ? percentText(typedRate(form.commission_store))
-      : "—"
+  // #5527: through Fee Structure's fee. Until it answers that fee is the 30%
+  // fallback, so an Auto read view shows neither the fee nor a rate worked
+  // back with it, and after a failed read it says the 30% is a fallback.
+  // A Manual read view never goes through the fee.
+  const autoFee = storedFeeMode !== "manual";
+  const defaultNet = form.all_product_types
+    ? form.commission_store
     : topLine
-      ? percentText(typedRate(topRate ?? 0))
-      : "—";
+      ? topRate
+      : null;
+  const defaultRate: { value: string; tone?: "muted" } = (() => {
+    if (defaultNet == null || !(defaultNet > 0)) return { value: "—" };
+    if (!autoFee) return { value: percentText(defaultNet) };
+    if (feePending) return { value: SECTION_FEE_LOADING, tone: "muted" };
+    const rate = percentText(reversePlatformFee(defaultNet, feePercent));
+    return {
+      value: feeIsFallback
+        ? `${rate} at the ${feePercent}% fallback fee`
+        : rate,
+    };
+  })();
+  const feeRow: { value: string; tone?: "muted" } = !autoFee
+    ? { value: "Manual" }
+    : feePending
+      ? { value: `Auto · ${SECTION_FEE_LOADING}`, tone: "muted" }
+      : feeIsFallback
+        ? { value: `Auto · ${feeFallbackText(feePercent)}` }
+        : { value: `Auto · ${feePercent}%` };
 
   return (
     <section
@@ -840,7 +874,7 @@ export default function CashbackSection({
               cash.feeMode === "manual"
                 ? "Members get exactly the number you type."
                 : cash.feeIsFallback
-                  ? `Fee structure has not loaded, so ${cash.fee}% is used.`
+                  ? feeFallbackText(cash.fee)
                   : "From Fee structure. Members get the value after the fee."
             }
           />
@@ -982,14 +1016,8 @@ export default function CashbackSection({
                     ? "All product types"
                     : "Product types",
                 },
-                { label: "Default rate", value: defaultRate },
-                {
-                  label: "GoGoCash fee",
-                  value:
-                    storedFeeMode === "manual"
-                      ? "Manual"
-                      : `Auto · ${feePercent}%`,
-                },
+                { label: "Default rate", ...defaultRate },
+                { label: "GoGoCash fee", ...feeRow },
                 { label: "GoGoCash rate", value: members ?? "—" },
                 {
                   label: "Max cap",

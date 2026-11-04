@@ -311,6 +311,7 @@ export default function ProgramPage({ offerId }: { offerId: string }) {
         offer={offer}
         feePercent={feePercent}
         feeIsFallback={feeIsFallback}
+        feePending={feePending}
         edit={cashbackEdit}
         upsizeOpen={editing === "upsize"}
         onEditUpsize={() => setEditing("upsize")}

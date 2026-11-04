@@ -64,6 +64,7 @@ function renderSection(
     upsizeOpen = false,
     feePercent = 30,
     feeIsFallback = false,
+    feePending = false,
   } = {},
 ) {
   const onSaved = vi.fn();
@@ -82,6 +83,7 @@ function renderSection(
       offer={shown}
       feePercent={fee.feePercent}
       feeIsFallback={fee.feeIsFallback}
+      feePending={feePending}
       edit={edit}
       upsizeOpen={upsizeOpen}
       onEditUpsize={vi.fn()}
@@ -1544,6 +1546,83 @@ describe("CashbackSection > the GoGoCash fee mode (#5466)", () => {
       );
 
       expect(shown("Default rate")).toBe("4.2%");
+    });
+
+    // #5527: an Auto Default rate is worked back through Fee Structure's
+    // fee, so it waits for that fee and names the fallback after a failure.
+    // A Manual one never goes through the fee.
+    const productTypes = (over: Partial<Offer> = {}) =>
+      offer({
+        commission_store: 2.94,
+        all_product_types: false,
+        product_types: [
+          { name: "Flights", pay_in: "cashback", commission_info: "1" },
+          { name: "Hotels", pay_in: "cashback", commission_info: "2.94" },
+        ],
+        ...over,
+      });
+
+    it("given an Auto program while Fee Structure loads > then it waits for the fee and the product types keep their member rates", () => {
+      renderSection(productTypes(), {
+        open: false,
+        feePending: true,
+        feeIsFallback: true,
+      });
+
+      expect(shown("Default rate")).toBe("Loading the fee structure.");
+      expect(shown("GoGoCash fee")).toBe("Auto · Loading the fee structure.");
+      // The rows are member rates as stored, never worked through the fee.
+      expect(screen.getByRole("row", { name: /Hotels/ }).textContent).toContain(
+        "2.94%",
+      );
+      expect(screen.queryByText(/30%|4\.2%/)).toBeNull();
+    });
+
+    it("given an Auto program and Fee Structure failed > then it names the 30% fallback it was worked back with", () => {
+      renderSection(productTypes(), { open: false, feeIsFallback: true });
+
+      expect(shown("Default rate")).toBe("4.2% at the 30% fallback fee");
+      expect(shown("GoGoCash fee")).toBe(
+        "Auto · Fee structure has not loaded, so 30% is used.",
+      );
+    });
+
+    it("given a Manual program while Fee Structure loads or after it failed > then it is the top member rate as typed", () => {
+      for (const fee of [
+        { feePending: true, feeIsFallback: true },
+        { feePending: false, feeIsFallback: true },
+      ]) {
+        renderSection(productTypes({ fee_mode: "manual" }), {
+          open: false,
+          ...fee,
+        });
+        expect(shown("Default rate")).toBe("2.94%");
+        expect(shown("GoGoCash fee")).toBe("Manual");
+        cleanup();
+      }
+    });
+  });
+
+  describe("the read view with no Default rate (#5527)", () => {
+    it("given an Auto program with no stored member rate while Fee Structure loads > then the Default rate is a dash, not a wait", () => {
+      renderSection(offer({ commission_store: null }), {
+        open: false,
+        feePending: true,
+        feeIsFallback: true,
+      });
+
+      // Nothing is worked back through the fee, so nothing waits for it.
+      expect(shown("Default rate")).toBe("—");
+      expect(shown("GoGoCash fee")).toBe("Auto · Loading the fee structure.");
+    });
+
+    it("given an Auto program with no stored member rate and Fee Structure failed > then the Default rate is a dash with no fallback", () => {
+      renderSection(offer({ commission_store: null }), {
+        open: false,
+        feeIsFallback: true,
+      });
+
+      expect(shown("Default rate")).toBe("—");
     });
   });
 });

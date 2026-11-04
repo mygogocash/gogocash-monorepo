@@ -7,6 +7,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -243,5 +244,129 @@ describe("ProgramPage > Cashback waits for Fee Structure (#5512)", () => {
     expect(screen.getByLabelText("GoGoCash fee")).toHaveAccessibleDescription(
       "Fee structure has not loaded, so 30% is used.",
     );
+  });
+});
+
+/** The Cashback section's read view, with no draft open. */
+function cashbackSection(): HTMLElement {
+  return screen.getByRole("region", { name: "Cashback" });
+}
+
+/** The value next to a label in the Cashback read view. */
+function shownInCashback(label: string): string {
+  const term = within(cashbackSection())
+    .getAllByText(label)
+    .find((node) => node.tagName.toLowerCase() === "dt");
+  expect(term).toBeTruthy();
+  return term?.nextElementSibling?.textContent?.trim() ?? "";
+}
+
+/*
+ * #5527: the read view of an Auto program works its Default rate back
+ * through Fee Structure's fee. Until Fee Structure answers that fee is the
+ * 30% fallback, so the read view showed "Auto · 30%" and a stored 2.94 as
+ * 4.2% for a moment, then 5% and 3.1%. After a failed read it kept showing
+ * 30% as if it were the configured fee.
+ */
+describe("ProgramPage > the Cashback read view waits for Fee Structure (#5527)", () => {
+  beforeEach(() => {
+    mocks.getBrandPage.mockResolvedValue({
+      brand: { _id: "brand-1", name: "Agoda" },
+      view: "TH",
+      media: { logo: "" },
+      programmes: [{ offer_id: OFFER_ID, is_main: true }],
+      link_total: 1,
+    });
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.clearAllMocks();
+  });
+
+  it("given an Auto program while Fee Structure loads > then it shows no fee and no Default rate until the fee lands, then the fee and the rate worked back with it", async () => {
+    mocks.fetcher.mockResolvedValue(offer());
+    const fee = feeStructureOnItsWay();
+    renderPage();
+    await screen.findByRole("button", { name: "Edit cashback" });
+
+    expect(shownInCashback("GoGoCash fee")).toBe(
+      "Auto · Loading the fee structure.",
+    );
+    expect(shownInCashback("Default rate")).toBe("Loading the fee structure.");
+    // Neither the fallback nor 2.94 worked back through it (4.2%).
+    expect(cashbackSection().textContent).not.toContain("30%");
+    expect(cashbackSection().textContent).not.toContain("4.2%");
+    // Not a fee figure: the stored member rate, as before.
+    expect(shownInCashback("GoGoCash rate")).toBe("2.94%");
+
+    fee.land(5);
+    await waitFor(() =>
+      expect(shownInCashback("GoGoCash fee")).toBe("Auto · 5%"),
+    );
+    // 2.94 worked back at 5%: 3.0947, up to the next hundredth.
+    expect(shownInCashback("Default rate")).toBe("3.1%");
+  });
+
+  it("given an Auto program and Fee Structure failed > then the read view says the 30% is a fallback, on the fee and on the Default rate worked back with it", async () => {
+    mocks.fetcher.mockResolvedValue(offer());
+    mocks.getFee.mockRejectedValue(new Error("fee structure is down"));
+    renderPage();
+    await screen.findByRole("button", { name: "Edit cashback" });
+
+    await waitFor(() =>
+      expect(shownInCashback("GoGoCash fee")).toBe(
+        "Auto · Fee structure has not loaded, so 30% is used.",
+      ),
+    );
+    expect(shownInCashback("Default rate")).toBe(
+      "4.2% at the 30% fallback fee",
+    );
+  });
+
+  it("given an Auto program and a Fee Structure answer with no usable fee > then the read view says the 30% is a fallback", async () => {
+    mocks.fetcher.mockResolvedValue(offer());
+    mocks.getFee.mockResolvedValue([{ system: 140 } as ResponseFee]);
+    renderPage();
+    await screen.findByRole("button", { name: "Edit cashback" });
+
+    await waitFor(() =>
+      expect(shownInCashback("GoGoCash fee")).toBe(
+        "Auto · Fee structure has not loaded, so 30% is used.",
+      ),
+    );
+    expect(shownInCashback("Default rate")).toBe(
+      "4.2% at the 30% fallback fee",
+    );
+  });
+
+  it("given a Manual program while Fee Structure loads and after it lands > then the read view is the same: Manual and the member rate as typed", async () => {
+    mocks.fetcher.mockResolvedValue(offer({ fee_mode: "manual" }));
+    const fee = feeStructureOnItsWay();
+    renderPage();
+    await screen.findByRole("button", { name: "Edit cashback" });
+
+    expect(shownInCashback("GoGoCash fee")).toBe("Manual");
+    expect(shownInCashback("Default rate")).toBe("2.94%");
+
+    fee.land(5);
+    const edit = screen.getByRole("button", { name: "Edit cashback" });
+    // Fee Structure has answered once Edit is on again.
+    await waitFor(() => expect(edit).toHaveProperty("disabled", false));
+    expect(shownInCashback("GoGoCash fee")).toBe("Manual");
+    expect(shownInCashback("Default rate")).toBe("2.94%");
+  });
+
+  it("given a Manual program and Fee Structure failed > then the read view is Manual and the member rate as typed, with no fallback", async () => {
+    mocks.fetcher.mockResolvedValue(offer({ fee_mode: "manual" }));
+    mocks.getFee.mockRejectedValue(new Error("fee structure is down"));
+    renderPage();
+
+    const edit = await screen.findByRole("button", { name: "Edit cashback" });
+    // Fee Structure has answered (with a failure) once Edit is on again.
+    await waitFor(() => expect(edit).toHaveProperty("disabled", false));
+    expect(shownInCashback("GoGoCash fee")).toBe("Manual");
+    expect(shownInCashback("Default rate")).toBe("2.94%");
+    expect(cashbackSection().textContent).not.toContain("30%");
   });
 });
