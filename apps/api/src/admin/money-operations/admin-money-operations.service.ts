@@ -1814,8 +1814,8 @@ export class AdminMoneyOperationsService {
    * (founder, 4 Nov 2026): one before the first Involve call names the
    * actor, the reason and every ID; one when the batch finishes records each
    * ID's outcome, our status before and after, like the month Apply's entry.
-   * A batch cut part-way, or one that fails, keeps only its start entry, and
-   * a replay writes neither.
+   * A batch that stops or fails before its finish entry keeps only its start
+   * entry, and a replay writes neither.
    */
   async applyInvolveRereadIds(
     input: ConfirmFields & { conversion_ids: string[] },

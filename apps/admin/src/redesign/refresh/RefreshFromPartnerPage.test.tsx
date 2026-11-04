@@ -1651,7 +1651,7 @@ describe("RefreshFromPartnerPage: the IDs box's reason and request id (#5211)", 
     await readWithReason(user, first);
     expect(
       await within(first).findByText(
-        "This batch stopped before it finished, so some of these IDs may have been read again, and Platform activity has no entry saying how it ended. Cancel, then press Read these again: every ID is read again, and reading one twice is safe.",
+        "This batch stopped before it finished, so some of these IDs may have been read again, and Platform activity may have no entry saying how it ended. Cancel, then press Read these again: every ID is read again, and reading one twice is safe.",
       ),
     ).toBeTruthy();
     await user.click(within(first).getByRole("button", { name: "Cancel" }));

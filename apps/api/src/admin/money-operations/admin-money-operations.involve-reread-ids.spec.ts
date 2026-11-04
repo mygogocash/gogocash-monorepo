@@ -783,6 +783,37 @@ describe('AdminMoneyOperationsService: Refresh these conversion IDs (#5211)', ()
     }
   });
 
+  it('apply > given a batch in which no status moved > then it still writes its finish entry, and Platform activity draws no before and after for either entry (#5211 PR 6 review Low 2)', async () => {
+    // Re-reading IDs that are already up to date is the common case.
+    const ctx = build({
+      world: world({ '670041412': 'approved' }),
+      involve: { '670041412': 'approved' },
+    });
+
+    const answer = await apply(ctx, ['670041412', '671101377']);
+
+    expect(answer).toMatchObject({
+      results: [
+        row('670041412', 'unchanged', 'approved', 'approved'),
+        row('671101377', 'not_found', null, null),
+      ],
+      read: 1,
+    });
+    expect(
+      ctx.adminActivity.append.mock.calls.map(([entry]) => entry.summary),
+    ).toEqual([
+      'Reading 2 Involve conversion IDs again',
+      'Read 1 of 2 Involve conversion IDs again',
+    ]);
+    const activity = activityLog();
+    for (const [entry] of ctx.adminActivity.append.mock.calls) {
+      await activity.append(entry as never);
+    }
+    const { data, total } = await activity.list({ entity_id: '671101377' });
+    expect(total).toBe(2);
+    expect(data.map((event) => event.changes)).toEqual([[], []]);
+  });
+
   it("apply > given the finish entry cannot be written > then the run is failed with every ID's row on it, the answer is that error, the start entry is the only one written, and the request id answers failed earlier (#5211, founder 4 Nov 2026)", async () => {
     const ctx = build({
       world: world({ '670041412': 'pending' }),

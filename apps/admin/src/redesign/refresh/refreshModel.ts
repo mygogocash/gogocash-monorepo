@@ -797,12 +797,15 @@ const IDS_STILL_RUNNING_WORDS =
 const FAILED_EARLIER = /failed earlier/i;
 
 /**
- * A batch that stopped has no finish entry in Platform activity (#5211,
- * founder 4 Nov 2026): at most its start entry, which names the IDs but not
- * which were read. So the words do not send the admin there for an outcome.
+ * A batch that stopped usually has only its start entry in Platform activity
+ * (#5211, founder 4 Nov 2026), which names the IDs but not which were read.
+ * Rarely its finish entry exists too: storing the run's end failed after the
+ * entry was written, or a batch still running past its 30 minutes finished
+ * after its own request id ended it (PR 6 review Low 1). So the words say it
+ * may have none, and do not send the admin there for an outcome.
  */
 const IDS_STOPPED_WORDS =
-  "This batch stopped before it finished, so some of these IDs may have been read again, and Platform activity has no entry saying how it ended. Cancel, then press Read these again: every ID is read again, and reading one twice is safe.";
+  "This batch stopped before it finished, so some of these IDs may have been read again, and Platform activity may have no entry saying how it ended. Cancel, then press Read these again: every ID is read again, and reading one twice is safe.";
 
 /**
  * What the IDs box's confirm says when the apply fails (#5211). The words

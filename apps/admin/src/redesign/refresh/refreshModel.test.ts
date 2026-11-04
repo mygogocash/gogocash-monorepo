@@ -1014,6 +1014,31 @@ describe("refreshModel: the IDs box as a money operation (#5211)", () => {
     ]);
   });
 
+  it("idsResultRows > given a failure row that names one status and leaves the other out > then it is no move: Not read (#5211 PR 6 review Low 2)", () => {
+    // The server sends both; an answer may lack one (IdsRereadResult keeps
+    // them optional), and a missing status is no stored row, like null.
+    expect(
+      idsResultRows({
+        operation_status: "completed",
+        replayed: false,
+        results: [
+          {
+            conversion_id: "670041412",
+            ok: false,
+            outcome: "read_failed",
+            after: null,
+          },
+          {
+            conversion_id: "671101377",
+            ok: false,
+            outcome: "not_found",
+            before: null,
+          },
+        ],
+      }).map((row) => row.label),
+    ).toEqual(["Not read", "Not read"]);
+  });
+
   it("idsDoneWords > given a failure row whose status moved > then it is named as changed, not finished, never as not read (#5211 round 2 review Low 4)", () => {
     expect(
       idsDoneWords({
@@ -1104,7 +1129,7 @@ describe("refreshModel: the IDs box as a money operation (#5211)", () => {
         ),
       ),
     ).toBe(
-      "This batch stopped before it finished, so some of these IDs may have been read again, and Platform activity has no entry saying how it ended. Cancel, then press Read these again: every ID is read again, and reading one twice is safe.",
+      "This batch stopped before it finished, so some of these IDs may have been read again, and Platform activity may have no entry saying how it ended. Cancel, then press Read these again: every ID is read again, and reading one twice is safe.",
     );
     expect(idsApplyFailure(serverAnswer(400, {}))).toBe(
       "These IDs were not read again. Nothing was written.",
