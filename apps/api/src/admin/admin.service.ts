@@ -200,7 +200,9 @@ import { adminListPaging } from 'src/common/admin-list-paging';
 import {
   ADMIN_V2_CONVERSION_EXPORT_MAX_ROWS,
   ADMIN_V2_CONVERSION_EXPORT_TOO_LARGE_MESSAGE,
+  type ADMIN_V2_UPSIZE_MAX_CAP_CURRENCY_REQUIRED_CODE,
   parseIso2,
+  checkAdminV2UpsizeMaxCapCurrency,
 } from '@gogocash/contracts';
 import {
   CONVERSION_EXPORT_MARKET_MESSAGE,
@@ -368,6 +370,12 @@ type AdminOfferUpdateData = {
   upsize_end_time?: string | null;
   upsize_special_commission?: number | null;
   upsize_max_cap?: number | null;
+  /**
+   * #4365: ISO-4217 currency of `upsize_max_cap`, checked by
+   * `checkAdminV2UpsizeMaxCapCurrency` before any write and never stored
+   * (it is derived from the program currency on read).
+   */
+  upsize_max_cap_currency?: string | null;
   upsize_all_product_types?: boolean;
   /** Present only when the admin PATCH included upsize_product_types. */
   upsize_product_types?:
@@ -495,6 +503,14 @@ function upsizePersistPatch(
       : {}),
   };
 }
+
+/**
+ * #4365, review round 5: a positive upsize Max cap saved with no currency
+ * (`withCheckedUpsizeMaxCapCurrency`). On the error filter's allowlist
+ * (FEATURE_ERROR_CODES); the admin shows the message, which says to reload.
+ */
+const UPSIZE_MAX_CAP_CURRENCY_REQUIRED =
+  'UPSIZE_MAX_CAP_CURRENCY_REQUIRED' satisfies typeof ADMIN_V2_UPSIZE_MAX_CAP_CURRENCY_REQUIRED_CODE;
 
 /**
  * When an operator edits a partner offer in the Brands edit modal (`updateOffer`)
@@ -3042,6 +3058,9 @@ export class AdminService {
       }
       assertOfferWritable(tokensFromOffer(existingOffer), access);
     }
+    // #4365: a sent upsize Max cap currency is checked (a wrong one refused)
+    // before any upload, sync or write, and never stored.
+    updateData = await this.withCheckedUpsizeMaxCapCurrency(id, updateData);
     // #3808: only an AccessTrade row can take an AccessTrade link. Refused here,
     // before checkCashbackAnswerForSave and the Top Brands sync in
     // writeOfferUpdate (extra_store), so a refused save leaves the curated list
@@ -3173,6 +3192,51 @@ export class AdminService {
       });
     }
     return updated;
+  }
+
+  /**
+   * #4365 (BE-26): the upsize Max cap's currency is checked by the contract
+   * rule the admin mock applies too, then dropped from the write. The payout
+   * counts a THB purchase in THB and converts any other to USD at ingest, so
+   * the cap is in THB on a THB program and in USD on any other; another
+   * currency is refused. A positive cap sent with no currency is refused too
+   * (400 UPSIZE_MAX_CAP_CURRENCY_REQUIRED, review round 5): both admin upsize
+   * saves send one, so only a page from before they did sends a cap without
+   * it, and its number may be in the program's own currency. Nothing is
+   * stored: the currency is derived from the program currency on read
+   * (`adminV2UpsizeMaxCapCurrencyOf`), so a partner resync cannot leave a
+   * stale one. Reads the program only when the save sends a currency (the
+   * check needs only the sent cap without one); a missing row is left to the
+   * not-found answer.
+   */
+  private async withCheckedUpsizeMaxCapCurrency(
+    id: string,
+    updateData: AdminOfferUpdateData,
+  ): Promise<AdminOfferUpdateData> {
+    const { upsize_max_cap_currency: sentCurrency, ...rest } = updateData;
+    let stored: { upsize_max_cap?: unknown; currency?: unknown } | null = null;
+    if (sentCurrency !== undefined) {
+      stored = (await this.offerModel
+        .findById(requireObjectId(id))
+        .select('upsize_max_cap currency')
+        .lean()
+        .exec()) as typeof stored;
+      if (!stored) return rest;
+    }
+    const check = checkAdminV2UpsizeMaxCapCurrency({
+      sentCap: updateData.upsize_max_cap,
+      sentCurrency,
+      storedCap: stored?.upsize_max_cap,
+      programCurrency: stored?.currency,
+    });
+    if (check.ok === false) {
+      throw new BadRequestException(
+        check.code === UPSIZE_MAX_CAP_CURRENCY_REQUIRED
+          ? { code: UPSIZE_MAX_CAP_CURRENCY_REQUIRED, message: check.message }
+          : check.message,
+      );
+    }
+    return rest;
   }
 
   /**

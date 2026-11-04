@@ -1327,6 +1327,10 @@ export class AdminController {
       upsize_max_cap: coerceOptionalNullableNumber(
         updateAdminDto.upsize_max_cap,
       ),
+      // #4365: checked by the service against the cap, never stored.
+      upsize_max_cap_currency: coerceOptionalNullableString(
+        updateAdminDto.upsize_max_cap_currency,
+      ),
       upsize_all_product_types: coerceOptionalBoolean(
         updateAdminDto.upsize_all_product_types,
       ),

@@ -45,6 +45,10 @@ export const ADMIN_READ_ACTIONS = [
   'wallet.list_viewed',
   'referral.list_viewed',
   'product_access.grant_list_viewed',
+  // #5392: one invited friend's journey on the classic Referral Management
+  // page. The entry names the friend, never the invite code, the device or
+  // a time.
+  'referral.friend_journey_viewed',
   // #5041: the missing-order claims list and one claim (each claimant's email
   // and phone), and the credit score counts (a search makes a count an
   // existence check).
@@ -71,6 +75,10 @@ export const ADMIN_READ_ACTIONS = [
   // the member, or the people of the file's rows found that way, and the
   // number of rows, never a row.
   'transaction.member_exported',
+  // #5423: one transaction opened whose stored row holds a MyCashback phone
+  // sub or a withdrawal's payout account. The entry names the row's member
+  // and the people the row names, never the phone, the name or the number.
+  'transaction.detail_viewed',
   // #3478 BE-25: one member's sign-ins on the member page (time, IP, and the
   // app build when sent). The entry holds the page numbers, never the IP
   // searched.

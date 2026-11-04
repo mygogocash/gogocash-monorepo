@@ -89,6 +89,18 @@ export class Brand {
   @Prop({ default: false })
   is_global: boolean;
 
+  /**
+   * #4365 (BE-26): the countries the brand is in, ISO-2 codes in the admin's
+   * order; an empty list means worldwide. Expand phase: absent until an admin
+   * sets it (`PUT /brand/:id/countries`) or the backfill
+   * (`scripts/backfill-brand-countries.ts`) fills it from the brand's
+   * programs. No default, so existing brands read as not set. Nothing
+   * customer-facing reads it yet; `is_global` and `default_country` stay the
+   * source of truth until the readers switch.
+   */
+  @Prop({ type: [String], default: undefined })
+  countries?: string[];
+
   @Prop({ trim: true })
   logo?: string;
 

@@ -62,6 +62,7 @@ describe('BrandController delete (#2875)', () => {
     const controller = new BrandController(
       brandService as never,
       adminScope as never,
+      {} as never, // BrandCountriesService
     );
     return { controller, brandService };
   };
@@ -153,6 +154,7 @@ describe('BrandController switch (#3981)', () => {
     const controller = new BrandController(
       brandService as never,
       adminScope as never,
+      {} as never, // BrandCountriesService
     );
     return { controller, brandService, adminScope };
   };

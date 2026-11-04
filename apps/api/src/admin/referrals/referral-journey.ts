@@ -133,23 +133,39 @@ export interface SerializedReferralJourney {
   stopped_at: string | null;
 }
 
-/** snake_case at the boundary, like every other admin referral payload. */
+/**
+ * snake_case at the boundary, like every other admin referral payload.
+ *
+ * Also the one place a time leaves (#5392). Times on the way in need the
+ * friend's agreement (owner's decision, 15 Sep 2026), so a visit without it
+ * answers no landing time and no step time. The read has to hold this line
+ * itself: every row carries its landing times, and the writer sets
+ * `consent_granted` on every beacon but adds to the trail only while it is
+ * on, so a friend who agreed and later said no keeps the trail they made
+ * while agreeing. The order is still the real landing order (the journeys
+ * arrive sorted), and becoming a member is a member fact, not a time on the
+ * way in, so `converted_at` always shows.
+ */
 export function serializeReferralJourney(
   journeys: readonly ReferralJourney[],
 ): SerializedReferralJourney[] {
-  return journeys.map((journey) => ({
-    consent_granted: journey.consentGranted,
-    converted_at: journey.convertedAt?.toISOString() ?? null,
-    device: journey.device,
-    first_seen_at: journey.firstSeenAt?.toISOString() ?? null,
-    last_seen_at: journey.lastSeenAt?.toISOString() ?? null,
-    link_shape: journey.linkShape,
-    referral_code: journey.referralCode,
-    steps: journey.steps.map((step) => ({
-      reached: step.reached,
-      reached_at: step.reachedAt?.toISOString() ?? null,
-      step: step.step,
-    })),
-    stopped_at: journey.stoppedAt,
-  }));
+  return journeys.map((journey) => {
+    const agreed = (at: Date | null) =>
+      journey.consentGranted ? (at?.toISOString() ?? null) : null;
+    return {
+      consent_granted: journey.consentGranted,
+      converted_at: journey.convertedAt?.toISOString() ?? null,
+      device: journey.device,
+      first_seen_at: agreed(journey.firstSeenAt),
+      last_seen_at: agreed(journey.lastSeenAt),
+      link_shape: journey.linkShape,
+      referral_code: journey.referralCode,
+      steps: journey.steps.map((step) => ({
+        reached: step.reached,
+        reached_at: agreed(step.reachedAt),
+        step: step.step,
+      })),
+      stopped_at: journey.stoppedAt,
+    };
+  });
 }
