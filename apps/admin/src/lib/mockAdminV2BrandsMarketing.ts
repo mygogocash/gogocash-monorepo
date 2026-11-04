@@ -212,10 +212,12 @@ const REFUSED_MESSAGES: Record<RouteKey, string> = {
  * #5486: `held_by` says who already holds the link: `{ link }`, a fixture
  * link id of the Brands list (so the owner's name, brand and country come
  * from the same seed), or "outside_your_markets" (a program the signed-in
- * admin's markets leave out). Absent: the link is free. Partner fields the
- * partner did not give are left out of `found`. Links: 4242 (Involve, free),
- * 5031 (Involve, Shopee TH - CPS holds it), 6060 (Involve, held outside the
- * admin's markets), AccessTrade 9001 and Optimise 1001 (free).
+ * admin's markets leave out). Absent: the link is free. Fields the row does
+ * not hold are left out of `found`; category and max cap are stored on our
+ * program row, so a free synced row rarely carries them (#5486 review).
+ * Links: 4242 (Involve, free), 5031 (Involve, Shopee TH - CPS holds it), 6060
+ * (Involve, held outside the admin's markets: partner fields only),
+ * AccessTrade 9001 and Optimise 1001 (free).
  */
 const FIND_CAMPAIGNS: ReadonlyArray<{
   partner: AdminV2FindCampaignPartner;
@@ -239,7 +241,6 @@ const FIND_CAMPAIGNS: ReadonlyArray<{
       cashback_rule_note: null,
       tracking_model: "CPS",
       currency: "THB",
-      category: "Marketplace",
     },
   },
   {
@@ -265,7 +266,9 @@ const FIND_CAMPAIGNS: ReadonlyArray<{
     held_by: { link: "665f0c0ffee00000000b0001" },
   },
   {
-    // Held by a program in Singapore, outside a Thailand team's markets.
+    // Held by a program in Singapore, outside a Thailand team's markets, and
+    // no free row matches: only the partner's own fields come back (the
+    // partner's display name, no countries, category or cap of ours).
     partner: "involve",
     tracking_link: "https://invl.me/aff_c?offer_id=6060",
     found: {
@@ -273,16 +276,14 @@ const FIND_CAMPAIGNS: ReadonlyArray<{
       name: "Shopee SG - CPS",
       campaign_id: "6060",
       rate: "Up to 9%",
-      countries: ["SG"],
+      countries: [],
       approved: true,
       tracking_days: 7,
       confirm_days: 45,
       cashback_rule: "allowed",
       cashback_rule_note: null,
       tracking_model: "CPS",
-      max_cap: 500,
       currency: "SGD",
-      category: "Marketplace",
     },
     held_by: "outside_your_markets",
   },

@@ -40,6 +40,8 @@ function makeService(
       lean(filter.source === 'manual' ? (options.manual ?? []) : rows),
     ),
   };
+  // Answers by id only, whatever the filter's other clauses: the service
+  // decides from the fields it reads whether a brand was deleted.
   const brandModel = {
     findOne: jest.fn((filter: { _id: unknown }) => ({
       select: jest.fn().mockReturnValue({
@@ -418,6 +420,260 @@ describe('FindCampaignService (#3890)', () => {
         'owner',
         expect.objectContaining({ program_id: String(PROGRAM), brand: null }),
       );
+    });
+
+    it('names no brand for a deleted brand (switched off with no switch-off record), and the link stays taken', async () => {
+      const deleted = {
+        _id: SHOPEE,
+        brand_name: 'Shopee Official',
+        disabled: true,
+      };
+      const { service, brandModel } = makeService([heldRow], jest.fn(), {
+        brands: [deleted],
+      });
+      await expect(service.find('involve', LINK, HQ)).resolves.toHaveProperty(
+        'owner',
+        expect.objectContaining({
+          in_your_markets: true,
+          program_id: String(PROGRAM),
+          brand: null,
+        }),
+      );
+      const select = (
+        brandModel.findOne.mock.results[0]!.value as { select: jest.Mock }
+      ).select;
+      expect(String(select.mock.calls[0]![0]).split(/\s+/)).toEqual(
+        expect.arrayContaining(['brand_name', 'disabled', 'switched_off']),
+      );
+    });
+
+    it('still names a brand that is only switched off, which can be switched on again', async () => {
+      const switchedOff = {
+        _id: SHOPEE,
+        brand_name: 'Shopee Official',
+        disabled: true,
+        switched_off: { reason: 'Paused', at: new Date('2026-11-01') },
+      };
+      const { service } = makeService([heldRow], jest.fn(), {
+        brands: [switchedOff],
+      });
+      await expect(service.find('involve', LINK, HQ)).resolves.toHaveProperty(
+        'owner.brand',
+        { id: String(SHOPEE), name: 'Shopee Official' },
+      );
+    });
+
+    it('prefers a holder in the admin markets over one outside them', async () => {
+      const sgHolder = {
+        ...heldRow,
+        _id: new Types.ObjectId('665f0c0ffee00000000b0001'),
+        offer_name: 'Shopee SG - CPS',
+        countries: 'Singapore',
+        countries_iso: ['SG'],
+      };
+      const thHolder = {
+        ...heldRow,
+        _id: new Types.ObjectId('665f0c0ffee00000000b0002'),
+        offer_name: 'Shopee TH - CPS',
+        countries: 'Thailand',
+        countries_iso: ['TH'],
+      };
+      const { service } = makeService([sgHolder, thHolder], jest.fn(), {
+        brands,
+      });
+      const answer = await service.find('involve', LINK, countryTeam('TH'));
+      expect(answer).toHaveProperty('owner', {
+        in_your_markets: true,
+        program_id: String(thHolder._id),
+        program_name: 'Shopee TH - CPS',
+        brand: { id: String(SHOPEE), name: 'Shopee Official' },
+        countries: ['TH'],
+        is_worldwide: false,
+      });
+      expect(JSON.stringify(answer)).not.toContain('Shopee SG - CPS');
+    });
+
+    it('prefers a manual holder in the admin markets over a synced holder outside them', async () => {
+      const sgHolder = {
+        ...heldRow,
+        countries: 'Singapore',
+        countries_iso: ['SG'],
+      };
+      const { service } = makeService([sgHolder], jest.fn(), {
+        manual: [manualRow],
+        brands,
+      });
+      await expect(
+        service.find('involve', LINK, countryTeam('TH')),
+      ).resolves.toHaveProperty('owner.program_id', String(MANUAL));
+    });
+
+    it('picks among several holders by id, whatever order the database returns them in', async () => {
+      const first = {
+        ...heldRow,
+        _id: new Types.ObjectId('665f0c0ffee00000000b0001'),
+      };
+      const second = {
+        ...heldRow,
+        _id: new Types.ObjectId('665f0c0ffee00000000b0002'),
+      };
+      for (const order of [
+        [first, second],
+        [second, first],
+      ]) {
+        const { service } = makeService(order, jest.fn(), { brands });
+        await expect(service.find('involve', LINK, HQ)).resolves.toHaveProperty(
+          'owner.program_id',
+          String(first._id),
+        );
+      }
+    });
+
+    it('reads only manual programs on the pasted host, by an anchored pattern', async () => {
+      const { service, offerModel } = makeService([freeRow], jest.fn(), {
+        manual: [manualRow],
+        brands,
+      });
+      await service.find('involve', LINK, HQ);
+      const manualCall = offerModel.find.mock.calls.find(
+        ([filter]) => (filter as { source?: unknown }).source === 'manual',
+      );
+      expect(manualCall).toBeDefined();
+      const trackingLink = (
+        manualCall![0] as {
+          tracking_link: { $regex: RegExp };
+        }
+      ).tracking_link;
+      expect(trackingLink.$regex).toBeInstanceOf(RegExp);
+      expect(trackingLink.$regex.test(LINK)).toBe(true);
+      expect(trackingLink.$regex.test('https://WWW.INVL.ME/aff_c')).toBe(true);
+      expect(trackingLink.$regex.test('https://omgt1.com/c/1')).toBe(false);
+      expect(trackingLink.$regex.test('https://invl.me.evil.com/x')).toBe(
+        false,
+      );
+    });
+  });
+
+  /**
+   * Review of #5486 slice A: attach writes our brand's data over a synced
+   * row (`brand.service.ts` attach: `offer_name` and `offer_name_display` =
+   * the brand name, `categories` = the brand's, `countries` = the attach
+   * countries, `description` = the brand's), `max_cap` is our cap and
+   * `tracking_days` our period. Outside the admin's markets none of it may
+   * leave in the campaign fields either.
+   */
+  describe('campaign fields when the holder is outside the admin markets (#5486 review)', () => {
+    const SHOPEE = new Types.ObjectId('665f0c0ffee00000000b1001');
+    const PROGRAM = new Types.ObjectId('665f0c0ffee00000000b0001');
+    const LINK = 'https://invl.me/aff_c?offer_id=5031';
+    const brands = [{ _id: SHOPEE, brand_name: 'Shopee Official' }];
+    // Shaped like a pre-August-2026 synced row after a real attach: no
+    // partner_display_name or partner_description.
+    const attached = {
+      _id: PROGRAM,
+      brand_id: SHOPEE,
+      source: 'involve',
+      offer_id: 5031,
+      offer_name: 'Shopee Official',
+      offer_name_display: 'Shopee Official',
+      description: 'Shopee Official store. Allowed methods: Cashback.',
+      categories: 'Marketplace, Fashion',
+      countries: 'Thailand',
+      countries_iso: ['TH'],
+      max_cap: 400,
+      tracking_days: 30,
+      confirm_days: 60,
+      validation_terms: 7,
+      payment_terms: 45,
+      commissions: [{ Commission: '5%' }],
+      commission_tracking: 'CPS',
+      currency: 'THB',
+      tracking_link: LINK,
+    };
+
+    it('presents only what the partner gave: no brand name, countries, category, cap, period or brand terms', async () => {
+      const { service } = makeService([attached], jest.fn(), { brands });
+      const answer = await service.find('involve', LINK, countryTeam('SG'));
+      expect(answer).toEqual({
+        status: 'found',
+        name: '',
+        campaign_id: '5031',
+        rate: '5%',
+        countries: [],
+        approved: true,
+        tracking_days: 7,
+        confirm_days: 45,
+        cashback_rule: null,
+        cashback_rule_note: null,
+        tracking_model: 'CPS',
+        currency: 'THB',
+        owner: { in_your_markets: false },
+      });
+      const text = JSON.stringify(answer);
+      for (const ours of [
+        'Shopee Official',
+        'Marketplace',
+        'Fashion',
+        'Thailand',
+        String(PROGRAM),
+        String(SHOPEE),
+      ]) {
+        expect(text).not.toContain(ours);
+      }
+      expect(answer).not.toHaveProperty('max_cap');
+      expect(answer).not.toHaveProperty('category');
+    });
+
+    it("names the campaign by the partner's own name when the row keeps it", async () => {
+      const { service } = makeService(
+        [{ ...attached, partner_display_name: 'Shopee - CPS' }],
+        jest.fn(),
+        { brands },
+      );
+      await expect(
+        service.find('involve', LINK, countryTeam('SG')),
+      ).resolves.toMatchObject({ name: 'Shopee - CPS', countries: [] });
+    });
+
+    it('builds the campaign from a matching row no brand holds, when there is one', async () => {
+      const free = {
+        _id: new Types.ObjectId('665f0c0ffee00000000b0042'),
+        source: 'involve',
+        offer_id: 5031,
+        offer_name: 'Shopee - CPS',
+        partner_display_name: 'Shopee - CPS',
+        countries: 'Thailand, Singapore',
+        commissions: [{ Commission: '6%' }],
+        tracking_link: LINK,
+      };
+      const { service } = makeService([attached, free], jest.fn(), {
+        brands,
+      });
+      const answer = await service.find('involve', LINK, countryTeam('SG'));
+      expect(answer).toMatchObject({
+        status: 'found',
+        name: 'Shopee - CPS',
+        rate: '6%',
+        countries: ['Thailand', 'Singapore'],
+        owner: { in_your_markets: false },
+      });
+      const text = JSON.stringify(answer);
+      expect(text).not.toContain('Shopee Official');
+      expect(text).not.toContain('Fashion');
+      expect(answer).not.toHaveProperty('max_cap');
+    });
+
+    it('keeps the full campaign for an admin whose markets include the holder', async () => {
+      const { service } = makeService([attached], jest.fn(), { brands });
+      await expect(
+        service.find('involve', LINK, countryTeam('TH')),
+      ).resolves.toMatchObject({
+        name: 'Shopee Official',
+        countries: ['Thailand'],
+        category: 'Marketplace, Fashion',
+        max_cap: 400,
+        owner: { in_your_markets: true, program_id: String(PROGRAM) },
+      });
     });
   });
 

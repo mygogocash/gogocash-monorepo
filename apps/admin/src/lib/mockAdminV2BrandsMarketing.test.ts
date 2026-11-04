@@ -1062,13 +1062,23 @@ describe("Find campaign (#3890)", () => {
       partner: "involve",
       link: "https://invl.me/aff_c?offer_id=6060",
     }).body as Record<string, unknown>;
-    expect(answer).toMatchObject({
+    // Only what the partner gave (#5486 review): no countries, category or
+    // cap from our program, and the partner's own name.
+    expect(answer).toEqual({
       status: "found",
+      name: "Shopee SG - CPS",
       campaign_id: "6060",
-      max_cap: 500,
+      rate: "Up to 9%",
+      countries: [],
+      approved: true,
+      tracking_days: 7,
+      confirm_days: 45,
+      cashback_rule: "allowed",
+      cashback_rule_note: null,
+      tracking_model: "CPS",
       currency: "SGD",
+      owner: { in_your_markets: false },
     });
-    expect(answer.owner).toEqual({ in_your_markets: false });
   });
 
   it("gives a free link no owner, and leaves out each partner field the partner did not give (#5486)", () => {
@@ -1077,10 +1087,12 @@ describe("Find campaign (#3890)", () => {
     expect(involve).toMatchObject({
       tracking_model: "CPS",
       currency: "THB",
-      category: "Marketplace",
     });
-    expect(involve).not.toHaveProperty("owner");
-    expect(involve).not.toHaveProperty("max_cap");
+    // A free synced row rarely holds a category or cap: both are stored on
+    // our program row, not sent by the partner's feed (#5486 review).
+    for (const key of ["owner", "max_cap", "category"]) {
+      expect(involve).not.toHaveProperty(key);
+    }
 
     const accesstrade = find({
       partner: "accesstrade",

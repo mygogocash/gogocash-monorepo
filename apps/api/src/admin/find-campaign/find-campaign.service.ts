@@ -19,10 +19,13 @@ import {
 import {
   optimiseCashbackFromLive,
   presentFoundCampaign,
-  presentOwner,
+  presentOwnerInYourMarkets,
   type OwnerRow,
 } from './find-campaign.present';
-import { trackingLinkMatches } from './tracking-link-match';
+import {
+  trackingLinkHostPattern,
+  trackingLinkMatches,
+} from './tracking-link-match';
 
 /** What a holder needs: its brand, name and countries (#5486). */
 const OWNER_FIELDS =
@@ -39,8 +42,32 @@ const MANUAL_OWNER_PROJECTION = `${OWNER_FIELDS} tracking_link`;
 
 type StoredRow = Record<string, unknown>;
 
+type BrandRead = {
+  _id: unknown;
+  brand_name?: unknown;
+  disabled?: unknown;
+  switched_off?: unknown;
+};
+
 function inABrand(row: StoredRow): boolean {
   return row.brand_id !== undefined && row.brand_id !== null;
+}
+
+/** Oldest first by `_id`, so the same rows always give the same answer. */
+function byId(a: StoredRow, b: StoredRow): number {
+  const left = String(a._id ?? '');
+  const right = String(b._id ?? '');
+  if (left === right) return 0;
+  return left < right ? -1 : 1;
+}
+
+/**
+ * #3981: DELETE /brand/:id switches the brand off and keeps no switch-off
+ * record; a brand that is only switched off keeps one and can be switched on
+ * again, so it is still named.
+ */
+function isDeletedBrand(brand: BrandRead): boolean {
+  return brand.disabled === true && !brand.switched_off;
 }
 
 @Injectable()
@@ -53,12 +80,19 @@ export class FindCampaignService {
 
   /**
    * #5486: a link is already held when a program that belongs to a brand
-   * (`brand_id` set: the rule Attach refuses on and brand grouping moves by)
-   * stores a tracking link the paste matches by Find's own rule. That is the
-   * partner's synced row Find matched, or a manual program made from the
-   * pasted link (paste-attach and Link a program store it as `source:
-   * 'manual'`). When several stored rows match, the one in a brand wins, so a
-   * held link is never offered as free.
+   * (`brand_id` set) stores a tracking link the paste matches by Find's own
+   * rule, an exact-link match: the partner's synced row Find matched, or a
+   * manual program made from the pasted link (paste-attach and Link a program
+   * store it as `source: 'manual'`). Brand membership is the rule brand
+   * grouping moves by, and managed Attach refuses a synced row already in
+   * another brand; manual paste-attach never refuses a duplicate, so for a
+   * manual holder "held" is information for the admin only.
+   *
+   * Holders are tried oldest first, synced rows before manual ones, and the
+   * first the admin's markets include is named. When none is, the link is
+   * still taken and nothing is named (#5486 review): the campaign comes from
+   * a matching row no brand holds if there is one, else only the partner's
+   * own fields of the held row are presented (`partnerOnly`).
    */
   async find(
     partner: AdminV2FindCampaignPartner,
@@ -87,25 +121,44 @@ export class FindCampaignService {
       .lean()
       .exec()) as unknown as StoredRow[];
 
-    const matches = rows.filter((row) =>
-      trackingLinkMatches(row.tracking_link, pasted),
-    );
-    const match = matches.find(inABrand) ?? matches[0];
-    if (!match) {
+    const matches = rows
+      .filter((row) => trackingLinkMatches(row.tracking_link, pasted))
+      .sort(byId);
+    if (matches.length === 0) {
       return {
         status: 'not_found',
         message: ADMIN_V2_FIND_CAMPAIGN_NOT_FOUND_MESSAGE,
       };
     }
 
-    const holder = inABrand(match) ? match : await this.manualHolder(pasted);
-    const owner = holder ? await this.ownerOf(holder, access) : undefined;
-
-    if (partner !== 'optimise') {
-      return presentFoundCampaign(match, { owner });
+    const readable = (row: StoredRow) =>
+      offerIsReadable(tokensFromOffer(row as OwnerRow), access.countrySet);
+    const syncedHolders = matches.filter(inABrand);
+    let holder = syncedHolders.find(readable);
+    let taken = syncedHolders.length > 0;
+    if (!holder) {
+      const manualHolders = await this.manualHolders(pasted);
+      holder = manualHolders.find(readable);
+      taken = taken || manualHolders.length > 0;
     }
 
-    const offerId = Number(match.offer_id);
+    let owner: AdminV2FindCampaignOwner | undefined;
+    if (holder) owner = await this.ownerInYourMarkets(holder);
+    else if (taken) owner = { in_your_markets: false };
+
+    // The campaign row: a synced holder the admin may see, else a row no
+    // brand holds, else (every match held outside the admin's markets) the
+    // first held row with only the partner's own fields.
+    const free = matches.find((row) => !inABrand(row));
+    const campaign =
+      holder && syncedHolders.includes(holder) ? holder : (free ?? matches[0]);
+    const partnerOnly = inABrand(campaign) && !readable(campaign);
+
+    if (partner !== 'optimise') {
+      return presentFoundCampaign(campaign, { owner, partnerOnly });
+    }
+
+    const offerId = Number(campaign.offer_id);
     let live: Record<string, unknown> | null = null;
     try {
       live = await this.optimiseService.findOfferByOfferId(offerId);
@@ -113,48 +166,56 @@ export class FindCampaignService {
       live = null;
     }
     const { cashbackRule, cashbackRuleNote } = optimiseCashbackFromLive(live);
-    return presentFoundCampaign(match, {
+    return presentFoundCampaign(campaign, {
       cashbackFromOptimiseLive: true,
       cashbackRule,
       cashbackRuleNote,
       owner,
+      partnerOnly,
     });
   }
 
-  /** A manual program in a brand whose stored link the paste matches. */
-  private async manualHolder(pasted: string): Promise<StoredRow | undefined> {
+  /**
+   * Manual programs in a brand whose stored link the paste matches, oldest
+   * first. The read keeps only links on the pasted host
+   * (`trackingLinkHostPattern`, anchored), so it does not grow with every
+   * manual program; the full rule then decides as before.
+   */
+  private async manualHolders(pasted: string): Promise<StoredRow[]> {
+    const onHost = trackingLinkHostPattern(pasted);
+    if (!onHost) return [];
     const manual = (await this.offerModel
       .find({
         source: 'manual',
         brand_id: { $ne: null },
-        tracking_link: { $type: 'string', $ne: '' },
+        tracking_link: { $type: 'string', $regex: onHost },
       } as Record<string, unknown>)
       .select(MANUAL_OWNER_PROJECTION)
       .lean()
       .exec()) as unknown as StoredRow[];
-    return manual.find((row) => trackingLinkMatches(row.tracking_link, pasted));
+    return manual
+      .filter((row) => trackingLinkMatches(row.tracking_link, pasted))
+      .sort(byId);
   }
 
   /**
-   * The admin's markets decide what is said, by the rule every admin program
+   * A holder the admin's markets include, by the rule every admin program
    * read uses (`offerIsReadable`: one of the program's countries, or a
    * worldwide marker, is in the admin's markets; a program with no country
-   * stored is HQ only). Outside them the link is still taken, but neither the
-   * program nor its brand is named, and the brand is not read.
+   * stored is HQ only), named with its brand. A deleted brand is not named;
+   * the link still counts as taken.
    */
-  private async ownerOf(
+  private async ownerInYourMarkets(
     holder: StoredRow,
-    access: AdminGeoAccess,
   ): Promise<AdminV2FindCampaignOwner> {
-    const row = holder as OwnerRow;
-    if (!offerIsReadable(tokensFromOffer(row), access.countrySet)) {
-      return presentOwner(row, { inYourMarkets: false });
-    }
     const brand = (await this.brandModel
       .findOne({ _id: holder.brand_id })
-      .select('brand_name')
+      .select('brand_name disabled switched_off')
       .lean()
-      .exec()) as { _id: unknown; brand_name?: unknown } | null;
-    return presentOwner(row, { inYourMarkets: true, brand });
+      .exec()) as BrandRead | null;
+    return presentOwnerInYourMarkets(
+      holder as OwnerRow,
+      brand && !isDeletedBrand(brand) ? brand : null,
+    );
   }
 }
