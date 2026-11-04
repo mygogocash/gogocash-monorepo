@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { createElement, type ReactNode } from "react";
-import { QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider, type QueryClient } from "@tanstack/react-query";
 import {
   cleanup,
   fireEvent,
@@ -127,11 +127,12 @@ function announcedReason(element: HTMLElement): string {
     .join(" ");
 }
 
-function renderPage() {
+/** The page on the app's query client: a new one, or one from an earlier visit. */
+function renderPage(client: QueryClient = makeTestQueryClient()) {
   return render(
     createElement(
       QueryClientProvider,
-      { client: makeTestQueryClient() },
+      { client },
       createElement(ProgramPage, { offerId: OFFER_ID }) as ReactNode,
     ),
   );
@@ -368,5 +369,58 @@ describe("ProgramPage > the Cashback read view waits for Fee Structure (#5527)",
     expect(shownInCashback("GoGoCash fee")).toBe("Manual");
     expect(shownInCashback("Default rate")).toBe("2.94%");
     expect(cashbackSection().textContent).not.toContain("30%");
+  });
+});
+
+/*
+ * #5538: `makeQueryClient()` never refetches on mount, so a program opened
+ * again after the fee changed in Fee Structure showed the fee cached on the
+ * earlier visit as the configured one, and its Cashback draft opened on it.
+ */
+describe("ProgramPage > the fee is read again on every visit (#5538)", () => {
+  beforeEach(() => {
+    mocks.fetcher.mockResolvedValue(offer());
+    mocks.getBrandPage.mockResolvedValue({
+      brand: { _id: "brand-1", name: "Agoda" },
+      view: "TH",
+      media: { logo: "" },
+      programmes: [{ offer_id: OFFER_ID, is_main: true }],
+      link_total: 1,
+    });
+    mocks.patch.mockResolvedValue({ data: {} });
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.clearAllMocks();
+  });
+
+  it("given a 30% fee cached on an earlier visit and Fee Structure now at 5% > then the read view and Edit wait for the read again, and the draft opens on 5%", async () => {
+    const client = makeTestQueryClient();
+    mocks.getFee.mockResolvedValue([{ system: 30 } as ResponseFee]);
+    const earlier = renderPage(client);
+    await waitFor(() =>
+      expect(shownInCashback("GoGoCash fee")).toBe("Auto · 30%"),
+    );
+    earlier.unmount();
+
+    const fee = feeStructureOnItsWay();
+    renderPage(client);
+    const edit = await screen.findByRole("button", { name: "Edit cashback" });
+    expect(shownInCashback("GoGoCash fee")).toBe(
+      "Auto · Loading the fee structure.",
+    );
+    expect(edit).toHaveProperty("disabled", true);
+    expect(announcedReason(edit)).toBe("Loading the fee structure.");
+
+    await openCashbackOnceTheFeeLands(fee);
+    expect(
+      screen.getByRole("option", { name: "Auto · 5%" }),
+    ).toBeInTheDocument();
+    // 2.94 worked back at 5%, not at the 30% of the earlier visit (4.2).
+    expect(screen.getByLabelText("Partner rate")).toHaveProperty(
+      "value",
+      "3.1",
+    );
   });
 });

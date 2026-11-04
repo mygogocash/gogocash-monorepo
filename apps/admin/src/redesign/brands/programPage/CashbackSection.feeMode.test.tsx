@@ -77,13 +77,13 @@ function renderSection(
     onSaved,
   };
   let shown = program;
-  let fee = { feePercent, feeIsFallback };
+  let fee = { feePercent, feeIsFallback, feePending };
   const section = () => (
     <CashbackSection
       offer={shown}
       feePercent={fee.feePercent}
       feeIsFallback={fee.feeIsFallback}
-      feePending={feePending}
+      feePending={fee.feePending}
       edit={edit}
       upsizeOpen={upsizeOpen}
       onEditUpsize={vi.fn()}
@@ -97,7 +97,7 @@ function renderSection(
   };
   /** Fee Structure answers with the draft still open (#5512). */
   const feeStructureLands = (next: number) => {
-    fee = { feePercent: next, feeIsFallback: false };
+    fee = { feePercent: next, feeIsFallback: false, feePending: false };
     view.rerender(section());
   };
   return { onSaved, programReadAgain, feeStructureLands };

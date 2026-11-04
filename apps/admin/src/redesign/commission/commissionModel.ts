@@ -4,8 +4,10 @@ import {
 } from "@/data/affiliateNetworks";
 import {
   applyPlatformFee,
-  DEFAULT_PLATFORM_FEE_PERCENT,
+  FEE_STRUCTURE_LOADING,
+  feeFallbackText,
   formatPercentAmount,
+  type SystemFeePercent,
 } from "@/lib/commissionFee";
 import type { AffiliateCatalogSourceCoverage } from "@/types/api";
 
@@ -118,17 +120,20 @@ export function partnerRatesLine(
 
 export function membersGetAfterFee(
   bestRatePercent: number,
-  feePercent: number | null | undefined,
+  fee: SystemFeePercent,
 ): string {
   // #5491 review: with no partner percent there is nothing to take the fee
   // off, and "Members get 0%" would be a rate nobody set.
   if (!hasPartnerPercent(bestRatePercent)) return NO_PARTNER_PERCENT_LINE;
-  const fee =
-    feePercent != null && Number.isFinite(feePercent)
-      ? feePercent
-      : DEFAULT_PLATFORM_FEE_PERCENT;
-  const net = applyPlatformFee(bestRatePercent, fee);
-  return `Members get ${formatPercentAmount(net)}% after the fee`;
+  // #5538: never a rate worked through the 30% fallback as if it were the
+  // configured fee. While Fee Structure loads there is no rate to show; after
+  // it failed the line names the fallback.
+  if (fee.isPending) {
+    return `${FEE_STRUCTURE_LOADING} What members get shows once it answers.`;
+  }
+  const net = applyPlatformFee(bestRatePercent, fee.feePercent);
+  const line = `Members get ${formatPercentAmount(net)}% after the fee`;
+  return fee.isFallback ? `${line}. ${feeFallbackText(fee.feePercent)}` : line;
 }
 
 export function valuesDiffer(left: string, right: string): boolean {

@@ -24,6 +24,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## admin
 
+### 2026-11-04 — One query key, one reader, one shape
+- Lesson: Before adding a `useQuery`, `git grep` its key; if another screen already reads it, reuse that hook (`useSystemFeePercent()`, the brands list hook) instead of a second `queryFn` that stores a different shape.
+- Why: The Commission page kept a bare number where the hook keeps `ResponseFee[]`, so each screen read the other's entry as no fee and worked rates at the 30% fallback; #5477 broke the same way on the brands list.
+- Source: #5538, #5477
+
 ### 2026-11-04 — A read view never prints the Fee Structure fallback as the fee
 - Lesson: `useSystemFeePercent()` returns the 30% fallback while Fee Structure loads, so any view that prints the fee or works a rate back through it branches on `isPending` (wait) and then `isFallback` (say it is a fallback), not just the draft.
 - Why: The program page read view showed "Auto · 30%" and a stored 2.94 as 4.2% until the real 5% landed, and kept 30% as if configured after a failed read.

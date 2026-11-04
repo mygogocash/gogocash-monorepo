@@ -9,6 +9,7 @@ import { useId, useState } from "react";
 import { formatDate } from "@/lib/dateFormat";
 import {
   applyPlatformFee,
+  feeFallbackText,
   formatPercentAmount,
   reversePlatformFee,
 } from "@/lib/commissionFee";
@@ -125,14 +126,6 @@ function showDate(value: string | null | undefined): string {
 function percentText(value: number | null | undefined): string {
   if (value == null || !Number.isFinite(value) || value <= 0) return "—";
   return `${formatPercentAmount(value)}%`;
-}
-
-/**
- * #5512, #5527: what the draft and the read view say when Fee Structure had
- * no usable fee and the 30% fallback stands in for it.
- */
-function feeFallbackText(feePercent: number): string {
-  return `Fee structure has not loaded, so ${feePercent}% is used.`;
 }
 
 function hasUpsize(form: OfferRequestForm): boolean {

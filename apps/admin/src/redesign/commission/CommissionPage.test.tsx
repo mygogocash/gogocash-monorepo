@@ -60,6 +60,8 @@ vi.mock("next/link", () => ({
 
 import CommissionPage from "./CommissionPage";
 
+import { useSystemFeePercent } from "@/hooks/useSystemFeePercent";
+
 import { COMMISSION_MANAGEMENT_BRANDS_ROOT_QUERY_KEY } from "@/lib/query/offersQueries";
 import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
 
@@ -1403,5 +1405,113 @@ describe("a program list that cannot be read (#5477)", () => {
     );
     expect(screen.queryByRole("alert")).toBeNull();
     expect(screen.queryByText("Could not load programs")).toBeNull();
+  });
+});
+
+/** Another screen that reads Fee Structure through the shared hook. */
+function FeeReader() {
+  const fee = useSystemFeePercent();
+  return (
+    <p>
+      {fee.isPending
+        ? "Fee pending"
+        : `Fee ${fee.feePercent}% ${fee.isFallback ? "fallback" : "configured"}`}
+    </p>
+  );
+}
+
+/*
+ * #5538: the Commission page cached the fee as a bare number under the key
+ * where `useSystemFeePercent()` keeps Fee Structure's answer. After the
+ * program page the Commission page read that answer as no fee and said what
+ * members get at 30%; after the Commission page the program page read the
+ * number as no fee and worked its rates with the 30% fallback.
+ */
+describe("CommissionPage > what members get follows Fee Structure (#5538)", () => {
+  const TEN = { ...BEST, bestRatePercent: 10, partnerRates: ["10%"] };
+
+  async function openBestRate() {
+    const user = userEvent.setup();
+    await user.click(
+      await screen.findByRole("button", { name: "Get best rate" }),
+    );
+    return screen.findByRole("dialog");
+  }
+
+  it("given another screen read Fee Structure first > then the pop-up takes the configured fee off, not 30%", async () => {
+    api.getFee.mockResolvedValue([{ system: 5 }]);
+    api.fetchBestRate.mockResolvedValue(TEN);
+    const client = makeTestQueryClient();
+    const reader = render(
+      <QueryClientProvider client={client}>
+        <FeeReader />
+      </QueryClientProvider>,
+    );
+    await screen.findByText("Fee 5% configured");
+    reader.unmount();
+
+    renderPage(client);
+    const dialog = await openBestRate();
+    // 10 x 0.95, not 10 x 0.7.
+    expect(
+      await within(dialog).findByText("Members get 9.5% after the fee"),
+    ).toBeTruthy();
+    expect(within(dialog).queryByText(/Members get 7%/)).toBeNull();
+  });
+
+  it("given the Commission page read Fee Structure first > then another screen gets the configured fee", async () => {
+    api.getFee.mockResolvedValue([{ system: 5 }]);
+    api.fetchBestRate.mockResolvedValue(TEN);
+    const { client, unmount } = renderPage();
+    const dialog = await openBestRate();
+    await within(dialog).findByText("Members get 9.5% after the fee");
+    unmount();
+
+    render(
+      <QueryClientProvider client={client}>
+        <FeeReader />
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByText("Fee 5% configured")).toBeTruthy();
+  });
+
+  it("given Fee Structure has not answered > then the pop-up says what members get waits for it, with nothing worked through 30%", async () => {
+    api.getFee.mockImplementation(() => new Promise(() => {}));
+    api.fetchBestRate.mockResolvedValue(TEN);
+    renderPage();
+
+    const dialog = await openBestRate();
+    expect(
+      within(dialog).getByText(
+        "Loading the fee structure. What members get shows once it answers.",
+      ),
+    ).toBeTruthy();
+    expect(within(dialog).queryByText(/Members get/)).toBeNull();
+  });
+
+  it("given Fee Structure failed > then the pop-up names the 30% fallback it used", async () => {
+    api.getFee.mockRejectedValue(new Error("fee structure is down"));
+    api.fetchBestRate.mockResolvedValue(TEN);
+    renderPage();
+
+    const dialog = await openBestRate();
+    expect(
+      await within(dialog).findByText(
+        "Members get 7% after the fee. Fee structure has not loaded, so 30% is used.",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("given no partner rate is a plain percent > then the pop-up says so whatever the fee", async () => {
+    api.getFee.mockImplementation(() => new Promise(() => {}));
+    api.fetchBestRate.mockResolvedValue({ ...BEST, bestRatePercent: 0 });
+    renderPage();
+
+    const dialog = await openBestRate();
+    expect(
+      within(dialog).getByText(
+        "No partner rate is a plain percent. Check the partner terms by hand.",
+      ),
+    ).toBeTruthy();
   });
 });

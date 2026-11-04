@@ -2,6 +2,8 @@
 
 import { useId, type ReactNode } from "react";
 
+import { FEE_STRUCTURE_LOADING } from "@/lib/commissionFee";
+
 import Button from "../../ui/Button";
 
 export const SECTION_BLOCKED = "Save or cancel the open section first.";
@@ -12,7 +14,7 @@ export const SECTION_REFRESHING = "Loading the saved program.";
  * draft shows and saves its rates with the fee it opened with, so it waits
  * for the real fee instead of opening on the 30% fallback.
  */
-export const SECTION_FEE_LOADING = "Loading the fee structure.";
+export const SECTION_FEE_LOADING = FEE_STRUCTURE_LOADING;
 
 export type SectionEdit = {
   canEdit: boolean;

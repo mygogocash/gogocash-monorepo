@@ -13,6 +13,11 @@ import {
   commissionFieldsFromPartnerRaw,
 } from "./autoCommissionFromPartner";
 
+/** Fee Structure's configured fee, as `useSystemFeePercent()` gives it (#5538). */
+function configured(feePercent: number) {
+  return { feePercent, isFallback: false, isPending: false };
+}
+
 // The API's Get best rate answer and its member-rate limit. Admin code must
 // not import the API package, so the parity check lives in this test only,
 // and it loads the API files at run time from a computed path, as
@@ -156,7 +161,7 @@ describe("Auto mode on Get best rate's answer (#5491)", () => {
       commissionFieldsFromPartnerRaw(bestPartnerRawFromCommissions(rows), 30),
     ).toEqual({ commissionRaw: "4.2857", commission_store: 2.99 });
     // The redesign Commission page.
-    expect(membersGetAfterFee(apiBestRate(rows), 30)).toBe(
+    expect(membersGetAfterFee(apiBestRate(rows), configured(30))).toBe(
       "Members get 2.99% after the fee",
     );
   });
@@ -179,7 +184,10 @@ describe("Auto mode on Get best rate's answer (#5491)", () => {
             bestPartnerRawFromCommissions(rows),
             fee,
           )?.commission_store;
-          const pageLine = membersGetAfterFee(apiBestRate(rows), fee);
+          const pageLine = membersGetAfterFee(
+            apiBestRate(rows),
+            configured(fee),
+          );
           if (
             limit !== apiMemberCeiling(Number(text), fee) ||
             onAnswer !== limit ||
@@ -236,9 +244,9 @@ describe("Auto mode on Get best rate's answer (#5491)", () => {
       ),
     ).toEqual({ commissionRaw: "5", commission_store: 3.5 });
     // The redesign Commission page.
-    expect(membersGetAfterFee(apiBestRate(rows, "accesstrade"), 30)).toBe(
-      "Members get 3.5% after the fee",
-    );
+    expect(
+      membersGetAfterFee(apiBestRate(rows, "accesstrade"), configured(30)),
+    ).toBe("Members get 3.5% after the fee");
   });
 
   // #5491 review round 2 (M1): an Impact row the bulk import stored before
@@ -257,7 +265,9 @@ describe("Auto mode on Get best rate's answer (#5491)", () => {
     ).toBeNull();
     expect(bestPartnerRawFromCommissions(rows, "impact")).toBe(0);
     // The redesign Commission page.
-    expect(membersGetAfterFee(apiBestRate(rows, "impact"), 30)).toBe(
+    expect(
+      membersGetAfterFee(apiBestRate(rows, "impact"), configured(30)),
+    ).toBe(
       "No partner rate is a plain percent. Check the partner terms by hand.",
     );
   });

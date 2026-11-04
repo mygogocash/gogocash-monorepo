@@ -4,9 +4,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useMemo, useRef, useState } from "react";
 
 import { usePermissions } from "@/hooks/usePermissions";
+import { useSystemFeePercent } from "@/hooks/useSystemFeePercent";
 import { getAffiliateCatalogCoverage } from "@/lib/api/adminModulesApi";
-import { apiClient } from "@/lib/api";
-import { DEFAULT_PLATFORM_FEE_PERCENT } from "@/lib/commissionFee";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import { isDirty } from "@/lib/isDirty";
 import { COMMISSION_MANAGEMENT_BRANDS_ROOT_QUERY_KEY } from "@/lib/query/offersQueries";
@@ -40,7 +39,6 @@ import {
 
 const COVERAGE_QUERY_KEY = ["admin", "affiliate-catalog-coverage"] as const;
 const NETWORKS_QUERY_KEY = ["commission-management-networks"] as const;
-const FEE_QUERY_KEY = ["admin", "system-fee-percent"] as const;
 
 /**
  * One partner's programs as the cache keeps them (#5477): the whole
@@ -168,17 +166,9 @@ export default function CommissionPage() {
     queryKey: NETWORKS_QUERY_KEY,
     queryFn: listCommissionNetworks,
   });
-  const feeQuery = useQuery({
-    queryKey: FEE_QUERY_KEY,
-    queryFn: async () => {
-      const fees = await apiClient.getFee();
-      const system = fees[0]?.system;
-      return typeof system === "number" && Number.isFinite(system)
-        ? system
-        : DEFAULT_PLATFORM_FEE_PERCENT;
-    },
-    staleTime: 60_000,
-  });
+  // #5538: through the shared hook, never a query of its own under its key:
+  // a bare number kept there was read as no fee by every other screen.
+  const fee = useSystemFeePercent();
 
   const networks = networksQuery.data ?? [];
   const [networkId, setNetworkId] = useState("");
@@ -665,7 +655,7 @@ export default function CommissionPage() {
           open={bestHere.open}
           program={selected}
           best={bestHere.answer}
-          feePercent={feeQuery.data ?? null}
+          fee={fee}
           linkDraft={linkDraft}
           busy={saveLink.isPending}
           error={saveErrorHere}

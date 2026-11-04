@@ -2,6 +2,8 @@
 
 import type { ReactNode } from "react";
 
+import type { SystemFeePercent } from "@/lib/commissionFee";
+
 import Button from "../ui/Button";
 import Dialog from "../ui/Dialog";
 import SideBySideCompare from "../ui/SideBySideCompare";
@@ -20,7 +22,8 @@ export type BestRateDialogProps = {
   open: boolean;
   program: CommissionProgramRow;
   best: BestRateResponse;
-  feePercent: number | null;
+  /** Fee Structure's fee, from `useSystemFeePercent()` (#5538). */
+  fee: SystemFeePercent;
   linkDraft: string;
   busy?: boolean;
   error?: string | null;
@@ -48,7 +51,7 @@ export default function BestRateDialog(props: BestRateDialogProps) {
 function OpenBestRateDialog({
   program,
   best,
-  feePercent,
+  fee,
   linkDraft,
   busy = false,
   error,
@@ -153,7 +156,7 @@ function OpenBestRateDialog({
       />
 
       <p className="text-ggc-body text-ggc-ink m-0">
-        {membersGetAfterFee(best.bestRatePercent, feePercent)}
+        {membersGetAfterFee(best.bestRatePercent, fee)}
       </p>
 
       <label className="flex flex-col gap-1.5">

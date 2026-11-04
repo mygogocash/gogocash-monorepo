@@ -12,6 +12,9 @@ import {
   valuesDiffer,
 } from "./commissionModel";
 
+/** Fee Structure answered 30% (#5538: the fee as `useSystemFeePercent()` gives it). */
+const CONFIGURED_30 = { feePercent: 30, isFallback: false, isPending: false };
+
 describe("commissionModel", () => {
   it("names coverage sources with the network display words", () => {
     expect(partnerSourceName("involve")).toBe("Involve Asia");
@@ -57,7 +60,9 @@ describe("commissionModel", () => {
     expect(formatRatePercent(5.6)).toBe("5.6%");
     expect(formatRatePercent(null)).toBe("—");
     expect(formatCap(1290, "THB")).toBe("1,290.00 THB");
-    expect(membersGetAfterFee(10, 30)).toBe("Members get 7% after the fee");
+    expect(membersGetAfterFee(10, CONFIGURED_30)).toBe(
+      "Members get 7% after the fee",
+    );
     expect(valuesDiffer("5%", "6%")).toBe(true);
     expect(lastSyncedLine(null)).toBe("Never");
   });
@@ -73,13 +78,15 @@ describe("commissionModel", () => {
     // More than 4 decimals stays whole too (#5491 review): rounded to 2%, it
     // would sit beside "Members get 1.39%", which no 2% gives.
     expect(formatPartnerRatePercent(1.99995)).toBe("1.99995%");
-    expect(membersGetAfterFee(1.99995, 30)).toBe(
+    expect(membersGetAfterFee(1.99995, CONFIGURED_30)).toBe(
       "Members get 1.39% after the fee",
     );
     expect(formatPartnerRatePercent(null)).toBe("—");
     expect(formatPartnerRatePercent(Number.NaN)).toBe("—");
-    expect(membersGetAfterFee(1.4286, 30)).toBe("Members get 1% after the fee");
-    expect(membersGetAfterFee(4.2857, 30)).toBe(
+    expect(membersGetAfterFee(1.4286, CONFIGURED_30)).toBe(
+      "Members get 1% after the fee",
+    );
+    expect(membersGetAfterFee(4.2857, CONFIGURED_30)).toBe(
       "Members get 2.99% after the fee",
     );
   });
@@ -90,8 +97,44 @@ describe("commissionModel", () => {
   // hand, never "Members get 0%".
   it("a 0 answer shows no partner rate and asks for a check by hand, never 0%", () => {
     expect(formatPartnerRatePercent(0)).toBe("—");
-    expect(membersGetAfterFee(0, 30)).toBe(
+    expect(membersGetAfterFee(0, CONFIGURED_30)).toBe(
       "No partner rate is a plain percent. Check the partner terms by hand.",
     );
+  });
+});
+
+describe("membersGetAfterFee and Fee Structure's state (#5538)", () => {
+  it("given Fee Structure has not answered > then it shows no rate worked through the fallback", () => {
+    expect(
+      membersGetAfterFee(10, {
+        feePercent: 30,
+        isFallback: true,
+        isPending: true,
+      }),
+    ).toBe(
+      "Loading the fee structure. What members get shows once it answers.",
+    );
+  });
+
+  it("given Fee Structure failed > then it names the 30% fallback it used", () => {
+    expect(
+      membersGetAfterFee(10, {
+        feePercent: 30,
+        isFallback: true,
+        isPending: false,
+      }),
+    ).toBe(
+      "Members get 7% after the fee. Fee structure has not loaded, so 30% is used.",
+    );
+  });
+
+  it("given a configured 5% fee > then it takes 5% off", () => {
+    expect(
+      membersGetAfterFee(10, {
+        feePercent: 5,
+        isFallback: false,
+        isPending: false,
+      }),
+    ).toBe("Members get 9.5% after the fee");
   });
 });

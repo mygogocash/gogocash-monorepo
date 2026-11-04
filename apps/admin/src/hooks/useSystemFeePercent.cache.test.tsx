@@ -1,0 +1,122 @@
+// @vitest-environment happy-dom
+import { createElement, type ReactNode } from "react";
+import { QueryClientProvider, type QueryClient } from "@tanstack/react-query";
+import { cleanup, renderHook, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
+import type { ResponseFee } from "@/types/api";
+
+/*
+ * #5538: the fee on the app's own query client. `makeQueryClient()` never
+ * refetches on mount and keeps an entry for 30 minutes, so a fee changed in
+ * Fee Structure was not read again: the next program page showed the old fee
+ * and its Cashback draft saved rates with it. Every screen now reads the fee
+ * again when it mounts, and counts as pending until that read answers.
+ */
+
+const api = vi.hoisted(() => ({ getFee: vi.fn() }));
+
+vi.mock("@/lib/api", () => ({
+  apiClient: { getFee: api.getFee },
+}));
+
+import { useSystemFeePercent } from "./useSystemFeePercent";
+
+function feeAnswer(system: number): ResponseFee[] {
+  return [{ system } as ResponseFee];
+}
+
+/** Fee Structure's answer, held until the test lands it. */
+function feeOnItsWay() {
+  let land: (system: number) => void = () => {};
+  let fail: () => void = () => {};
+  api.getFee.mockImplementationOnce(
+    () =>
+      new Promise<ResponseFee[]>((resolve, reject) => {
+        land = (system) => resolve(feeAnswer(system));
+        fail = () => reject(new Error("fee structure is down"));
+      }),
+  );
+  return { land: (system: number) => land(system), fail: () => fail() };
+}
+
+function mountOn(client: QueryClient) {
+  return renderHook(() => useSystemFeePercent(), {
+    wrapper: ({ children }: { children: ReactNode }) =>
+      createElement(QueryClientProvider, { client }, children),
+  });
+}
+
+/** A first screen that read the fee and closed, leaving it in the cache. */
+async function visitedEarlier(client: QueryClient, system: number) {
+  api.getFee.mockResolvedValueOnce(feeAnswer(system));
+  const first = mountOn(client);
+  await waitFor(() =>
+    expect(first.result.current).toEqual({
+      feePercent: system,
+      isFallback: false,
+      isPending: false,
+    }),
+  );
+  first.unmount();
+}
+
+describe("useSystemFeePercent on the app's query client (#5538)", () => {
+  beforeEach(() => {
+    api.getFee.mockReset();
+  });
+
+  afterEach(() => {
+    cleanup();
+  });
+
+  it("given a fee cached by an earlier screen and changed in Fee Structure since > then the next screen reads it again and is pending until the answer", async () => {
+    const client = makeTestQueryClient();
+    await visitedEarlier(client, 30);
+
+    const fee = feeOnItsWay();
+    const next = mountOn(client);
+    // Not the cached 30 as if it were still the configured fee.
+    expect(next.result.current.isPending).toBe(true);
+    expect(api.getFee).toHaveBeenCalledTimes(2);
+
+    fee.land(5);
+    await waitFor(() =>
+      expect(next.result.current).toEqual({
+        feePercent: 5,
+        isFallback: false,
+        isPending: false,
+      }),
+    );
+  });
+
+  it("given a fee cached by an earlier screen and the read again fails > then the next screen names the fallback, not the cached fee as configured", async () => {
+    const client = makeTestQueryClient();
+    await visitedEarlier(client, 5);
+
+    const fee = feeOnItsWay();
+    const next = mountOn(client);
+    expect(next.result.current.isPending).toBe(true);
+
+    fee.fail();
+    await waitFor(() =>
+      expect(next.result.current).toEqual({
+        feePercent: 30,
+        isFallback: true,
+        isPending: false,
+      }),
+    );
+  });
+
+  it("given two screens open together > then they share one read", async () => {
+    const client = makeTestQueryClient();
+    api.getFee.mockResolvedValue(feeAnswer(5));
+
+    const one = mountOn(client);
+    const two = mountOn(client);
+    await waitFor(() => expect(one.result.current.feePercent).toBe(5));
+    await waitFor(() => expect(two.result.current.feePercent).toBe(5));
+    expect(api.getFee).toHaveBeenCalledTimes(1);
+  });
+});
