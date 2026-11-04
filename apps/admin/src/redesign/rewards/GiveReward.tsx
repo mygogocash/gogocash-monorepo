@@ -15,8 +15,8 @@
  * - The idempotency key is the browser's durable command
  *   (`@/lib/rewardGrantCommand`): kept after an unclear answer, so the next
  *   press replays the same request. A first send releases it on the classic
- *   sure refusals and a merged account; a retry keeps it on any refusal that
- *   can come before the route reads the key (`rewardKeyReleased`).
+ *   sure refusals and a merged account; a retry releases it only on a 400 or
+ *   a 422, and keeps it on every other refusal (`rewardKeyReleased`, #5410).
  * - Done shows only after the server's answer proves the reward.
  */
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
@@ -468,8 +468,8 @@ export default function GiveReward({ ownerId, adminName, onGiven }: Props) {
         setRefusal(words);
       } else {
         // No answer, one that did not prove the reward, or a retry refused
-        // before the route read its key: the reward and its key stay, so the
-        // next press replays it and never pays twice.
+        // with anything but a 400 or a 422: the reward and its key stay, so
+        // the next press replays it and never pays twice.
         setFailure(requested ? unsureWords(words) : words);
       }
       // What this browser still holds (a pending reward), read again.

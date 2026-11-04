@@ -545,16 +545,19 @@ export function isDefiniteRewardGrantRefusal(error: unknown): boolean {
 }
 
 /**
- * Statuses a retry keeps its key on. 401, a 403 without a code, 404 and 409
- * can answer before the route reads the key (sign-in, the role and
- * money-approval guards, the actor check, head office), so they say nothing
- * about the send that went first. A coded 403 (a frozen wallet, a closed
- * account) depends on the member's state, which can change while an earlier
- * send of the same key is still running on the server, so it keeps the key
- * too (#5410). Keeping costs nothing: a key that held nothing pays once on
- * the next send, and one an earlier send paid replays.
+ * The only statuses a retry releases its key on: a 400 or a 422 refuses the
+ * same body the first send carried, so that send cannot have paid either.
+ * Every other refusal keeps the key, new ones included (#5410). 401, a 403
+ * without a code, 404 and 409 can answer before the route reads the key, so
+ * they say nothing about the send that went first. A coded 403 (a frozen
+ * wallet, a closed account) depends on the member's state, which can change
+ * while an earlier send of the same key is still running on the server.
+ * Keeping never pays twice: a key that held nothing pays once on the next
+ * send, and one an earlier send paid replays. A refusal that stays (a closed
+ * account) leaves the reward waiting in that browser until a server-side
+ * release exists (#5383).
  */
-const RETRY_KEEPS: readonly number[] = [401, 403, 404, 409];
+const RETRY_RELEASES: readonly number[] = [400, 422];
 
 /**
  * Whether a refused send releases its key (#4373 fix round, built on the
@@ -562,9 +565,9 @@ const RETRY_KEEPS: readonly number[] = [401, 403, 404, 409];
  * - a first send, whose key this press staged, follows the classic rule,
  *   plus 409 MEMBER_ACCOUNT_MERGED: the reward record path refuses a merge
  *   before it reads the key, so a key never sent before cannot have paid;
- * - a retry of a key already sent keeps it on 401, every 403, 404 and every
- *   409 (#5410). Only a 400 or a 422 releases it: they refuse the same body
- *   the first send carried, whatever the member's state.
+ * - a retry of a key already sent is released only on a 400 or a 422, which
+ *   refuse the same body the first send carried; every other refusal keeps
+ *   it (#5410).
  */
 export function rewardKeyReleased(error: unknown, retry: boolean): boolean {
   const failure = (error && typeof error === "object" ? error : {}) as {
@@ -578,6 +581,5 @@ export function rewardKeyReleased(error: unknown, retry: boolean): boolean {
     );
   }
   if (!isDefiniteRewardGrantRefusal(error)) return false;
-  if (RETRY_KEEPS.includes(Number(failure.status))) return false;
-  return true;
+  return RETRY_RELEASES.includes(Number(failure.status));
 }
