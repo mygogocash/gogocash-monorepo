@@ -34,9 +34,11 @@ Viewer (one photo at a time)
 ## Anatomy and sizes
 
 Proof row (in the claim details)
+
 - Label column 128px, `ink-muted`. The value column is flexible and wraps, with 8px gaps and 4px vertical padding.
 
 Thumbnail (one per photo)
+
 - Column, 100px wide, 4px gap between the image and its label row.
 - Image button: 100 × 76 px, `radius-md` (8px), 1px `line` border, `subtle` fill, clipped, zoom-in cursor.
 - Image: fills the button, `object-fit: cover`, `object-position: top`.
@@ -44,18 +46,16 @@ Thumbnail (one per photo)
 - Download button: 24 × 24 px, `radius-sm` (6px), transparent, `ink-muted`, 14px icon.
 
 Viewer
-- Dialog: 560px wide, or the full width on a small screen. `surface`, `radius-2xl` (14px), `shadow-dialog`, clipped to its corners.
-- Header: padding 14px 16px, 12px gap, 1px `line` bottom border. Title: `card-title` (16/24, 700). Meta under the title: `caption` in `ink-faint`, 2px gap.
-- Close icon button: 36 × 36 px, `radius-md` (8px), transparent, `ink-muted`, 18px icon.
-- Body: padding 20px, `subtle` fill. Photo: 300px wide, `radius-lg` (10px), 1px `line` border, no shadow. The source's soft shadow has no themed token, and a light shadow reads as a halo in dark.
-- Footer: padding 12px 16px, 1px `line` top border, right aligned, 8px gap.
-  - Close: 40px high, 16px side padding, `radius-md` (8px), `surface-raised` fill, `line` border, `ink` text, weight 500.
-  - Save photo: 40px high, 16px side padding, `radius-md` (8px), `accent` fill and border, `on-accent` text, weight 500, a 14px download icon and an 8px gap.
+
+- Drawn in the kit Dialog (#5467, founder 4 Nov 2026: the standard look), 560px wide, so it takes the shell's head, body and footer padding, its 36px buttons and its rules: drawn at the body, Tab wraps inside it, a press on the dimmed page is held, focus goes in on the footer's Close (the body holds only the photo) and back to the thumbnail, and Escape is heard before a claim panel behind it.
+- Title: the Dialog's `h2`. Meta (who uploaded it, when, the file name): the Dialog's subtitle.
+- Body: the photo on a `subtle` fill, padding 20px, `radius-lg`. Photo: 300px wide, `radius-lg` (10px), 1px `line` border, no shadow. The source's soft shadow has no themed token, and a light shadow reads as a halo in dark.
+- Footer: Close (secondary) and Save photo (primary, with a download icon), the kit's buttons.
 
 ## States
 
 - Thumbnail: default. A click opens the viewer for that photo.
-- Viewer open: one photo at a time. The approved page dims the panel behind the viewer with a 55% ink scrim. There is no scrim token, so this card shows the dialog on `page` instead.
+- Viewer open: one photo at a time, in the kit Dialog over its dimmed page.
 - No proof: the row reads "No proof attached" in `ink-muted`, with no thumbnails.
 
 ## Do / Don't

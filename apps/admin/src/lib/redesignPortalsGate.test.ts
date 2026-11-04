@@ -37,8 +37,6 @@ const DRAWS_AT_THE_BODY: Readonly<Record<string, string>> = {
  */
 const OWN_MODAL: Readonly<Record<string, string>> = {
   "ui/Dialog.tsx": "the kit's modal shell itself",
-  "ui/ProofPhoto.tsx":
-    "its photo viewer is drawn in place to the ProofPhoto board's own head, body and foot, with no Tab trap; #5467 moves it into the kit Dialog",
   "frame/AdminFrame.tsx":
     "the narrow window's menu drawer is the frame's navigation at the window's edge, not a pop-up over the page",
 };
