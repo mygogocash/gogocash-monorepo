@@ -1,5 +1,12 @@
 // @vitest-environment happy-dom
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -321,14 +328,84 @@ describe("CreateRewardForm: a reward waiting for an answer (#5383)", () => {
     expect(await screen.findByText(/answered in another tab/i)).toBeTruthy();
     expect(mocks.createConversionReward).not.toHaveBeenCalled();
 
-    // The review tick stays after a refusal: a second press is deliberate.
-    expect(
-      screen.getByRole("checkbox", { name: /reviewed this reward/i }),
-    ).toBeChecked();
+    // Review round 3: the refusal clears the review tick, so only a fresh
+    // tick and press sends it: a deliberate choice, never a double press.
+    const tick = screen.getByRole("checkbox", {
+      name: /reviewed this reward/i,
+    });
+    expect(tick).not.toBeChecked();
+    expect(screen.getByRole("button", { name: /give reward/i })).toBeDisabled();
+    await user.click(tick);
     await user.click(screen.getByRole("button", { name: /give reward/i }));
     await waitFor(() =>
       expect(mocks.createConversionReward).toHaveBeenCalledTimes(1),
     );
+  });
+
+  describe("a press repeated after the refusal never sends (review round 3)", () => {
+    /** A waiting reward filled in and ticked, then answered in another tab unheard. */
+    async function filledInAndAnsweredElsewhere(
+      user: ReturnType<typeof userEvent.setup>,
+    ) {
+      stageDurableRewardGrantCommand(window.localStorage, "admin-1", PAYLOAD);
+      render(<CreateRewardForm />);
+      await user.click(
+        screen.getByRole("button", { name: "Fill in the pending reward" }),
+      );
+      window.localStorage.removeItem(REWARD_GRANT_COMMAND_STORAGE_KEY);
+      await user.click(
+        screen.getByRole("checkbox", { name: /reviewed this reward/i }),
+      );
+    }
+
+    async function nothingSentAndStillSaid() {
+      expect(await screen.findByText(/answered in another tab/i)).toBeTruthy();
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      expect(mocks.createConversionReward).not.toHaveBeenCalled();
+      expect(stored()).toBeNull();
+      expect(screen.getByText(/answered in another tab/i)).toBeTruthy();
+      expect(
+        screen.getByRole("checkbox", { name: /reviewed this reward/i }),
+      ).not.toBeChecked();
+      // The submit itself refuses without the tick, whatever the button says.
+      fireEvent.submit(
+        screen
+          .getByRole("button", { name: /give reward/i })
+          .closest("form") as HTMLFormElement,
+      );
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(mocks.createConversionReward).not.toHaveBeenCalled();
+    }
+
+    it("a double click on Give reward", async () => {
+      const user = userEvent.setup();
+      await filledInAndAnsweredElsewhere(user);
+      await user.dblClick(screen.getByRole("button", { name: /give reward/i }));
+      await nothingSentAndStillSaid();
+    });
+
+    it("Enter pressed twice in the form", async () => {
+      const user = userEvent.setup();
+      await filledInAndAnsweredElsewhere(user);
+      await user.type(
+        screen.getByPlaceholderText(/24-character member ID/i),
+        "{Enter}{Enter}",
+      );
+      await nothingSentAndStillSaid();
+    });
+
+    it("two submits that land before React re-renders", async () => {
+      const user = userEvent.setup();
+      await filledInAndAnsweredElsewhere(user);
+      const form = screen
+        .getByRole("button", { name: /give reward/i })
+        .closest("form") as HTMLFormElement;
+      act(() => {
+        fireEvent.submit(form);
+        fireEvent.submit(form);
+      });
+      await nothingSentAndStillSaid();
+    });
   });
 
   // Review round 3: the guard remembers every waiting reward shown, so a

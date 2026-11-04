@@ -233,6 +233,9 @@ function CreateRewardFormForOwner({
   // given a new key for a reward that may be paid. Kept per intent, so a
   // different reward shown later never erases an earlier one (#5383 review).
   const shownWaiting = useRef<Map<string, string>>(new Map());
+  // One send per press: set inside the submit before any render, as page 4's
+  // Give does, so a second submit on the same render never sends.
+  const submitting = useRef(false);
   const waitingKey = waiting?.key;
   const waitingIntent = waiting?.intent;
   useEffect(() => {
@@ -255,7 +258,9 @@ function CreateRewardFormForOwner({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!reviewConfirmed || isSubmitting) return;
+    // The submit itself needs the tick, so an Enter in the form never
+    // bypasses the disabled button, and one send per press (#5383 review 3).
+    if (!reviewConfirmed || isSubmitting || submitting.current) return;
 
     setSubmitError(null);
     setSubmitSuccess(null);
@@ -302,7 +307,9 @@ function CreateRewardFormForOwner({
       return;
     }
 
+    submitting.current = true;
     setIsSubmitting(true);
+    let answered = false;
     try {
       // `reward_type` carries the reason, so with the API's reward-record
       // switch off the conversion it writes is named by the reason.
@@ -327,8 +334,10 @@ function CreateRewardFormForOwner({
         ) {
           // A waiting reward this tab showed was answered in another tab:
           // sending it now would mint a new key for a reward that may be paid.
-          // Said once; a second press after checking is the admin's call.
+          // Said once, and the tick is cleared: only a fresh tick and press
+          // after checking sends it, never a double press.
           shownWaiting.current.delete(intent);
+          answered = true;
           throw new Error(ANSWERED_ELSEWHERE);
         }
         const command = stageDurableRewardGrantCommand(
@@ -397,9 +406,11 @@ function CreateRewardFormForOwner({
       setReviewConfirmed(false);
       setHistoryRefreshToken((value) => value + 1);
     } catch (error) {
+      if (answered) setReviewConfirmed(false);
       setSubmitError(getApiErrorMessage(error, "Failed to give the reward"));
     }
 
+    submitting.current = false;
     setIsSubmitting(false);
   };
 
