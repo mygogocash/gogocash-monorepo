@@ -152,9 +152,10 @@ holds.
   no fallback, and refuse with 403 when there is no `AdminScopeService`
   (section 2). Do not copy the Fee structure controller here:
   `AdminController.updateFeeRate` resolves `access` as
-  `this.adminScope ? ... : HQ_ACCESS`, so with the service unwired (it is
-  `@Optional()`) a region lead's change to the referral bonus would pass
-  as head office. If the founder has not said who may change it, ask
+  `this.adminScope ? ... : HQ_ACCESS`, so if the service were ever unwired,
+  a region lead's change to the referral bonus would pass as head office.
+  `adminScope` is a required dependency today (only `adminRoles` is
+  `@Optional()`), so that fallback never runs, but do not copy it. If the founder has not said who may change it, ask
   (`gogocash-founder-decisions`) before you pick a rule.
 - **The Fee structure page and brand-wide settings** keep
   `assertCanMutateGlobal(access)` (the fee rate, categories, banners, catalog,
