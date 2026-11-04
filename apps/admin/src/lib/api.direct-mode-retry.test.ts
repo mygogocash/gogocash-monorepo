@@ -25,6 +25,9 @@ const session = vi.hoisted(() => ({
   withAccessToken: vi.fn(),
   refreshAccessToken: vi.fn(),
 }));
+const redirect = vi.hoisted(() => ({
+  shouldRedirectToSignInOn401: vi.fn(() => false),
+}));
 
 vi.mock("axios", () => ({
   default: Object.assign(axiosMock.request, {
@@ -42,7 +45,7 @@ vi.mock("@/lib/adminSession", async (importOriginal) => ({
 }));
 vi.mock("@/lib/axios/sessionRedirect", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/axios/sessionRedirect")>()),
-  shouldRedirectToSignInOn401: () => false,
+  shouldRedirectToSignInOn401: redirect.shouldRedirectToSignInOn401,
 }));
 
 const KEY = "admin-reward:018f30f2-6bea-7b7e-8df7-1a2b3c4d5e6f";
@@ -154,6 +157,51 @@ describe("apiClient direct mode: a request retried after a 401 reports the retry
 
     expect(axiosMock.request).toHaveBeenCalledTimes(1);
     expect(failure.status).toBe(401);
+  });
+
+  // Review round 1 (Low): the remaining paths through the catch block.
+  it("when the refresh itself throws, nothing is resent and the first 401 stands", async () => {
+    session.refreshAccessToken.mockRejectedValue(new Error("lock failed"));
+    axiosMock.request.mockRejectedValueOnce(httpError(401));
+
+    const failure = await failureOf(give);
+
+    expect(axiosMock.request).toHaveBeenCalledTimes(1);
+    expect(failure.status).toBe(401);
+  });
+
+  it("a retry that throws something that is not an axios error fails as unknown, so the key is kept", async () => {
+    axiosMock.request
+      .mockRejectedValueOnce(httpError(401))
+      .mockRejectedValueOnce(new TypeError("Failed to fetch"));
+
+    const failure = await failureOf(give);
+
+    expect(failure.status).toBe(0);
+    expect(rewardKeyReleased(failure, false)).toBe(false);
+  });
+
+  it("the sign-in redirect is judged on the retry's answer, never on the stale 401", async () => {
+    axiosMock.request
+      .mockRejectedValueOnce(httpError(401))
+      .mockRejectedValueOnce(
+        httpError(409, { code: "IDEMPOTENCY_IN_PROGRESS" }),
+      );
+
+    await failureOf(give);
+
+    const statuses = redirect.shouldRedirectToSignInOn401.mock.calls.map(
+      (call) => (call[0] as { status: number }).status,
+    );
+    expect(statuses).toEqual([409]);
+
+    redirect.shouldRedirectToSignInOn401.mockClear();
+    axiosMock.request
+      .mockRejectedValueOnce(httpError(401))
+      .mockRejectedValueOnce(NO_ANSWER);
+    await failureOf(give);
+    // No answer: no response to judge, so no redirect is asked for.
+    expect(redirect.shouldRedirectToSignInOn401).not.toHaveBeenCalled();
   });
 
   it("a GET retried after a 401 still returns the retry's data", async () => {
