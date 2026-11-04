@@ -351,6 +351,51 @@ describe("redesign brand page", () => {
     ).toBeInTheDocument();
   });
 
+  // #4365, review round 3, finding M2: a purchase in any currency but THB is
+  // paid out in USD, so a VND program's Max cap of 500 is a 500 USD cap. The
+  // page says so, as the program page and the classic screens do (#2849).
+  it("shows a VND program's Max cap in USD, the currency its purchases are paid out in, on the frame and in its row (#4365)", async () => {
+    const vnd = { ...CPS, currency: "VND" };
+    mocks.getBrandPage.mockResolvedValue(
+      view({
+        programmes: [MALL, KOL, APP, vnd, NEW, COUPONS],
+        max_cap_currency: "VND",
+      }),
+    );
+    renderPage();
+
+    expect(
+      await screen.findByText(
+        "partner pays 21.43% · GoGoCash keeps 30% · max 500.00 USD",
+      ),
+    ).toBeInTheDocument();
+    const cps = await rowOf("Shopee TH - CPS");
+    expect(within(cps).getByText("Max 500.00 USD")).toBeInTheDocument();
+    expect(screen.queryByText(/VND/)).not.toBeInTheDocument();
+  });
+
+  // #4365, review round 4, finding L3: money is cut, never rounded (#3106),
+  // as on the program page and the classic screens. A cap written with more
+  // decimals (by the API or MCP) reads 99.99, never 100.00.
+  it("cuts a Max cap of 99.999 to 99.99 on the frame and in its row, never rounding it up", async () => {
+    mocks.getBrandPage.mockResolvedValue(
+      view({
+        programmes: [MALL, KOL, APP, { ...CPS, max_cap: 99.999 }, NEW, COUPONS],
+        max_cap: 99.999,
+      }),
+    );
+    renderPage();
+
+    expect(
+      await screen.findByText(
+        "partner pays 21.43% · GoGoCash keeps 30% · max 99.99 THB",
+      ),
+    ).toBeInTheDocument();
+    const cps = await rowOf("Shopee TH - CPS");
+    expect(within(cps).getByText("Max 99.99 THB")).toBeInTheDocument();
+    expect(screen.queryByText(/100\.00/)).not.toBeInTheDocument();
+  });
+
   it("lists the Primary first, then Live, Inactive, Paused and Waiting for review (#4537: Main link is now Primary)", async () => {
     renderPage();
     const table = await programsTable();

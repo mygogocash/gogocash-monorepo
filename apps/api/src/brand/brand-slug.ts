@@ -42,6 +42,15 @@ export function brandSlugTakenFilter(
   };
 }
 
+/**
+ * #4365: the shop slug format, lowercase letters, numbers and single hyphens
+ * with none at either end. What `slugifyBrandName` always produces, and what
+ * the shop slug check asks of a typed slug (it does not fold).
+ */
+export function isShopSlugFormat(slug: string): boolean {
+  return /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug);
+}
+
 /** Mongo filter: shop slug is already on another brand. */
 export function shopSlugTakenFilter(
   slug: string,

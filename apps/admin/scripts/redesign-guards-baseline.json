@@ -1,16 +1,6 @@
 {
   "findings": [
     {
-      "file": "src/redesign/brands/brandPage/BrandPage.tsx",
-      "rule": "money-fraction-digits",
-      "token": "page.max_cap.toLocaleString(\"en-US\", { minimumFractionDigits: 2, maximumFractionDigits: 2, })"
-    },
-    {
-      "file": "src/redesign/brands/brandPage/programDisplay.ts",
-      "rule": "money-fraction-digits",
-      "token": "program.max_cap.toLocaleString(\"en-US\", { minimumFractionDigits: 2, maximumFractionDigits: 2, })"
-    },
-    {
       "file": "src/redesign/brands/BrandsListPage.test.tsx",
       "rule": "test-query-client",
       "token": "new QueryClient({ defaultOptions: { queries: { retry: false } }, })"

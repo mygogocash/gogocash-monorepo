@@ -22,6 +22,8 @@ vi.mock("@/hooks/usePermissions", () => ({
     countrySet: "all",
   }),
 }));
+// #4365: the form reads the category list; keep it off the network.
+vi.mock("@/lib/axios/client", () => ({ fetcher: vi.fn(async () => []) }));
 vi.mock("@/lib/api", () => ({
   apiClient: { getAffiliateIntegrationCandidates: vi.fn(async () => []) },
 }));

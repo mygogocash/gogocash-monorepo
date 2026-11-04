@@ -97,6 +97,37 @@ function personReadOf(
   return null;
 }
 
+/** #5423: what opening one row that holds a person's own data says it was. */
+const RECORD_READ_SUMMARY = {
+  conversion: 'Viewed a conversion with a MyCashback phone',
+  withdrawal: 'Viewed a withdrawal with its account details',
+} as const;
+
+/**
+ * #5423: the one personal-data read entry opening a transaction writes, when
+ * its stored row holds a person's own data (`personalDataOfRecord`). The
+ * shape is #5341's: the row's member as the entity when the row names one,
+ * and every person the row names as the subjects, with a count of one row
+ * and no search. Never a field of the row: no phone, sub, account name,
+ * account number, bank or wallet.
+ */
+function recordReadOf(
+  type: keyof typeof RECORD_READ_SUMMARY,
+  people: { memberId: string | null; subjectIds: string[] },
+): Parameters<typeof recordAdminRead>[2] {
+  return {
+    action: 'transaction.detail_viewed',
+    entity_type: 'user',
+    entity_id: people.memberId ?? undefined,
+    summary: RECORD_READ_SUMMARY[type],
+    // Each person as a row id, for `subject_ids`; no row goes in the entry.
+    result: {
+      data: people.subjectIds.map((id) => ({ _id: id })),
+      pagination: { total: 1 },
+    },
+  };
+}
+
 @ApiTags('Admin Transactions')
 @Controller('admin/transactions')
 @UseGuards(AuthAdminGuard, RolesGuard)
@@ -209,6 +240,10 @@ export class TransactionsController {
    * Any other export writes none. The entry is written after the file is
    * built and checked, and before it is sent: a failed read writes nothing,
    * and if the entry cannot be written nothing is sent.
+   *
+   * #5423: the file is members' transactions, so no browser or proxy may keep
+   * it (`Cache-Control: no-store`, as the conversion and Platform activity
+   * exports send).
    */
   @Roles('support')
   @Get('export')
@@ -236,13 +271,37 @@ export class TransactionsController {
       'Content-Disposition',
       'attachment; filename=transactions.csv',
     );
+    res.setHeader('Cache-Control', 'no-store');
     res.send(file.csv);
   }
 
+  /**
+   * One transaction, with its stored row as `raw`, in the admin's countries.
+   *
+   * #5423: a row that holds a person's own data (a MyCashback buyer's phone
+   * sub, a withdrawal's payout account) is a personal-data read, like a list
+   * or export of it (#5341). It writes one entry,
+   * `transaction.detail_viewed` (`recordReadOf`), after the read and before
+   * the answer: a read that fails writes nothing, and if who the row names
+   * cannot be read, or the entry cannot be written, nothing is sent. Any
+   * other row writes none.
+   */
   @Roles('viewer')
   @Get(':id')
   async findOne(@Param('id') id: string, @Req() req?: Request) {
-    return this.transactionsService.findOne(id, await this.resolveAccess(req));
+    const record = await this.transactionsService.findOne(
+      id,
+      await this.resolveAccess(req),
+    );
+    const people = await this.transactionsService.personalDataOfRecord(record);
+    if (people) {
+      await recordAdminRead(
+        this.adminActivity,
+        req,
+        recordReadOf(record.type, people),
+      );
+    }
+    return record;
   }
 
   @Roles('approver')
