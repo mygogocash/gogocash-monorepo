@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -207,5 +207,81 @@ describe("CreateRewardForm: a reward waiting for an answer (#5383)", () => {
       expect(mocks.createConversionReward).toHaveBeenCalledTimes(1),
     );
     expect(stored()).toMatchObject({ key: pending.key, status: "pending" });
+  });
+
+  // Review round 1 (Medium): a second tab must never turn a paid reward into a
+  // new key through a stale notice.
+  it("a stale tab: after another tab answered the reward, Fill in then Give is refused and nothing is sent", async () => {
+    stageDurableRewardGrantCommand(window.localStorage, "admin-1", PAYLOAD);
+    const user = userEvent.setup();
+    render(<CreateRewardForm />);
+    await user.click(
+      screen.getByRole("button", { name: "Fill in the pending reward" }),
+    );
+    // Another tab gets the receipt and acknowledges it: the command is gone,
+    // and this tab heard no storage event (a missed or late one).
+    window.localStorage.removeItem(REWARD_GRANT_COMMAND_STORAGE_KEY);
+    await user.click(
+      screen.getByRole("checkbox", { name: /reviewed this reward/i }),
+    );
+    await user.click(screen.getByRole("button", { name: /give reward/i }));
+
+    expect(await screen.findByText(/answered in another tab/i)).toBeTruthy();
+    expect(mocks.createConversionReward).not.toHaveBeenCalled();
+    expect(stored()).toBeNull();
+  });
+
+  it("the notice goes away when another tab answers the reward", async () => {
+    stageDurableRewardGrantCommand(window.localStorage, "admin-1", PAYLOAD);
+    render(<CreateRewardForm />);
+    expect(screen.getByText(/A reward is waiting for an answer/i)).toBeTruthy();
+    act(() => {
+      window.localStorage.removeItem(REWARD_GRANT_COMMAND_STORAGE_KEY);
+      window.dispatchEvent(
+        new StorageEvent("storage", { key: REWARD_GRANT_COMMAND_STORAGE_KEY }),
+      );
+    });
+    await waitFor(() =>
+      expect(
+        screen.queryByText(/A reward is waiting for an answer/i),
+      ).toBeNull(),
+    );
+  });
+
+  it("never shows another admin's waiting reward", () => {
+    stageDurableRewardGrantCommand(window.localStorage, "admin-2", PAYLOAD);
+    render(<CreateRewardForm />);
+    expect(screen.queryByText(/A reward is waiting for an answer/i)).toBeNull();
+    expect(screen.queryByText(new RegExp(MEMBER_ID))).toBeNull();
+  });
+
+  it("a reward this form cannot rebuild exactly is shown without Fill in, and says not to clear site data", () => {
+    stageDurableRewardGrantCommand(window.localStorage, "admin-1", {
+      ...PAYLOAD,
+      reward_type: "An older reward name",
+    });
+    render(<CreateRewardForm />);
+    expect(screen.getByText(/A reward is waiting for an answer/i)).toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: "Fill in the pending reward" }),
+    ).toBeNull();
+    expect(screen.getByText(/do not clear site data/i)).toBeTruthy();
+  });
+
+  it("a corrupt stored reward never crashes the form", () => {
+    window.localStorage.setItem(
+      REWARD_GRANT_COMMAND_STORAGE_KEY,
+      JSON.stringify({
+        version: 3,
+        key: "admin-reward:x",
+        ownerId: "admin-1",
+        status: "pending",
+        intent: JSON.stringify({ ...PAYLOAD, user: "not-a-member-id" }),
+      }),
+    );
+    render(<CreateRewardForm />);
+    expect(
+      screen.getByRole("heading", { name: "Rewards and compensation" }),
+    ).toBeTruthy();
   });
 });

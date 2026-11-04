@@ -17,6 +17,7 @@ import {
   isValidRewardMemberId,
   normalizeRewardGrantIntent,
   readDurableRewardGrantCommand,
+  REWARD_GRANT_COMMAND_STORAGE_KEY,
   REWARD_KINDS,
   rewardKeyReleased,
   stageDurableRewardGrantCommand,
@@ -55,6 +56,29 @@ type RestoredRewardConfirmation = {
  * exactly that intent, so its send reuses the stored key; anything else
  * (another page's intent) is shown but not filled.
  */
+/** Re-renders when another tab stages, answers or clears the stored reward. */
+function subscribeToStoredReward(onChange: () => void): () => void {
+  const listener = (event: StorageEvent) => {
+    if (event.key === null || event.key === REWARD_GRANT_COMMAND_STORAGE_KEY) {
+      onChange();
+    }
+  };
+  window.addEventListener("storage", listener);
+  return () => window.removeEventListener("storage", listener);
+}
+
+function storedRewardSnapshot(): string | null {
+  try {
+    return window.localStorage.getItem(REWARD_GRANT_COMMAND_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function serverStoredRewardSnapshot(): string | null {
+  return null;
+}
+
 function waitingRewardOf(ownerId: string) {
   if (typeof window === "undefined") return null;
   let command;
@@ -67,20 +91,36 @@ function waitingRewardOf(ownerId: string) {
   if (command.ownerId !== ownerId.trim()) return null;
   const pending = pendingRewardOf(command.intent);
   if (!pending) return null;
-  const rebuilt =
-    pending.kind === null
-      ? null
-      : normalizeRewardGrantIntent({
-          reward_type: pending.reason,
-          reward_amount: Number(pending.amount),
-          reward_currency: pending.currency,
-          user: pending.memberId,
-          reward_kind: pending.kind,
-          reason: pending.reason,
-          ...(pending.reference ? { reference: pending.reference } : {}),
-        });
-  return { ...pending, canFill: rebuilt === command.intent };
+  let rebuilt: string | null = null;
+  try {
+    rebuilt =
+      pending.kind === null
+        ? null
+        : normalizeRewardGrantIntent({
+            reward_type: pending.reason,
+            reward_amount: Number(pending.amount),
+            reward_currency: pending.currency,
+            user: pending.memberId,
+            reward_kind: pending.kind,
+            reason: pending.reason,
+            ...(pending.reference ? { reference: pending.reference } : {}),
+          });
+  } catch {
+    // A stored intent this form cannot rebuild (a bad member ID) is shown,
+    // never filled, and never crashes the page.
+    rebuilt = null;
+  }
+  return {
+    ...pending,
+    key: command.key,
+    intent: command.intent,
+    canFill: rebuilt === command.intent,
+  };
 }
+
+/** Said when a filled-in reward was answered elsewhere before this send. */
+const ANSWERED_ELSEWHERE =
+  "This reward was answered in another tab. Check Given rewards before giving it again.";
 
 const WAITING_KIND_WORD = {
   giveaway: "Giveaway",
@@ -172,12 +212,25 @@ function CreateRewardFormForOwner({
     );
   }
   const confirmedCommand = confirmation.command;
+  // Read again whenever another tab changes the stored reward (#5383 review).
+  const storedReward = useSyncExternalStore(
+    subscribeToStoredReward,
+    storedRewardSnapshot,
+    serverStoredRewardSnapshot,
+  );
   const waiting =
-    clientReady && authenticated && !confirmedCommand
+    clientReady && authenticated && !confirmedCommand && storedReward
       ? waitingRewardOf(ownerId)
       : null;
+  // The waiting reward this form was filled from: its send must still be that
+  // very pending command, or it is refused rather than given a new key.
+  const [filledFrom, setFilledFrom] = useState<{
+    key: string;
+    intent: string;
+  } | null>(null);
   const fillWaiting = () => {
     if (!waiting?.canFill || !waiting.kind) return;
+    setFilledFrom({ key: waiting.key, intent: waiting.intent });
     setRewardKind(waiting.kind);
     setRewardReason(waiting.reason);
     setRewardReference(waiting.reference);
@@ -254,6 +307,15 @@ function CreateRewardFormForOwner({
         // A retry sends a key that was already sent; a first send stages a
         // new key, which nothing on the server can have read yet (#5358).
         const prior = readDurableRewardGrantCommand(window.localStorage);
+        if (
+          filledFrom &&
+          normalizeRewardGrantIntent(payload) === filledFrom.intent &&
+          (prior?.status !== "pending" || prior.key !== filledFrom.key)
+        ) {
+          // Filled from a waiting reward another tab has since answered:
+          // sending it now would mint a new key for a reward that may be paid.
+          throw new Error(ANSWERED_ELSEWHERE);
+        }
         const command = stageDurableRewardGrantCommand(
           window.localStorage,
           ownerId,
@@ -393,8 +455,9 @@ function CreateRewardFormForOwner({
                 </>
               ) : (
                 <p className="mt-1">
-                  It was started on another page. Retry it there with the same
-                  settings.
+                  This form cannot send exactly this reward again, so it keeps
+                  waiting. Do not clear site data: that drops its key and could
+                  pay it twice. Ask a developer to release it on the server.
                 </p>
               )}
             </div>
