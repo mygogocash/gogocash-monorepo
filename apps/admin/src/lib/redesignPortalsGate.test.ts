@@ -104,6 +104,32 @@ function memberName(node: Node): string | null {
 }
 
 /** `aria-modal="false"` or `aria-modal={false}`: not a modal. */
+/** The expression under a type wrapper: `(window as Window)`, `window!` (#5478). */
+function unwrapped(node: Node): Node {
+  let current = node;
+  while (
+    current.type === "TSAsExpression" ||
+    current.type === "TSNonNullExpression" ||
+    current.type === "TSSatisfiesExpression" ||
+    current.type === "TSTypeAssertion"
+  ) {
+    current = current.expression as Node;
+  }
+  return current;
+}
+
+/** The browser global an expression names, through type wrappers, or null. */
+function browserGlobal(
+  node: unknown,
+  aliases: ReadonlySet<string>,
+): string | null {
+  if (!isNode(node)) return null;
+  const bare = unwrapped(node);
+  if (bare.type !== "Identifier") return null;
+  const name = bare.name as string;
+  return BROWSER_GLOBALS.has(name) || aliases.has(name) ? name : null;
+}
+
 function saysFalse(value: unknown): boolean {
   if (!isNode(value)) return false;
   const said =
@@ -157,6 +183,9 @@ function scan(
   );
   const popUps: PopUp[] = [];
   const imports: string[] = [];
+  const questions: { node: Node; name: string }[] = [];
+  const declarators: { id: string; init: Node }[] = [];
+  const patterns: { pattern: Node; init: Node }[] = [];
   const found = (kind: PopUp["kind"], node: Node, what: string) => {
     const { start } = node.loc as { start: { line: number } };
     popUps.push({ kind, line: start.line, what });
@@ -192,16 +221,19 @@ function scan(
         found("modal", node, "aria-modal");
       }
     } else if (node.type === "MemberExpression") {
+      // Judged after the walk, once every alias of a browser global is known.
       const name = memberName(node);
-      const object = node.object as Node;
-      if (name === "showModal") found("native", node, "showModal()");
-      if (
-        name !== null &&
-        BROWSER_QUESTIONS.has(name) &&
-        object.type === "Identifier" &&
-        BROWSER_GLOBALS.has(object.name as string)
-      ) {
-        found("asks", node, `${object.name as string}.${name}()`);
+      if (name !== null && BROWSER_QUESTIONS.has(name)) {
+        questions.push({ node, name });
+      }
+    } else if (node.type === "VariableDeclarator") {
+      const id = node.id as Node;
+      if (id.type === "Identifier" && isNode(node.init)) {
+        // `const w = window;` makes `w.confirm()` the browser's (#5478).
+        declarators.push({ id: id.name as string, init: node.init });
+      } else if (id.type === "ObjectPattern" && isNode(node.init)) {
+        // `const { confirm } = window;` takes the browser's question out.
+        patterns.push({ pattern: id, init: node.init });
       }
     } else if (node.type === "Identifier") {
       if (
@@ -219,6 +251,8 @@ function scan(
           : callee.type === "MemberExpression"
             ? memberName(callee)
             : null;
+      // showModal counts only as a call: `props.showModal` is a React boolean.
+      if (name === "showModal") found("native", node, "showModal()");
       if (
         name === "createElement" &&
         spelled(first)?.toLowerCase() === "dialog"
@@ -234,6 +268,35 @@ function scan(
       const child = node[key];
       for (const each of Array.isArray(child) ? child : [child]) {
         if (isNode(each)) stack.push(each);
+      }
+    }
+  }
+  // Aliases of a browser global, followed through chains (`const a = window;
+  // const b = a;`), then the questions asked of them.
+  const aliases = new Set<string>();
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const { id, init } of declarators) {
+      if (!aliases.has(id) && browserGlobal(init, aliases) !== null) {
+        aliases.add(id);
+        grew = true;
+      }
+    }
+  }
+  for (const { node, name } of questions) {
+    const global = browserGlobal(node.object, aliases);
+    if (global !== null) found("asks", node, `${global}.${name}()`);
+  }
+  for (const { pattern, init } of patterns) {
+    const global = browserGlobal(init, aliases);
+    if (global === null) continue;
+    for (const property of pattern.properties as Node[]) {
+      if (property.type !== "Property") continue;
+      const key = property.key as Node;
+      const name =
+        key.type === "Identifier" ? (key.name as string) : spelled(key);
+      if (name !== null && BROWSER_QUESTIONS.has(name)) {
+        found("asks", property, `const { ${name} } = ${global}`);
       }
     }
   }
@@ -362,6 +425,14 @@ describe("no pop-up round the kit (#5457)", () => {
       'const why = window.prompt("Why?");': "asks",
       'window["confirm"]("Sure?");': "asks",
       "const ask = self.confirm;": "asks",
+      // #5478: a type wrapper, a destructured question, or an alias of the
+      // browser global still asks round the kit.
+      '(window as Window).confirm("Sure?");': "asks",
+      'window!.alert("Saved");': "asks",
+      '(window satisfies Window).prompt("Why?");': "asks",
+      'const { confirm } = window;\nconfirm("Sure?");': "asks",
+      "const { confirm: ask } = globalThis;": "asks",
+      'const w = window;\nw.confirm("Sure?");': "asks",
       'export const A = () => <div role="dialog" aria-modal="true" />;':
         "modal",
       "export const A = () => <div role='dialog' aria-modal />;": "modal",
@@ -389,6 +460,10 @@ describe("no pop-up round the kit (#5457)", () => {
       "export function B(prompt: () => void) { prompt(); }",
       "user.confirm(); panel.alert();",
       'document.createElement("div");',
+      // #5478: showModal counts only as a call; a React boolean of that name is not one.
+      "export const A = (props: { showModal: boolean }) => (props.showModal ? <p /> : null);",
+      "const open = state.showModal;",
+      "const { showModal } = props;",
     ]) {
       expect(kinds(source), source).toEqual([]);
     }
