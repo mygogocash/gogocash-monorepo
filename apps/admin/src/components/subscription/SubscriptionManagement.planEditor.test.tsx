@@ -31,12 +31,12 @@ import SubscriptionManagement from "./SubscriptionManagement";
  * It was removed rather than wired, because there is no publish concept to wire
  * it to: `adminModulesApi` has no publish endpoint, `SubscriptionPlan` has no
  * publish flag, and `MembershipManagement` — the sibling screen with the same
- * job — offers a single save. A plan is made live by setting its `status` to
- * `active` in the select directly above the buttons, which is explicit and
+ * job — offers a single save. A plan is made live by setting its status to
+ * Active in the select directly above the buttons, which is explicit and
  * already worked.
  *
  * Leaving both was the actively harmful option on a billing screen: an operator
- * could press "Publish" on a plan whose status still read `draft`, be told it
+ * could press "Publish" on a plan whose status still read Inactive, be told it
  * saved, and reasonably believe it was live.
  */
 function renderScreen() {
@@ -53,12 +53,13 @@ function renderScreen() {
 const PLAN = {
   id: "plan-1",
   name: "Monthly",
-  billingCycle: "monthly" as const,
+  description: "Billed every month",
   price: 149,
+  currency: "THB",
+  billingCycle: "monthly" as const,
+  features: [],
   trialDays: 0,
-  gracePeriodDays: 0,
-  features: {},
-  status: "draft" as const,
+  status: "inactive" as const,
   subscriberCount: 0,
 };
 
@@ -133,6 +134,7 @@ describe("the plan editor's commit action", () => {
     const user = await openPlanEditor();
 
     await user.type(screen.getByPlaceholderText("Name"), "Yearly");
+    await user.type(screen.getByPlaceholderText("Description"), "Every year");
     await user.selectOptions(screen.getByLabelText("Plan status"), "active");
     await user.click(screen.getByRole("button", { name: /^save$/i }));
 
@@ -142,15 +144,85 @@ describe("the plan editor's commit action", () => {
     });
   });
 
-  it("given status is left at draft > then the plan is not saved as active", async () => {
+  it("given status is left at inactive > then the plan is not saved as active", async () => {
     const user = await openPlanEditor();
 
     await user.type(screen.getByPlaceholderText("Name"), "Yearly");
+    await user.type(screen.getByPlaceholderText("Description"), "Every year");
     await user.click(screen.getByRole("button", { name: /^save$/i }));
 
     await waitFor(() => expect(api.postSubscriptionPlan).toHaveBeenCalled());
     expect(api.postSubscriptionPlan.mock.calls[0][0]).toMatchObject({
-      status: "draft",
+      status: "inactive",
     });
+  });
+});
+
+/** #5286: the editor offers and sends only what the API's plan DTO accepts. */
+describe("the plan editor's fields (#5286)", () => {
+  it("offers Active or Inactive only: no Draft or Archived", async () => {
+    await openPlanEditor();
+
+    const options = Array.from(
+      (screen.getByLabelText("Plan status") as HTMLSelectElement).options,
+    ).map((option) => option.textContent);
+    expect(options).toEqual(["Active", "Inactive"]);
+    expect(screen.queryByText(/draft|archived/i)).not.toBeInTheDocument();
+  });
+
+  it("has no grace-days field", async () => {
+    await openPlanEditor();
+
+    expect(screen.queryByPlaceholderText(/grace/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/grace/i)).not.toBeInTheDocument();
+  });
+
+  it("a new plan needs a description before Save turns on", async () => {
+    const user = await openPlanEditor();
+
+    await user.type(screen.getByPlaceholderText("Name"), "Yearly");
+    expect(screen.getByRole("button", { name: /^save$/i })).toBeDisabled();
+    await user.type(screen.getByPlaceholderText("Description"), "Every year");
+    expect(screen.getByRole("button", { name: /^save$/i })).toBeEnabled();
+  });
+
+  it("a new plan sends the plan input alone: name, description, cycle, price, trial, status", async () => {
+    const user = await openPlanEditor();
+
+    await user.type(screen.getByPlaceholderText("Name"), "Yearly");
+    await user.type(screen.getByPlaceholderText("Description"), "Every year");
+    await user.selectOptions(screen.getByLabelText("Billing cycle"), "annual");
+    await user.click(screen.getByRole("button", { name: /^save$/i }));
+
+    await waitFor(() => expect(api.postSubscriptionPlan).toHaveBeenCalled());
+    expect(api.postSubscriptionPlan.mock.calls[0][0]).toEqual({
+      name: "Yearly",
+      description: "Every year",
+      billingCycle: "annual",
+      price: 149,
+      trialDays: 7,
+      status: "inactive",
+    });
+  });
+
+  it("an edit sends the plan input, never the plan's id, count or features", async () => {
+    const user = userEvent.setup();
+    renderScreen();
+    await user.click(await screen.findByRole("button", { name: "Edit" }));
+    await user.selectOptions(screen.getByLabelText("Plan status"), "active");
+    await user.click(screen.getByRole("button", { name: /^save$/i }));
+
+    await waitFor(() => expect(api.putSubscriptionPlan).toHaveBeenCalled());
+    expect(api.putSubscriptionPlan.mock.calls[0]).toEqual([
+      "plan-1",
+      {
+        name: "Monthly",
+        description: "Billed every month",
+        billingCycle: "monthly",
+        price: 149,
+        trialDays: 0,
+        status: "active",
+      },
+    ]);
   });
 });

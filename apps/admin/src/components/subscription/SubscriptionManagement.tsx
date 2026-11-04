@@ -12,9 +12,16 @@ import {
   postSubscriptionPlan,
   putSubscriptionPlan,
 } from "@/lib/api/adminModulesApi";
-import type { Subscription, SubscriptionPlan } from "@/types/adminModules";
+import {
+  SUBSCRIPTION_STATUSES,
+  type Subscription,
+  type SubscriptionBillingCycle,
+  type SubscriptionPlan,
+  type SubscriptionPlanInput,
+  type SubscriptionStatus,
+} from "@/types/adminModules";
 import { formatDate } from "@/lib/dateFormat";
-import { planCycle, CYCLE_LABEL, CYCLE_BADGE } from "@/lib/subscriptionCycle";
+import { CYCLE_LABEL, CYCLE_BADGE } from "@/lib/subscriptionCycle";
 import { STATUS_BADGE_BASE } from "@/lib/statusBadge";
 import { isDirty } from "@/lib/isDirty";
 import { ControlButton } from "@/components/ui/control/Control";
@@ -31,16 +38,97 @@ import SupportButton from "@/components/ui/button/SupportButton";
 import toast from "react-hot-toast";
 import { useEffect, useState } from "react";
 
-/** Colored pill per subscription status. */
-const SUB_STATUS_BADGE: Record<Subscription["status"], string> = {
-  active:
-    "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-200",
-  trialing: "bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-200",
-  past_due: "bg-gray-100 text-gray-600 dark:bg-white/[0.02] dark:text-gray-300",
-  cancelled: "bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-200",
-  paused:
-    "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200",
+/** Colored pill per stored subscription status (#5286). */
+const SUB_STATUS: Record<SubscriptionStatus, { label: string; badge: string }> =
+  {
+    active: {
+      label: "Active",
+      badge:
+        "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-200",
+    },
+    paused: {
+      label: "Paused",
+      badge:
+        "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200",
+    },
+    cancelled: {
+      label: "Cancelled",
+      badge: "bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-200",
+    },
+    expired: {
+      label: "Expired",
+      badge:
+        "bg-gray-100 text-gray-600 dark:bg-white/[0.02] dark:text-gray-300",
+    },
+  };
+
+/** A status the admin does not know (none is stored today) reads "—". */
+const UNKNOWN_STATUS = {
+  label: "—",
+  badge: "bg-gray-100 text-gray-600 dark:bg-white/[0.02] dark:text-gray-300",
 };
+
+function statusOf(s: Subscription) {
+  return s.status ? SUB_STATUS[s.status] : UNKNOWN_STATUS;
+}
+
+/** D3: the username, else the user ID. Never the email. */
+function memberName(s: Subscription): string {
+  return s.userName || s.userId || "—";
+}
+
+/** The user ID under the name; nothing when the ID already is the name. */
+function memberSub(s: Subscription): string | undefined {
+  return s.userName && s.userId ? s.userId : undefined;
+}
+
+/** "Plus · Annually": the plan's name and its cycle, from the row. */
+function planWords(s: Subscription): string {
+  const name = s.planName || "—";
+  return s.billingCycle ? `${name} · ${CYCLE_LABEL[s.billingCycle]}` : name;
+}
+
+/** When a paused or cancelled subscription stopped, from the row. */
+function stoppedLine(s: Subscription): string | null {
+  if (s.status === "paused" && s.pausedAt) {
+    return `Paused ${formatDate(s.pausedAt)}`;
+  }
+  if (s.status === "cancelled" && s.cancelledAt) {
+    return `Cancelled ${formatDate(s.cancelledAt)}`;
+  }
+  return null;
+}
+
+type PlanDraft = {
+  name: string;
+  description: string;
+  billingCycle: SubscriptionBillingCycle;
+  price: number;
+  trialDays: number;
+  status: SubscriptionPlan["status"];
+};
+
+const NEW_PLAN: PlanDraft = {
+  name: "",
+  description: "",
+  billingCycle: "monthly",
+  price: 149,
+  trialDays: 7,
+  // Not offered until an admin sets it Active.
+  status: "inactive",
+};
+
+/** A plan as read, as the editor holds it. */
+function draftOf(plan: SubscriptionPlan): PlanDraft {
+  return {
+    name: plan.name,
+    description: plan.description,
+    billingCycle: plan.billingCycle ?? "monthly",
+    price: plan.price ?? 0,
+    trialDays: plan.trialDays,
+    status: plan.status,
+  };
+}
 
 export default function SubscriptionManagement() {
   const cardList = useAdminCardList();
@@ -48,9 +136,10 @@ export default function SubscriptionManagement() {
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
-  // Subscriptions table filter: by auto-renew (yes/no) or by status (sub-select).
+  // Subscriptions table filter: by status or by plan (sub-select). The API
+  // takes `status` and `planId` only (#5286).
   const [subFilter, setSubFilter] = useState("status");
-  const [subStatus, setSubStatus] = useState("");
+  const [subStatus, setSubStatus] = useState<SubscriptionStatus | "">("");
   const [subPlan, setSubPlan] = useState("");
   useEffect(() => {
     const t = setTimeout(() => {
@@ -62,23 +151,12 @@ export default function SubscriptionManagement() {
   const [planModal, setPlanModal] = useState<
     false | "create" | SubscriptionPlan
   >(false);
-  const [draft, setDraft] = useState<Partial<SubscriptionPlan>>({
-    name: "",
-    billingCycle: "monthly",
-    price: 0,
-    trialDays: 0,
-    gracePeriodDays: 0,
-    features: { cashback: true, quests: true, premiumOffers: false },
-    status: "draft",
-    subscriberCount: 0,
-  });
+  const [draft, setDraft] = useState<PlanDraft>(NEW_PLAN);
   // Baseline snapshot of the draft when the modal opens; drives "disable Save
   // until the form has unsaved changes". Captured alongside every setDraft that
   // opens the modal (create defaults / loaded plan) so it reflects the real
   // starting values.
-  const [initialDraft, setInitialDraft] = useState<Partial<SubscriptionPlan>>(
-    {},
-  );
+  const [initialDraft, setInitialDraft] = useState<PlanDraft>(NEW_PLAN);
 
   const statsQ = useQuery({
     queryKey: ["admin", "subscription", "stats"],
@@ -105,36 +183,24 @@ export default function SubscriptionManagement() {
         limit: 10,
         search: debouncedSearch,
         status: subFilter === "status" ? subStatus || undefined : undefined,
-        plan: subFilter === "plan" ? subPlan || undefined : undefined,
-        autoRenew:
-          subFilter === "autorenew-yes"
-            ? "true"
-            : subFilter === "autorenew-no"
-              ? "false"
-              : undefined,
+        planId: subFilter === "plan" ? subPlan || undefined : undefined,
       }),
   });
 
   const savePlan = useMutation({
     mutationFn: async () => {
-      const body: SubscriptionPlan = {
-        id:
-          typeof planModal === "object" &&
-          planModal !== null &&
-          "id" in planModal
-            ? planModal.id
-            : `plan_${Date.now()}`,
-        name: draft.name || "Untitled",
-        billingCycle: draft.billingCycle ?? "monthly",
-        price: Number(draft.price ?? 0),
-        trialDays: Number(draft.trialDays ?? 0),
-        gracePeriodDays: Number(draft.gracePeriodDays ?? 0),
-        features: draft.features ?? {},
-        status: draft.status ?? "draft",
-        subscriberCount: draft.subscriberCount ?? 0,
+      // Only the fields the API's plan DTO accepts (#5286); the server names
+      // a new plan and counts its subscribers.
+      const body: SubscriptionPlanInput = {
+        name: draft.name.trim() || "Untitled",
+        description: draft.description.trim(),
+        billingCycle: draft.billingCycle,
+        price: Number(draft.price),
+        trialDays: Number(draft.trialDays),
+        status: draft.status,
       };
       if (planModal === "create") {
-        await postSubscriptionPlan({ ...body, id: `plan_${Date.now()}` });
+        await postSubscriptionPlan(body);
       } else if (typeof planModal === "object") {
         await putSubscriptionPlan(planModal.id, body);
       }
@@ -223,18 +289,8 @@ export default function SubscriptionManagement() {
           <PrimaryButton
             variant="blue"
             onClick={() => {
-              const seed: Partial<SubscriptionPlan> = {
-                name: "",
-                billingCycle: "monthly",
-                price: 149,
-                trialDays: 7,
-                gracePeriodDays: 3,
-                features: { cashback: true, quests: true, premiumOffers: true },
-                status: "draft",
-                subscriberCount: 0,
-              };
-              setDraft(seed);
-              setInitialDraft(seed);
+              setDraft(NEW_PLAN);
+              setInitialDraft(NEW_PLAN);
               setPlanModal("create");
             }}
           >
@@ -247,8 +303,8 @@ export default function SubscriptionManagement() {
               key={p.id}
               plan={p}
               onEdit={(plan) => {
-                setDraft(plan);
-                setInitialDraft(plan);
+                setDraft(draftOf(plan));
+                setInitialDraft(draftOf(plan));
                 setPlanModal(plan);
               }}
               onDelete={(plan) => {
@@ -278,8 +334,6 @@ export default function SubscriptionManagement() {
                   setPage(1);
                 }}
               >
-                <option value="autorenew-yes">Auto-renew: Yes</option>
-                <option value="autorenew-no">Auto-renew: No</option>
                 <option value="status">Status</option>
                 <option value="plan">Plan</option>
               </SortByDropdown>
@@ -288,17 +342,17 @@ export default function SubscriptionManagement() {
               <SortByDropdown
                 value={subStatus}
                 onChange={(e) => {
-                  setSubStatus(e.target.value);
+                  setSubStatus(e.target.value as SubscriptionStatus | "");
                   setPage(1);
                 }}
                 aria-label="Filter by status"
               >
                 <option value="">All statuses</option>
-                <option value="active">Active</option>
-                <option value="trialing">Trialing</option>
-                <option value="past_due">Past due</option>
-                <option value="cancelled">Cancelled</option>
-                <option value="paused">Paused</option>
+                {SUBSCRIPTION_STATUSES.map((status) => (
+                  <option key={status} value={status}>
+                    {SUB_STATUS[status].label}
+                  </option>
+                ))}
               </SortByDropdown>
             )}
             {subFilter === "plan" && (
@@ -311,8 +365,13 @@ export default function SubscriptionManagement() {
                 aria-label="Filter by plan"
               >
                 <option value="">All plans</option>
-                <option value="monthly">Monthly</option>
-                <option value="annual">Annually</option>
+                {plans
+                  .filter((p) => p.id)
+                  .map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name || p.id}
+                    </option>
+                  ))}
               </SortByDropdown>
             )}
             <SearchBar
@@ -341,24 +400,29 @@ export default function SubscriptionManagement() {
                 {subsQ.data.data.map((s: Subscription) => (
                   <AdminListCard
                     key={s.id}
-                    title={s.userName}
-                    subtitle={s.email}
+                    title={memberName(s)}
+                    subtitle={memberSub(s)}
                     status={
                       <span
-                        className={`${STATUS_BADGE_BASE} ${SUB_STATUS_BADGE[s.status]}`}
+                        className={`${STATUS_BADGE_BASE} ${statusOf(s).badge}`}
                       >
-                        {s.status.replace(/_/g, " ")}
+                        {statusOf(s).label}
                       </span>
                     }
                     facts={[
-                      {
-                        label: "Plan",
-                        value: CYCLE_LABEL[planCycle(s.planName)],
-                      },
+                      { label: "Plan", value: planWords(s) },
                       {
                         label: "Dates",
                         value: `${formatDate(s.startDate)} to ${formatDate(s.nextBillingDate)}`,
                       },
+                      ...(stoppedLine(s)
+                        ? [
+                            {
+                              label: "Stopped",
+                              value: stoppedLine(s) as string,
+                            },
+                          ]
+                        : []),
                     ]}
                     actions={
                       <SupportButton
@@ -399,39 +463,37 @@ export default function SubscriptionManagement() {
                         className="text-gray-800 dark:text-gray-200"
                       >
                         <td className="px-3 py-3">
-                          <div className="font-medium">{s.userName}</div>
-                          <div className="text-xs text-gray-500 dark:text-gray-400">
-                            {s.email}
-                          </div>
+                          <div className="font-medium">{memberName(s)}</div>
+                          {memberSub(s) ? (
+                            <div className="font-mono text-xs text-gray-500 dark:text-gray-400">
+                              {memberSub(s)}
+                            </div>
+                          ) : null}
                         </td>
                         <td className="px-3 py-3">
-                          <span
-                            className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${CYCLE_BADGE[planCycle(s.planName)]}`}
-                          >
-                            {CYCLE_LABEL[planCycle(s.planName)]}
-                          </span>
+                          <div className="font-medium">{s.planName || "—"}</div>
+                          {s.billingCycle ? (
+                            <span
+                              className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${CYCLE_BADGE[s.billingCycle]}`}
+                            >
+                              {CYCLE_LABEL[s.billingCycle]}
+                            </span>
+                          ) : null}
                         </td>
                         <td className="px-3 py-3 text-xs">
                           {formatDate(s.startDate)} to{" "}
                           {formatDate(s.nextBillingDate)}
-                          <div>
-                            <span className="text-gray-500 dark:text-gray-400">
-                              Auto-renew:
-                            </span>{" "}
-                            {s.autoRenew ? (
-                              <span className="font-medium text-blue-600 dark:text-blue-400">
-                                Yes
-                              </span>
-                            ) : (
-                              "No"
-                            )}
-                          </div>
+                          {stoppedLine(s) ? (
+                            <div className="text-gray-500 dark:text-gray-400">
+                              {stoppedLine(s)}
+                            </div>
+                          ) : null}
                         </td>
                         <td className="px-3 py-3">
                           <span
-                            className={`${STATUS_BADGE_BASE} ${SUB_STATUS_BADGE[s.status]}`}
+                            className={`${STATUS_BADGE_BASE} ${statusOf(s).badge}`}
                           >
-                            {s.status.replace(/_/g, " ")}
+                            {statusOf(s).label}
                           </span>
                         </td>
                         <td className="px-3 py-3">
@@ -474,46 +536,44 @@ export default function SubscriptionManagement() {
             onChange={(e) => setDraft({ ...draft, name: e.target.value })}
             placeholder="Name"
           />
+          {/* The API needs a description on every plan (#5286). */}
+          <Input
+            value={draft.description}
+            onChange={(e) =>
+              setDraft({ ...draft, description: e.target.value })
+            }
+            placeholder="Description"
+          />
           <select
+            aria-label="Billing cycle"
             className="h-11 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm dark:border-gray-600 dark:bg-gray-900 dark:text-white"
             value={draft.billingCycle}
             onChange={(e) =>
               setDraft({
                 ...draft,
-                billingCycle: e.target
-                  .value as SubscriptionPlan["billingCycle"],
+                billingCycle: e.target.value as SubscriptionBillingCycle,
               })
             }
           >
-            <option value="monthly">monthly</option>
-            <option value="quarterly">quarterly</option>
-            <option value="annual">annual</option>
+            <option value="monthly">{CYCLE_LABEL.monthly}</option>
+            <option value="quarterly">{CYCLE_LABEL.quarterly}</option>
+            <option value="annual">{CYCLE_LABEL.annual}</option>
           </select>
           <Input
             type="number"
-            value={String(draft.price ?? 0)}
+            value={String(draft.price)}
             onChange={(e) =>
               setDraft({ ...draft, price: Number(e.target.value) })
             }
           />
-          <div className="grid grid-cols-2 gap-2">
-            <Input
-              type="number"
-              value={String(draft.trialDays ?? 0)}
-              onChange={(e) =>
-                setDraft({ ...draft, trialDays: Number(e.target.value) })
-              }
-              placeholder="Trial days"
-            />
-            <Input
-              type="number"
-              value={String(draft.gracePeriodDays ?? 0)}
-              onChange={(e) =>
-                setDraft({ ...draft, gracePeriodDays: Number(e.target.value) })
-              }
-              placeholder="Grace days"
-            />
-          </div>
+          <Input
+            type="number"
+            value={String(draft.trialDays)}
+            onChange={(e) =>
+              setDraft({ ...draft, trialDays: Number(e.target.value) })
+            }
+            placeholder="Trial days"
+          />
           <select
             aria-label="Plan status"
             className="h-11 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm dark:border-gray-600 dark:bg-gray-900 dark:text-white"
@@ -525,12 +585,15 @@ export default function SubscriptionManagement() {
               })
             }
           >
-            <option value="draft">draft</option>
-            <option value="active">active</option>
-            <option value="archived">archived</option>
+            <option value="active">Active</option>
+            <option value="inactive">Inactive</option>
           </select>
           <ControlButton
-            disabled={savePlan.isPending || !isDirty(draft, initialDraft)}
+            disabled={
+              savePlan.isPending ||
+              !draft.description.trim() ||
+              !isDirty(draft, initialDraft)
+            }
             onClick={() => void savePlan.mutateAsync()}
           >
             Save
