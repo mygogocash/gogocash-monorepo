@@ -333,6 +333,12 @@ export class Offer {
   @Prop({ required: false, type: Number, default: null })
   upsize_special_commission?: number | null;
 
+  /**
+   * #4365: its currency is not stored. The payout counts a THB purchase in
+   * THB and converts any other to USD at ingest, so the cap is THB on a THB
+   * program and USD on any other: `adminV2UpsizeMaxCapCurrencyOf` reads it
+   * from `currency`, so a resync that changes `currency` moves it too.
+   */
   @Prop({ required: false, type: Number, default: null })
   upsize_max_cap?: number | null;
 

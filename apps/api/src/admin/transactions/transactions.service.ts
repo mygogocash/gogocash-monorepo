@@ -100,6 +100,25 @@ const MYCASHBACK_PHONE_SUB = /^\s*tmn\./i;
 /** A row's id as `mapConversion` and `mapWithdrawal` write it: 24 hex. */
 const ROW_ID = /^[0-9a-f]{24}$/i;
 
+/**
+ * #5423: the fields where a withdrawal keeps its member's payout account:
+ * the account name and number, the wallet a crypto payout goes to, and the
+ * account a payout-detail correction replaced. A bank name alone names no
+ * one.
+ */
+const PAYOUT_ACCOUNT_FIELDS = [
+  'account_name',
+  'account_number',
+  'address',
+  'payout_correction_previous_account_name',
+  'payout_correction_previous_account_number',
+] as const;
+
+/** Text with something in it once trimmed. */
+function isFilledText(value: unknown): boolean {
+  return typeof value === 'string' && value.trim() !== '';
+}
+
 /** One row a read returned, as the personal-data check reads it. */
 export type ReadRow = Pick<AdminV2TransactionRow, '_id' | 'type'>;
 
@@ -559,6 +578,46 @@ export class TransactionsService {
         : [],
     ]);
     return conversions.length > 0 || withdrawals.length > 0;
+  }
+
+  /**
+   * #5423: whether one transaction as `findOne` answers it holds a person's
+   * own data in its stored row (`raw`), and who that row names; null when it
+   * holds none. Opening such a row is a personal-data read, as a list or an
+   * export of it is (#5341).
+   * - A conversion whose `aff_sub1` is a MyCashback phone sub
+   *   (`MYCASHBACK_PHONE_SUB`, read as the list reads it): the member a claim
+   *   gave the row, if one did, then the MyCashback account the sub names and
+   *   the member who linked that account (`myCashbackPeopleOf`), the people
+   *   `personalDataMatchesOf` names for such a row. A sub that names no
+   *   stored account names no one, and still counts: the row holds the phone.
+   * - A withdrawal that keeps any part of its member's payout account
+   *   (`PAYOUT_ACCOUNT_FIELDS`): its member.
+   * `memberId` is the row's own member (`user_id`), when it names one. A
+   * lookup that fails fails the check.
+   */
+  async personalDataOfRecord(record: {
+    type: 'conversion' | 'withdrawal';
+    raw: unknown;
+  }): Promise<{ memberId: string | null; subjectIds: string[] } | null> {
+    const row = (record.raw ?? {}) as Record<string, unknown>;
+    const memberId = subjectIdsFrom([{ _id: row.user_id }])[0] ?? null;
+    if (record.type === 'withdrawal') {
+      return PAYOUT_ACCOUNT_FIELDS.some((field) => isFilledText(row[field]))
+        ? { memberId, subjectIds: memberId ? [memberId] : [] }
+        : null;
+    }
+    const sub = row.aff_sub1;
+    if (typeof sub !== 'string' || !MYCASHBACK_PHONE_SUB.test(sub)) {
+      return null;
+    }
+    const buyers = await this.myCashbackPeopleOf([sub]);
+    const people = [row.user_id, ...(buyers.get(buyerKeyOf(sub)) ?? [])];
+    // Each once, as hex (`subjectIdsFrom`).
+    return {
+      memberId,
+      subjectIds: subjectIdsFrom(people.map((id) => ({ _id: id }))),
+    };
   }
 
   /**

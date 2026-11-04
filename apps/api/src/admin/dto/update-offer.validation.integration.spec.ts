@@ -186,6 +186,28 @@ describe('UpdateOfferAdminDto validation (integration)', () => {
     expect(response.status).toBe(400);
   });
 
+  // #4365: the upsize Max cap carries a currency; trimmed, three characters.
+  it('given an upsize Max cap currency > then it passes trimmed', async () => {
+    const response = await request(app.getHttpServer())
+      .patch('/offer-test/update-offer/offer-1')
+      .field('upsize_max_cap', '500')
+      .field('upsize_max_cap_currency', ' thb ');
+
+    expect(response.status).toBe(200);
+    expect(response.body.body.upsize_max_cap_currency).toBe('thb');
+  });
+
+  it('given an upsize Max cap currency longer than a code > then rejects it with the currency words', async () => {
+    const response = await request(app.getHttpServer())
+      .patch('/offer-test/update-offer/offer-1')
+      .field('upsize_max_cap_currency', 'Thai baht');
+
+    expect(response.status).toBe(400);
+    expect(JSON.stringify(response.body)).toContain(
+      'Pick a currency for the upsize Max cap, e.g. THB.',
+    );
+  });
+
   it('given an oversized tracking_subtitle > then validation rejects with 400', async () => {
     const response = await request(app.getHttpServer())
       .patch('/offer-test/update-offer/offer-1')

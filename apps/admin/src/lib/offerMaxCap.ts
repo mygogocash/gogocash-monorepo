@@ -1,3 +1,7 @@
+import {
+  adminV2MaxCapCurrency,
+  type AdminV2MaxCapCurrency,
+} from "@gogocash/contracts";
 import { formatMoney } from "@/lib/currencyFormat";
 
 /**
@@ -6,20 +10,18 @@ import { formatMoney } from "@/lib/currencyFormat";
  * since #4110: a cap of 0 or none is Off). The form never sends 0.
  */
 
-export type MaxCapCurrency = "THB" | "USD";
+export type MaxCapCurrency = AdminV2MaxCapCurrency;
 
 /**
  * The cap is checked against the purchase in the money the shop pays in. THB
  * purchases stay THB; every other currency is converted to USD when the
- * purchase comes in, so a non-THB shop's cap is in USD.
+ * purchase comes in, so a non-THB shop's cap is in USD. The one rule the API
+ * applies to the upsize Max cap too (#4365, `adminV2MaxCapCurrency`).
  */
 export function maxCapCurrency(
   offerCurrency: string | null | undefined,
 ): MaxCapCurrency {
-  const code = String(offerCurrency ?? "")
-    .trim()
-    .toUpperCase();
-  return !code || code === "THB" ? "THB" : "USD";
+  return adminV2MaxCapCurrency(offerCurrency);
 }
 
 function isMaxCapOn(cap: number): boolean {
@@ -43,6 +45,28 @@ export function formatMaxCap(
 /** What Off means: no cap of the shop's own; the platform-wide one applies. */
 export const MAX_CAP_OFF_COPY =
   "Off: no shop cap, so the platform-wide safety cap applies.";
+
+/**
+ * #4365, review round 5: an upsize Max cap of 0, below 0 or none. The payout
+ * then has no upsize cap and the base Max cap applies, so no currency is
+ * shown with it.
+ */
+const UPSIZE_MAX_CAP_NONE_COPY = "No upsize cap, so the Max cap above applies";
+
+/**
+ * #4365: how the classic program form prints a saved upsize Max cap. Above 0
+ * it is cut to 2 decimals, never rounded (#3106), with the currency it is
+ * checked in, as `formatMaxCap` prints the base cap; anything else is
+ * UPSIZE_MAX_CAP_NONE_COPY, as the payout reads it.
+ */
+export function formatUpsizeMaxCap(
+  value: number | null | undefined,
+  capCurrency: MaxCapCurrency | string,
+): string {
+  return typeof value === "number" && isMaxCapOn(value)
+    ? formatMoney(value, capCurrency, { decimals: 2 })
+    : UPSIZE_MAX_CAP_NONE_COPY;
+}
 
 /** The refusal when the switch is On without an amount above 0. */
 export const MAX_CAP_REQUIRED_MESSAGE =

@@ -7,6 +7,7 @@ import { formatPercentAmount, reversePlatformFee } from "@/lib/commissionFee";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import { memberCashbackRate } from "@/lib/memberCashbackRate";
 import { offerToEditForm } from "@/lib/offerEditForm";
+import { maxCapCurrency } from "@/lib/offerMaxCap";
 import {
   cashMemberAmountHint,
   cashMemberAmountLabel,
@@ -165,6 +166,10 @@ export default function CashbackSection({
 }) {
   const form = offerToEditForm(offer);
   const currency = offer.currency || "THB";
+  // #2849, #4365: both caps are in the currency the payout counts them in,
+  // THB on a THB (or blank) program and USD on any other, never the raw
+  // program currency. The upsize save sends it with the cap for the API check.
+  const capCurrency = maxCapCurrency(offer.currency);
   const [cash, setCash] = useState(() => cashDraft(form, feePercent));
   const [up, setUp] = useState(() => upsizeDraft(form));
   const [saving, setSaving] = useState(false);
@@ -298,16 +303,19 @@ export default function CashbackSection({
       try {
         await patchOffer(
           offer._id,
-          upsizeBody({
-            upsize_start_date: "",
-            upsize_end_date: "",
-            upsize_start_time: "",
-            upsize_end_time: "",
-            upsize_all_product_types: form.all_product_types,
-            upsize_special_commission: null,
-            upsize_max_cap: null,
-            upsize_product_types: [],
-          }),
+          upsizeBody(
+            {
+              upsize_start_date: "",
+              upsize_end_date: "",
+              upsize_start_time: "",
+              upsize_end_time: "",
+              upsize_all_product_types: form.all_product_types,
+              upsize_special_commission: null,
+              upsize_max_cap: null,
+              upsize_product_types: [],
+            },
+            capCurrency,
+          ),
         );
         edit.onSaved("Upsize event removed.");
       } catch (failure) {
@@ -364,16 +372,19 @@ export default function CashbackSection({
     try {
       await patchOffer(
         offer._id,
-        upsizeBody({
-          upsize_start_date: start,
-          upsize_end_date: end,
-          upsize_start_time: startTime,
-          upsize_end_time: endTime,
-          upsize_all_product_types: form.all_product_types,
-          upsize_special_commission: special,
-          upsize_max_cap: maxCap,
-          upsize_product_types: lines,
-        }),
+        upsizeBody(
+          {
+            upsize_start_date: start,
+            upsize_end_date: end,
+            upsize_start_time: startTime,
+            upsize_end_time: endTime,
+            upsize_all_product_types: form.all_product_types,
+            upsize_special_commission: special,
+            upsize_max_cap: maxCap,
+            upsize_product_types: lines,
+          },
+          capCurrency,
+        ),
       );
       edit.onSaved("Upsize event saved.");
     } catch (failure) {
@@ -546,7 +557,7 @@ export default function CashbackSection({
             onChange={(event) =>
               setCash((prev) => ({ ...prev, maxCap: event.target.value }))
             }
-            help={`Per purchase, after the fee, in ${currency}. An empty box keeps the saved cap.`}
+            help={`Per purchase, after the fee, in ${capCurrency}. An empty box keeps the saved cap.`}
           />
           {cash.allTypes ? null : (
             <div className="border-ggc-line flex flex-col gap-3 border-t pt-3">
@@ -653,7 +664,7 @@ export default function CashbackSection({
                   label: "Max cap",
                   value:
                     form.max_cap != null && form.max_cap > 0
-                      ? formatMoney(form.max_cap, currency)
+                      ? formatMoney(form.max_cap, capCurrency)
                       : "No cap",
                   tone:
                     form.max_cap != null && form.max_cap > 0
@@ -808,7 +819,7 @@ export default function CashbackSection({
                 onChange={(event) =>
                   setUp((prev) => ({ ...prev, maxCap: event.target.value }))
                 }
-                help={`In ${currency}, the program's currency.`}
+                help={`In ${capCurrency}, the currency this program's purchases are paid out in.`}
               />
             </>
           ) : null}

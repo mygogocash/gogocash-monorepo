@@ -24,6 +24,11 @@ import { CreateBrandDto } from './dto/create-brand.dto';
 import { UpdateBrandDto } from './dto/update-brand.dto';
 import { ListBrandsDto } from './dto/list-brands.dto';
 import { SwitchBrandDto } from './dto/switch-brand.dto';
+import {
+  BrandCountriesDto,
+  BrandShopSlugCheckQueryDto,
+} from './dto/brand-create-gaps.dto';
+import { BrandCountriesService } from './brand-countries.service';
 import { AuthAdminGuard } from '../admin/jwt-auth-admin.guard';
 import { RolesGuard } from '../admin/roles.guard';
 import { Roles } from '../admin/roles.decorator';
@@ -75,6 +80,8 @@ export class BrandController {
   constructor(
     private readonly brandService: BrandService,
     private readonly adminScope: AdminScopeService,
+    // #4365: the country list and shop slug check routes.
+    private readonly brandCountries: BrandCountriesService,
   ) {}
 
   /**
@@ -105,6 +112,21 @@ export class BrandController {
     return this.adminScope
       .resolveFromRequest(req)
       .then((access) => this.brandService.list(query, access));
+  }
+
+  /**
+   * #4365 (BE-26): whether Create brand / the brand save would take this
+   * shop slug, asked while the admin types. `viewer`, like the catalog's
+   * shop slug check. Declared before `GET :id` so the path is not read as
+   * a brand id. Reads one `_id`; no personal data.
+   */
+  @UseGuards(AuthAdminGuard, RolesGuard)
+  @ApiBearerAuth()
+  @ApiSecurity('access-token')
+  @Roles('viewer')
+  @Get('shop-slug-check')
+  checkShopSlug(@Query() query: BrandShopSlugCheckQueryDto) {
+    return this.brandCountries.checkShopSlug(query.slug, query.brand_id);
   }
 
   @UseGuards(AuthAdminGuard, RolesGuard)
@@ -199,6 +221,37 @@ export class BrandController {
       .resolveFromRequest(req)
       .then((access) =>
         this.brandService.update(id, dto, access, mutationActor(req)),
+      );
+  }
+
+  /**
+   * #4365 (BE-26): replace the brand's country list (empty = worldwide).
+   * Same bar as the brand save (`support` + brands:manage) and market-scoped
+   * in the service; each change is one Platform activity event. A save whose
+   * list changed since it was read is 409, unless the list is already the
+   * one sent (a double click, a retry), which is 200.
+   */
+  @UseGuards(AuthAdminGuard, RolesGuard)
+  @ApiBearerAuth()
+  @ApiSecurity('access-token')
+  @ApiBody({ type: BrandCountriesDto })
+  @Roles('support')
+  @RequirePermission('brands:manage')
+  @Put(':id/countries')
+  setCountries(
+    @Param('id') id: string,
+    @Body() dto: BrandCountriesDto,
+    @Req() req: AdminRequest,
+  ) {
+    return this.adminScope
+      .resolveFromRequest(req)
+      .then((access) =>
+        this.brandCountries.setCountries(
+          id,
+          dto.countries,
+          access,
+          mutationActor(req),
+        ),
       );
   }
 

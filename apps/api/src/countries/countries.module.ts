@@ -7,6 +7,7 @@ import { AuthAdminGuard } from '../admin/jwt-auth-admin.guard';
 import { RolesGuard } from '../admin/roles.guard';
 import { AdminScopeModule } from '../admin/scope/admin-scope.module';
 import { AdminCountriesController } from './admin-countries.controller';
+import { AdminCountriesWithRegionsController } from './admin-countries-with-regions.controller';
 import { CountriesController } from './countries.controller';
 import { CountriesService } from './countries.service';
 import { CountryEntry, CountryEntrySchema } from './schemas/country.schema';
@@ -20,7 +21,11 @@ import { CountryEntry, CountryEntrySchema } from './schemas/country.schema';
     AdminActivityModule,
     AdminScopeModule,
   ],
-  controllers: [AdminCountriesController, CountriesController],
+  controllers: [
+    AdminCountriesController,
+    AdminCountriesWithRegionsController,
+    CountriesController,
+  ],
   providers: [CountriesService, AuthAdminGuard, RolesGuard],
   exports: [CountriesService],
 })

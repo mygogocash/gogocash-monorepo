@@ -1327,6 +1327,10 @@ export class AdminController {
       upsize_max_cap: coerceOptionalNullableNumber(
         updateAdminDto.upsize_max_cap,
       ),
+      // #4365: checked by the service against the cap, never stored.
+      upsize_max_cap_currency: coerceOptionalNullableString(
+        updateAdminDto.upsize_max_cap_currency,
+      ),
       upsize_all_product_types: coerceOptionalBoolean(
         updateAdminDto.upsize_all_product_types,
       ),
@@ -1895,15 +1899,25 @@ export class AdminController {
     stream.pipe(res);
   }
 
+  /**
+   * The single-ID re-read (#5211, founder 4 Nov 2026): limited to the admin's
+   * own markets, so the service gets the caller's scope. There is no
+   * head-office fallback: without the scope service nothing is read again.
+   */
   @UseGuards(AuthAdminGuard)
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth()
   @Roles('approver')
   @RequirePermission('conversion:manage')
   @Patch('update-conversion/:id')
-  updateConversionDataByConversionId(@Param('id') id: string) {
-    // console.log('Updating conversion data for ID:', id);
-    return this.adminService.updateConversionDataByConversionId(id);
+  async updateConversionDataByConversionId(
+    @Param('id') id: string,
+    @Req() req: Request,
+  ) {
+    return this.adminService.updateConversionDataByConversionId(
+      id,
+      await this.adminScope.resolveFromRequest(req),
+    );
   }
 
   @UseGuards(AuthAdminGuard, RolesGuard)

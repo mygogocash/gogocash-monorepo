@@ -20,6 +20,7 @@ import { HQ_ACCESS } from '../scope/admin-geo-scope';
 import { requireAdminActor } from '../activity/admin-activity.actor';
 import { AdminActivityService } from '../activity/admin-activity.service';
 import { recordAdminRead } from '../activity/admin-activity-read';
+import { requireObjectIdHex } from 'src/common/mongo-query';
 import { RateLimit } from 'src/auth/rate-limit.decorator';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
 import { ADMIN_V2_INVITE_CODE_JOURNEYS_READ_ACTION } from '@gogocash/contracts';
@@ -342,6 +343,13 @@ export class ReferralsController {
    *
    * Read-only, so `viewer` — the same bar as the receipt it opens beside, and
    * it names no one the receipt does not already name.
+   *
+   * #5392: it reads one member, so each read writes one admin access-log
+   * entry, the way GET /admin/referrals logs its page. The entry names the
+   * friend by the id as stored, and nothing read about them: not the invite
+   * code, the device or a time. A session with no admin identity is refused
+   * before anything is read, and if the entry cannot be written, the read
+   * fails. A refused read writes nothing.
    */
   @Roles('viewer')
   @Get('referrals/:friendId/journey')
@@ -349,10 +357,21 @@ export class ReferralsController {
     @Param('friendId') friendId: string,
     @Req() req?: Request,
   ) {
-    return this.referralsService.getFriendJourney(
+    requireAdminActor(req);
+    const answer = await this.referralsService.getFriendJourney(
       friendId,
       await this.resolveAccess(req),
     );
+    // The id the service read, so a capitalised link logs the stored id.
+    const friend = requireObjectIdHex(friendId, 'friend id');
+    await recordAdminRead(this.adminActivity, req, {
+      action: 'referral.friend_journey_viewed',
+      entity_type: 'referral',
+      entity_id: friend,
+      summary: "Viewed an invited friend's journey",
+      result: { data: [{ _id: friend }] },
+    });
+    return answer;
   }
 
   /*
