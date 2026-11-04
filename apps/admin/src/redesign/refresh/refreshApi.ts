@@ -8,9 +8,10 @@ import client from "@/lib/axios/client";
  * partner and returns the token the apply names. The apply,
  * `POST /admin/money-operations/involve-reread-ids/apply`, reads each ID again
  * from Involve with the admin's reason and a request id: the same request id
- * sent again replays the first answer instead of reading twice, and one
- * Platform activity entry records the batch. Both are approver with
- * conversion:manage, head office only. Nothing here can set a status.
+ * sent again replays the first answer instead of reading twice. Platform
+ * activity records the batch when it starts and, with each ID's outcome,
+ * when it finishes. Both are approver with conversion:manage, head office
+ * only. Nothing here can set a status.
  */
 const BASE = "/admin/money-operations/involve-reread-ids";
 

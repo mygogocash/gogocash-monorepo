@@ -939,6 +939,115 @@ describe("refreshModel: the IDs box as a money operation (#5211)", () => {
     ]);
   });
 
+  it("idsResultRows > given a failure row whose status moved > then the move, and that the read did not finish; never Not read (#5211 round 2 review Low 4)", () => {
+    expect(
+      idsResultRows({
+        operation_status: "completed",
+        replayed: false,
+        results: [
+          {
+            conversion_id: "670041412",
+            ok: false,
+            outcome: "read_failed",
+            before: "pending",
+            after: "approved",
+          },
+          {
+            conversion_id: "671101377",
+            ok: false,
+            outcome: "read_failed",
+            before: null,
+            after: "pending",
+          },
+          {
+            conversion_id: "672000001",
+            ok: false,
+            outcome: "not_found",
+            before: "pending",
+            after: "rejected",
+          },
+          {
+            conversion_id: "672000002",
+            ok: false,
+            outcome: "read_failed",
+            before: "pending",
+            after: "pending",
+          },
+        ],
+      }),
+    ).toEqual([
+      {
+        id: "670041412",
+        ok: false,
+        label: "Changed, not finished",
+        tone: "warning",
+        words:
+          "Pending to Approved, but the read did not finish. Reading it again is safe.",
+        unfinished: true,
+      },
+      {
+        id: "671101377",
+        ok: false,
+        label: "Changed, not finished",
+        tone: "warning",
+        words:
+          "New: Pending, but the read did not finish. Reading it again is safe.",
+        unfinished: true,
+      },
+      {
+        id: "672000001",
+        ok: false,
+        label: "Changed, not finished",
+        tone: "warning",
+        words:
+          "Pending to Rejected, but the read did not finish. Reading it again is safe.",
+        unfinished: true,
+      },
+      {
+        id: "672000002",
+        ok: false,
+        label: "Not read",
+        tone: "danger",
+        words:
+          "Involve Asia could not be read for this conversion, or it could not be stored. Try it again later.",
+      },
+    ]);
+  });
+
+  it("idsDoneWords > given a failure row whose status moved > then it is named as changed, not finished, never as not read (#5211 round 2 review Low 4)", () => {
+    expect(
+      idsDoneWords({
+        operation_status: "completed",
+        replayed: false,
+        results: [
+          {
+            conversion_id: "670041412",
+            ok: true,
+            outcome: "changed",
+            before: "pending",
+            after: "approved",
+          },
+          {
+            conversion_id: "671101377",
+            ok: false,
+            outcome: "read_failed",
+            before: "pending",
+            after: "approved",
+          },
+          {
+            conversion_id: "672000001",
+            ok: false,
+            outcome: "not_found",
+            before: null,
+            after: null,
+          },
+        ],
+      }),
+    ).toBe(
+      "Finished: 1 of 3 IDs read again. Changed, not finished: 671101377. Not read: 672000001. Saved in Platform activity.",
+    );
+  });
+
   it("idsDoneWords > then how many were read again, which were not, and that Platform activity has it; a replay says so first", () => {
     const answer = {
       operation_status: "completed" as const,
@@ -995,7 +1104,7 @@ describe("refreshModel: the IDs box as a money operation (#5211)", () => {
         ),
       ),
     ).toBe(
-      "This batch stopped before it finished, so some of these IDs may have been read again; check Platform activity. Cancel, then press Read these again: every ID is read again, and reading one twice is safe.",
+      "This batch stopped before it finished, so some of these IDs may have been read again, and Platform activity has no entry saying how it ended. Cancel, then press Read these again: every ID is read again, and reading one twice is safe.",
     );
     expect(idsApplyFailure(serverAnswer(400, {}))).toBe(
       "These IDs were not read again. Nothing was written.",

@@ -1651,7 +1651,7 @@ describe("RefreshFromPartnerPage: the IDs box's reason and request id (#5211)", 
     await readWithReason(user, first);
     expect(
       await within(first).findByText(
-        "This batch stopped before it finished, so some of these IDs may have been read again; check Platform activity. Cancel, then press Read these again: every ID is read again, and reading one twice is safe.",
+        "This batch stopped before it finished, so some of these IDs may have been read again, and Platform activity has no entry saying how it ended. Cancel, then press Read these again: every ID is read again, and reading one twice is safe.",
       ),
     ).toBeTruthy();
     await user.click(within(first).getByRole("button", { name: "Cancel" }));
@@ -1730,6 +1730,53 @@ describe("RefreshFromPartnerPage: each ID's row says what happened (#5211 review
     expect(
       within(idsBox().section).getByText(
         "Finished: 3 of 4 IDs read again. Not read: 672000002. Saved in Platform activity.",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("given a read that moved the status and then failed > then its row and the done line say it changed and did not finish, never Not read (#5211 round 2 review Low 4)", async () => {
+    idsServer(async () => ({
+      data: {
+        results: [
+          {
+            conversion_id: "670041412",
+            ok: false,
+            outcome: "read_failed",
+            before: "pending",
+            after: "approved",
+          },
+          {
+            conversion_id: "671101377",
+            ok: false,
+            outcome: "not_found",
+            before: null,
+            after: null,
+          },
+        ],
+        read: 0,
+        operation_status: "completed",
+        replayed: false,
+      },
+    }));
+    const user = userEvent.setup();
+    renderPage();
+    await readWithReason(user, await askToRead(user, "670041412 | 671101377"));
+    const table = await within(idsBox().section).findByRole("table", {
+      name: "Read again",
+    });
+    const rows = within(table).getAllByRole("row").slice(1);
+    expect(rows.map((row) => row.textContent)).toEqual([
+      expect.stringContaining(
+        "Changed, not finishedPending to Approved, but the read did not finish. Reading it again is safe.",
+      ),
+      expect.stringContaining(
+        "Not readInvolve Asia has no conversion with this ID, or more than one.",
+      ),
+    ]);
+    expect(rows[0].textContent).not.toMatch(/Not read/);
+    expect(
+      within(idsBox().section).getByText(
+        "Finished: 0 of 2 IDs read again. Changed, not finished: 670041412. Not read: 671101377. Saved in Platform activity.",
       ),
     ).toBeTruthy();
   });

@@ -1810,8 +1810,12 @@ export class AdminMoneyOperationsService {
    * request id, through runApply: the same request id replays the first
    * answer and never reads twice, and the same id for other IDs is refused.
    * Head office, the switch and the IDs are checked before anything is
-   * written. One Platform activity entry names the actor, the reason and
-   * every ID; each ID's result is its own row.
+   * written. Each ID's result is its own row. Two Platform activity entries
+   * (founder, 4 Nov 2026): one before the first Involve call names the
+   * actor, the reason and every ID; one when the batch finishes records each
+   * ID's outcome, our status before and after, like the month Apply's entry.
+   * A batch cut part-way, or one that fails, keeps only its start entry, and
+   * a replay writes neither.
    */
   async applyInvolveRereadIds(
     input: ConfirmFields & { conversion_ids: string[] },
@@ -1846,38 +1850,56 @@ export class AdminMoneyOperationsService {
           ),
       },
       async () => {
-        // #5211 review M1: the Platform activity entry is written before the
-        // first Involve call, so no ID is read without one, and each ID's
-        // outcome is recorded on this run as it lands (rereadInvolveIds).
-        await this.adminActivity.append({
-          actor_type: 'admin',
+        // Both of this batch's Platform activity entries name the actor, the
+        // request id, the reason and every ID. Every ID is in subject_ids,
+        // so a search by any one of them finds both entries.
+        const entry = {
+          actor_type: 'admin' as const,
           actor_id: actor.id,
           actor_label: actor.label,
           action: 'conversion.partner_refresh',
           entity_type: 'conversion_ids',
-          // Every ID is in subject_ids, so a search by any one of them finds
-          // this entry.
           entity_id: ids[0],
-          summary: `Reading ${ids.length} Involve conversion ${ids.length === 1 ? 'ID' : 'IDs'} again`,
-          metadata: {
-            idempotency_key: input.idempotency_key,
-            reason: String(input.reason).trim(),
-            conversion_ids: ids,
-            subject_ids: ids,
-          },
+        };
+        const trail = {
+          idempotency_key: input.idempotency_key,
+          reason: String(input.reason).trim(),
+          conversion_ids: ids,
+          subject_ids: ids,
+        };
+        const noun = ids.length === 1 ? 'ID' : 'IDs';
+        // #5211 review M1: the start entry is written before the first
+        // Involve call, so no ID is read without one, and each ID's outcome
+        // is recorded on this run as it lands (rereadInvolveIds).
+        await this.adminActivity.append({
+          ...entry,
+          summary: `Reading ${ids.length} Involve conversion ${noun} again`,
+          metadata: trail,
         });
         const results = await this.rereadInvolveIds(ids, input.idempotency_key);
-        const read = results.filter((row) => row.ok).length;
-        return {
-          status: 'completed',
-          result: { results, read },
-          before: Object.fromEntries(
-            results.map((row) => [row.conversion_id, row.before]),
-          ),
-          after: Object.fromEntries(
-            results.map((row) => [row.conversion_id, row.after]),
-          ),
+        const result = {
+          results,
+          read: results.filter((row) => row.ok).length,
         };
+        const before = Object.fromEntries(
+          results.map((row) => [row.conversion_id, row.before]),
+        );
+        const after = Object.fromEntries(
+          results.map((row) => [row.conversion_id, row.after]),
+        );
+        // #5211 (founder, 4 Nov 2026): the finish entry records each ID's
+        // outcome as the month Apply's entry does, with what the run keeps:
+        // our status before and after per ID, and the rows and `read`. It is
+        // written before the run is completed, so a completed run has both
+        // entries. If it cannot be written, the run is failed and the answer
+        // is that error, as for the month Apply's entry: every ID was read,
+        // its row is on the run, and the page says some may have been read.
+        await this.adminActivity.append({
+          ...entry,
+          summary: `Read ${result.read} of ${ids.length} Involve conversion ${noun} again`,
+          metadata: { ...trail, before, after, result },
+        });
+        return { status: 'completed', result, before, after };
       },
     );
   }

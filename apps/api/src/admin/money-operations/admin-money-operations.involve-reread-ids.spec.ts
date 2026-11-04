@@ -9,6 +9,7 @@ import { InvolveConversionSyncError } from 'src/involve/involve.service';
 import { JobService } from 'src/withdraw/cronjob/job.service';
 import { ConversionSchema } from 'src/withdraw/schemas/conversion.schema';
 
+import { AdminActivityService } from '../activity/admin-activity.service';
 import { HQ_ACCESS, type AdminGeoAccess } from '../scope/admin-geo-scope';
 import {
   AdminMoneyOperationsService,
@@ -60,6 +61,7 @@ function query<T>(value: T | (() => T)) {
   const q = {
     select: () => q,
     sort: () => q,
+    skip: () => q,
     limit: () => q,
     session: () => q,
     lean: () => q,
@@ -189,8 +191,15 @@ function build(
     hanging?: string[];
     /** IDs our checks decline to store (the ingest stores nothing). */
     declined?: string[];
+    /**
+     * IDs whose ingest stores the status, then fails: the partner word and
+     * the approval time are written last (#5211 round 2 review Low 4).
+     */
+    storesThenFails?: string[];
     /** The Platform activity write fails. */
     activityFails?: boolean;
+    /** The Platform activity write with this number fails (the first is 1). */
+    activityFailsOn?: number;
     /** The status read casts its filter as Mongoose does before it queries. */
     castLikeMongoose?: boolean;
     /** Our database fails the status read with this number (the first is 1). */
@@ -246,6 +255,9 @@ function build(
       const id = String(conversion.conversion_id);
       if (declined.has(id)) return null;
       w.stored.set(id, String(conversion.conversion_status));
+      if (options.storesThenFails?.includes(id)) {
+        throw new Error('partner word write failed');
+      }
       return conversion;
     },
   );
@@ -257,9 +269,13 @@ function build(
   const syncById = jest.spyOn(jobService, 'syncConversionByConversionId');
   const syncOptimise = jest.spyOn(jobService, 'syncOptimiseConversions');
   const reconcile = jest.spyOn(jobService, 'reconcileInvolveHistoricalCohorts');
+  let activityWrites = 0;
   const adminActivity = {
     append: jest.fn(async (_entry: Record<string, unknown>) => {
-      if (options.activityFails) throw new Error('activity write failed');
+      activityWrites += 1;
+      if (options.activityFails || activityWrites === options.activityFailsOn) {
+        throw new Error('activity write failed');
+      }
     }),
     appendRequired: jest.fn(async () => undefined),
   };
@@ -423,6 +439,60 @@ async function stoppedBatch(
   return run() ?? {};
 }
 
+/**
+ * Platform activity's collection in memory, behind the real
+ * AdminActivityService, so the page's list, its filters and its export are
+ * the real ones. A filter is matched as Mongo matches these fields: a dotted
+ * path into metadata, an array that holds the value, `$or`, `$and` and `$ne`.
+ */
+function activityLog(): AdminActivityService {
+  const docs: Record<string, unknown>[] = [];
+  const at = (doc: Record<string, unknown>, path: string): unknown =>
+    path
+      .split('.')
+      .reduce<unknown>(
+        (value, part) =>
+          value && typeof value === 'object'
+            ? (value as Record<string, unknown>)[part]
+            : undefined,
+        doc,
+      );
+  const holds = (
+    doc: Record<string, unknown>,
+    filter: Record<string, unknown>,
+  ): boolean =>
+    Object.entries(filter).every(([field, condition]) => {
+      if (field === '$or') {
+        return (condition as Record<string, unknown>[]).some((part) =>
+          holds(doc, part),
+        );
+      }
+      if (field === '$and') {
+        return (condition as Record<string, unknown>[]).every((part) =>
+          holds(doc, part),
+        );
+      }
+      const value = at(doc, field);
+      if (condition && typeof condition === 'object' && '$ne' in condition) {
+        return value !== (condition as { $ne: unknown }).$ne;
+      }
+      return Array.isArray(value)
+        ? value.includes(condition)
+        : value === condition;
+    });
+  const found = (filter: Record<string, unknown>) =>
+    docs.filter((doc) => holds(doc, filter));
+  return new AdminActivityService({
+    create: async (doc: Record<string, unknown>) => {
+      docs.push(doc);
+      return doc;
+    },
+    find: (filter: Record<string, unknown>) => query(() => found(filter)),
+    countDocuments: (filter: Record<string, unknown>) =>
+      query(() => found(filter).length),
+  } as never);
+}
+
 const ENV_KEYS = [
   'INVOLVE_RECONCILIATION_ENABLED',
   'ADMIN_PARTNER_REFRESH_APPLY_ENABLED',
@@ -557,7 +627,7 @@ describe('AdminMoneyOperationsService: Refresh these conversion IDs (#5211)', ()
     expect(ctx.upsertFromAuthoritativePull).not.toHaveBeenCalled();
   });
 
-  it('apply > writes one Platform activity entry with the actor, the reason and every ID', async () => {
+  it('apply > writes a start entry with the actor, the reason and every ID', async () => {
     const ctx = build({ involve: { '671101377': 'approved' } });
     const idempotencyKey = key();
 
@@ -566,33 +636,195 @@ describe('AdminMoneyOperationsService: Refresh these conversion IDs (#5211)', ()
       reason: `  ${REASON}  `,
     });
 
-    expect(ctx.adminActivity.append).toHaveBeenCalledTimes(1);
-    expect(ctx.adminActivity.append).toHaveBeenCalledWith({
-      actor_type: 'admin',
-      actor_id: 'admin-1',
-      actor_label: 'ops@gogocash.co',
-      action: 'conversion.partner_refresh',
-      entity_type: 'conversion_ids',
-      entity_id: '670041412',
-      summary: 'Reading 2 Involve conversion IDs again',
-      metadata: {
-        idempotency_key: idempotencyKey,
-        reason: REASON,
-        conversion_ids: ['670041412', '671101377'],
-        subject_ids: ['670041412', '671101377'],
+    expect(ctx.adminActivity.append.mock.calls[0]).toEqual([
+      {
+        actor_type: 'admin',
+        actor_id: 'admin-1',
+        actor_label: 'ops@gogocash.co',
+        action: 'conversion.partner_refresh',
+        entity_type: 'conversion_ids',
+        entity_id: '670041412',
+        summary: 'Reading 2 Involve conversion IDs again',
+        metadata: {
+          idempotency_key: idempotencyKey,
+          reason: REASON,
+          conversion_ids: ['670041412', '671101377'],
+          subject_ids: ['670041412', '671101377'],
+        },
       },
+    ]);
+  });
+
+  it("apply > when the batch finishes > then a second Platform activity entry records each ID's outcome, our status before and after, like the month Apply's entry (#5211, founder 4 Nov 2026)", async () => {
+    const ctx = build({
+      world: world({ '670041412': 'pending' }),
+      involve: { '670041412': 'approved' },
+    });
+    const idempotencyKey = key();
+    const rows = [
+      row('670041412', 'changed', 'pending', 'approved'),
+      row('671101377', 'not_found', null, null),
+    ];
+    const before = { '670041412': 'pending', '671101377': null };
+    const after = { '670041412': 'approved', '671101377': null };
+
+    const answer = await apply(ctx, ['670041412', '671101377'], {
+      idempotencyKey,
+      reason: `  ${REASON}  `,
+    });
+
+    expect(answer).toMatchObject({ results: rows, read: 1 });
+    expect(ctx.adminActivity.append).toHaveBeenCalledTimes(2);
+    // The start entry's fields, the run's rows and `read`, and our status
+    // before and after per ID: nothing about a member.
+    expect(ctx.adminActivity.append.mock.calls[1]).toEqual([
+      {
+        actor_type: 'admin',
+        actor_id: 'admin-1',
+        actor_label: 'ops@gogocash.co',
+        action: 'conversion.partner_refresh',
+        entity_type: 'conversion_ids',
+        entity_id: '670041412',
+        summary: 'Read 1 of 2 Involve conversion IDs again',
+        metadata: {
+          idempotency_key: idempotencyKey,
+          reason: REASON,
+          conversion_ids: ['670041412', '671101377'],
+          subject_ids: ['670041412', '671101377'],
+          before,
+          after,
+          result: { results: rows, read: 1 },
+        },
+      },
+    ]);
+    expect(ctx.operations.docs[0]).toMatchObject({
+      status: 'completed',
+      result: { results: rows, read: 1 },
+      before,
+      after,
     });
   });
 
-  it('apply > writes its Platform activity entry before the first Involve call (#5211 review M1)', async () => {
+  it('apply > writes its start entry before the first Involve call and its finish entry after the last, and one ID is one ID in both (#5211 review M1; founder 4 Nov 2026)', async () => {
     const ctx = build({ involve: { '670041412': 'approved' } });
 
     await apply(ctx, ['670041412']);
 
-    expect(ctx.adminActivity.append).toHaveBeenCalledTimes(1);
-    expect(ctx.adminActivity.append.mock.invocationCallOrder[0]).toBeLessThan(
-      ctx.getConversionAll.mock.invocationCallOrder[0],
+    expect(
+      ctx.adminActivity.append.mock.calls.map(([entry]) => entry.summary),
+    ).toEqual([
+      'Reading 1 Involve conversion ID again',
+      'Read 1 of 1 Involve conversion ID again',
+    ]);
+    const [start, finish] = ctx.adminActivity.append.mock.invocationCallOrder;
+    const [read] = ctx.getConversionAll.mock.invocationCallOrder;
+    expect(start).toBeLessThan(read);
+    expect(finish).toBeGreaterThan(read);
+  });
+
+  it("apply > Platform activity finds both entries by either ID, by the action and by the entity, draws the finish entry's before and after, and exports both as writes (#5211, founder 4 Nov 2026)", async () => {
+    const ctx = build({
+      world: world({ '670041412': 'pending' }),
+      involve: { '670041412': 'approved' },
+    });
+    await apply(ctx, ['670041412', '671101377']);
+    const activity = activityLog();
+    for (const [entry] of ctx.adminActivity.append.mock.calls) {
+      await activity.append(entry as never);
+    }
+    const START = 'Reading 2 Involve conversion IDs again';
+    const FINISH = 'Read 1 of 2 Involve conversion IDs again';
+
+    for (const filter of [
+      { entity_id: '670041412' },
+      { entity_id: '671101377' },
+      { action: 'conversion.partner_refresh', entity_type: 'conversion_ids' },
+    ]) {
+      const { data, total } = await activity.list(filter);
+      expect(total).toBe(2);
+      expect(data.map((event) => event.summary).sort()).toEqual([
+        FINISH,
+        START,
+      ]);
+    }
+    // The page's "Before and after": the finish entry's statuses per ID; the
+    // start entry has none.
+    const { data } = await activity.list({ entity_id: '671101377' });
+    expect(
+      Object.fromEntries(data.map((event) => [event.summary, event.changes])),
+    ).toEqual({
+      [START]: [],
+      [FINISH]: [
+        {
+          field: null,
+          country: null,
+          before: JSON.stringify({ '670041412': 'pending', '671101377': null }),
+          after: JSON.stringify({ '670041412': 'approved', '671101377': null }),
+          before_unit: null,
+          after_unit: null,
+        },
+      ],
+    });
+    const { csv, rowCount } = await activity.exportCsv(
+      { entity_id: '671101377' },
+      HQ_ACCESS,
     );
+    expect(rowCount).toBe(2);
+    const lines = csv.split('\n');
+    for (const summary of [START, FINISH]) {
+      expect(
+        lines.filter(
+          (line) =>
+            line.includes(
+              ',conversion.partner_refresh,write,conversion_ids,',
+            ) && line.includes(summary),
+        ),
+      ).toHaveLength(1);
+    }
+  });
+
+  it("apply > given the finish entry cannot be written > then the run is failed with every ID's row on it, the answer is that error, the start entry is the only one written, and the request id answers failed earlier (#5211, founder 4 Nov 2026)", async () => {
+    const ctx = build({
+      world: world({ '670041412': 'pending' }),
+      involve: { '670041412': 'approved', '671101377': 'approved' },
+      activityFailsOn: 2,
+    });
+    const idempotencyKey = key();
+
+    const refusal = await refusalOf(
+      apply(ctx, ['670041412', '671101377'], { idempotencyKey }),
+    );
+    const again = await refusalOf(
+      apply(ctx, ['670041412', '671101377'], { idempotencyKey }),
+    );
+
+    expect(refusal).toEqual(new Error('activity write failed'));
+    // Every ID was read and stored, and its row is on the run.
+    expect(idsRead(ctx)).toEqual(['670041412', '671101377']);
+    expect(ctx.world.stored.get('670041412')).toBe('approved');
+    expect(ctx.operations.docs).toEqual([
+      expect.objectContaining({
+        status: 'failed',
+        error: 'activity write failed',
+        progress: [
+          row('670041412', 'changed', 'pending', 'approved'),
+          row('671101377', 'changed', null, 'approved'),
+        ],
+      }),
+    ]);
+    // The second write, the finish entry, is the one that failed.
+    expect(
+      ctx.adminActivity.append.mock.calls.map(([entry]) => entry.summary),
+    ).toEqual([
+      'Reading 2 Involve conversion IDs again',
+      'Read 2 of 2 Involve conversion IDs again',
+    ]);
+    expect(again).toBeInstanceOf(ConflictException);
+    expect((again as ConflictException).getResponse()).toMatchObject({
+      code: 'OPERATION_FAILED_EARLIER',
+    });
+    expect(idsRead(ctx)).toHaveLength(2);
+    expect(ctx.adminActivity.append).toHaveBeenCalledTimes(2);
   });
 
   it('apply > given the Platform activity entry cannot be written > then no ID is read, and the request id answers failed earlier (#5211 review M1)', async () => {
@@ -703,6 +935,7 @@ describe('AdminMoneyOperationsService: Refresh these conversion IDs (#5211)', ()
       status: 'running',
       progress: [row('670041412', 'changed', 'pending', 'approved')],
     });
+    // A batch cut part-way keeps only its start entry.
     expect(first.adminActivity.append).toHaveBeenCalledTimes(1);
 
     // Process 2, after the deploy. The page kept the request id (no answer).
@@ -748,7 +981,8 @@ describe('AdminMoneyOperationsService: Refresh these conversion IDs (#5211)', ()
       ],
       replayed: false,
     });
-    expect(second.adminActivity.append).toHaveBeenCalledTimes(1);
+    // The new batch's start and finish entries.
+    expect(second.adminActivity.append).toHaveBeenCalledTimes(2);
   });
 
   it("apply > given an ID's outcome cannot be recorded on the run > then the batch stops before the next ID (#5211 review M1)", async () => {
@@ -801,6 +1035,63 @@ describe('AdminMoneyOperationsService: Refresh these conversion IDs (#5211)', ()
         idempotency_key: idempotencyKey,
         conversion_ids: ['670041412', '671101377'],
       },
+    });
+  });
+
+  it('apply > given our database fails to read the stored status after an ID > then the batch stops there, though that ID was stored: the run is failed and the start entry is the only entry (#5211 round 3 review R3-1)', async () => {
+    // The second status read is the one after the first ID.
+    const ctx = build({
+      involve: { '670041412': 'approved', '671101377': 'approved' },
+      statusReadFailsOn: 2,
+    });
+
+    const refusal = await refusalOf(apply(ctx, ['670041412', '671101377']));
+
+    expect(refusal).toEqual(new Error('status read failed'));
+    expect(ctx.world.stored.get('670041412')).toBe('approved');
+    expect(idsRead(ctx)).toEqual(['670041412']);
+    expect(ctx.operations.docs[0]).toMatchObject({
+      status: 'failed',
+      error: 'status read failed',
+    });
+    // No row was recorded for it: the batch never called it not stored.
+    expect(ctx.operations.docs[0].progress ?? []).toEqual([]);
+    expect(ctx.adminActivity.append).toHaveBeenCalledTimes(1);
+  });
+
+  it('apply > given the ingest stores the status and then fails > then that ID is read_failed with the move it made, the finish entry keeps the move, and reading it again is safe: no status change (#5211 round 2 review Low 4)', async () => {
+    const shared = world({ '670041412': 'pending' });
+    const involve = { '670041412': 'approved' };
+    // The partner word and the approval time are written after the status,
+    // and a failure there reaches the caller.
+    const first = build({
+      world: shared,
+      involve,
+      storesThenFails: ['670041412'],
+    });
+
+    const answer = await apply(first, ['670041412']);
+
+    expect(answer).toMatchObject({
+      results: [row('670041412', 'read_failed', 'pending', 'approved')],
+      read: 0,
+      operation_status: 'completed',
+    });
+    expect(first.adminActivity.append).toHaveBeenCalledTimes(2);
+    expect(first.adminActivity.append.mock.calls[1][0]).toMatchObject({
+      summary: 'Read 0 of 1 Involve conversion ID again',
+      metadata: {
+        before: { '670041412': 'pending' },
+        after: { '670041412': 'approved' },
+      },
+    });
+
+    const second = build({ world: shared, involve });
+    const again = await apply(second, ['670041412']);
+
+    expect(again).toMatchObject({
+      results: [row('670041412', 'unchanged', 'approved', 'approved')],
+      read: 1,
     });
   });
 
@@ -877,7 +1168,8 @@ describe('AdminMoneyOperationsService: Refresh these conversion IDs (#5211)', ()
     expect(first).toMatchObject({ replayed: false, read: 2 });
     expect(again).toEqual({ ...first, replayed: true });
     expect(idsRead(ctx)).toEqual(['670041412', '671101377']);
-    expect(ctx.adminActivity.append).toHaveBeenCalledTimes(1);
+    // The first run's start and finish entries; the replay writes neither.
+    expect(ctx.adminActivity.append).toHaveBeenCalledTimes(2);
     expect(ctx.operations.docs).toHaveLength(1);
   });
 
@@ -915,7 +1207,8 @@ describe('AdminMoneyOperationsService: Refresh these conversion IDs (#5211)', ()
       code: 'IDEMPOTENCY_KEY_REUSED',
     });
     expect(idsRead(ctx)).toEqual(['670041412']);
-    expect(ctx.adminActivity.append).toHaveBeenCalledTimes(1);
+    // The first batch's two entries; the refused request writes none.
+    expect(ctx.adminActivity.append).toHaveBeenCalledTimes(2);
   });
 
   it('apply > given a preview made for other IDs > then it is refused before anything is read or recorded', async () => {
@@ -1245,5 +1538,43 @@ describe('AdminMoneyOperationsService: partner refresh obeys the switch and shar
         ],
       }),
     ]);
+  });
+
+  it('its ID batch reads no stored status for text Number() reads as another ID (1e3, 0x1A, -5), and gives each its own row (#5211 round 3 review R3-1)', async () => {
+    // Conversions 1000 and 26 are stored: Number('1e3') is 1000 and
+    // Number('0x1A') is 26, so a read by Number(id) would take their status.
+    const ctx = build({
+      world: world({ '1000': 'approved', '26': 'approved' }),
+      castLikeMongoose: true,
+    });
+    process.env.ADMIN_PARTNER_REFRESH_APPLY_ENABLED = '1';
+    const body = {
+      partner: 'involve' as const,
+      conversion_ids: ['1e3', '0x1A', '-5'],
+    };
+    const { preview_token } = await ctx.service.previewPartnerRefresh(
+      body,
+      ADMIN,
+      HQ_ACCESS,
+    );
+
+    const answer = await ctx.service.applyPartnerRefresh(
+      { ...confirmFields, ...body, preview_token, idempotency_key: key() },
+      ADMIN,
+      HQ_ACCESS,
+    );
+
+    expect(answer).toMatchObject({
+      mode: 'conversion_ids',
+      results: [
+        row('1e3', 'not_found', null, null),
+        row('0x1A', 'not_found', null, null),
+        row('-5', 'not_found', null, null),
+      ],
+      synced: 0,
+      operation_status: 'completed',
+    });
+    expect(idsRead(ctx)).toEqual(['1e3', '0x1A', '-5']);
+    expect(ctx.conversionModel.findOne).not.toHaveBeenCalled();
   });
 });

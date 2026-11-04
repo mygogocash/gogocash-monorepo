@@ -653,6 +653,14 @@ const ID_NOT_READ: Record<string, string> = {
   read_failed: `${PARTNER_NAME} could not be read for this conversion, or it could not be stored. Try it again later.`,
 };
 
+/**
+ * #5211 round 2 review Low 4: the pill of a row whose read failed after our
+ * stored status had moved. The ingest writes the status first and the
+ * partner word and approval time last, so a read can move the status and
+ * still fail; that row is not "Not read".
+ */
+const CHANGED_NOT_FINISHED = "Changed, not finished";
+
 /** One row of the results table: its pill and the words under it. */
 export type IdResultRow = {
   id: string;
@@ -660,11 +668,23 @@ export type IdResultRow = {
   label: string;
   tone: StatusTone;
   words: string;
+  /** Set when the read failed after the stored status moved (Low 4). */
+  unfinished?: true;
 };
 
 /** A stored status as the table says it; null is no stored row. */
 function storedWords(status: string | null | undefined): string {
   return typeof status === "string" ? statusWords(status).label : "Not stored";
+}
+
+/** "Pending to Approved", or "New: Pending" for a row we did not hold. */
+function moveWords(
+  before: string | null | undefined,
+  after: string | null | undefined,
+): string {
+  return typeof before === "string"
+    ? `${storedWords(before)} to ${storedWords(after)}`
+    : `New: ${storedWords(after)}`;
 }
 
 /**
@@ -685,10 +705,7 @@ export function idsResultRows(answer: IdsRereadResult): IdResultRow[] {
           ok,
           label: "Changed",
           tone: "positive",
-          words:
-            typeof row.before === "string"
-              ? `${storedWords(row.before)} to ${storedWords(row.after)}`
-              : `New: ${storedWords(row.after)}`,
+          words: moveWords(row.before, row.after),
         };
       case "unchanged":
         return {
@@ -708,6 +725,19 @@ export function idsResultRows(answer: IdsRereadResult): IdResultRow[] {
         };
       case "not_found":
       case "read_failed":
+        // #5211 round 2 review Low 4: our status moved, yet the read failed.
+        // Reading it again is safe; a read that stored the status shows No
+        // status change the next time.
+        if ((row.before ?? null) !== (row.after ?? null)) {
+          return {
+            id,
+            ok,
+            label: CHANGED_NOT_FINISHED,
+            tone: "warning",
+            words: `${moveWords(row.before, row.after)}, but the read did not finish. Reading it again is safe.`,
+            unfinished: true,
+          };
+        }
         return {
           id,
           ok,
@@ -766,8 +796,13 @@ const IDS_STILL_RUNNING_WORDS =
  */
 const FAILED_EARLIER = /failed earlier/i;
 
+/**
+ * A batch that stopped has no finish entry in Platform activity (#5211,
+ * founder 4 Nov 2026): at most its start entry, which names the IDs but not
+ * which were read. So the words do not send the admin there for an outcome.
+ */
 const IDS_STOPPED_WORDS =
-  "This batch stopped before it finished, so some of these IDs may have been read again; check Platform activity. Cancel, then press Read these again: every ID is read again, and reading one twice is safe.";
+  "This batch stopped before it finished, so some of these IDs may have been read again, and Platform activity has no entry saying how it ended. Cancel, then press Read these again: every ID is read again, and reading one twice is safe.";
 
 /**
  * What the IDs box's confirm says when the apply fails (#5211). The words
@@ -811,18 +846,29 @@ export function refusedAttempt(error: unknown): boolean {
 /**
  * The IDs box's last word on a batch, kept in its live region so the end of
  * the batch is announced: "Finished: 1 of 2 IDs read again. Not read:
- * 670041412."
+ * 670041412." A row whose status moved before its read failed is named with
+ * its pill, never as not read (#5211 round 2 review Low 4).
  */
 export function batchDoneWords(
-  results: readonly { id: string; ok: boolean }[],
+  results: readonly { id: string; ok: boolean; unfinished?: true }[],
 ): string {
   const total = results.length;
   const read = results.filter((result) => result.ok).length;
-  const failed = results
-    .filter((result) => !result.ok)
+  const notRead = results.filter((result) => !result.ok);
+  const moved = notRead
+    .filter((result) => result.unfinished)
     .map((result) => result.id);
-  const done = `Finished: ${countWords(read)} of ${countWords(total)} ${plural(total, "ID", "IDs")} read again.`;
-  return failed.length > 0 ? `${done} Not read: ${failed.join(", ")}.` : done;
+  const failed = notRead
+    .filter((result) => !result.unfinished)
+    .map((result) => result.id);
+  const words = [
+    `Finished: ${countWords(read)} of ${countWords(total)} ${plural(total, "ID", "IDs")} read again.`,
+  ];
+  if (moved.length > 0) {
+    words.push(`${CHANGED_NOT_FINISHED}: ${moved.join(", ")}.`);
+  }
+  if (failed.length > 0) words.push(`Not read: ${failed.join(", ")}.`);
+  return words.join(" ");
 }
 
 /**
