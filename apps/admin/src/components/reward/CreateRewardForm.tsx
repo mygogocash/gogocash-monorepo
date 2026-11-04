@@ -1,6 +1,11 @@
 "use client";
 
-import React, { useState, useSyncExternalStore } from "react";
+import React, {
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import Label from "@/components/form/Label";
 import Input from "@/components/form/input/InputField";
 import Checkbox from "@/components/form/input/Checkbox";
@@ -50,12 +55,6 @@ type RestoredRewardConfirmation = {
   error: string | null;
 };
 
-/**
- * #5383: a reward this admin started that is still waiting for an answer, so
- * a retry never depends on memory. `canFill` only when this form can rebuild
- * exactly that intent, so its send reuses the stored key; anything else
- * (another page's intent) is shown but not filled.
- */
 /** Re-renders when another tab stages, answers or clears the stored reward. */
 function subscribeToStoredReward(onChange: () => void): () => void {
   const listener = (event: StorageEvent) => {
@@ -79,6 +78,12 @@ function serverStoredRewardSnapshot(): string | null {
   return null;
 }
 
+/**
+ * #5383: a reward this admin started that is still waiting for an answer, so
+ * a retry never depends on memory. `canFill` only when this form can rebuild
+ * exactly that intent, so its send reuses the stored key; anything else
+ * (another page's intent) is shown but not filled.
+ */
 function waitingRewardOf(ownerId: string) {
   if (typeof window === "undefined") return null;
   let command;
@@ -120,7 +125,7 @@ function waitingRewardOf(ownerId: string) {
 
 /** Said when a filled-in reward was answered elsewhere before this send. */
 const ANSWERED_ELSEWHERE =
-  "This reward was answered in another tab. Check Given rewards before giving it again.";
+  "This reward was answered in another tab. Check Given rewards: if it was not paid, press Give reward again.";
 
 const WAITING_KIND_WORD = {
   giveaway: "Giveaway",
@@ -222,15 +227,20 @@ function CreateRewardFormForOwner({
     clientReady && authenticated && !confirmedCommand && storedReward
       ? waitingRewardOf(ownerId)
       : null;
-  // The waiting reward this form was filled from: its send must still be that
-  // very pending command, or it is refused rather than given a new key.
-  const [filledFrom, setFilledFrom] = useState<{
-    key: string;
-    intent: string;
-  } | null>(null);
+  // The last waiting reward this tab showed, filled in or typed by hand: a
+  // send of that intent must still be that very pending command, or it is
+  // refused once rather than given a new key for a reward that may be paid.
+  const lastWaiting = useRef<{ key: string; intent: string } | null>(null);
+  const waitingKey = waiting?.key;
+  const waitingIntent = waiting?.intent;
+  useEffect(() => {
+    if (waitingKey && waitingIntent) {
+      lastWaiting.current = { key: waitingKey, intent: waitingIntent };
+    }
+  }, [waitingKey, waitingIntent]);
   const fillWaiting = () => {
     if (!waiting?.canFill || !waiting.kind) return;
-    setFilledFrom({ key: waiting.key, intent: waiting.intent });
+    lastWaiting.current = { key: waiting.key, intent: waiting.intent };
     setRewardKind(waiting.kind);
     setRewardReason(waiting.reason);
     setRewardReference(waiting.reference);
@@ -307,13 +317,16 @@ function CreateRewardFormForOwner({
         // A retry sends a key that was already sent; a first send stages a
         // new key, which nothing on the server can have read yet (#5358).
         const prior = readDurableRewardGrantCommand(window.localStorage);
+        const shown = lastWaiting.current;
         if (
-          filledFrom &&
-          normalizeRewardGrantIntent(payload) === filledFrom.intent &&
-          (prior?.status !== "pending" || prior.key !== filledFrom.key)
+          shown &&
+          normalizeRewardGrantIntent(payload) === shown.intent &&
+          (prior?.status !== "pending" || prior.key !== shown.key)
         ) {
-          // Filled from a waiting reward another tab has since answered:
+          // A waiting reward this tab showed was answered in another tab:
           // sending it now would mint a new key for a reward that may be paid.
+          // Said once; a second press after checking is the admin's call.
+          lastWaiting.current = null;
           throw new Error(ANSWERED_ELSEWHERE);
         }
         const command = stageDurableRewardGrantCommand(
@@ -352,6 +365,8 @@ function CreateRewardFormForOwner({
               window.localStorage,
               command,
             );
+            // This tab knows the outcome: nothing is waiting any more.
+            lastWaiting.current = null;
           }
           throw error;
         }
@@ -365,6 +380,8 @@ function CreateRewardFormForOwner({
           newlyConfirmed: true,
         } as const;
       });
+      // This tab got the answer itself, so the guard has done its job.
+      lastWaiting.current = null;
       setConfirmation({
         sessionKey: confirmationSessionKey,
         command: result.command,

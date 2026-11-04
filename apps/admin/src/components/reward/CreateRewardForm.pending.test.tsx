@@ -284,4 +284,91 @@ describe("CreateRewardForm: a reward waiting for an answer (#5383)", () => {
       screen.getByRole("heading", { name: "Rewards and compensation" }),
     ).toBeTruthy();
   });
+
+  // Review round 2.
+  it("the refusal is checked inside the browser-wide lock: answered while the lock was awaited, nothing is sent", async () => {
+    stageDurableRewardGrantCommand(window.localStorage, "admin-1", PAYLOAD);
+    const user = userEvent.setup();
+    render(<CreateRewardForm />);
+    await user.click(
+      screen.getByRole("button", { name: "Fill in the pending reward" }),
+    );
+    locksRunning(() =>
+      window.localStorage.removeItem(REWARD_GRANT_COMMAND_STORAGE_KEY),
+    );
+    await user.click(
+      screen.getByRole("checkbox", { name: /reviewed this reward/i }),
+    );
+    await user.click(screen.getByRole("button", { name: /give reward/i }));
+
+    expect(await screen.findByText(/answered in another tab/i)).toBeTruthy();
+    expect(mocks.createConversionReward).not.toHaveBeenCalled();
+  });
+
+  it("a waiting reward typed by hand after another tab answered it is refused once, then a deliberate second press sends it", async () => {
+    stageDurableRewardGrantCommand(window.localStorage, "admin-1", PAYLOAD);
+    mocks.createConversionReward.mockRejectedValue(refusal(503));
+    const user = userEvent.setup();
+    render(<CreateRewardForm />);
+    expect(screen.getByText(/A reward is waiting for an answer/i)).toBeTruthy();
+    act(() => {
+      window.localStorage.removeItem(REWARD_GRANT_COMMAND_STORAGE_KEY);
+      window.dispatchEvent(
+        new StorageEvent("storage", { key: REWARD_GRANT_COMMAND_STORAGE_KEY }),
+      );
+    });
+    await fillAndSend(user);
+    expect(await screen.findByText(/answered in another tab/i)).toBeTruthy();
+    expect(mocks.createConversionReward).not.toHaveBeenCalled();
+
+    // The review tick stays after a refusal: a second press is deliberate.
+    expect(
+      screen.getByRole("checkbox", { name: /reviewed this reward/i }),
+    ).toBeChecked();
+    await user.click(screen.getByRole("button", { name: /give reward/i }));
+    await waitFor(() =>
+      expect(mocks.createConversionReward).toHaveBeenCalledTimes(1),
+    );
+  });
+
+  it("after this tab's own send is answered, the same reward again is not wrongly refused as answered elsewhere", async () => {
+    const pending = stageDurableRewardGrantCommand(
+      window.localStorage,
+      "admin-1",
+      PAYLOAD,
+    );
+    mocks.createConversionReward.mockResolvedValue({
+      _id: "507f1f77bcf86cd799439012",
+      provider_conversion_id: `provider:${pending.key}`,
+      conversion_status: "approved",
+      reward_idempotency_key: pending.key,
+      reward_idempotency_actor_id: "admin-1",
+      quest_synthetic_reward: true,
+      payout: 75,
+      currency: "THB",
+      adv_sub1: "Manual quest grant",
+      adv_sub2: "Manual quest grant",
+      user_id: MEMBER_ID,
+    });
+    const user = userEvent.setup();
+    render(<CreateRewardForm />);
+    await user.click(
+      screen.getByRole("button", { name: "Fill in the pending reward" }),
+    );
+    await user.click(
+      screen.getByRole("checkbox", { name: /reviewed this reward/i }),
+    );
+    await user.click(screen.getByRole("button", { name: /give reward/i }));
+    expect(await screen.findByText(/Reward given/i)).toBeTruthy();
+
+    await user.click(
+      screen.getByRole("checkbox", { name: /reviewed this reward/i }),
+    );
+    await user.click(screen.getByRole("button", { name: /give reward/i }));
+    expect(
+      await screen.findByText(/already confirmed\. It was not sent again/i),
+    ).toBeTruthy();
+    expect(screen.queryByText(/answered in another tab/i)).toBeNull();
+    expect(mocks.createConversionReward).toHaveBeenCalledTimes(1);
+  });
 });
