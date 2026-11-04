@@ -66,7 +66,7 @@ const EMPTY_LIST = {
   meta: { total: 0, page: 1, limit: 100, totalPages: 0 },
 };
 const ANSWERED_ELSEWHERE =
-  "This reward was answered in another tab. Check Given rewards: if it was not paid, press Give reward again.";
+  "This reward was answered in another tab. Check Given rewards: if it was not paid, review it and give it again.";
 const DONE_GIVEAWAY =
   "Given. 1 reward (30.00 THB) is in the member's wallet now. Logged as given by admin.ad.";
 const OLD_ELSEWHERE_WORDS = /page where it was started/;

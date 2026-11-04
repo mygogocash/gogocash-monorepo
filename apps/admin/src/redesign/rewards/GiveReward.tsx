@@ -98,7 +98,7 @@ const PENDING_ELSEWHERE =
   "This page cannot send exactly this reward again, so it keeps waiting. Do not clear site data: that drops its key and could pay it twice. Ask a developer to release it on the server.";
 /** #5377 item 5: said when a waiting reward was answered elsewhere before this send. */
 const ANSWERED_ELSEWHERE =
-  "This reward was answered in another tab. Check Given rewards: if it was not paid, press Give reward again.";
+  "This reward was answered in another tab. Check Given rewards: if it was not paid, review it and give it again.";
 /** #5377 item 2: the card's own same-reference read is running. */
 const CHECKING_WORDS = "Checking earlier rewards with this reference…";
 const COULD_NOT_CHECK = "Could not check earlier rewards with this reference.";
