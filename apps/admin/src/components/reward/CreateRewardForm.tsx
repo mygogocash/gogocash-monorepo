@@ -446,7 +446,7 @@ function CreateRewardFormForOwner({
       >
         <div className="max-w-md space-y-6">
           {waiting ? (
-            <div className="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-100">
+            <div className="text-head-sm rounded-lg border border-amber-300 bg-amber-50 p-4 text-amber-950 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-600">
               <p className="font-medium">
                 A reward is waiting for an answer from the server.
               </p>
