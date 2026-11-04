@@ -562,6 +562,31 @@ describe('SanitisedExceptionFilter', () => {
     });
   });
 
+  // #5305: Remove flag on a flag the system set is refused with this code
+  // (behind SYSTEM_FLAG_REMOVAL_REFUSE_ENABLED). Only the code and the
+  // message pass; the system's reason never does.
+  it('given a Remove flag refused on a system flag > then the admin gets the code and the message, and nothing else', () => {
+    const path = '/admin/transactions/66f000000000000000000005/flag';
+    const message =
+      'The system flagged this withdrawal, so the flag cannot be removed here.';
+    const { status, body } = invoke(
+      new ConflictException({
+        code: 'TRANSACTION_SYSTEM_HOLD',
+        message,
+        flag_reason: 'chain_record_failed_after_external_submission',
+      }),
+      path,
+    );
+    expect(status).toBe(409);
+    expect(body).toEqual({
+      statusCode: 409,
+      code: 'TRANSACTION_SYSTEM_HOLD',
+      message,
+      timestamp: expect.any(String),
+      path,
+    });
+  });
+
   // #3112: the admin review page and brand page read this code to say why an
   // approve or switch-on was refused. Only the code and message pass.
   it('given an unanswered cashback question on a go-live write > then surfaces only its code and message', () => {

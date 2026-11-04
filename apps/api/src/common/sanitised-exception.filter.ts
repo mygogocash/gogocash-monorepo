@@ -1,4 +1,5 @@
 import {
+  ADMIN_V2_TRANSACTION_SYSTEM_HOLD_CODE,
   DAILY_CHECKIN_ERROR_CODES,
   MISSING_ORDER_ALREADY_TRACKED_CODE,
   MISSING_ORDER_REPEAT_CLAIM_ERROR_CODES,
@@ -192,6 +193,11 @@ const ALLOWED_ERROR_CODES = new Set<string>([
   // Shop now page refused (#3054): the admin field shows the refusal beside the
   // page, so it needs the code. Only the code and the message pass.
   'SHOP_NOW_PAGE_REFUSED',
+  // Remove flag refused on a flag the system set (#5305, behind
+  // SYSTEM_FLAG_REMOVAL_REFUSE_ENABLED): the Transactions page tells the
+  // admin to use Held conversions on this code. Only the code and the message
+  // pass; the system's reason stays server-side.
+  ADMIN_V2_TRANSACTION_SYSTEM_HOLD_CODE,
   // Sign-in refuses a staging-project Firebase token it cannot bind to an account (security decision 15). Only the code passes.
   'APP_UPDATE_REQUIRED',
 ]);

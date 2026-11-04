@@ -207,6 +207,26 @@ export class Withdraw {
   admin_flag_reason: string;
 
   /**
+   * #5305: who set the flag now on the row. `system`: every on-chain record
+   * hold writes it beside `flagged` and `flag_reason` (`systemFlag`).
+   * `admin`: an admin's Flag on a request that was not flagged. An admin's
+   * Flag on a flagged request leaves it as it is, and Remove flag clears it.
+   * A request flagged before #5305 has none; `flagSourceOf` reads that flag
+   * from `flag_reason`. Admin-only, like `admin_flag_reason`
+   * (`MEMBER_WITHDRAW_FIELDS` never lists it). No index.
+   */
+  @Prop({ type: String, required: false })
+  flag_source?: string;
+
+  /**
+   * #5305: the `flagged` value the admin sent with `admin_flag_reason`, so a
+   * note the flag has since moved past is not sent as the row's note
+   * (`adminNoteIsCurrent`). Written only by the admin flag route.
+   */
+  @Prop({ type: Boolean, required: false })
+  admin_flag_reason_flagged?: boolean;
+
+  /**
    * Why an admin refused this withdrawal. Written only on the transition to
    * `rejected`, where the API requires it.
    *

@@ -1,5 +1,6 @@
 import { foldPaidToApproved } from 'src/common/conversion-status';
 import { stripCredentialFields } from 'src/common/strip-credential-fields';
+import { systemFlag } from 'src/common/transaction-flag-source';
 import { MAX_CONVERSION_AMOUNT } from './postback-attribution';
 
 export type InvolvePostbackQuery = Record<string, string | undefined>;
@@ -156,14 +157,14 @@ export function mapPostbackQueryToConversion(
     raw: { ...withoutCredentials(query), source: 'involve_postback' },
   };
 
+  // #5305: each is the system's own flag (`systemFlag`), so the Transactions
+  // row says so and an admin's Remove flag can be refused for it.
   if (isAmountOutOfRange(saleAmount) || isAmountOutOfRange(payout)) {
-    payload.flagged = true;
-    payload.flag_reason = OUT_OF_RANGE_AMOUNT_REASON;
+    Object.assign(payload, systemFlag(OUT_OF_RANGE_AMOUNT_REASON));
   }
 
   if (merchantId === 0) {
-    payload.flagged = true;
-    payload.flag_reason = 'missing_merchant_id';
+    Object.assign(payload, systemFlag('missing_merchant_id'));
   }
 
   return payload;

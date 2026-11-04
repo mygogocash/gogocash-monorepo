@@ -444,6 +444,26 @@ export class Conversion {
   admin_flag_reason: string;
 
   /**
+   * #5305: who set the flag now on the row. `system`: every hold the system
+   * sets writes it beside `flagged` and `flag_reason` (`systemFlag`).
+   * `admin`: an admin's Flag on a row that was not flagged. An admin's Flag on
+   * a flagged row leaves it as it is, and Remove flag clears it. A row flagged
+   * before #5305 has none; `flagSourceOf` reads that flag from `flag_reason`.
+   * Declared because the schema is strict: without a @Prop the write is
+   * dropped silently. No index.
+   */
+  @Prop({ type: String, required: false })
+  flag_source?: string;
+
+  /**
+   * #5305: the `flagged` value the admin sent with `admin_flag_reason`, so a
+   * note the flag has since moved past is not sent as the row's note
+   * (`adminNoteIsCurrent`). Written only by the admin flag route.
+   */
+  @Prop({ type: Boolean, required: false })
+  admin_flag_reason_flagged?: boolean;
+
+  /**
    * #3108: the reviewed release receipt for a held conversion: when it was
    * released, by whom (the reviewer, or `authoritative_pull` for a SEC-9
    * confirmation) and the reason released. Written only by the release, by the

@@ -89,6 +89,7 @@ import {
 import { canonicalConversionStatus } from 'src/common/conversion-status';
 import { resolvePaidOnlyWithdrawFrom } from 'src/common/confirmed-conversion';
 import { escapeRegexLiteral } from 'src/common/escape-regex';
+import { systemFlag } from 'src/common/transaction-flag-source';
 import { isBoundedAdminMoneyAmount } from 'src/common/admin-money-amount';
 import { resolveMemberRejectionFields } from 'src/common/conversion-rejection-reason';
 import { resolvePublicOfferLogo } from 'src/offer/offer-logo.util';
@@ -1580,6 +1581,8 @@ export class WithdrawService {
           authorization_slot_active: true,
           authorization_expires_at: { $lte: cutoff },
         };
+        // #5305: each hold is the system's own flag (`systemFlag`), so the
+        // admin cannot remove it as their own.
         if (recordedCount === conversionIds.length) {
           unresolvedOutcome = true;
           await this.withdrawModel.findOneAndUpdate(
@@ -1588,8 +1591,7 @@ export class WithdrawService {
               $set: {
                 authorization_state: 'executed_unclaimed',
                 chain_record_confirmed_at: new Date(),
-                flagged: true,
-                flag_reason: 'signature_executed_unclaimed',
+                ...systemFlag('signature_executed_unclaimed'),
               },
             },
             { session },
@@ -1601,11 +1603,11 @@ export class WithdrawService {
             {
               $set: {
                 authorization_state: 'expired_unverified',
-                flagged: true,
-                flag_reason:
+                ...systemFlag(
                   recordedCount === 0
                     ? 'signature_expired_chain_unconfirmed'
                     : 'signature_partial_chain_state',
+                ),
               },
             },
             { session },
@@ -4382,8 +4384,8 @@ export class WithdrawService {
           {
             $set: {
               chain_record_state: 'failed',
-              flagged: true,
-              flag_reason: 'chain_record_failed_after_external_submission',
+              // #5305: the system's own flag.
+              ...systemFlag('chain_record_failed_after_external_submission'),
             },
             $unset: {
               chain_record_lease_until: 1,
@@ -4571,10 +4573,12 @@ export class WithdrawService {
         },
         {
           $set: {
-            flagged: true,
-            flag_reason: dt.chain_record_broadcast_hash
-              ? 'chain_record_receipt_pending'
-              : 'chain_record_broadcast_unknown',
+            // #5305: the system's own flag.
+            ...systemFlag(
+              dt.chain_record_broadcast_hash
+                ? 'chain_record_receipt_pending'
+                : 'chain_record_broadcast_unknown',
+            ),
             chain_record_lease_until: new Date(
               Date.now() + CHAIN_RECORD_LEASE_MS,
             ),

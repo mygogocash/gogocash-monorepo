@@ -11,10 +11,14 @@
  *   GET /admin/transactions                          key transactions
  *   GET /admin/dashboard/insights                    key dashboard-insights
  * Transactions also carry the admin's flag note and find a whole User ID
- * (#4195 BE-31b). The payout ledger's state filter (BE-30b) is answered by
- * mockAdminFeatures.ts, which owns that list.
+ * (#4195 BE-31b), and say who set each flag (#5305, `flag_source` on a
+ * flagged row only; the seed holds no note the flag has moved past, which
+ * the API leaves off the row). The payout ledger's state filter (BE-30b) is
+ * answered by mockAdminFeatures.ts, which owns that list.
  * Not owned: a transaction's detail, export and flag routes. They still answer
- * from mockAdminFeatures.ts, whose fixture ids differ from the ids here. The
+ * from mockAdminFeatures.ts, whose fixture ids differ from the ids here; the
+ * flag route's refusal of a system flag (#5305, off by default) is not
+ * modelled there. The
  * classic dashboard's mock path `dashboard/insights` (no `admin/`) still
  * answers from mockApiCore.ts.
  *
@@ -311,6 +315,8 @@ function seedTransactions(): TransactionSeed[] {
       date: at(3),
       offer_name: "Lazada TH",
       flagged: true,
+      // #5305: the system holds it (missing_merchant_id); an admin noted it.
+      flag_source: "system",
       admin_flag_reason: "Partner says this order was cancelled",
       search_fields: ["Lazada TH", "665f0c0ffee0000000000002"],
     },
@@ -346,6 +352,8 @@ function seedTransactions(): TransactionSeed[] {
       stored_status: "rejected",
       date: at(20),
       flagged: true,
+      // #5305: an admin's own flag.
+      flag_source: "admin",
       admin_flag_reason: "Bank name does not match the account",
       rejection_code: "payout_details_expired",
       search_fields: ["Ploy Chai", "SCB"],
@@ -385,6 +393,8 @@ function seedTransactions(): TransactionSeed[] {
       date: at(100),
       offer_name: "Grab",
       flagged: true,
+      // #5305: the system holds it, with no admin note.
+      flag_source: "system",
       search_fields: ["Grab", "665f0c0ffee0000000000007"],
     },
     {
@@ -719,6 +729,10 @@ function transactionRow(seed: TransactionSeed): AdminV2TransactionRow {
     date: seed.date,
     ...(seed.offer_name === undefined ? {} : { offer_name: seed.offer_name }),
     flagged: seed.flagged,
+    // #5305: who set the flag, on a flagged row only.
+    ...(seed.flagged && seed.flag_source !== undefined
+      ? { flag_source: seed.flag_source }
+      : {}),
     // #4195 BE-31b: the admin's note, only on a row that has one.
     ...(seed.admin_flag_reason === undefined
       ? {}
