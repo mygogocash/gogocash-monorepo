@@ -41,6 +41,26 @@ const NETWORKS_QUERY_KEY = ["commission-management-networks"] as const;
 const FEE_QUERY_KEY = ["admin", "system-fee-percent"] as const;
 
 /**
+ * One partner's programs as the cache keeps them (#5477): the whole
+ * `{ data: rows }` body of `GET /admin/commission-management/brands`. The
+ * classic brand form and the classic Commission page keep that body under the
+ * same key, so this page keeps it too and draws its rows. A rows array under
+ * the key crashed this page after a brand page, and cost the brand page its
+ * saved app link after this page. One shape also means the link saved here is
+ * the one the brand page shows when the admin goes back to it.
+ */
+type ProgramsBody = { data: CommissionProgramRow[] };
+
+async function loadProgramsBody(networkId: string): Promise<ProgramsBody> {
+  return { data: await listCommissionPrograms(networkId) };
+}
+
+/** The rows of a kept body. Module-level, so `select` keeps one reference. */
+function programRows(body: ProgramsBody): CommissionProgramRow[] {
+  return body.data;
+}
+
+/**
  * One program of one partner. A best-rate answer and an App link draft belong
  * to the program they were made for, and are only drawn or saved while that
  * program is the one picked (#5458).
@@ -148,7 +168,8 @@ export default function CommissionPage() {
       ...COMMISSION_MANAGEMENT_BRANDS_ROOT_QUERY_KEY,
       resolvedNetworkId,
     ],
-    queryFn: () => listCommissionPrograms(resolvedNetworkId),
+    queryFn: () => loadProgramsBody(resolvedNetworkId),
+    select: programRows,
     enabled: Boolean(resolvedNetworkId),
   });
 

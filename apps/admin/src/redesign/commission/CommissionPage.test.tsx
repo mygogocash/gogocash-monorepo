@@ -1077,3 +1077,46 @@ describe("a program change while Get best rate waits (#5458)", () => {
     );
   });
 });
+
+describe("a save reloads the program list (#5477)", () => {
+  it("Save link reloads the program list, so the App link shows the link the server kept", async () => {
+    const user = userEvent.setup();
+    const typed = "https://gogocash.app/go/shopee-typed";
+    renderPage();
+    const appLink = await screen.findByLabelText("App link");
+    await waitFor(() => expect(appLink).toHaveValue(PROGRAM.appDeeplink));
+    await user.clear(appLink);
+    await user.type(appLink, typed);
+    api.listCommissionPrograms.mockResolvedValue([
+      { ...PROGRAM, appDeeplink: typed },
+    ]);
+    await user.click(screen.getByRole("button", { name: "Save link" }));
+
+    expect(await screen.findByText("Link saved")).toBeTruthy();
+    await waitFor(() =>
+      expect(api.listCommissionPrograms).toHaveBeenCalledTimes(2),
+    );
+    await waitFor(() =>
+      expect(screen.getByLabelText("App link")).toHaveValue(typed),
+    );
+    expect(screen.getByRole("button", { name: "Save link" })).toBeDisabled();
+  });
+
+  it("a brand or a link saved on another screen reloads the program list", async () => {
+    const { client } = renderPage();
+    await screen.findByRole("option", { name: "Shopee TH" });
+    api.listCommissionPrograms.mockResolvedValue([PROGRAM, PROGRAM_B]);
+    // Create brand, the brand-first create form and the classic Commission
+    // page send this call when they save.
+    await act(async () => {
+      await client.invalidateQueries({
+        queryKey: COMMISSION_MANAGEMENT_BRANDS_ROOT_QUERY_KEY,
+      });
+    });
+
+    expect(
+      await screen.findByRole("option", { name: "Lazada TH" }),
+    ).toBeTruthy();
+    expect(api.listCommissionPrograms).toHaveBeenCalledTimes(2);
+  });
+});
