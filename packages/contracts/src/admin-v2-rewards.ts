@@ -689,21 +689,28 @@ export function adminV2RewardListProblem(
  * meets the order checks and never holds a partner row; a mark sent with any
  * order field is refused, so the mark cannot skip those checks.
  *
- * The ticket, after trimming: 3 to 100 characters on one line (no control
- * characters, no line breaks), with at least one digit. No fixed pattern:
- * tickets come from LINE OA, Messenger, email and a helpdesk, so any one
- * shape would refuse real tickets. The digit refuses placeholders such as
- * "n/a", "none" or "-", which would hide the problem the ticket records. The
- * text is stored as typed (trimmed), so a retry hashes the same.
+ * The ticket, after trimming: 3 to 100 visible characters on one line, with
+ * at least one digit. Refused anywhere in it: control characters (line
+ * breaks and tabs included), invisible formatting characters (zero-width
+ * spaces and joiners, bidi overrides and isolates, the soft hyphen, a byte
+ * order mark), line and paragraph separators, private-use and unassigned
+ * code points, which could hide or reorder what an auditor reads. No fixed
+ * pattern: tickets come from LINE OA, Messenger, email and a helpdesk, so
+ * any one shape would refuse real tickets. The digit refuses placeholders
+ * such as "n/a", "none" or "-", which would hide the problem the ticket
+ * records. The text is stored and hashed as typed (trimmed, not
+ * NFKC-folded): with the hidden characters refused, what is left is what an
+ * auditor sees, and the admin's hash twin trims only.
  *
  * Where (both through the one reward record writer):
  * - `POST /withdraw/create-conversion-reward` (`AdminV2RewardGrantRequest`):
  *   Give a reward on page 4 and the classic Create Reward. Only while
  *   `REWARD_GRANT_WALLET_ADJUSTMENT_ENABLED=1`; with that switch off the
- *   grant would be a conversion, which keeps no kind, mark or ticket, so a
- *   marked compensation is refused with 503
- *   `COMPENSATION_NOT_FOR_ORDER_OFF`. The pipe refuses an order field here,
- *   as today.
+ *   grant would be a conversion, which keeps no kind, mark or ticket, so the
+ *   mark is checked as with the switch on (400 for a mark on another kind or
+ *   a bad ticket) and a well-formed one is refused with 503
+ *   `COMPENSATION_NOT_FOR_ORDER_OFF`, both after the key's replay checks.
+ *   The pipe refuses an order field here, as today.
  * - `POST /admin/wallets/:userId/adjust` (Add extra cashback on the member's
  *   page), the same fields beside `type` and `amount`.
  * A list row (`POST /admin/rewards/give`) still takes no compensation.
@@ -738,7 +745,7 @@ export const ADMIN_V2_COMPENSATION_NOT_FOR_ORDER_MESSAGES = {
     "A compensation not for an order must name its support ticket in the reference. Nothing was credited.",
   /** The mark with a reference that is not a ticket (see the header). */
   COMPENSATION_TICKET_INVALID:
-    "The ticket reference must be 3 to 100 characters on one line, with at least one digit, for example CS-2041. Nothing was credited.",
+    "The ticket reference must be 3 to 100 visible characters on one line, with at least one digit, for example CS-2041. Nothing was credited.",
 } as const;
 export type AdminV2CompensationNotForOrderCode =
   keyof typeof ADMIN_V2_COMPENSATION_NOT_FOR_ORDER_MESSAGES;
@@ -766,8 +773,12 @@ export interface AdminV2CompensationNotForOrderInput {
 }
 
 const TICKET_DIGIT = /\p{Nd}/u;
-/** Control characters (tab and line feed included) and the line and paragraph separators. */
-const TICKET_CONTROL = /[\p{Cc}\p{Zl}\p{Zp}]/u;
+/**
+ * Characters a ticket may not hold: control (Cc, tab and line feed
+ * included), invisible formatting (Cf: zero-width, bidi, soft hyphen, BOM),
+ * line and paragraph separators (Zl, Zp), private use (Co), unassigned (Cn).
+ */
+const TICKET_HIDDEN = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Co}\p{Cn}]/u;
 
 function compensationProblem(
   code: AdminV2CompensationNotForOrderCode,
@@ -787,7 +798,7 @@ export function adminV2CompensationTicketProblem(
   if (
     ticket.length < ADMIN_V2_COMPENSATION_TICKET_MIN_LENGTH ||
     ticket.length > ADMIN_V2_COMPENSATION_TICKET_MAX_LENGTH ||
-    TICKET_CONTROL.test(ticket) ||
+    TICKET_HIDDEN.test(ticket) ||
     !TICKET_DIGIT.test(ticket)
   ) {
     return compensationProblem("COMPENSATION_TICKET_INVALID");

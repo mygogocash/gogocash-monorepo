@@ -102,6 +102,16 @@ function refuse(code: string, message: string): BadRequestException {
 }
 
 /**
+ * #4179: true when a request sends the not-for-an-order mark at all: any
+ * value but undefined, null and false. Such a request is checked by
+ * `readCompensationNotForOrder`, which refuses every mark but `true` on a
+ * compensation with its ticket.
+ */
+export function sendsNotForOrderMark(value: unknown): boolean {
+  return value !== undefined && value !== null && value !== false;
+}
+
+/**
  * #4179: true when the grant is a compensation marked not for an order whose
  * `reference` names a support ticket; false when it is not marked
  * (`not_for_order` absent, null or false), which keeps today's rules. Any

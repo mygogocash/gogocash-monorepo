@@ -1131,6 +1131,7 @@ describe('a compensation not for an order names its ticket (#4179)', () => {
     ['3 characters', '#12'],
     ['100 characters', `CS-${'1'.repeat(97)}`],
     ['Thai digits', 'LINE ๒๐๔๑'],
+    ['Thai text with tone marks', 'ตั๋ว ๒๐๔๑'],
   ])('N2: accepts a ticket of %s', async (_label, ticket) => {
     const h = buildHarness();
     await h.service.adjust(
@@ -1174,6 +1175,15 @@ describe('a compensation not for an order names its ticket (#4179)', () => {
     ['101 characters', `CS-${'1'.repeat(98)}`],
     ['two lines', 'CS-2041\nmember was upset'],
     ['a tab', 'CS\t2041'],
+    // #4179 review: invisible characters that hide or reorder what an
+    // auditor reads (Cf), private-use (Co) and unassigned (Cn) code points.
+    ['a zero-width space', 'CS-\u200B2041'],
+    ['a right-to-left override', 'CS-2041\u202E'],
+    ['a left-to-right isolate', '\u2066CS-2041'],
+    ['a soft hyphen', 'CS-20\u00AD41'],
+    ['a byte order mark inside', 'CS\uFEFF-2041'],
+    ['a private-use character', 'CS-2041\uE000'],
+    ['an unassigned code point', 'CS-2041\u0378'],
   ])(
     'N4: refuses a ticket with %s (400, nothing written)',
     async (_label, reference) => {
@@ -1189,7 +1199,7 @@ describe('a compensation not for an order names its ticket (#4179)', () => {
       expectRefusal(refusal, 400, 'COMPENSATION_TICKET_INVALID');
       expect(refusal.getResponse()).toMatchObject({
         message:
-          'The ticket reference must be 3 to 100 characters on one line, with at least one digit, for example CS-2041. Nothing was credited.',
+          'The ticket reference must be 3 to 100 visible characters on one line, with at least one digit, for example CS-2041. Nothing was credited.',
       });
       expect(h.adjustments).toHaveLength(0);
     },

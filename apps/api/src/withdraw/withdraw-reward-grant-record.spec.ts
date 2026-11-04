@@ -1553,6 +1553,115 @@ describe('Create Reward: a compensation not for an order (#4179)', () => {
     },
   );
 
+  // #4179 review: with the switch off the mark is checked as the record path
+  // checks it (400 for a mark on another kind, or a bad ticket), so it never
+  // slips into a conversion; a well-formed mark then waits for the switch.
+  it.each([
+    ['a prize', 'prize'],
+    ['a giveaway', 'giveaway'],
+    ['no kind', undefined],
+  ])(
+    'G12: with the switch off, the mark on %s is refused 400 COMPENSATION_NOT_FOR_ORDER_UNEXPECTED, as with the switch on, and no conversion is written',
+    async (_label, kind) => {
+      process.env[FLAG_ENV] = '0';
+      const h = buildHarness();
+      const refusal = await refusalOf(
+        h.service.createConversionReward(
+          notForOrder(h.userId, { reward_kind: kind }),
+          'key-g12',
+          ACTOR,
+        ),
+      );
+      expectRefusal(refusal, 400, 'COMPENSATION_NOT_FOR_ORDER_UNEXPECTED');
+      expect(h.conversions).toHaveLength(0);
+      expect(h.adjustments).toHaveLength(0);
+      expect(h.activityRows).toHaveLength(0);
+    },
+  );
+
+  it('G12: with the switch off, a marked compensation with a blank ticket is refused 400 COMPENSATION_TICKET_REQUIRED, as with the switch on', async () => {
+    process.env[FLAG_ENV] = '0';
+    const h = buildHarness();
+    const refusal = await refusalOf(
+      h.service.createConversionReward(
+        notForOrder(h.userId, { reference: '   ' }),
+        'key-g12-ticket',
+        ACTOR,
+      ),
+    );
+    expectRefusal(refusal, 400, 'COMPENSATION_TICKET_REQUIRED');
+    expect(h.conversions).toHaveLength(0);
+  });
+
+  it('G12 control: with the switch off, a prize with the mark false is the conversion as before', async () => {
+    process.env[FLAG_ENV] = '0';
+    const h = buildHarness();
+    await h.service.createConversionReward(
+      notForOrder(h.userId, { reward_kind: 'prize', not_for_order: false }),
+      'key-g12-control',
+      ACTOR,
+    );
+    expect(h.conversions).toHaveLength(1);
+    expect(h.adjustments).toHaveLength(0);
+  });
+
+  it('G13: with the switch off, a key already spent on a reward record answers 409 REWARD_KEY_ALREADY_GRANTED_AS_RECORD, not 503', async () => {
+    process.env[FLAG_ENV] = '0';
+    const h = buildHarness();
+    h.adjustments.push({
+      _id: new Types.ObjectId(),
+      createdAt: new Date('2026-11-03T03:00:00.000Z'),
+      user_id: new Types.ObjectId(h.userId),
+      type: 'credit',
+      amount: 50,
+      currency: 'THB',
+      reason: 'Payout was three days late',
+      reward_kind: 'compensation',
+      reference: TICKET,
+      not_for_order: true,
+      admin_id: 'admin-7',
+      admin_name: 'Admin A',
+      idempotency_key: 'key-g13-record',
+      idempotency_effect_hash: 'not-compared',
+    });
+
+    const refusal = await refusalOf(
+      h.service.createConversionReward(
+        notForOrder(h.userId),
+        'key-g13-record',
+        ACTOR,
+      ),
+    );
+
+    expectRefusal(refusal, 409, 'REWARD_KEY_ALREADY_GRANTED_AS_RECORD');
+    expect(h.conversions).toHaveLength(0);
+    expect(h.adjustments).toHaveLength(1);
+    expect(h.activityRows).toHaveLength(0);
+  });
+
+  it('G13: with the switch off, a key that already granted a conversion replays it, not 503', async () => {
+    process.env[FLAG_ENV] = '0';
+    const h = buildHarness();
+    // The old path wrote the same conversion whatever kind it was granted
+    // under (its hash reads no kind, mark or ticket).
+    const before = (await h.service.createConversionReward(
+      notForOrder(h.userId, { reward_kind: 'prize', not_for_order: undefined }),
+      'key-g13-conversion',
+      ACTOR,
+    )) as Record<string, unknown>;
+
+    const retried = (await h.service.createConversionReward(
+      notForOrder(h.userId),
+      'key-g13-conversion',
+      ACTOR,
+    )) as Record<string, unknown>;
+
+    expect(String(retried._id)).toBe(String(before._id));
+    expect(h.conversions).toHaveLength(1);
+    expect(h.adjustments).toHaveLength(0);
+    expect(h.activityRows).toHaveLength(1);
+  });
+
   it('G11: with the switch off it is refused, since a conversion keeps no kind, mark or ticket (503, nothing written)', async () => {
     process.env[FLAG_ENV] = '0';
     const h = buildHarness();

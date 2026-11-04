@@ -45,6 +45,7 @@ import {
   assertCompensationAllowed,
   readCompensationNotForOrder,
   readCompensationOrderInput,
+  sendsNotForOrderMark,
   resolveCompensationShop,
   type CompensationOrderRecord,
 } from '../rewards/compensation-order';
@@ -464,15 +465,11 @@ export class WalletsService {
       dto.order_number,
     ].some((value) => value !== undefined && value !== null);
     // #4179: the not-for-an-order mark is a reward field too; false is no mark.
-    const hasNotForOrderMark =
-      dto.not_for_order !== undefined &&
-      dto.not_for_order !== null &&
-      dto.not_for_order !== false;
     const wantsReward =
       dto.reward_kind !== undefined ||
       dto.reference !== undefined ||
       hasOrderFields ||
-      hasNotForOrderMark;
+      sendsNotForOrderMark(dto.not_for_order);
     if (wantsReward && type !== 'credit') {
       throw new BadRequestException(
         'reward_kind and reference apply to credits only',

@@ -218,6 +218,7 @@ import { assertRewardWithinCap } from 'src/admin/rewards/reward-cap';
 import {
   compensationNotForOrderOffRefusal,
   readCompensationNotForOrder,
+  sendsNotForOrderMark,
 } from 'src/admin/rewards/compensation-order';
 import {
   recordPayoutAfterWrite,
@@ -7438,13 +7439,21 @@ export class WithdrawService {
           }
         }
 
-        // #4179: a conversion keeps no kind, mark or ticket, so a
-        // compensation marked not for an order waits for the record switch.
-        if (
-          !questRank &&
-          isCompensationRewardKind(payload?.reward_kind) &&
-          payload?.not_for_order === true
-        ) {
+        // #4179: the mark, after the replay and the spent-key checks. It is
+        // checked as the record path checks it (400 for a mark on another
+        // kind or a bad ticket), so it never becomes a conversion; a
+        // well-formed mark waits for the record switch, since a conversion
+        // keeps no kind, mark or ticket.
+        if (!questRank && sendsNotForOrderMark(payload?.not_for_order)) {
+          const sent = payload as unknown as Record<string, unknown>;
+          readCompensationNotForOrder({
+            reward_kind: sent.reward_kind,
+            not_for_order: sent.not_for_order,
+            reference: sent.reference,
+            order_partner: sent.order_partner,
+            order_shop_offer_id: sent.order_shop_offer_id,
+            order_number: sent.order_number,
+          });
           throw compensationNotForOrderOffRefusal();
         }
         // #3114: after the replay and the spent-key checks, before the write.
