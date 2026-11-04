@@ -1,4 +1,6 @@
 import PendingOfferReviewRouteClient from "@/components/offer/PendingOfferReviewRouteClient";
+import { isAdminDesignMixOn } from "@/config/adminDesignMix";
+import PendingReviewPage from "@/redesign/create-brand/PendingReviewPage";
 import { mockOffers } from "@/app/api/mock/data";
 import { Metadata } from "next";
 import { Suspense } from "react";
@@ -43,6 +45,14 @@ export default async function PendingOfferReviewPage(
   const params = await props.params;
   const rawId = params.id;
   const id = Array.isArray(rawId) ? (rawId[0] ?? "") : (rawId ?? "");
+  // #3513 (board 2C): its own piece, so the Brands switch keeps it classic.
+  if (isAdminDesignMixOn("create-brand")) {
+    return (
+      <Suspense fallback={<PendingReviewFallback />}>
+        <PendingReviewPage offerId={id} />
+      </Suspense>
+    );
+  }
   return (
     <Suspense fallback={<PendingReviewFallback />}>
       <PendingOfferReviewRouteClient offerId={id} />

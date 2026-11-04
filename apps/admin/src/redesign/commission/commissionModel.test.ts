@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   connectionWords,
   formatCap,
+  formatPartnerRatePercent,
   formatRatePercent,
   lastSyncedLine,
   membersGetAfterFee,
@@ -59,5 +60,38 @@ describe("commissionModel", () => {
     expect(membersGetAfterFee(10, 30)).toBe("Members get 7% after the fee");
     expect(valuesDiffer("5%", "6%")).toBe(true);
     expect(lastSyncedLine(null)).toBe("Never");
+  });
+
+  // #5491: Get best rate answers the partner's rate exactly as the member-rate
+  // limit reads it. The page shows that number, and members get it with the
+  // fee taken off once: 1.4286 x 0.7 = 1.00002 is 1%, the limit. Shown cut to
+  // 1.42%, the partner rate would not add up to what members get.
+  it("shows the partner rate exactly as Get best rate answers it, and members get the fee taken off it once", () => {
+    expect(formatPartnerRatePercent(1.4286)).toBe("1.4286%");
+    expect(formatPartnerRatePercent(5.05)).toBe("5.05%");
+    expect(formatPartnerRatePercent(7)).toBe("7%");
+    // More than 4 decimals stays whole too (#5491 review): rounded to 2%, it
+    // would sit beside "Members get 1.39%", which no 2% gives.
+    expect(formatPartnerRatePercent(1.99995)).toBe("1.99995%");
+    expect(membersGetAfterFee(1.99995, 30)).toBe(
+      "Members get 1.39% after the fee",
+    );
+    expect(formatPartnerRatePercent(null)).toBe("—");
+    expect(formatPartnerRatePercent(Number.NaN)).toBe("—");
+    expect(membersGetAfterFee(1.4286, 30)).toBe("Members get 1% after the fee");
+    expect(membersGetAfterFee(4.2857, 30)).toBe(
+      "Members get 2.99% after the fee",
+    );
+  });
+
+  // #5491 review: Get best rate answers 0 when no partner rate is a plain
+  // percent (#5125), for rows such as "Up to 12%" too. That is not "the
+  // partner pays 0%": the page shows no partner rate and asks for a check by
+  // hand, never "Members get 0%".
+  it("a 0 answer shows no partner rate and asks for a check by hand, never 0%", () => {
+    expect(formatPartnerRatePercent(0)).toBe("—");
+    expect(membersGetAfterFee(0, 30)).toBe(
+      "No partner rate is a plain percent. Check the partner terms by hand.",
+    );
   });
 });

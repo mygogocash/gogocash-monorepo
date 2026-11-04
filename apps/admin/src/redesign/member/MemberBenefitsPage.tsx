@@ -163,6 +163,9 @@ export default function MemberBenefitsPage({
               actionId={membership?.userId ?? null}
               act={putMembershipUserAction}
               refreshKey={membershipKey}
+              // #5469: the membership routes serve Cancel alone, with a reason.
+              actions={["cancel"]}
+              cancelReason
               noun="Membership"
             />
             <MemberBenefitCard
