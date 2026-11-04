@@ -23,6 +23,8 @@ import {
   WalletAdjustmentSchema,
 } from '../wallets/schemas/wallet-adjustment.schema';
 import { RewardKeyReleaseService } from './reward-key-release.service';
+import { RewardListService } from './reward-list.service';
+import { ScheduledRewardPayoutService } from './scheduled-reward-payout.service';
 import {
   RewardKeyRefusal,
   RewardKeyRefusalSchema,
@@ -43,6 +45,11 @@ import {
  * the payment, never both, on the conversion path and the reward record
  * path).
  *
+ * #5484 review: the list (paying now and kept for later) racing a release,
+ * the list's own refusal record, a key that paid the account the refused
+ * member was merged into, a key reused for another member, and the later
+ * payout run under a released key.
+ *
  * Skipped unless QA_LOCAL_MONGO_URI is a loopback replica set URI, for example
  * mongodb://127.0.0.1:27027/?replicaSet=rs0&directConnection=true. Runs in its
  * own database, dropped in afterAll. `npm run test:mongo -w gogocash-api --
@@ -59,7 +66,10 @@ const ENV_NAMES = [
   REWARD_GRANT_WALLET_ADJUSTMENT_ENABLED_ENV,
   'REWARD_CONVERSION_IDEMPOTENCY_INDEX_READY',
   'PAYOUT_RECORD_DUAL_WRITE_ENABLED',
+  'REWARD_BATCH_ENABLED',
+  'REWARD_SCHEDULE_ENABLED',
 ] as const;
+const MINUTE = 60_000;
 
 /** Untyped on purpose: tsc stays fast and the cases assert plain values. */
 type AnyModel = Model<any>;
@@ -73,6 +83,8 @@ describeLocalMongo(
     let connection: Connection;
     let grants: WithdrawService;
     let releases: RewardKeyReleaseService;
+    let list: RewardListService;
+    let payouts: ScheduledRewardPayoutService;
 
     beforeAll(async () => {
       for (const name of ENV_NAMES) saved[name] = process.env[name];
@@ -185,12 +197,33 @@ describeLocalMongo(
         connection as never,
         activity,
       );
+      list = new RewardListService(
+        userModel as never,
+        adjustmentModel as never,
+        conversionModel as never,
+        connection as never,
+        activity,
+        scheduledModel as never,
+        refusalModel as never,
+        releaseModel as never,
+      );
+      payouts = new ScheduledRewardPayoutService(
+        scheduledModel as never,
+        userModel as never,
+        adjustmentModel as never,
+        conversionModel as never,
+        connection as never,
+        activity,
+        releaseModel as never,
+      );
     });
 
     beforeEach(() => {
       process.env.REWARD_CONVERSION_IDEMPOTENCY_INDEX_READY = 'true';
       delete process.env.PAYOUT_RECORD_DUAL_WRITE_ENABLED;
       delete process.env[REWARD_GRANT_WALLET_ADJUSTMENT_ENABLED_ENV];
+      delete process.env.REWARD_BATCH_ENABLED;
+      delete process.env.REWARD_SCHEDULE_ENABLED;
     });
 
     afterAll(async () => {
@@ -409,6 +442,247 @@ describeLocalMongo(
 
       expect(codeOf(refusal)).toBe('REWARD_KEY_RELEASE_BY_ASKER');
       expect(await released(key)).toBe(0);
+    });
+
+    /* ---------- #5484 review: the list, merges, reuse, later payouts ---------- */
+
+    const listRow = (
+      key: string,
+      userId: Types.ObjectId,
+      payAt?: string,
+    ): Record<string, unknown> => ({
+      key,
+      user: userId.toHexString(),
+      reward_kind: 'prize',
+      reason: 'October quest, 2nd place',
+      amount: '500.00',
+      currency: 'THB',
+      ...(payAt ? { pay_at: payAt } : {}),
+    });
+
+    const kept = (key: string) =>
+      connection
+        .collection('scheduled_rewards')
+        .countDocuments({ idempotency_key: key });
+
+    function listSwitchesOn(): void {
+      process.env.REWARD_BATCH_ENABLED = '1';
+      process.env.REWARD_SCHEDULE_ENABLED = '1';
+      process.env[REWARD_GRANT_WALLET_ADJUSTMENT_ENABLED_ENV] = '1';
+    }
+
+    it('the list records a row refused for a frozen wallet: the key, the member, the session admin, source list', async () => {
+      listSwitchesOn();
+      const key = 'list-key:recorded';
+      const userId = await member({ wallet_frozen: true });
+
+      const answer = await list.give([listRow(key, userId)], ASKER, HQ_ACCESS);
+
+      expect(answer.results[0]).toMatchObject({
+        outcome: 'not_given',
+        code: 'wallet_frozen',
+      });
+      expect(
+        await connection
+          .collection('reward_key_refusals')
+          .findOne({ idempotency_key: key }),
+      ).toMatchObject({
+        user_id: userId,
+        actor_id: ASKER.id,
+        code: 'wallet_frozen',
+        source: 'list',
+      });
+    });
+
+    it('a list row paying now racing a release, once the wallet is unfrozen > released or paid, never both', async () => {
+      listSwitchesOn();
+      for (let round = 0; round < 5; round += 1) {
+        const key = `list-key:race-now-${round}`;
+        const userId = await member({ wallet_frozen: true });
+        await list.give([listRow(key, userId)], ASKER, HQ_ACCESS);
+        await connection
+          .collection('users')
+          .updateOne({ _id: userId }, { $set: { wallet_frozen: false } });
+
+        const [release, retry] = await Promise.allSettled([
+          releases.release(key, REASON, APPROVER, HQ_ACCESS),
+          list.give([listRow(key, userId)], ASKER, HQ_ACCESS),
+        ]);
+
+        expect(retry.status).toBe('fulfilled');
+        const row = (
+          retry as PromiseFulfilledResult<
+            Awaited<ReturnType<RewardListService['give']>>
+          >
+        ).value.results[0];
+        const nowReleased = await released(key);
+        const nowPaid = await paid(key);
+        expect(nowReleased + nowPaid).toBe(1);
+        if (nowReleased === 1) {
+          expect(release.status).toBe('fulfilled');
+          expect(row).toMatchObject({
+            outcome: 'not_given',
+            code: 'key_conflict',
+          });
+        } else {
+          expect(row.outcome).toBe('paid');
+          expect(
+            codeOf((release as PromiseRejectedResult).reason as HttpException),
+          ).toBe('REWARD_KEY_PAID');
+        }
+      }
+    });
+
+    it('a list row kept for later racing a release, once the wallet is unfrozen > released or kept, never both', async () => {
+      listSwitchesOn();
+      for (let round = 0; round < 5; round += 1) {
+        const key = `list-key:race-later-${round}`;
+        const payAt = new Date(Date.now() + 30 * MINUTE).toISOString();
+        const userId = await member({ wallet_frozen: true });
+        const first = await list.give(
+          [listRow(key, userId, payAt)],
+          ASKER,
+          HQ_ACCESS,
+        );
+        expect(first.results[0].code).toBe('wallet_frozen');
+        await connection
+          .collection('users')
+          .updateOne({ _id: userId }, { $set: { wallet_frozen: false } });
+
+        const [release, retry] = await Promise.allSettled([
+          releases.release(key, REASON, APPROVER, HQ_ACCESS),
+          list.give([listRow(key, userId, payAt)], ASKER, HQ_ACCESS),
+        ]);
+
+        expect(retry.status).toBe('fulfilled');
+        const row = (
+          retry as PromiseFulfilledResult<
+            Awaited<ReturnType<RewardListService['give']>>
+          >
+        ).value.results[0];
+        const nowReleased = await released(key);
+        const nowKept = await kept(key);
+        expect(nowReleased + nowKept).toBe(1);
+        if (nowReleased === 1) {
+          expect(release.status).toBe('fulfilled');
+          expect(row).toMatchObject({
+            outcome: 'not_given',
+            code: 'key_conflict',
+          });
+        } else {
+          expect(row.outcome).toBe('scheduled');
+          expect(
+            codeOf((release as PromiseRejectedResult).reason as HttpException),
+          ).toBe('REWARD_KEY_PAID');
+        }
+      }
+    });
+
+    it('MEDIUM: a key that paid the account the refused member was merged into > 409 REWARD_KEY_PAID, nothing released', async () => {
+      process.env[REWARD_GRANT_WALLET_ADJUSTMENT_ENABLED_ENV] = '1';
+      const key = 'admin-reward:merged-into';
+      const keptId = await member();
+      const closedId = await member({ merged_into_user_id: keptId });
+      // The record merge slice B2 moves: it paid the closed account under
+      // this key, and now sits on the kept account.
+      await connection.collection('walletadjustments').insertOne({
+        user_id: keptId,
+        type: 'credit',
+        amount: 50,
+        currency: 'THB',
+        reason: 'Order not tracked',
+        admin_id: ASKER.id,
+        admin_name: ASKER.label,
+        idempotency_key: key,
+        idempotency_effect_hash: 'moved-by-merge',
+      });
+      const merged = await refusalOf(
+        grants.createConversionReward(grant(closedId), key, ASKER),
+      );
+      expect(codeOf(merged)).toBe('MEMBER_ACCOUNT_MERGED');
+      expect(
+        await connection
+          .collection('reward_key_refusals')
+          .findOne({ idempotency_key: key }),
+      ).toMatchObject({ user_id: closedId, code: 'account_merged' });
+
+      const refusal = await refusalOf(
+        releases.release(key, REASON, APPROVER, HQ_ACCESS),
+      );
+
+      expect(refusal.getStatus()).toBe(409);
+      expect(codeOf(refusal)).toBe('REWARD_KEY_PAID');
+      expect(await released(key)).toBe(0);
+    });
+
+    it('LOW-2: a key that paid another member before it was refused for this one > 409 REWARD_KEY_PAID', async () => {
+      process.env[REWARD_GRANT_WALLET_ADJUSTMENT_ENABLED_ENV] = '1';
+      const key = 'admin-reward:reused-first';
+      const other = await member();
+      await grants.createConversionReward(grant(other), key, ASKER);
+      await refusedFrozen(key);
+
+      const refusal = await refusalOf(
+        releases.release(key, REASON, APPROVER, HQ_ACCESS),
+      );
+
+      expect(codeOf(refusal)).toBe('REWARD_KEY_PAID');
+      expect(await released(key)).toBe(0);
+      expect(await paid(key)).toBe(1);
+    });
+
+    it.each(['0', '1'])(
+      'LOW-2 switch %s: a grant of a key recorded as refused for another member > 409 REWARD_KEY_HELD_FOR_ANOTHER_MEMBER, nothing paid',
+      async (flag) => {
+        process.env[REWARD_GRANT_WALLET_ADJUSTMENT_ENABLED_ENV] = flag;
+        const key = `admin-reward:reused-later-${flag}`;
+        await refusedFrozen(key);
+        const other = await member();
+
+        const refusal = await refusalOf(
+          grants.createConversionReward(grant(other), key, ASKER),
+        );
+
+        expect(refusal.getStatus()).toBe(409);
+        expect(codeOf(refusal)).toBe('REWARD_KEY_HELD_FOR_ANOTHER_MEMBER');
+        expect(await paid(key)).toBe(0);
+      },
+    );
+
+    it('LOW-3: a later payout under a released key pays nothing at its time: not_given key_conflict', async () => {
+      listSwitchesOn();
+      const key = 'list-key:payout-released';
+      const payAtMs = Date.now() + 30 * MINUTE;
+      const userId = await member();
+      const answer = await list.give(
+        [listRow(key, userId, new Date(payAtMs).toISOString())],
+        ASKER,
+        HQ_ACCESS,
+      );
+      expect(answer.results[0].outcome).toBe('scheduled');
+      // A release cannot be made over a kept payout (the proof refuses it);
+      // written here directly to prove the payout run reads it anyway.
+      await connection.collection('reward_key_releases').insertOne({
+        idempotency_key: key,
+        user_id: userId,
+        refusal_code: 'wallet_frozen',
+        asked_by_id: ASKER.id,
+        asked_by: ASKER.label,
+        released_by_id: APPROVER.id,
+        released_by: APPROVER.label,
+        reason: REASON,
+        released_at: new Date(),
+      });
+
+      // Payouts kept by earlier cases fall due too; only this one is read.
+      await payouts.payDue(new Date(payAtMs + MINUTE));
+
+      expect(
+        await connection
+          .collection('scheduled_rewards')
+          .findOne({ idempotency_key: key }),
+      ).toMatchObject({ status: 'not_given', not_given_code: 'key_conflict' });
+      expect(await paid(key)).toBe(0);
     });
   },
 );

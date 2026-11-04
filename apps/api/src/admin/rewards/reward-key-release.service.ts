@@ -41,7 +41,10 @@ import {
   RewardKeyRelease,
   ensureRewardKeyIndexes,
 } from './schemas/reward-key.schema';
-import { ScheduledReward } from './schemas/scheduled-reward.schema';
+import {
+  ScheduledReward,
+  ensureScheduledRewardIndexes,
+} from './schemas/scheduled-reward.schema';
 
 const REWARD_KEY_RELEASE_REASON_REQUIRED = 'REWARD_KEY_RELEASE_REASON_REQUIRED';
 const REWARD_KEY_NEVER_REFUSED = 'REWARD_KEY_NEVER_REFUSED';
@@ -113,13 +116,20 @@ function releasedActivity(
  * 1. locks the member row (`$inc withdraw_lock_seq`), the row every reward
  *    grant locks before it writes, so a grant of the same key in flight
  *    conflicts with this release and exactly one of them commits;
- * 2. proves nothing was recorded under the key: no reward conversion (any
- *    member), no reward record and no later payout for the member;
+ * 2. proves nothing was recorded under the key for ANY member: no reward
+ *    conversion, no reward record, no later payout. Not only the recorded
+ *    member (#5484 review MEDIUM): a member merge moves a closed account's
+ *    reward records to the kept account (`move:B2` in the merge inventory),
+ *    so a key that paid A lives on C once A merged into C, and a retry for A
+ *    is refused as merged and recorded. A key reused for another member is
+ *    seen too (review LOW-2). Both reads use an index on the key alone
+ *    (`wallet_adjustment_idempotency_key`, `scheduled_reward_idempotency_key`);
  * 3. inserts the release under the unique index on the key, so a second
  *    release fails in the database even with no member row to lock;
  * 4. writes one `reward.key_released` Platform activity row.
  * Every grant reads the release after its own member lock and refuses the
- * key for good. No switch: a release writes no money.
+ * key for good; a grant for another member is refused by the refusal record
+ * (`assertRewardKeyOpen`). No switch: a release writes no money.
  */
 @Injectable()
 export class RewardKeyReleaseService {
@@ -187,8 +197,10 @@ export class RewardKeyReleaseService {
       });
     }
 
-    // The unique index exists before the first release can be written.
+    // The unique index exists before the first release can be written, and
+    // the later payouts' key index before the proof reads them by key.
     await ensureRewardKeyIndexes(this.releaseModel);
+    await ensureScheduledRewardIndexes(this.scheduledRewardModel);
     const memberId = new Types.ObjectId(String(refusal.user_id));
     const releaseId = new Types.ObjectId();
     const answer: { value?: AdminV2RewardKeyReleaseResponse } = {};
@@ -207,7 +219,8 @@ export class RewardKeyReleaseService {
           )
           .lean()
           .exec();
-        // 2. Nothing recorded under the key, read inside the transaction.
+        // 2. Nothing recorded under the key for any member, read inside the
+        //    transaction.
         const conversion = await this.conversionModel
           .findOne({ reward_idempotency_key: key }, { _id: 1 }, { session })
           .lean()
@@ -215,11 +228,7 @@ export class RewardKeyReleaseService {
         const record = conversion
           ? null
           : await this.walletAdjustmentModel
-              .findOne(
-                { user_id: memberId, idempotency_key: key },
-                { _id: 1 },
-                { session },
-              )
+              .findOne({ idempotency_key: key }, { _id: 1 }, { session })
               .lean()
               .exec();
         if (conversion || record) {
@@ -229,11 +238,7 @@ export class RewardKeyReleaseService {
           });
         }
         const kept = await this.scheduledRewardModel
-          .findOne(
-            { user_id: memberId, idempotency_key: key },
-            { _id: 1 },
-            { session },
-          )
+          .findOne({ idempotency_key: key }, { _id: 1 }, { session })
           .lean()
           .exec();
         if (kept) {

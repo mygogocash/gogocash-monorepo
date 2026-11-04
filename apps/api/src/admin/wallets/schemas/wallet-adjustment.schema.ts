@@ -203,3 +203,24 @@ WalletAdjustmentSchema.index(
     },
   },
 );
+
+/**
+ * #5484 review MEDIUM: a reward key release proves that no reward record
+ * holds the key for ANY member, because a member merge moves a closed
+ * account's records to the kept account (merge slice B2). That read is on
+ * the key alone, which the unique index above (member first) cannot serve.
+ *
+ * Not unique: a key is unique per member only. Not partial, so the planner
+ * uses it for any equality read on the key without restating a filter; rows
+ * without a key are indexed as null. A non-unique index cannot fail to build.
+ * Reaches production through Mongoose autoIndex on connect, as the two
+ * indexes above did: this schema does not opt out, and the connection keeps
+ * autoIndex at its default. The collection holds admin-written rows only
+ * (Add extra cashback, Create Reward records, take-backs), so the build is
+ * small; until it ends, the release's read scans the collection, which is
+ * slower but just as correct.
+ */
+WalletAdjustmentSchema.index(
+  { idempotency_key: 1 },
+  { name: 'wallet_adjustment_idempotency_key' },
+);

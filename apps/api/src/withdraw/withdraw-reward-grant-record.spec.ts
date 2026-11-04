@@ -1690,3 +1690,69 @@ describe('#5484 Create Reward records a refused key, and a released key never pa
     },
   );
 });
+
+/**
+ * #5484 review LOW-2: a release of K for member A locks A's row, and a grant
+ * of K for member B locks B's: they would never meet. So a grant reads the
+ * key's refusal record under its own member lock and refuses a key the
+ * server recorded for another member. The same member's retry still pays.
+ */
+describe('#5484 review: Create Reward refuses a key recorded as refused for another member', () => {
+  const saved = {
+    flag: process.env[FLAG_ENV],
+    ready: process.env[READY_ENV],
+  };
+  beforeEach(() => {
+    process.env[READY_ENV] = 'true';
+    delete process.env[FLAG_ENV];
+  });
+  afterAll(() => {
+    for (const [name, value] of [
+      [FLAG_ENV, saved.flag],
+      [READY_ENV, saved.ready],
+    ] as const) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  });
+
+  it.each(['0', '1'])(
+    'switch %s: a key refused for another member > 409 REWARD_KEY_HELD_FOR_ANOTHER_MEMBER, read under the member lock, nothing written or recorded',
+    async (flag) => {
+      process.env[FLAG_ENV] = flag;
+      const h = buildHarness();
+      const key = `admin-reward:other-member-${flag}`;
+      const other = new Types.ObjectId().toHexString();
+      h.keys.seedRefusal(key, other);
+      const read = jest.spyOn(h.keys.refusalModel, 'findOne');
+
+      const refusal = await refusalOf(
+        h.service.createConversionReward(grant(h.userId), key, ACTOR),
+      );
+
+      expectRefusal(refusal, 409, 'REWARD_KEY_HELD_FOR_ANOTHER_MEMBER');
+      expect(h.conversions.length + h.adjustments.length).toBe(0);
+      expect(h.activityRows).toHaveLength(0);
+      expect(h.keys.refusals).toHaveLength(1);
+      expect(h.keys.refusals[0].user_id).toEqual(new Types.ObjectId(other));
+      expect(h.keys.refusalReads).toEqual([{ key, inSession: true }]);
+      expect(read.mock.invocationCallOrder[0]).toBeGreaterThan(
+        h.userModel.findOneAndUpdate.mock.invocationCallOrder[0],
+      );
+    },
+  );
+
+  it.each(['0', '1'])(
+    "switch %s: the same member's retry of a refused key pays once the member can be paid",
+    async (flag) => {
+      process.env[FLAG_ENV] = flag;
+      const h = buildHarness();
+      const key = `admin-reward:same-member-${flag}`;
+      h.keys.seedRefusal(key, h.userId, { code: 'wallet_frozen' });
+
+      await h.service.createConversionReward(grant(h.userId), key, ACTOR);
+
+      expect(h.conversions.length + h.adjustments.length).toBe(1);
+    },
+  );
+});

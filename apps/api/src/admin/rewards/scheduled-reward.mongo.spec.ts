@@ -82,6 +82,7 @@ describeLocalMongo(
     let scheduledModel: AnyModel;
     let list: RewardListService;
     let payout: ScheduledRewardPayoutService;
+    let releaseModel: AnyModel;
     let keySeq = 0;
 
     const activity = () => new AdminActivityService(activityModel as never);
@@ -94,6 +95,7 @@ describeLocalMongo(
         conversionModel as never,
         connection as never,
         activity(),
+        releaseModel as never,
       );
 
     beforeAll(async () => {
@@ -134,7 +136,7 @@ describeLocalMongo(
         RewardKeyRefusal.name,
         RewardKeyRefusalSchema,
       ) as AnyModel;
-      const releaseModel = connection.model(
+      releaseModel = connection.model(
         RewardKeyRelease.name,
         RewardKeyReleaseSchema,
       ) as AnyModel;
@@ -290,6 +292,8 @@ describeLocalMongo(
         expect.arrayContaining([
           'uniq_scheduled_reward_user_key',
           'scheduled_reward_due',
+          // #5484 review: the reward key release reads later payouts by key.
+          'scheduled_reward_idempotency_key',
         ]),
       );
 
@@ -954,6 +958,7 @@ describeLocalMongo(
             await activity().appendRequired(input as never, session as never);
           },
         } as never,
+        releaseModel as never,
       );
 
       await expect(holding.payDue(due)).resolves.toEqual({

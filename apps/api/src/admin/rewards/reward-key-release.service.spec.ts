@@ -13,6 +13,7 @@ import {
 } from '@gogocash/contracts';
 
 import { fakeRewardKeyStore } from 'src/test-support/reward-key-store';
+import { MEMBER_MERGE_COLLECTION_INVENTORY } from '../member-merge/member-merge-collection-inventory';
 import { HQ_ACCESS, type AdminGeoAccess } from '../scope/admin-geo-scope';
 import { RewardKeyReleaseService } from './reward-key-release.service';
 
@@ -112,6 +113,7 @@ function harness() {
     ),
   };
   const scheduledRewardModel = {
+    createIndexes: jest.fn(async () => undefined),
     findOne: jest.fn((filter: Row, _projection?: Row, options?: Row) =>
       chain((inSession) => {
         proofReads.push({ collection: 'scheduled_rewards', inSession });
@@ -189,6 +191,8 @@ function harness() {
     activity,
     proofReads,
     userModel,
+    walletAdjustmentModel,
+    scheduledRewardModel,
     connection,
     releaseIndexes,
   };
@@ -630,6 +634,125 @@ describe('POST /admin/rewards/key-release (#5484)', () => {
       expectNothingWritten(h);
     });
 
+    // #5484 review MEDIUM: merge slice B2 moves a closed account's reward
+    // records to the kept account (the merge inventory's move:B2 row). A key
+    // that paid A, whose answer was lost, then lives on C after A merged into
+    // C; the retry for A is refused as merged and recorded. The proof reads
+    // the key for every member, so it still sees the payment.
+    it('a key that paid the account the refused member was merged into > 409 REWARD_KEY_PAID', async () => {
+      const h = harness();
+      const kept = h.member();
+      const closed = h.refused('admin-reward:merged', {
+        code: 'account_merged',
+      });
+      h.members.set(closed, {
+        market: 'TH',
+        merged_into_user_id: new Types.ObjectId(kept),
+      });
+      h.adjustments.push({
+        _id: new Types.ObjectId(),
+        user_id: new Types.ObjectId(kept),
+        idempotency_key: 'admin-reward:merged',
+      });
+
+      const refusal = await refusalOf(
+        h.service.release(
+          'admin-reward:merged',
+          REASON,
+          APPROVER,
+          HQ_ACCESS,
+          NOW,
+        ),
+      );
+
+      expect(refusal.getStatus()).toBe(409);
+      expect(bodyOf(refusal)).toEqual({
+        code: 'REWARD_KEY_PAID',
+        message: ADMIN_V2_REWARD_KEY_PAID_MESSAGE,
+      });
+      expectNothingWritten(h);
+    });
+
+    // #5484 review LOW-2 (sequential): the same key paid another member
+    // first, then was refused for this one.
+    it("a key another member's reward record holds > 409 REWARD_KEY_PAID", async () => {
+      const h = harness();
+      h.refused('admin-reward:reused');
+      h.adjustments.push({
+        _id: new Types.ObjectId(),
+        user_id: new Types.ObjectId(),
+        idempotency_key: 'admin-reward:reused',
+      });
+
+      const refusal = await refusalOf(
+        h.service.release(
+          'admin-reward:reused',
+          REASON,
+          APPROVER,
+          HQ_ACCESS,
+          NOW,
+        ),
+      );
+
+      expect(bodyOf(refusal).code).toBe('REWARD_KEY_PAID');
+      expectNothingWritten(h);
+    });
+
+    it("a key another member's later payout holds > 409 REWARD_KEY_PAID with the cancel words", async () => {
+      const h = harness();
+      h.refused('admin-reward:reused-kept');
+      h.scheduled.push({
+        _id: new Types.ObjectId(),
+        user_id: new Types.ObjectId(),
+        idempotency_key: 'admin-reward:reused-kept',
+        status: 'scheduled',
+      });
+
+      const refusal = await refusalOf(
+        h.service.release(
+          'admin-reward:reused-kept',
+          REASON,
+          APPROVER,
+          HQ_ACCESS,
+          NOW,
+        ),
+      );
+
+      expect(bodyOf(refusal)).toEqual({
+        code: 'REWARD_KEY_PAID',
+        message: ADMIN_V2_REWARD_KEY_SCHEDULED_MESSAGE,
+      });
+      expectNothingWritten(h);
+    });
+
+    it('reads reward records and later payouts by the key alone, for every member, and builds the later payouts indexes first', async () => {
+      const h = harness();
+      h.refused('admin-reward:global');
+
+      await h.service.release(
+        'admin-reward:global',
+        REASON,
+        APPROVER,
+        HQ_ACCESS,
+        NOW,
+      );
+
+      expect(h.walletAdjustmentModel.findOne).toHaveBeenCalledWith(
+        { idempotency_key: 'admin-reward:global' },
+        { _id: 1 },
+        expect.objectContaining({ session: expect.anything() }),
+      );
+      expect(h.scheduledRewardModel.findOne).toHaveBeenCalledWith(
+        { idempotency_key: 'admin-reward:global' },
+        { _id: 1 },
+        expect.objectContaining({ session: expect.anything() }),
+      );
+      expect(h.scheduledRewardModel.createIndexes).toHaveBeenCalled();
+      expect(
+        h.scheduledRewardModel.createIndexes.mock.invocationCallOrder[0],
+      ).toBeLessThan(h.connection.startSession.mock.invocationCallOrder[0]);
+    });
+
     it('every refusal has its own words', () => {
       const words = [
         ADMIN_V2_REWARD_KEY_RELEASE_KEY_MESSAGE,
@@ -736,5 +859,67 @@ describe('POST /admin/rewards/key-release (#5484)', () => {
       expect(h.keys.releases).toHaveLength(1);
       expect(h.activity).toHaveLength(1);
     });
+  });
+});
+
+/**
+ * #5484 review MEDIUM, tripwire: the release proves "never paid" over the
+ * reward records and the later payouts. A store whose member field a merge
+ * may move or forward (`member-merge-collection-inventory.ts`) must be read
+ * by the key alone, or a payment moved to the kept account is missed. If an
+ * inventory row changes, or the proof starts filtering by member, this fails.
+ */
+describe('the release proof and the member merge inventory (#5484)', () => {
+  const PROOF_STORES = [
+    {
+      field:
+        'admin/wallets/schemas/wallet-adjustment.schema.ts::WalletAdjustment.user_id',
+      model: 'walletAdjustmentModel',
+    },
+    {
+      field:
+        'admin/rewards/schemas/scheduled-reward.schema.ts::ScheduledReward.user_id',
+      model: 'scheduledRewardModel',
+    },
+  ] as const;
+
+  it.each(PROOF_STORES)(
+    '$field: the proof never narrows it to the refused member when a merge can move it',
+    async ({ field, model }) => {
+      const row = MEMBER_MERGE_COLLECTION_INVENTORY.find(
+        (entry) => entry.field === field,
+      );
+      expect(row).toBeDefined();
+      const h = harness();
+      h.refused('admin-reward:tripwire');
+
+      await h.service.release(
+        'admin-reward:tripwire',
+        REASON,
+        APPROVER,
+        HQ_ACCESS,
+        NOW,
+      );
+
+      const [filter] = h[model].findOne.mock.calls[0] as [Row];
+      if (row!.disposition !== 'keep') {
+        expect(filter).not.toHaveProperty('user_id');
+      }
+      // Today both are read by the key alone (review LOW-2 too).
+      expect(filter).toEqual({ idempotency_key: 'admin-reward:tripwire' });
+    },
+  );
+
+  it('the reward key rows say why they stay on the closed account and point at the key-global proof', () => {
+    for (const field of [
+      'admin/rewards/schemas/reward-key.schema.ts::RewardKeyRefusal.user_id',
+      'admin/rewards/schemas/reward-key.schema.ts::RewardKeyRelease.user_id',
+    ]) {
+      const row = MEMBER_MERGE_COLLECTION_INVENTORY.find(
+        (entry) => entry.field === field,
+      );
+      expect(row).toMatchObject({ disposition: 'keep', slice: null });
+      expect(row!.why).toMatch(/every member/);
+    }
   });
 });

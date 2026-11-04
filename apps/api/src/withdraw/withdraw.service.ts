@@ -133,7 +133,7 @@ import { assertMemberIdempotencyKeyAllowed } from './account-closure-payout';
 import { assertMiniPayEnabled } from 'src/common/minipay-gate';
 import { assertTwoPersonApproval } from 'src/admin/two-person-approval';
 import {
-  assertRewardKeyNotReleased,
+  assertRewardKeyOpen,
   recordRewardKeyRefusal,
 } from 'src/admin/rewards/reward-key-release';
 import {
@@ -7536,12 +7536,17 @@ export class WithdrawService {
           throw new HttpException({ message: 'User not found' }, 400);
         }
         // #5484: a key a money approver released never pays, a quest rank
-        // prize included. Read after the member lock, the row the release
-        // also locks, so a release racing this grant conflicts with it; and
-        // before the closed and frozen checks, so the answer says why.
-        await assertRewardKeyNotReleased(
-          this.rewardKeyReleaseModel,
+        // prize included, nor a key recorded as refused for another member.
+        // Read after the member lock, the row the release also locks, so a
+        // release racing this grant conflicts with it; and before the closed
+        // and frozen checks, so the answer says why.
+        await assertRewardKeyOpen(
+          {
+            releases: this.rewardKeyReleaseModel,
+            refusals: this.rewardKeyRefusalModel,
+          },
           idempotencyKey,
+          memberId,
           session,
         );
         // #3504 S0: a closed account (#5124's rule: anonymized, or a deletion
@@ -7714,11 +7719,16 @@ export class WithdrawService {
                 'This reward was already given as a conversion. Nothing was credited a second time.',
             });
           }
-          // #5484: a released key never pays. beforeWrite runs after the
-          // writer's member lock, so a racing release meets this grant there.
-          await assertRewardKeyNotReleased(
-            this.rewardKeyReleaseModel,
+          // #5484: a released key never pays, nor a key recorded as refused
+          // for another member. beforeWrite runs after the writer's member
+          // lock, so a racing release meets this grant there.
+          await assertRewardKeyOpen(
+            {
+              releases: this.rewardKeyReleaseModel,
+              refusals: this.rewardKeyRefusalModel,
+            },
             idempotencyKey,
+            userId,
             session,
           );
           // #3114: the record path refuses a new compensation too, after the

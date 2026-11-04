@@ -1854,3 +1854,57 @@ describe('POST /admin/rewards/give: refused keys are recorded, released keys nev
     ]);
   });
 });
+
+/**
+ * #5484 review LOW-2: a list row whose key the server recorded as refused for
+ * another member is key_conflict, read under the row's member lock, paying
+ * now or later. The same member's retry pays.
+ */
+describe('POST /admin/rewards/give: a key recorded as refused for another member (#5484 review)', () => {
+  const at = (offsetMs: number) =>
+    new Date(NOW.getTime() + offsetMs).toISOString();
+
+  it('paying now > key_conflict, nothing paid, read in the transaction', async () => {
+    const h = harness();
+    const a = h.member();
+    const other = row(a);
+    h.keys.seedRefusal(String(other.key), new Types.ObjectId().toHexString());
+
+    const answer = await give(h, [other]);
+
+    expect(answer.results[0]).toMatchObject({
+      outcome: 'not_given',
+      code: 'key_conflict',
+    });
+    expect(h.adjustments).toEqual([]);
+    expect(h.keys.refusalReads).toEqual([{ key: other.key, inSession: true }]);
+  });
+
+  it('paying later > key_conflict, nothing kept', async () => {
+    process.env.REWARD_SCHEDULE_ENABLED = '1';
+    const h = harness();
+    const a = h.member();
+    const other = row(a, { pay_at: at(10 * MINUTE) });
+    h.keys.seedRefusal(String(other.key), new Types.ObjectId().toHexString());
+
+    const answer = await give(h, [other]);
+
+    expect(answer.results[0]).toMatchObject({
+      outcome: 'not_given',
+      code: 'key_conflict',
+    });
+    expect(h.scheduled).toEqual([]);
+  });
+
+  it("the same member's retry of a refused row pays", async () => {
+    const h = harness();
+    const a = h.member();
+    const retry = row(a);
+    h.keys.seedRefusal(String(retry.key), a, { code: 'wallet_frozen' });
+
+    const answer = await give(h, [retry]);
+
+    expect(answer.results[0].outcome).toBe('paid');
+    expect(h.adjustments).toHaveLength(1);
+  });
+});

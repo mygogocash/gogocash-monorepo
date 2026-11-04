@@ -62,8 +62,9 @@ import {
   type WalletAdjustmentEffect,
 } from '../wallets/wallet-adjustment-command';
 import {
+  REWARD_KEY_HELD_FOR_ANOTHER_MEMBER,
   REWARD_KEY_RELEASED,
-  assertRewardKeyNotReleased,
+  assertRewardKeyOpen,
   recordRewardKeyRefusal,
 } from './reward-key-release';
 import { isRewardListEnabled } from './reward-list-switch';
@@ -131,9 +132,11 @@ export function notGivenCodeOf(
   if (code === MEMBER_ACCOUNT_CLOSED) return 'account_closed';
   if (code === MEMBER_WALLET_FROZEN) return 'wallet_frozen';
   if (code === KEY_HELD_BY_CONVERSION) return 'key_conflict';
-  // #5484: a key a money approver released names that release, never this
-  // reward: the row's key_conflict (the contract has no other row code).
+  // #5484: a key a money approver released names that release, and a key
+  // recorded as refused for another member names that member's reward,
+  // never this one: the row's key_conflict (the contract has no other code).
   if (code === REWARD_KEY_RELEASED) return 'key_conflict';
+  if (code === REWARD_KEY_HELD_FOR_ANOTHER_MEMBER) return 'key_conflict';
   if (error instanceof ConflictException) {
     // #4336: a merged account is closed for rewards (adminV2RewardAccountClosed).
     if (error.message === MERGED_ACCOUNT_REFUSED_MESSAGE) {
@@ -504,11 +507,16 @@ export class RewardListService {
                   'This key already names a reward conversion. Nothing was credited.',
               });
             }
-            // #5484: a released key never pays, read after the writer's
-            // member lock, the row a racing release also locks.
-            await assertRewardKeyNotReleased(
-              this.rewardKeyReleaseModel,
+            // #5484: a released key never pays, nor a key recorded as
+            // refused for another member; read after the writer's member
+            // lock, the row a racing release also locks.
+            await assertRewardKeyOpen(
+              {
+                releases: this.rewardKeyReleaseModel,
+                refusals: this.rewardKeyRefusalModel,
+              },
               plan.key,
+              plan.user,
               session,
             );
           },
@@ -707,10 +715,15 @@ export class RewardListService {
           'This key already names a reward conversion. Nothing was credited.',
       });
     }
-    // #5484: a released key is never kept, read under the member lock above.
-    await assertRewardKeyNotReleased(
-      this.rewardKeyReleaseModel,
+    // #5484: a released key is never kept, nor a key recorded as refused for
+    // another member; read under the member lock above.
+    await assertRewardKeyOpen(
+      {
+        releases: this.rewardKeyReleaseModel,
+        refusals: this.rewardKeyRefusalModel,
+      },
       plan.key,
+      memberId,
       session,
     );
     // #5124's order on the locked row: closed, then frozen.

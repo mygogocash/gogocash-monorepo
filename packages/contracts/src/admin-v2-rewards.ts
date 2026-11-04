@@ -1036,14 +1036,20 @@ export interface AdminV2RewardHistoryResponse {
  * 4. a key already released (409 `REWARD_KEY_ALREADY_RELEASED`);
  * 5. the admin who asked for the reward (403 `REWARD_KEY_RELEASE_BY_ASKER`);
  * 6. in one transaction, after locking the member row every grant locks: a
- *    reward recorded under the key, paid (409 `REWARD_KEY_PAID`,
- *    `ADMIN_V2_REWARD_KEY_PAID_MESSAGE`) or kept as a later payout (409
- *    `REWARD_KEY_PAID`, `ADMIN_V2_REWARD_KEY_SCHEDULED_MESSAGE`). Otherwise
- *    the key is voided for good and one `ADMIN_V2_REWARD_KEY_RELEASED_ACTION`
- *    event is written, in the same transaction.
+ *    reward recorded under the key for ANY member (a member merge moves a
+ *    closed account's reward records to the kept account, #5484 review),
+ *    paid (409 `REWARD_KEY_PAID`, `ADMIN_V2_REWARD_KEY_PAID_MESSAGE`) or
+ *    kept as a later payout (409 `REWARD_KEY_PAID`,
+ *    `ADMIN_V2_REWARD_KEY_SCHEDULED_MESSAGE`). Otherwise the key is voided
+ *    for good and one `ADMIN_V2_REWARD_KEY_RELEASED_ACTION` event is
+ *    written, in the same transaction.
  * A grant of a released key afterwards, on any route and for any member, is
  * refused: the single give and the quest prize answer 409
- * `REWARD_KEY_RELEASED`, a list row answers `key_conflict`.
+ * `REWARD_KEY_RELEASED`, a list row and a later payout at its time answer
+ * `key_conflict`. A grant of a key the server recorded as refused for
+ * another member is refused too (409 `REWARD_KEY_HELD_FOR_ANOTHER_MEMBER`,
+ * a list row's `key_conflict`): a release locks only its own member's row,
+ * so this is how a grant for another member meets it.
  */
 export const ADMIN_V2_REWARD_KEY_RELEASE_PATH = "/admin/rewards/key-release";
 /** The release's reason, after trimming. */
@@ -1084,6 +1090,7 @@ export const ADMIN_V2_REWARD_KEY_RELEASE_ERROR_CODES = [
   "REWARD_KEY_RELEASE_BY_ASKER",
   "REWARD_KEY_PAID",
   "REWARD_KEY_RELEASED",
+  "REWARD_KEY_HELD_FOR_ANOTHER_MEMBER",
 ] as const;
 export type AdminV2RewardKeyReleaseErrorCode =
   (typeof ADMIN_V2_REWARD_KEY_RELEASE_ERROR_CODES)[number];
@@ -1105,6 +1112,9 @@ export const ADMIN_V2_REWARD_KEY_SCHEDULED_MESSAGE =
 /** A grant of a released key: the single give and the quest prize. */
 export const ADMIN_V2_REWARD_KEY_RELEASED_MESSAGE =
   "This reward was dropped by a money approver, so its key can never pay. Nothing was credited.";
+/** A grant of a key the server recorded as refused for another member. */
+export const ADMIN_V2_REWARD_KEY_OTHER_MEMBER_MESSAGE =
+  "This reward's key was first sent for another member, so it cannot pay this one. Nothing was credited.";
 
 /** `POST /admin/rewards/key-release` body. */
 export interface AdminV2RewardKeyReleaseRequest {

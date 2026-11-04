@@ -8,6 +8,7 @@ import {
 import { Types, type ClientSession, type Model } from 'mongoose';
 
 import {
+  ADMIN_V2_REWARD_KEY_OTHER_MEMBER_MESSAGE,
   ADMIN_V2_REWARD_KEY_RELEASED_MESSAGE,
   type AdminV2RewardKeyRefusalCode,
 } from '@gogocash/contracts';
@@ -34,12 +35,19 @@ import {
  *   the member and the admin who asked (from the session). Best effort: it
  *   never throws, so the caller always gets the original refusal.
  * - Inside a grant's transaction, after its member lock,
- *   `assertRewardKeyNotReleased` refuses a key a money approver released.
- *   The release locks the same member row, so the two meet on it.
+ *   `assertRewardKeyOpen` refuses a key a money approver released, and a key
+ *   the server recorded as refused for another member. A release locks the
+ *   recorded member's row, so a grant for that member meets it there; a
+ *   grant for any other member is refused by the record (#5484 review
+ *   LOW-2). The later payout run, which pays a payout kept before any such
+ *   record, checks only the release (`assertRewardKeyNotReleased`).
  */
 
 /** The 409 code of a grant of a released key (allowlisted for the admin). */
 export const REWARD_KEY_RELEASED = 'REWARD_KEY_RELEASED';
+/** The 409 code of a grant of a key recorded as refused for another member. */
+export const REWARD_KEY_HELD_FOR_ANOTHER_MEMBER =
+  'REWARD_KEY_HELD_FOR_ANOTHER_MEMBER';
 
 const logger = new Logger('RewardKeyRelease');
 
@@ -206,6 +214,56 @@ export async function assertRewardKeyNotReleased(
     throw new ConflictException({
       code: REWARD_KEY_RELEASED,
       message: ADMIN_V2_REWARD_KEY_RELEASED_MESSAGE,
+    });
+  }
+}
+
+/**
+ * Every reward grant's check, inside its transaction and after its member
+ * lock: the key is not released (`assertRewardKeyNotReleased`), and the
+ * server's refusal record for the key, if any, names this member.
+ *
+ * Why the second check (#5484 review LOW-2): a release proves the key holds
+ * nothing for any member, but it locks only the recorded member's row. A
+ * grant of the same key for another member locks another row, so the two
+ * would not meet. Reading the record here refuses that grant instead. The
+ * record is written before any release of the key can start and is never
+ * removed, so a grant whose snapshot already sees it cannot race a release.
+ * What is left: a grant for another member whose transaction began before
+ * the key's first refusal was recorded, and that commits after a whole
+ * release of that key. It needs one key sent for two members, which no
+ * admin page does, and a refusal plus an approver's release inside one
+ * grant transaction.
+ *
+ * A replay never reaches this: every grant answers a key that already paid
+ * before it locks the member. Fails closed without either store.
+ */
+export async function assertRewardKeyOpen(
+  stores: {
+    releases: Model<RewardKeyRelease> | undefined;
+    refusals: Model<RewardKeyRefusal> | undefined;
+  },
+  key: string,
+  memberId: string | Types.ObjectId,
+  session: ClientSession,
+): Promise<void> {
+  await assertRewardKeyNotReleased(stores.releases, key, session);
+  if (!stores.refusals) {
+    throw new ServiceUnavailableException(
+      'Reward grants are unavailable: the reward key store is not wired. Nothing was credited.',
+    );
+  }
+  const refusal = (await stores.refusals
+    .findOne({ idempotency_key: key }, { user_id: 1 }, { session })
+    .lean()
+    .exec()) as { user_id?: unknown } | null;
+  if (
+    refusal &&
+    String(refusal.user_id).toLowerCase() !== String(memberId).toLowerCase()
+  ) {
+    throw new ConflictException({
+      code: REWARD_KEY_HELD_FOR_ANOTHER_MEMBER,
+      message: ADMIN_V2_REWARD_KEY_OTHER_MEMBER_MESSAGE,
     });
   }
 }
