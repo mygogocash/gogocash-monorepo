@@ -50,8 +50,8 @@ describe('assertInvolveReconciliationEnabled (#5211)', () => {
 
 /**
  * #5211 review M1 and M2: the runbook row is what an operator reads in an
- * incident, so it must say where the switch is set and which re-reads it does
- * not stop yet.
+ * incident, so it must say where the switch is set, what it stops and how
+ * (refused or skipped), and what it does not stop.
  */
 describe('the runbook row for INVOLVE_RECONCILIATION_ENABLED (#5211)', () => {
   const row =
@@ -75,8 +75,9 @@ describe('the runbook row for INVOLVE_RECONCILIATION_ENABLED (#5211)', () => {
 
   // #5211 (founder, 4 Nov 2026: "Yes, gate it" and "Yes, obey the switch"):
   // the break-glass and the quest re-read check the switch now, so the row
-  // names them among what it stops, and what it does not stop is the ingest.
-  it('names the break-glass and the quest re-read among what it stops, and leaves only the ingest in what it does not stop (#5211)', () => {
+  // names them among what it stops. What it does not stop is the ingest and,
+  // round 1 review Low 2, the month previews, which still read Involve.
+  it('names the break-glass and the quest re-read among what it stops, and leaves only the ingest and the month previews in what it does not stop (#5211)', () => {
     const [stops = '', doesNotStop = ''] = row.split('**It does not stop:**');
     expect(row).not.toContain('It does not stop yet');
     expect(stops).toContain(
@@ -89,6 +90,9 @@ describe('the runbook row for INVOLVE_RECONCILIATION_ENABLED (#5211)', () => {
       'on top of its own `QUEST_PROVISIONAL_SCORE_CONSUMER_ENABLED=false` and `QUEST_PROVISIONAL_SCORE_MODE=off`',
     );
     expect(doesNotStop).toContain('the 12-hour pull of the last 30 days');
+    expect(doesNotStop).toContain(
+      'the month previews (`POST /admin/money-operations/involve-refresh/preview`, and an Involve month in `POST /admin/money-operations/partner-refresh/preview`), which still read Involve to show what Apply would change and save that preview, but write no conversion, while their Apply stays refused',
+    );
     expect(doesNotStop).not.toContain('update-status-conversions-is-pending');
     expect(doesNotStop).not.toContain(
       'QuestProvisionalScoreReconciliationService',
@@ -101,18 +105,57 @@ describe('the runbook row for INVOLVE_RECONCILIATION_ENABLED (#5211)', () => {
     );
   });
 
+  // Round 1 review Low 2: the other break-glass, which runs the nightly
+  // re-read by hand, is skipped with a 200, not refused.
+  it('says the break-glass that runs the nightly re-read by hand is skipped with a 200, not refused (#5211 round 1 review Low 2)', () => {
+    expect(row).toContain(
+      'the Super Admin break-glass that runs the same re-read by hand, `GET /tasks/reconcile-conversions/:id`: with the switch off it reads nothing and answers 200 `{ cohorts: [], totalIngested: 0, skipped: true }`, a skip, not a refusal',
+    );
+  });
+
+  // Round 1 review Low 2, in the order the code checks: the money operations
+  // check head office before the switch.
+  it('says the money operations check head office before the switch (#5211 round 1 review Low 2)', () => {
+    expect(row).toContain(
+      'and never call Involve (the money operations check head office first, so a country admin gets the head-office refusal instead)',
+    );
+  });
+
+  // Round 1 review Low 2: the line comes once the tick's own in-memory checks
+  // pass, before the quest read and the lease.
   it('says what a stopped quest tick logs, and that the first tick back on resumes with no backlog (#5211)', () => {
     expect(row).toContain(
-      'a tick that would otherwise run reads nothing, writes nothing and logs one line, `quest_provisional_score_authoritative_reconciliation_skipped reason=involve_reconciliation_disabled`',
+      "a tick that passes those two switches, the quest list and the grace window then reads nothing, writes nothing and logs one line, `quest_provisional_score_authoritative_reconciliation_skipped reason=involve_reconciliation_disabled`, before the quest read and the lease (so each such service logs it every minute, even where its quest record or another service's lease would have stopped the tick, and nothing records the stop on the lease or in the provisional-score status)",
     );
     expect(row).toContain(
       'once the switch is back on, the next tick carries on where the lease left off (from the saved cursor, or with a new cycle), at most 10 conversions a tick as before, and skipped ticks are not made up',
     );
   });
 
+  // Round 1 review Low 3: what a switch-off near a quest's grace end costs,
+  // said where an operator reads before switching it off, with the recovery.
+  it("says what switching it off near a quest's grace end costs, and how to recover (#5211 round 1 review Low 3)", () => {
+    expect(row).toContain(
+      "**Before switching it off near a quest's grace end**",
+    );
+    expect(row).toContain(
+      'the freeze needs two clean reconciliation cycles that complete before grace ends, at least ten minutes apart, the second in the final ten minutes',
+    );
+    expect(row).toContain(
+      'With the switch off no cycle completes, so if it is off when those cycles are due, that month can never be frozen and its prizes cannot be paid from frozen scores',
+    );
+    expect(row).toContain(
+      'To recover, turn it back on before grace ends, on every service whose quest switches are on, early enough for both cycles',
+    );
+    expect(row).toContain(
+      'After grace ends nothing in code recovers that month, because no cycle may be made after grace',
+    );
+    expect(row).not.toContain('that window is not re-read by it again');
+  });
+
   it('says which service reads it for the break-glass and for the quest re-read (#5211)', () => {
     expect(row).toContain(
-      '`gogocash-api` (the admin re-reads, the break-glass route,',
+      '`gogocash-api` (the admin re-reads, the two break-glass routes,',
     );
     expect(row).toContain(
       'The quest re-read reads it on every service whose quest switches are on, whatever its `CRON_ENABLED`',
@@ -120,8 +163,9 @@ describe('the runbook row for INVOLVE_RECONCILIATION_ENABLED (#5211)', () => {
   });
 
   // #5211 PR 2: page 22's IDs box and every mode of partner refresh check
-  // the switch now, so the row names them among what it stops, and never
-  // among what it does not stop.
+  // the switch now, so the row names them among what it stops, and their
+  // apply never among what it does not stop (partner refresh's preview is
+  // there: it still reads Involve).
   it('names the IDs box and partner refresh among what it stops (#5211)', () => {
     const [stops = '', doesNotStop = ''] = row.split('**It does not stop:**');
     expect(stops).toContain(
@@ -131,7 +175,7 @@ describe('the runbook row for INVOLVE_RECONCILIATION_ENABLED (#5211)', () => {
       'every mode of `POST /admin/money-operations/partner-refresh/apply`',
     );
     expect(doesNotStop).not.toContain('involve-reread-ids');
-    expect(doesNotStop).not.toContain('partner-refresh');
+    expect(doesNotStop).not.toContain('partner-refresh/apply');
   });
 
   // #5211 review L4: partner refresh checks its own opt-in before the switch,
@@ -152,5 +196,29 @@ describe('the runbook row for INVOLVE_RECONCILIATION_ENABLED (#5211)', () => {
     expect(optIn).toBeGreaterThan(at);
     expect(switchWords).toBeGreaterThan(optIn);
     expect(row.slice(at, optIn)).toContain('checks its own opt-in first');
+  });
+});
+
+/**
+ * #5211 round 1 review Lows 2 and 3: the two other docs an operator reads say
+ * what the switch stops as the row does. Line breaks are read as spaces.
+ */
+describe('the docs that say what INVOLVE_RECONCILIATION_ENABLED stops (#5211)', () => {
+  const read = (file: string) =>
+    readFileSync(path.resolve(__dirname, '../../../../', file), 'utf8').replace(
+      /\s+/g,
+      ' ',
+    );
+
+  it('the reconciliation runbook says what it stops, how, and what it does not stop (#5211 round 1 review Low 2)', () => {
+    expect(read('docs/involve-conversion-reconciliation-runbook.md')).toContain(
+      'When set, the daily cron, the CLI runner and the Super Admin break-glass that runs it by hand (`GET /tasks/reconcile-conversions/:id`, which answers 200 with `skipped: true`) abort without querying Involve or updating MongoDB; the admin re-reads and the Super Admin break-glass `GET /tasks/update-status-conversions-is-pending/:id` answer 403; and the quest provisional-score re-read skips its ticks. It does not stop the 12-hour pull, or the month previews, which still read Involve but write no conversion',
+    );
+  });
+
+  it('the quest rollout says to keep it on until both pre-grace receipts are applied (#5211 round 1 review Low 3)', () => {
+    expect(read('docs/current-quest-provisional-score-rollout.md')).toContain(
+      'Keep `INVOLVE_RECONCILIATION_ENABLED` from being `false` on every service whose quest switches are on until both receipts are applied: while it is `false` the scheduler completes no cycle, and once grace ends the month cannot be frozen',
+    );
   });
 });

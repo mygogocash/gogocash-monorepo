@@ -33,7 +33,7 @@ In August 2026, an investigation into a perceived drop in affiliate cashback rev
 2. **Worker-Only Cron Execution:**
    - The daily cron job runs on `gogocash-worker` only (`CRON_ENABLED=true`), never on web API instances (`CRON_ENABLED=false`).
 3. **Emergency Kill Switch:**
-   - The environment variable `INVOLVE_RECONCILIATION_ENABLED=false` acts as an immediate circuit breaker. When set, both the daily cron and CLI runner safely abort without querying Involve or updating MongoDB, the admin re-reads and the Super Admin break-glass `GET /tasks/update-status-conversions-is-pending/:id` answer 403, and the quest provisional-score re-read skips its ticks (#5211; set it on both `gogocash-worker` and `gogocash-api`, see `knowledge/delivery/kill-switches.md`).
+   - The environment variable `INVOLVE_RECONCILIATION_ENABLED=false` acts as an immediate circuit breaker. When set, the daily cron, the CLI runner and the Super Admin break-glass that runs it by hand (`GET /tasks/reconcile-conversions/:id`, which answers 200 with `skipped: true`) abort without querying Involve or updating MongoDB; the admin re-reads and the Super Admin break-glass `GET /tasks/update-status-conversions-is-pending/:id` answer 403; and the quest provisional-score re-read skips its ticks. It does not stop the 12-hour pull, or the month previews, which still read Involve but write no conversion (#5211; set it on both `gogocash-worker` and `gogocash-api`, see `knowledge/delivery/kill-switches.md`).
 
 ---
 

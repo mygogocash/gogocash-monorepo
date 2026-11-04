@@ -647,7 +647,7 @@ describe("GET admin/feature-status", () => {
     expect(reread).toMatchObject({
       label: "Partner re-read (nightly, quest and admin)",
       when_off:
-        "Partner changes are not read again at night or for quest scores, and every admin re-read is refused, until it is back on.",
+        "Until it is back on, the nightly re-read and its manual runs are skipped, quest scores stop refreshing from the partner, and the admin re-reads are refused. The 12-hour pull and the month previews still read the partner.",
     });
   });
 
