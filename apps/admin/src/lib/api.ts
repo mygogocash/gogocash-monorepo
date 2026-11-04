@@ -1121,7 +1121,9 @@ class ApiClient {
     try {
       const response = await axios.default(config as AxiosRequestConfig);
       return response.data;
-    } catch (error) {
+    } catch (firstError) {
+      // What the caller is told: the first failure, or the retry's below.
+      let error: unknown = firstError;
       // Direct mode: a 401 is the expected steady state, not a dead session —
       // the access token lives 15 minutes. Refresh ONCE and retry before
       // bouncing the operator to sign-in. Exactly one retry: a second 401 means
@@ -1129,20 +1131,30 @@ class ApiClient {
       if (
         directBrowserCall &&
         apiOrigin &&
-        axios.default.isAxiosError(error) &&
-        error.response?.status === 401
+        axios.default.isAxiosError(firstError) &&
+        firstError.response?.status === 401
       ) {
+        let renewed: string | null = null;
         try {
-          const renewed = await refreshAccessToken(apiOrigin);
-          if (renewed) {
+          renewed = await refreshAccessToken(apiOrigin);
+        } catch {
+          // No token: nothing is resent, and the first 401 stands.
+        }
+        if (renewed) {
+          try {
             const retried = await axios.default({
               ...config,
               headers: { ...headers, Authorization: `Bearer ${renewed}` },
             } as AxiosRequestConfig);
             return retried.data;
+          } catch (retryError) {
+            // #5475: once the retry is SENT, its outcome is what happened,
+            // never the first 401. A first send releases its Idempotency-Key on
+            // a 401, so reporting the stale one after a retry that may have
+            // reached the server could let the next send pay twice. A retry
+            // with no answer maps to status 0 below, which keeps the key.
+            error = retryError;
           }
-        } catch {
-          // Fall through to the normal error path below.
         }
       }
       if (axios.default.isAxiosError(error) && error.response) {
