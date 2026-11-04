@@ -4,10 +4,12 @@
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { EMPTY_VALUE } from "../format";
 import {
   FIXTURE_APPLY_DONE,
   FIXTURE_PREVIEW_CAPPED,
   FIXTURE_PREVIEW_NOTHING,
+  FIXTURE_PREVIEW_OLDER_SERVER,
   FIXTURE_SUMMARY,
   apiFailure,
   noAnswer,
@@ -93,6 +95,7 @@ describe("refreshModel: the preview (#4207)", () => {
     expect(previewFrames(FIXTURE_SUMMARY)).toEqual({
       approved: 312,
       approvedMoney: "14,880.40 THB",
+      approvedUnknown: 0,
       other: 53,
       takenBack: 0,
       read: 4417,
@@ -163,7 +166,7 @@ describe("refreshModel: the preview (#4207)", () => {
     expect(words).not.toMatch(/withdraw[^.]*at once/);
   });
 
-  it("changeRows > then one row per from > to change, then the new rows", () => {
+  it("changeRows > then one row per from > to change, then one row per status of the rows not stored yet, with its commission (#5211)", () => {
     expect(changeRows(FIXTURE_SUMMARY)).toEqual([
       {
         key: "pending→approved",
@@ -179,10 +182,158 @@ describe("refreshModel: the preview (#4207)", () => {
         count: 41,
         money: "1,920.00 THB",
       },
-      // The preview gives no status or commission for new rows: the page
-      // draws that part "Waiting on the server", never 0 or a guess.
-      { key: "new", from: "new", to: null, count: 12, money: null },
+      // Board 1A: "New > Pending, 12, 588.20 THB". The server sends the
+      // new rows by status with their commission: nothing waits on it.
+      {
+        key: "new:pending",
+        from: "new",
+        to: "pending",
+        toNote: "Involve's status, before our checks",
+        count: 12,
+        money: "588.20 THB",
+      },
     ]);
+  });
+
+  it("changeRows > given new rows in more than one status > then one row each, in the server's order, its commission cut and per currency (#5211)", () => {
+    const summary = {
+      ...FIXTURE_SUMMARY,
+      transitions: {},
+      new_rows: 12,
+      new_rows_by_status: {
+        approved: { count: 2, payout_by_currency: { THB: "40" } },
+        pending: {
+          count: 9,
+          payout_by_currency: { THB: "548.205", USD: "7.129" },
+        },
+        rejected: { count: 1, payout_by_currency: {} },
+      },
+    };
+    expect(changeRows(summary)).toEqual([
+      {
+        key: "new:approved",
+        from: "new",
+        to: "approved",
+        toNote: "Involve's status, before our checks",
+        count: 2,
+        money: "40.00 THB",
+      },
+      {
+        key: "new:pending",
+        from: "new",
+        to: "pending",
+        toNote: "Involve's status, before our checks",
+        count: 9,
+        money: "548.20 THB · 7.12 USD",
+      },
+      // Rows that carry no amount: no money is drawn, never 0.
+      {
+        key: "new:rejected",
+        from: "new",
+        to: "rejected",
+        toNote: "Involve's status, before our checks",
+        count: 1,
+        money: EMPTY_VALUE,
+      },
+    ]);
+  });
+
+  it("changeRows > given an older server that sends no new rows by status > then the new rows are one row, its commission waiting on the server (#5211)", () => {
+    const rows = changeRows(FIXTURE_PREVIEW_OLDER_SERVER.summary);
+    expect(rows.map((row) => row.key)).toEqual([
+      "pending→approved",
+      "pending→rejected",
+      "new",
+    ]);
+    // A server before #5211 PR 3 gives no status or commission for new rows:
+    // the page draws that part "Waiting on the server", never 0 or a guess.
+    expect(rows[2]).toEqual({
+      key: "new",
+      from: "new",
+      to: null,
+      count: 12,
+      money: null,
+    });
+  });
+
+  it("changeRows > given statuses whose commission the server could not read > then the known amount and how many are not known, never 0 or a guess (#5211 round 2 review M1)", () => {
+    const summary = {
+      ...FIXTURE_SUMMARY,
+      transitions: {},
+      new_rows: 4,
+      new_rows_by_status: {
+        pending: {
+          count: 3,
+          payout_by_currency: { THB: "588.2" },
+          payout_unknown: 2,
+        },
+        rejected: { count: 1, payout_by_currency: {}, payout_unknown: 1 },
+      },
+    };
+    expect(changeRows(summary).map((row) => row.money)).toEqual([
+      "588.20 THB; not known for 2",
+      "Not known for 1",
+    ]);
+  });
+
+  it("previewFrames and the confirm sentence > given approved conversions whose commission the server could not read > then they say how many, never a total that hides them (#5211 round 2 review M1)", () => {
+    const summary = {
+      ...FIXTURE_SUMMARY,
+      newly_approved: {
+        count: 312,
+        payout_by_currency: { THB: "14880.40" },
+        payout_unknown: 2,
+      },
+    };
+    expect(previewFrames(summary)).toMatchObject({
+      approvedMoney: "14,880.40 THB",
+      approvedUnknown: 2,
+    });
+    expect(confirmConsequence(summary)).toContain(
+      "312 conversions become approved, with 14,880.40 THB commission, not known for 2; members can withdraw their share once it is payable.",
+    );
+  });
+
+  it("changeRows > given an older server with no new rows > then no New row at all (#5211 round 2 review L2)", () => {
+    const rows = changeRows({
+      ...FIXTURE_PREVIEW_OLDER_SERVER.summary,
+      new_rows: 0,
+    });
+    expect(rows).toHaveLength(2);
+    expect(rows.filter((row) => row.from === "new")).toEqual([]);
+  });
+
+  it("statusWords > given a status named like an object property > then its own words, never an empty pill (#5211 round 2 review L3)", () => {
+    expect(statusWords("constructor")).toEqual({
+      label: "Constructor",
+      tone: "neutral",
+    });
+    expect(statusWords("__proto__")).toEqual({
+      label: "Proto",
+      tone: "neutral",
+    });
+    // As the browser gets them: the server's own keys, through JSON.
+    const summary = JSON.parse(
+      JSON.stringify({
+        ...FIXTURE_SUMMARY,
+        transitions: {},
+        new_rows: 2,
+        new_rows_by_status: Object.fromEntries([
+          ["__proto__", { count: 1, payout_by_currency: { THB: "2" } }],
+          ["constructor", { count: 1, payout_by_currency: { THB: "1" } }],
+        ]),
+      }),
+    ) as typeof FIXTURE_SUMMARY;
+    expect(
+      changeRows(summary).map((row) => statusWords(row.to ?? "").label),
+    ).toEqual(["Proto", "Constructor"]);
+  });
+
+  it("moneyWords > given an amount that came with no currency > then it prints with no code, never as THB or as unknown (#5211 round 2 review L4)", () => {
+    expect(moneyWords({ unknown: "5" })).toBe("5.00");
+    expect(moneyWords({ THB: "1920", unknown: "7.129" })).toBe(
+      "1,920.00 THB · 7.12",
+    );
   });
 
   it("statusWords > then the status pill's words and tone", () => {

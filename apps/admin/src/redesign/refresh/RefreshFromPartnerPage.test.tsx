@@ -23,11 +23,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
 import type { AdminFeatureKey } from "@/types/adminModules";
 
+import { EMPTY_VALUE } from "../format";
 import {
   FIXTURE_APPLY_DONE,
   FIXTURE_PREVIEW,
   FIXTURE_PREVIEW_CAPPED,
   FIXTURE_PREVIEW_NOTHING,
+  FIXTURE_PREVIEW_OLDER_SERVER,
   FIXTURE_SUMMARY,
   apiFailure,
   noAnswer,
@@ -397,12 +399,11 @@ describe("RefreshFromPartnerPage: drawn states (#4207)", () => {
       "ChangeConversionsCommission",
       "Pending to Approved31214,880.40 THB",
       "Pending to Rejected411,920.00 THB",
-      "NewNot stored yet12—Waiting on the server",
+      "New to PendingInvolve's status, before our checks12588.20 THB",
     ]);
-    // The new rows' commission is not in the preview: greyed, never a guess.
-    expect(within(rows[3]).getByText("Waiting on the server").textContent).toBe(
-      "Waiting on the server",
-    );
+    // #5211: the server sends the new rows by status with their commission,
+    // so nothing in the table waits on the server.
+    expect(within(table).queryByText("Waiting on the server")).toBeNull();
     expect(screen.getByText("Unchanged: 4,044")).toBeTruthy();
     expect(screen.getByText("Held, our checks decide: 5")).toBeTruthy();
     expect(
@@ -425,6 +426,64 @@ describe("RefreshFromPartnerPage: drawn states (#4207)", () => {
       .getByRole("list", { name: "Refresh from partner, steps" })
       .querySelector('[aria-current="step"]');
     expect(current?.textContent).toContain("Apply");
+  });
+
+  it("1A > given an older server that sends no new rows by status > then the new rows' commission is greyed, Waiting on the server, never a guess (#5211)", async () => {
+    api.previewPartnerRefresh.mockResolvedValue(FIXTURE_PREVIEW_OLDER_SERVER);
+    const user = userEvent.setup();
+    renderPage();
+    await previewOctober(user);
+
+    const table = await screen.findByRole("table", { name: "Changes" });
+    const rows = within(table).getAllByRole("row");
+    expect(rows.map((row) => row.textContent)).toEqual([
+      "ChangeConversionsCommission",
+      "Pending to Approved31214,880.40 THB",
+      "Pending to Rejected411,920.00 THB",
+      `NewNot stored yet12${EMPTY_VALUE}Waiting on the server`,
+    ]);
+    // Its commission is not in that answer: greyed, never 0 or a guess.
+    expect(within(rows[3]).getByText("Waiting on the server").textContent).toBe(
+      "Waiting on the server",
+    );
+  });
+
+  it("1A > given new rows whose commission the server could not read > then their row and the Will become approved frame say how many are not known (#5211 round 2 review M1)", async () => {
+    api.previewPartnerRefresh.mockResolvedValue({
+      ...FIXTURE_PREVIEW,
+      summary: {
+        ...FIXTURE_SUMMARY,
+        new_rows: 14,
+        new_rows_by_status: {
+          approved: {
+            count: 2,
+            payout_by_currency: { THB: "10" },
+            payout_unknown: 1,
+          },
+          pending: { count: 12, payout_by_currency: { THB: "588.2" } },
+        },
+        newly_approved: {
+          count: 314,
+          payout_by_currency: { THB: "14890.4" },
+          payout_unknown: 1,
+        },
+      },
+    });
+    const user = userEvent.setup();
+    renderPage();
+    await previewOctober(user);
+
+    const table = await screen.findByRole("table", { name: "Changes" });
+    const rows = within(table).getAllByRole("row");
+    expect(rows.slice(3).map((row) => row.textContent)).toEqual([
+      "New to ApprovedInvolve's status, before our checks210.00 THB; not known for 1",
+      "New to PendingInvolve's status, before our checks12588.20 THB",
+    ]);
+    expect(
+      screen.getByText("Will become approved").parentElement?.textContent,
+    ).toBe(
+      `Will become approved314conversionsCommission 14,890.40 THB, not known for 1; members can withdraw their share once it is payable. ${HELD_5_FOOT}`,
+    );
   });
 
   it("1B Confirm with a reason", async () => {
