@@ -216,6 +216,10 @@ import {
 } from 'src/admin/rewards/reward-record';
 import { assertRewardWithinCap } from 'src/admin/rewards/reward-cap';
 import {
+  compensationNotForOrderOffRefusal,
+  readCompensationNotForOrder,
+} from 'src/admin/rewards/compensation-order';
+import {
   recordPayoutAfterWrite,
   recordPayoutSource,
   resolvePayoutRecordDualWrite,
@@ -7434,6 +7438,15 @@ export class WithdrawService {
           }
         }
 
+        // #4179: a conversion keeps no kind, mark or ticket, so a
+        // compensation marked not for an order waits for the record switch.
+        if (
+          !questRank &&
+          isCompensationRewardKind(payload?.reward_kind) &&
+          payload?.not_for_order === true
+        ) {
+          throw compensationNotForOrderOffRefusal();
+        }
         // #3114: after the replay and the spent-key checks, before the write.
         if (!questRank && isCompensationRewardKind(payload?.reward_kind)) {
           throw new BadRequestException({
@@ -7603,6 +7616,18 @@ export class WithdrawService {
       reason: payload?.reason,
       reference: payload?.reference,
     });
+    // #4179: the mark's body checks, before the key is read. The route takes
+    // no order field (the pipe refuses one); read them anyway, so a mark with
+    // one is refused here too.
+    const sent = payload as unknown as Record<string, unknown> | undefined;
+    const notForOrder = readCompensationNotForOrder({
+      reward_kind: fields.reward_kind,
+      not_for_order: sent?.not_for_order,
+      reference: fields.reference,
+      order_partner: sent?.order_partner,
+      order_shop_offer_id: sent?.order_shop_offer_id,
+      order_number: sent?.order_number,
+    });
     const amount = requireRewardAmount(command.rewardAmount);
 
     const priorConversion = (await this.conversionModel
@@ -7628,6 +7653,7 @@ export class WithdrawService {
           reason: fields.reason,
           reward_kind: fields.reward_kind,
           ...(fields.reference ? { reference: fields.reference } : {}),
+          ...(notForOrder ? { not_for_order: true as const } : {}),
         },
         actor,
         idempotencyKey,
@@ -7646,7 +7672,8 @@ export class WithdrawService {
           }
           // #3114: the record path refuses a new compensation too, after the
           // racing check. A replay of a granted key never reaches this.
-          if (fields.reward_kind === 'compensation') {
+          // #4179: unless it is marked not for an order, with its ticket.
+          if (fields.reward_kind === 'compensation' && !notForOrder) {
             throw new BadRequestException({
               code: 'COMPENSATION_FROM_MEMBER_WALLET',
               message: COMPENSATION_FROM_MEMBER_WALLET_MESSAGE,
@@ -7670,6 +7697,8 @@ export class WithdrawService {
             reward_kind: fields.reward_kind,
             reason: fields.reason,
             reference: fields.reference ?? null,
+            // #4179: the reference above is then the support ticket.
+            ...(notForOrder ? { not_for_order: true } : {}),
             amount,
             currency: command.rewardCurrency,
           },

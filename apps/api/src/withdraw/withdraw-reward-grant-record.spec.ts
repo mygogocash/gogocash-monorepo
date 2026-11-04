@@ -1283,3 +1283,289 @@ describe('Create Reward refuses a closed account (#3504 S0)', () => {
     },
   );
 });
+
+/**
+ * #4179, founder decision A (1 Nov 2026): Create Reward (the route Give a
+ * reward on page 4 sends to) gives a compensation marked not for an order,
+ * whose `reference` names the support ticket, as the one reward record. It
+ * names no order, so it needs none of #3114's order checks. With the switch
+ * off the grant would be a conversion, which keeps neither the kind, the mark
+ * nor the ticket, so it is refused there. A compensation without the mark is
+ * refused as before. The cap, the closed account and the frozen wallet apply.
+ */
+describe('Create Reward: a compensation not for an order (#4179)', () => {
+  const saved = {
+    flag: process.env[FLAG_ENV],
+    ready: process.env[READY_ENV],
+  };
+  beforeEach(() => {
+    process.env[READY_ENV] = 'true';
+    process.env[FLAG_ENV] = '1';
+  });
+  afterAll(() => {
+    for (const [name, value] of [
+      [FLAG_ENV, saved.flag],
+      [READY_ENV, saved.ready],
+    ] as const) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  });
+
+  const TICKET = 'CS-2041';
+  const notForOrder = (userId: string, patch: Record<string, unknown> = {}) =>
+    grant(userId, {
+      reward_type: 'Payout was three days late',
+      reason: 'Payout was three days late',
+      reward_kind: 'compensation',
+      reference: TICKET,
+      not_for_order: true,
+      ...patch,
+    });
+
+  it('G1: writes one reward record with the mark and the ticket, and one activity entry carrying both', async () => {
+    const h = buildHarness();
+
+    const result = (await h.service.createConversionReward(
+      notForOrder(h.userId),
+      'key-g1',
+      ACTOR,
+    )) as Record<string, unknown>;
+
+    expect(h.conversions).toHaveLength(0);
+    expect(h.adjustments).toHaveLength(1);
+    expect(h.adjustments[0]).toMatchObject({
+      type: 'credit',
+      amount: 50,
+      currency: 'THB',
+      reward_kind: 'compensation',
+      reason: 'Payout was three days late',
+      reference: TICKET,
+      not_for_order: true,
+      idempotency_key: 'key-g1',
+    });
+    expect(h.adjustments[0]).not.toHaveProperty('compensation_order');
+    expect(result).toMatchObject({
+      record: 'wallet_adjustment',
+      not_for_order: true,
+      reference: TICKET,
+    });
+    expect(h.activityRows).toHaveLength(1);
+    expect(h.activityRows[0]).toMatchObject({
+      action: 'conversion.reward_granted',
+      entity_type: 'wallet_adjustment',
+      metadata: {
+        user_id: h.userId,
+        reward_kind: 'compensation',
+        reason: 'Payout was three days late',
+        reference: TICKET,
+        not_for_order: true,
+        amount: 50,
+        currency: 'THB',
+      },
+    });
+    // The entry carries no more about the member than its neighbours do.
+    expect(
+      Object.keys(h.activityRows[0].metadata as Record<string, unknown>).sort(),
+    ).toEqual([
+      'adjustment_id',
+      'amount',
+      'currency',
+      'not_for_order',
+      'reason',
+      'record',
+      'reference',
+      'reward_kind',
+      'user_id',
+    ]);
+  });
+
+  it('G2: hashes the mark with the amount, currency, reason, ticket, kind and type, as Add extra cashback does', async () => {
+    const h = buildHarness();
+    await h.service.createConversionReward(
+      notForOrder(h.userId),
+      'key-g2',
+      ACTOR,
+    );
+    expect(h.adjustments[0].idempotency_effect_hash).toBe(
+      createHash('sha256')
+        .update(
+          `{"amount":50,"currency":"THB","not_for_order":true,"reason":"Payout was three days late","reference":"${TICKET}","reward_kind":"compensation","type":"credit"}`,
+        )
+        .digest('hex'),
+    );
+  });
+
+  it.each([
+    ['no reference', undefined, 'COMPENSATION_TICKET_REQUIRED'],
+    ['a blank reference', '   ', 'COMPENSATION_TICKET_REQUIRED'],
+    ['a reference with no digit', 'n/a', 'COMPENSATION_TICKET_INVALID'],
+  ])(
+    'G3: refuses it with %s (400, nothing written)',
+    async (_label, reference, code) => {
+      const h = buildHarness();
+      const refusal = await refusalOf(
+        h.service.createConversionReward(
+          notForOrder(h.userId, { reference }),
+          'key-g3',
+          ACTOR,
+        ),
+      );
+      expectRefusal(refusal, 400, code);
+      expect(h.adjustments).toHaveLength(0);
+      expect(h.conversions).toHaveLength(0);
+      expect(h.activityRows).toHaveLength(0);
+    },
+  );
+
+  it('G4: refuses the mark with an order field (the pipe refuses the field first; 400, nothing written)', async () => {
+    const h = buildHarness();
+    const refusal = await refusalOf(
+      h.service.createConversionReward(
+        notForOrder(h.userId, { order_number: 'LZ2410ABC123' }),
+        'key-g4',
+        ACTOR,
+      ),
+    );
+    expectRefusal(refusal, 400, 'COMPENSATION_NOT_FOR_ORDER_WITH_ORDER');
+    expect(h.adjustments).toHaveLength(0);
+  });
+
+  it('G5: refuses the mark on a prize (400, nothing written)', async () => {
+    const h = buildHarness();
+    const refusal = await refusalOf(
+      h.service.createConversionReward(
+        notForOrder(h.userId, { reward_kind: 'prize' }),
+        'key-g5',
+        ACTOR,
+      ),
+    );
+    expectRefusal(refusal, 400, 'COMPENSATION_NOT_FOR_ORDER_UNEXPECTED');
+    expect(h.adjustments).toHaveLength(0);
+  });
+
+  it.each([
+    ['without the mark', undefined],
+    ['with the mark false', false],
+  ])(
+    'G6: still refuses a compensation %s (400 COMPENSATION_FROM_MEMBER_WALLET)',
+    async (_label, mark) => {
+      const h = buildHarness();
+      const refusal = await refusalOf(
+        h.service.createConversionReward(
+          notForOrder(h.userId, { not_for_order: mark }),
+          'key-g6',
+          ACTOR,
+        ),
+      );
+      expectRefusal(refusal, 400, 'COMPENSATION_FROM_MEMBER_WALLET');
+      expect(h.adjustments).toHaveLength(0);
+      expect(h.activityRows).toHaveLength(0);
+    },
+  );
+
+  it('G7: the same key and body sent again returns the first record and writes nothing new', async () => {
+    const h = buildHarness();
+    const first = (await h.service.createConversionReward(
+      notForOrder(h.userId),
+      'key-g7',
+      ACTOR,
+    )) as Record<string, unknown>;
+    const second = (await h.service.createConversionReward(
+      notForOrder(h.userId),
+      'key-g7',
+      ACTOR,
+    )) as Record<string, unknown>;
+
+    expect(h.adjustments).toHaveLength(1);
+    expect(String(second._id)).toBe(String(first._id));
+    expect(h.activityRows).toHaveLength(1);
+  });
+
+  it.each([
+    ['another ticket', { reference: 'CS-2042' }],
+    ['a prize first', null],
+  ])(
+    'G8: the same key with %s is 409, and one record stays',
+    async (_label, patch) => {
+      const h = buildHarness();
+      if (patch === null) {
+        await h.service.createConversionReward(
+          grant(h.userId, { reason: 'Payout was three days late' }),
+          'key-g8',
+          ACTOR,
+        );
+      } else {
+        await h.service.createConversionReward(
+          notForOrder(h.userId),
+          'key-g8',
+          ACTOR,
+        );
+      }
+
+      await expect(
+        h.service.createConversionReward(
+          notForOrder(h.userId, patch ?? {}),
+          'key-g8',
+          ACTOR,
+        ),
+      ).rejects.toThrow(ConflictException);
+      expect(h.adjustments).toHaveLength(1);
+      expect(h.activityRows).toHaveLength(1);
+    },
+  );
+
+  it('G9: the cap applies (10,000.01 THB > 400 REWARD_OVER_CAP, nothing written)', async () => {
+    const h = buildHarness();
+    const refusal = await refusalOf(
+      h.service.createConversionReward(
+        notForOrder(h.userId, { reward_amount: 10000.01 }),
+        'key-g9',
+        ACTOR,
+      ),
+    );
+    expectRefusal(refusal, 400, 'REWARD_OVER_CAP');
+    expect(h.adjustments).toHaveLength(0);
+  });
+
+  it.each<[string, Record<string, unknown>, number, string]>([
+    [
+      'a closed account',
+      { anonymized_at: new Date('2026-10-30T00:00:00.000Z') },
+      403,
+      'MEMBER_ACCOUNT_CLOSED',
+    ],
+    ['a frozen wallet', { wallet_frozen: true }, 403, 'MEMBER_WALLET_FROZEN'],
+  ])(
+    'G10: %s takes none (nothing written)',
+    async (_label, lockedUser, status, code) => {
+      const h = buildHarness({ lockedUser });
+      const refusal = await refusalOf(
+        h.service.createConversionReward(
+          notForOrder(h.userId),
+          'key-g10',
+          ACTOR,
+        ),
+      );
+      expectRefusal(refusal, status, code);
+      expect(h.adjustments).toHaveLength(0);
+      expect(h.activityRows).toHaveLength(0);
+    },
+  );
+
+  it('G11: with the switch off it is refused, since a conversion keeps no kind, mark or ticket (503, nothing written)', async () => {
+    process.env[FLAG_ENV] = '0';
+    const h = buildHarness();
+    const refusal = await refusalOf(
+      h.service.createConversionReward(notForOrder(h.userId), 'key-g11', ACTOR),
+    );
+    expectRefusal(refusal, 503, 'COMPENSATION_NOT_FOR_ORDER_OFF');
+    expect(refusal.getResponse()).toMatchObject({
+      message:
+        'Giving a compensation not for an order is switched off. Nothing was credited.',
+    });
+    expect(h.conversions).toHaveLength(0);
+    expect(h.adjustments).toHaveLength(0);
+    expect(h.activityRows).toHaveLength(0);
+  });
+});
