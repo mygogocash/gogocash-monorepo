@@ -1,4 +1,5 @@
 import 'reflect-metadata';
+import { COMPILED_COUNTRY_CODES } from '@gogocash/contracts';
 import {
   ExecutionContext,
   INestApplication,
@@ -21,6 +22,7 @@ import { AdminService } from './admin.service';
 import { ClosedBetaInviteService } from './closed-beta-invite.service';
 import { AuthAdminGuard } from './jwt-auth-admin.guard';
 import { AdminMyCashbackClaimService } from './mycashback-claim/admin-mycashback-claim.service';
+import { SEA_ADMIN_REGION } from './scope/admin-geo-scope';
 import { AdminScopeService } from './scope/admin-scope.service';
 import { AdminSessionService } from './session/admin-session.service';
 import { UserAdminService } from './user-admin/user-admin-service';
@@ -56,6 +58,8 @@ const TH_ID = 670041412;
 const VN_ID = 670041413;
 const PH_ID = 670041414;
 const NO_MARKET_ID = 670041415;
+const LA_ID = 670041416;
+const MY_ID = 670041417;
 const NOT_STORED_ID = 670041499;
 const MEMBER = '66f1c2a9e4b07d3a1c5e8f20';
 
@@ -96,6 +100,26 @@ const STORED: ReadonlyArray<Record<string, unknown>> = [
     payout: '9.00',
     conversion_status: 'pending',
   },
+  {
+    conversion_id: LA_ID,
+    source: 'involve',
+    market: 'LA',
+    user_id: MEMBER,
+    aff_sub1: MEMBER,
+    payout: '3.00',
+    conversion_status: 'pending',
+  },
+  // A market the default region does not list: a country the registry gained
+  // after the region was seeded.
+  {
+    conversion_id: MY_ID,
+    source: 'involve',
+    market: 'MY',
+    user_id: MEMBER,
+    aff_sub1: MEMBER,
+    payout: '5.00',
+    conversion_status: 'pending',
+  },
 ];
 
 /** Who signs in, by the test's `x-test-admin` header. */
@@ -131,11 +155,20 @@ const ADMINS: Record<string, { sub: string; role: string; scope: unknown }> = {
     role: 'support',
     scope: { kind: 'country', countryCodes: ['TH'] },
   },
+  // A lead of the default region, which holds every launch market (#5211 PR 5
+  // review L2).
+  'sea-lead': {
+    sub: '66f000000000000000000a07',
+    role: 'admin',
+    scope: { kind: 'region', regionIds: ['sea'] },
+  },
 };
 
+// The default region is the real record the API seeds, and the one the scope
+// service falls back to when no region is stored: every launch market.
 const REGIONS = [
   { slug: 'mekong', label: 'Mekong', countryCodes: ['TH', 'VN'] },
-  { slug: 'sea', label: 'Southeast Asia', countryCodes: ['TH', 'VN', 'PH'] },
+  SEA_ADMIN_REGION,
 ];
 
 /**
@@ -334,6 +367,18 @@ describe("PATCH /admin/update-conversion/:id: the admin's own markets (#5211)", 
     expect(chained.populate).not.toHaveBeenCalled();
   };
 
+  /**
+   * #5211 PR 5 review L1: a request from anyone but head office read the
+   * stored market only, once per ID, and nothing else reached the collection:
+   * no other read and no write.
+   */
+  const expectOnlyMarketReads = (count: number) => {
+    expect(findOne.mock.calls.map(([, projection]) => projection)).toEqual(
+      Array.from({ length: count }, () => ({ market: 1, _id: 0 })),
+    );
+    expectNoOtherCall();
+  };
+
   it('given head office > then the partner is asked for any ID, and no stored row is read first', async () => {
     for (const id of [VN_ID, NO_MARKET_ID, NOT_STORED_ID]) {
       const response = await reread('hq-approver', id);
@@ -396,6 +441,7 @@ describe("PATCH /admin/update-conversion/:id: the admin's own markets (#5211)", 
     expect(response.body).toEqual(refusal(OUT_OF_MARKETS, NOT_STORED_ID));
     expect(findOne).toHaveBeenCalledTimes(1);
     expect(syncConversionByConversionId).not.toHaveBeenCalled();
+    expectOnlyMarketReads(1);
   });
 
   it("given a country approver and a stored conversion with no market > then 403: a conversion with no market is head office's", async () => {
@@ -404,6 +450,7 @@ describe("PATCH /admin/update-conversion/:id: the admin's own markets (#5211)", 
     expect(response.status).toBe(403);
     expect(response.body).toEqual(refusal(OUT_OF_MARKETS, NO_MARKET_ID));
     expect(syncConversionByConversionId).not.toHaveBeenCalled();
+    expectOnlyMarketReads(1);
   });
 
   it('given a region lead > then it re-reads a conversion in either country its region holds', async () => {
@@ -422,6 +469,37 @@ describe("PATCH /admin/update-conversion/:id: the admin's own markets (#5211)", 
     }
 
     expect(findOne).toHaveBeenCalledTimes(3);
+    expect(syncConversionByConversionId).not.toHaveBeenCalled();
+    expectOnlyMarketReads(3);
+  });
+
+  // #5211 PR 5 review L2: a lead of the default region holds every launch
+  // market, and is still a region lead, never head office.
+  it('given a lead of the default region (every launch market) > then it re-reads a stored conversion in any of them, reading its market first', async () => {
+    await expect(
+      scope.resolveFromRequest({ user: { scope: ADMINS['sea-lead'].scope } }),
+    ).resolves.toEqual({
+      scope: { kind: 'region', regionIds: ['sea'] },
+      countrySet: [...COMPILED_COUNTRY_CODES],
+    });
+
+    for (const id of [TH_ID, VN_ID, PH_ID, LA_ID]) {
+      const response = await reread('sea-lead', id);
+      expect([id, response.status]).toEqual([id, 200]);
+    }
+
+    expectOnlyMarketReads(4);
+    expect(askedOfPartner()).toEqual([TH_ID, VN_ID, PH_ID, LA_ID].map(String));
+  });
+
+  it('given a lead of the default region (every launch market) > then a conversion with no market, an ID not stored yet and a market its region does not list are refused: it reads first, is not head office and asks the partner nothing', async () => {
+    for (const id of [NO_MARKET_ID, NOT_STORED_ID, MY_ID]) {
+      const response = await reread('sea-lead', id);
+      expect([id, response.status]).toEqual([id, 403]);
+      expect(response.body).toEqual(refusal(OUT_OF_MARKETS, id));
+    }
+
+    expectOnlyMarketReads(3);
     expect(syncConversionByConversionId).not.toHaveBeenCalled();
   });
 
