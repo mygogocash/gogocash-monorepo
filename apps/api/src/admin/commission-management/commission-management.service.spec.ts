@@ -3,6 +3,8 @@ import {
   ForbiddenException,
   NotFoundException,
 } from '@nestjs/common';
+import { mapAccesstradeCampaignToOffer } from 'src/accesstrade/accesstrade.mappers';
+import { AccesstradeAffiliateProvider } from 'src/accesstrade/accesstrade.provider';
 import { HQ_ACCESS, type AdminGeoAccess } from '../scope/admin-geo-scope';
 import { CommissionManagementService } from './commission-management.service';
 
@@ -246,6 +248,94 @@ describe('CommissionManagementService', () => {
 
     expect(result.bestRatePercent).toBe(4.2857);
     expect(result.partnerRates).toEqual(['4.2857%', 'Up to 12%']);
+  });
+
+  /*
+   * #5491 review (H1): the AccessTrade live item (accesstrade.mappers.spec.ts)
+   * pays 5% of a sale and a fixed reward per click, which AccessTrade sends as
+   * a plain number. Read as a percent, Get best rate answered 100 and Auto
+   * suggested 70% at a 30% fee.
+   */
+  const AT_LIVE_ITEM = {
+    id: 1115,
+    name: 'DMM Point Shop',
+    url: 'https://atth.me/x',
+    currency: 'THB',
+    highestRewardSummaries: [
+      { type: 'CPA_SALES', reward: '5%' },
+      { type: 'CPC', reward: 100 },
+    ],
+  };
+  const atStoredOffer = (commissions: unknown[]) => ({
+    _id: '507f1f77bcf86cd799439011',
+    offer_id: 1115,
+    offer_name: 'DMM Point Shop',
+    source: 'accesstrade',
+    countries_iso: ['TH'],
+    currency: 'THB',
+    commissions,
+  });
+
+  it('fetchBest > given AccessTrade rows stored before the fixed reward had its currency > answers 5, never 100 (#5491 review)', async () => {
+    // AccessTrade off here: the answer comes from the rows on file.
+    registry.providerFor.mockReturnValue(null);
+    offerModel.findById.mockReturnValue({
+      lean: jest
+        .fn()
+        .mockResolvedValue(
+          atStoredOffer([{ CPA_SALES: '5%' }, { CPC: '100' }]),
+        ),
+    });
+
+    const result = await service.fetchBest(
+      {
+        offerId: '507f1f77bcf86cd799439011',
+        affiliateNetworkId: 'accesstrade',
+      },
+      HQ_ACCESS,
+    );
+
+    expect(result.bestRatePercent).toBe(5);
+    expect(result.partnerRates).toEqual(['5%', '100']);
+    expect(offerModel.updateOne).not.toHaveBeenCalled();
+  });
+
+  it('fetchBest > given the AccessTrade live item refreshed through its provider and mapper > answers 5 and saves the fixed reward as THB 100 (#5491 review)', async () => {
+    const lookup = {
+      findOfferByOfferId: jest
+        .fn()
+        .mockResolvedValue(mapAccesstradeCampaignToOffer(AT_LIVE_ITEM)),
+    };
+    const provider = new AccesstradeAffiliateProvider(lookup as never);
+    jest.spyOn(provider, 'isEnabled').mockReturnValue(true);
+    registry.providerFor.mockReturnValue(provider);
+    offerModel.findById.mockReturnValue({
+      lean: jest
+        .fn()
+        .mockResolvedValue(
+          atStoredOffer([{ CPA_SALES: '5%' }, { CPC: '100' }]),
+        ),
+    });
+
+    const result = await service.fetchBest(
+      {
+        offerId: '507f1f77bcf86cd799439011',
+        affiliateNetworkId: 'accesstrade',
+      },
+      HQ_ACCESS,
+    );
+
+    expect(lookup.findOfferByOfferId).toHaveBeenCalledWith(1115);
+    expect(result.bestRatePercent).toBe(5);
+    expect(result.partnerRates).toEqual(['5%', 'THB 100']);
+    expect(offerModel.updateOne).toHaveBeenCalledWith(
+      { _id: '507f1f77bcf86cd799439011' },
+      {
+        $set: expect.objectContaining({
+          commissions: [{ CPA_SALES: '5%' }, { CPC: 'THB 100' }],
+        }),
+      },
+    );
   });
 
   // #5465: both Commission page writes keep to the admin's own markets, by

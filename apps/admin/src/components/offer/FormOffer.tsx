@@ -909,7 +909,12 @@ const FormOffer = ({
   const syncAutoCommissionFromPartner = useCallback(async () => {
     if (!offer || commissionLockedToRows) return;
 
-    const localRaw = bestPartnerRawFromCommissions(offer.commissions ?? []);
+    // #5491 review: read with the program's network, as Get best rate reads
+    // it: an AccessTrade value without % (a fixed reward) is no percent.
+    const localRaw = bestPartnerRawFromCommissions(
+      offer.commissions ?? [],
+      offer.source,
+    );
     const affiliateNetworkId =
       form.affiliate_network_id.trim() ||
       affiliateNetworkIdForOfferId(offer._id);

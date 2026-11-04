@@ -70,16 +70,26 @@ export function formatRatePercent(percent: number | null | undefined): string {
 }
 
 /**
+ * Whether Get best rate found a partner percent. It answers 0 when no partner
+ * rate is a plain percent (#5125), for rows such as "Up to 12%" too: that is
+ * not a partner paying 0%, so the page never prints it as one (#5491 review).
+ */
+export function hasPartnerPercent(bestRatePercent: number): boolean {
+  return Number.isFinite(bestRatePercent) && bestRatePercent > 0;
+}
+
+/**
  * The partner's rate as Get best rate answers it: exactly as the partner
  * states it and the member-rate limit reads it, never cut or rounded (#5491).
  * Members get this number with the fee taken off once
  * (`membersGetAfterFee`), so the two lines on the page agree: 1.4286% gives
- * 1%. Cut to 1.42% for show, it would not.
+ * 1%. Cut to 1.42% for show, it would not. No partner percent (0) shows as
+ * empty, never "0%".
  */
 export function formatPartnerRatePercent(
   percent: number | null | undefined,
 ): string {
-  if (percent == null || !Number.isFinite(percent)) return EMPTY_VALUE;
+  if (percent == null || !hasPartnerPercent(percent)) return EMPTY_VALUE;
   return `${percent}%`;
 }
 
@@ -102,6 +112,11 @@ export function membersGetAfterFee(
   bestRatePercent: number,
   feePercent: number | null | undefined,
 ): string {
+  // #5491 review: with no partner percent there is nothing to take the fee
+  // off, and "Members get 0%" would be a rate nobody set.
+  if (!hasPartnerPercent(bestRatePercent)) {
+    return "No partner rate is a plain percent. Check the partner terms by hand.";
+  }
   const fee =
     feePercent != null && Number.isFinite(feePercent)
       ? feePercent

@@ -26,6 +26,27 @@ function asFiniteNumber(value: unknown): number | undefined {
 }
 
 /**
+ * #5491 review: one reward as the partner-rate text the member-rate limit and
+ * Get best rate read (`parsePartnerRate`, offer/member-rate-rule.ts).
+ * AccessTrade states a percent reward with its sign (`'5%'`) and a fixed
+ * reward as a plain number (`{ type: 'CPC', reward: 100 }`, the live item in
+ * accesstrade.mappers.spec.ts). Written bare (`'100'`), a fixed reward read as
+ * 100%, so a plain number is written as an amount in the campaign's currency
+ * (`'THB 100'`). Text with words or a sign is kept as the partner wrote it,
+ * and so is a number on an item with no currency code; the reading never takes
+ * a value without `%` on an AccessTrade row as a percent either way.
+ */
+function rewardText(
+  reward: unknown,
+  currency: string | undefined,
+): string | undefined {
+  const text = asString(reward);
+  if (!text || !/^\d+(?:\.\d+)?$/.test(text)) return text;
+  const code = currency?.toUpperCase();
+  return code && /^[A-Z]{3}$/.test(code) ? `${code} ${text}` : text;
+}
+
+/**
  * Accesstrade campaign lifecycle -> internal Offer curation state. Synced
  * campaigns are unaffiliated, so a running campaign is `pending_review` (an
  * admin must affiliate it before it can earn); paused/terminated are dead.
@@ -70,6 +91,7 @@ export function mapAccesstradeCampaignToOffer(
     : undefined;
   if (categories) offer.categories = categories;
 
+  const currency = asString(item.currency);
   const commissions: { [key: string]: string }[] = [];
   const rewardRows = Array.isArray(item.defaultRewards)
     ? item.defaultRewards
@@ -79,7 +101,10 @@ export function mapAccesstradeCampaignToOffer(
   for (const raw of rewardRows) {
     const reward = raw && typeof raw === 'object' ? raw : {};
     const type = asString((reward as Record<string, unknown>).type);
-    const value = asString((reward as Record<string, unknown>).reward);
+    const value = rewardText(
+      (reward as Record<string, unknown>).reward,
+      currency,
+    );
     if (type && value) commissions.push({ [type]: value });
   }
   if (commissions.length > 0) {
@@ -90,7 +115,6 @@ export function mapAccesstradeCampaignToOffer(
     if (firstType) offer.commission_tracking = firstType;
   }
 
-  const currency = asString(item.currency);
   if (currency) offer.currency = currency;
 
   return offer;

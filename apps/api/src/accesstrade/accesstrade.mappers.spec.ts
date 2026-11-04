@@ -1,3 +1,6 @@
+import { bestRatePercentFromPartnerRates } from 'src/admin/commission-management/commission-partner.util';
+import { classifyMemberRates, memberCeiling } from 'src/offer/member-rate-rule';
+
 import {
   mapAccesstradeCampaignStatus,
   mapAccesstradeCampaignToOffer,
@@ -59,25 +62,75 @@ describe('mapAccesstradeCampaignToOffer', () => {
 
   // Live gurkha affiliated/unaffiliated items carry highestRewardSummaries,
   // not defaultRewards. Without this arm, Plan B rows land with no rates.
+  const liveItem = {
+    id: 1115,
+    name: 'DMM Point Shop',
+    url: 'https://atth.me/x',
+    currency: 'THB',
+    highestRewardSummaries: [
+      { type: 'CPA_SALES', reward: '5%' },
+      { type: 'CPC', reward: 100 },
+    ],
+  };
+
   it('maps highestRewardSummaries when defaultRewards is absent', () => {
-    expect(
-      mapAccesstradeCampaignToOffer({
-        id: 1115,
-        name: 'DMM Point Shop',
-        url: 'https://atth.me/x',
-        currency: 'THB',
-        highestRewardSummaries: [
-          { type: 'CPA_SALES', reward: '5%' },
-          { type: 'CPC', reward: 100 },
-        ],
-      }),
-    ).toMatchObject({
+    expect(mapAccesstradeCampaignToOffer(liveItem)).toMatchObject({
       offer_id: 1115,
       tracking_link: 'https://atth.me/x',
-      commissions: [{ CPA_SALES: '5%' }, { CPC: '100' }],
+      commissions: [{ CPA_SALES: '5%' }, { CPC: 'THB 100' }],
       commission_tracking: 'CPA_SALES',
       currency: 'THB',
     });
+  });
+
+  // #5491 review (H1): AccessTrade sends a percent reward with its sign and a
+  // fixed reward as a plain number. Written bare (`'100'`), the fixed reward
+  // read as 100%: Get best rate answered 100 and Auto suggested 70% at a 30%
+  // fee where the partner pays 5%, and the member-rate limit agreed. Written
+  // as an amount in the campaign's currency, it reads as one everywhere.
+  it('writes a number reward as an amount in the campaign currency, so Get best rate answers 5 and the limit is 3.50 at a 30% fee (#5491 review)', () => {
+    const offer = mapAccesstradeCampaignToOffer(liveItem);
+    const commissions = offer.commissions as Record<string, string>[];
+
+    expect(bestRatePercentFromPartnerRates(commissions)).toBe(5);
+    expect(bestRatePercentFromPartnerRates(commissions, 'accesstrade')).toBe(5);
+    expect(memberCeiling(5, 30)).toBe(3.5);
+    const limit = classifyMemberRates({ ...offer, source: 'accesstrade' }, 30);
+    expect(limit.percent_ceiling).toBe(3.5);
+    expect(limit.amount_ceilings).toEqual({ THB: 70 });
+  });
+
+  it('writes a plain-number text reward as an amount too, and keeps a reward written with words as the partner wrote it (#5491 review)', () => {
+    expect(
+      mapAccesstradeCampaignToOffer({
+        id: 7,
+        currency: 'thb',
+        highestRewardSummaries: [
+          { type: 'CPL', reward: '25.5' },
+          { type: 'CPC', reward: '2 THB' },
+          { type: 'CPA_SALES', reward: '3% - 5%' },
+        ],
+      }).commissions,
+    ).toEqual([
+      { CPL: 'THB 25.5' },
+      { CPC: '2 THB' },
+      { CPA_SALES: '3% - 5%' },
+    ]);
+  });
+
+  it('keeps a number reward bare when the item has no currency code, and the reading still never takes it as a percent (#5491 review)', () => {
+    const offer = mapAccesstradeCampaignToOffer({
+      id: 8,
+      highestRewardSummaries: [{ type: 'CPC', reward: 100 }],
+    });
+
+    expect(offer.commissions).toEqual([{ CPC: '100' }]);
+    expect(
+      bestRatePercentFromPartnerRates(
+        offer.commissions as Record<string, string>[],
+        'accesstrade',
+      ),
+    ).toBe(0);
   });
 
   it('never maps provider media or structured media assets into GoGoCash-owned fields', () => {

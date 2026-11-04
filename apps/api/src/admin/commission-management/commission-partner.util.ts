@@ -33,14 +33,20 @@ const APP_LINK_ORIGIN = 'https://app.gogocash.co';
  * - One cut. A rounded answer could sit above the limit (4.29 gave 3.00,
  *   #5465), and a cut answer made Auto cut twice, 0.01 under it (1.4286% gave
  *   0.99 against 1.00).
+ * - The program's network (`source`). AccessTrade writes a percent with its
+ *   sign, and rows synced before its mapper wrote a fixed reward as an amount
+ *   hold that reward bare (`{ CPC: '100' }`, an amount per click). There a
+ *   value without `%` is no percent: rows [5%, CPC 100] answer 5, never 100
+ *   (Auto 70 at a 30% fee).
  *
  * The admin runs its real Auto mode on this function, and its mock answers
  * the same number (apps/admin/src/lib/autoCommissionFromPartner.parity.test.ts).
  */
 export function bestRatePercentFromPartnerRates(
   commissions: CommissionRow[],
+  source?: unknown,
 ): number {
-  return partnerPercent(commissions) ?? 0;
+  return partnerPercent(commissions, source) ?? 0;
 }
 
 export function formatPartnerRateLabels(

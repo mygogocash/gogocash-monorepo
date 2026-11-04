@@ -4305,8 +4305,13 @@ async function handleMockPOST(
     // them, and the rate exactly as read, never cut or rounded: Auto takes the
     // fee off it once and lands on the limit. No made-up feed variance on top:
     // a number above the rows on file is one no limit check would agree with.
+    // #5491 review: with the program's network, as the API reads the row's
+    // `source`. Mock offers carry no `source`, so their network stands in:
+    // AccessTrade, the one network that writes a percent with its sign, has
+    // one name for both.
     const bestRatePercent = bestPartnerRawFromCommissions(
       offer.commissions ?? [],
+      affiliateNetworkId,
     );
     const suggestedDeeplink = buildSuggestedAppDeeplink(
       offer,

@@ -70,11 +70,28 @@ describe("commissionModel", () => {
     expect(formatPartnerRatePercent(1.4286)).toBe("1.4286%");
     expect(formatPartnerRatePercent(5.05)).toBe("5.05%");
     expect(formatPartnerRatePercent(7)).toBe("7%");
+    // More than 4 decimals stays whole too (#5491 review): rounded to 2%, it
+    // would sit beside "Members get 1.39%", which no 2% gives.
+    expect(formatPartnerRatePercent(1.99995)).toBe("1.99995%");
+    expect(membersGetAfterFee(1.99995, 30)).toBe(
+      "Members get 1.39% after the fee",
+    );
     expect(formatPartnerRatePercent(null)).toBe("—");
     expect(formatPartnerRatePercent(Number.NaN)).toBe("—");
     expect(membersGetAfterFee(1.4286, 30)).toBe("Members get 1% after the fee");
     expect(membersGetAfterFee(4.2857, 30)).toBe(
       "Members get 2.99% after the fee",
+    );
+  });
+
+  // #5491 review: Get best rate answers 0 when no partner rate is a plain
+  // percent (#5125), for rows such as "Up to 12%" too. That is not "the
+  // partner pays 0%": the page shows no partner rate and asks for a check by
+  // hand, never "Members get 0%".
+  it("a 0 answer shows no partner rate and asks for a check by hand, never 0%", () => {
+    expect(formatPartnerRatePercent(0)).toBe("—");
+    expect(membersGetAfterFee(0, 30)).toBe(
+      "No partner rate is a plain percent. Check the partner terms by hand.",
     );
   });
 });

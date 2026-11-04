@@ -9,6 +9,7 @@ import {
   formatCap,
   formatPartnerRatePercent,
   formatRatePercent,
+  hasPartnerPercent,
   membersGetAfterFee,
   partnerRatesLine,
   valuesDiffer,
@@ -59,6 +60,9 @@ function OpenBestRateDialog({
 }: BestRateDialogProps) {
   const nowRate = formatRatePercent(program.adminCommission);
   const partnerRate = formatPartnerRatePercent(best.bestRatePercent);
+  // #5491 review: with no partner percent the Rate row has nothing to
+  // compare, so it is neither a change nor the same.
+  const ratesCompared = hasPartnerPercent(best.bestRatePercent);
   const nowPartnerCap = formatCap(
     program.partnerMaxCap ?? null,
     program.currency,
@@ -104,10 +108,12 @@ function OpenBestRateDialog({
             right: (
               <CompareValue
                 value={partnerRate}
-                changed={valuesDiffer(nowRate, partnerRate)}
+                changed={ratesCompared && valuesDiffer(nowRate, partnerRate)}
               />
             ),
-            same: !valuesDiffer(nowRate, partnerRate),
+            same: ratesCompared
+              ? !valuesDiffer(nowRate, partnerRate)
+              : undefined,
           },
           {
             label: "Partner max cap",

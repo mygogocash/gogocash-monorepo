@@ -87,4 +87,40 @@ describe("bestPartnerRawFromCommissions", () => {
       bestPartnerRawFromCommissions(["Flat 10 THB", { Single: "USD 9.10" }]),
     ).toBe(0);
   });
+
+  // #5491 review (H1): AccessTrade writes a percent with its sign and a fixed
+  // reward as a plain number; rows synced before the API wrote that number as
+  // an amount hold it bare (`{ CPC: "100" }`, a THB amount per click). On an
+  // AccessTrade row a value without % is not a percent, as the API reads it,
+  // so Auto on the rows on file suggests 3.50 at a 30% fee, never 70.
+  it("#5491 review > on an AccessTrade row a value without % is not a percent: [5%, CPC 100] reads 5", () => {
+    const rows = [{ CPA_SALES: "5%" }, { CPC: "100" }];
+
+    expect(bestPartnerRawFromCommissions(rows, "accesstrade")).toBe(5);
+    expect(
+      commissionFieldsFromPartnerRaw(
+        bestPartnerRawFromCommissions(rows, "accesstrade"),
+        30,
+      ),
+    ).toEqual({ commissionRaw: "5", commission_store: 3.5 });
+    expect(bestPartnerRawFromCommissions([{ CPC: 100 }], "accesstrade")).toBe(
+      0,
+    );
+    expect(bestPartnerRawFromCommissions([{ CPC: "100" }], "accesstrade")).toBe(
+      0,
+    );
+  });
+
+  it("#5491 review > other networks still read a bare number as a percent", () => {
+    expect(
+      bestPartnerRawFromCommissions(
+        [{ payout: "CPS 5%" }, { commission: "5" }],
+        "optimise",
+      ),
+    ).toBe(5);
+    expect(
+      bestPartnerRawFromCommissions([{ Commission: "7.25" }], "involve"),
+    ).toBe(7.25);
+    expect(bestPartnerRawFromCommissions([5.5, "2%"], null)).toBe(5.5);
+  });
 });

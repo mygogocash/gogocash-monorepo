@@ -1151,6 +1151,59 @@ describe("FormOffer behavior", () => {
     expect(toast.success).not.toHaveBeenCalled();
   });
 
+  // #5491 review (H1): an AccessTrade program synced before the API wrote a
+  // fixed reward as an amount holds it bare (`{ CPC: "100" }`, a THB amount
+  // per click). On the rows on file Auto reads it as no percent, as the API
+  // does, so it saves 3.5 from the partner's 5%, never 70 from "100".
+  it("Auto on an AccessTrade program's rows on file never reads a fixed reward as a percent (#5491 review)", async () => {
+    mocks.fetcher.mockImplementation((path: string) =>
+      Promise.resolve(path === "/offer/admin/category/list" ? [] : {}),
+    );
+    mocks.post.mockImplementation((path: string) =>
+      path === "/admin/commission-management/fetch-best"
+        ? Promise.reject(new Error("Network Error"))
+        : Promise.resolve({ data: {} }),
+    );
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const partnerOffer: Offer = {
+      ...offer("partner-at"),
+      source: "accesstrade",
+      commissions: [{ CPA_SALES: "5%" }, { CPC: "100" }],
+    };
+    render(
+      root(
+        queryClient,
+        { ...form("partner-at", 0.5), affiliate_network_id: "accesstrade" },
+        partnerOffer,
+      ),
+    );
+    const user = userEvent.setup();
+
+    await user.click(
+      within(section("offer-section-cashback")).getByRole("button", {
+        name: "Edit",
+      }),
+    );
+    await user.click(
+      within(section("offer-section-cashback")).getByRole("button", {
+        name: "Auto applying with 30% fee",
+      }),
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("commission-store")).toHaveTextContent(
+        /^3\.5$/,
+      );
+    });
+    expect(rawCommissionInput()).toHaveValue("5");
+    expect(toast).toHaveBeenCalledWith(
+      "Showing the rate on file 5% — live partner sync unavailable, this is not a fresh partner rate",
+      { icon: "⚠️" },
+    );
+  });
+
   // #518 — Edit Brand exposes the raw affiliate URL and auto-generates the app
   // link, replacing the old hand-editable app-deeplink input.
   function trackingInput(name: string): HTMLInputElement | null {

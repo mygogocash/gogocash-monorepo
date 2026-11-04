@@ -171,8 +171,24 @@ export function xtraPartnerFractionFloor(
   return memberFraction / share;
 }
 
-function partnerRates(commissions: unknown): PartnerRate[] {
+/**
+ * #5491 review: networks that write a percent only with its sign. AccessTrade
+ * sends a percent reward as text (`'5%'`) and a fixed reward as a plain number
+ * (`{ type: 'CPC', reward: 100 }`, the live item in
+ * accesstrade.mappers.spec.ts). Rows synced before the mapper wrote that
+ * number as an amount (`'THB 100'`) hold it bare (`{ CPC: '100' }`), and read
+ * as 100% it put the limit at 70 and Get best rate at 100. On these rows a
+ * value without `%` is never a percent. The admin copy
+ * (apps/admin/src/lib/autoCommissionFromPartner.ts) keeps the same list.
+ */
+const PERCENT_SIGN_REQUIRED_SOURCES: ReadonlySet<string> = new Set([
+  'accesstrade',
+]);
+
+function partnerRates(commissions: unknown, source?: unknown): PartnerRate[] {
   if (!Array.isArray(commissions)) return [];
+  const signRequired =
+    typeof source === 'string' && PERCENT_SIGN_REQUIRED_SOURCES.has(source);
   const rates: PartnerRate[] = [];
   for (const entry of commissions) {
     const values =
@@ -181,7 +197,15 @@ function partnerRates(commissions: unknown): PartnerRate[] {
         : [entry];
     for (const value of values) {
       const rate = parsePartnerRate(value);
-      if (rate) rates.push(rate);
+      if (!rate) continue;
+      if (
+        signRequired &&
+        rate.kind === 'percent' &&
+        !(typeof value === 'string' && value.includes('%'))
+      ) {
+        continue;
+      }
+      rates.push(rate);
     }
   }
   return rates;
@@ -203,15 +227,20 @@ function highestPercent(rates: readonly PartnerRate[]): number | null {
  * percent among a programme's partner rows, each value read whole by
  * `parsePartnerRate` (a range reads as its top, a bare number is a percent; a
  * fixed amount, or a number inside other words such as "Up to 12%", is not).
- * Exactly as read, never cut or rounded. Null when no value is a percent.
+ * On a row from AccessTrade, which writes a percent with its sign, a value
+ * without `%` is not a percent either (`source`, #5491 review). Exactly as
+ * read, never cut or rounded. Null when no value is a percent.
  *
  * #5491: Get best rate answers with this number too
  * (`bestRatePercentFromPartnerRates`), so the two never read a partner's rows
  * differently, and the admin's Auto mode, which takes the fee off the answer
  * once, lands on `memberCeiling` of it: the limit itself.
  */
-export function partnerPercent(commissions: unknown): number | null {
-  return highestPercent(partnerRates(commissions));
+export function partnerPercent(
+  commissions: unknown,
+  source?: unknown,
+): number | null {
+  return highestPercent(partnerRates(commissions, source));
 }
 
 function percentText(value: number): string {
@@ -330,7 +359,7 @@ export function classifyMemberRates(
   row: MemberRateOfferRow,
   feePercent: number,
 ): MemberRateResult {
-  const rates = partnerRates(row.commissions);
+  const rates = partnerRates(row.commissions, row.source);
   const amounts = rates.filter(
     (r): r is Extract<PartnerRate, { kind: 'amount' }> => r.kind === 'amount',
   );

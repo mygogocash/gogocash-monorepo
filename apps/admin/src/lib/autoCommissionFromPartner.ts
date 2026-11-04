@@ -42,17 +42,33 @@ const PERCENT_OR_RANGE =
   /^(\d+(?:\.\d+)?)\s*%?(?:\s*[-–]\s*(\d+(?:\.\d+)?)\s*%?)?$/;
 
 /**
+ * #5491 review: networks that write a percent only with its sign, as the
+ * API's list (`PERCENT_SIGN_REQUIRED_SOURCES`, member-rate-rule.ts).
+ * AccessTrade sends a fixed reward as a plain number, and rows synced before
+ * the API wrote it as an amount hold it bare (`{ CPC: "100" }`, an amount per
+ * click), which read as 100% put Auto at 70 at a 30% fee.
+ */
+const PERCENT_SIGN_REQUIRED_SOURCES: ReadonlySet<string> = new Set([
+  "accesstrade",
+]);
+
+/**
  * One partner value as a percent, read whole: `4.2857%`, `5`, or a range
  * such as `3-5%`, which reads as its top. A fixed amount (`THB 50`) and a
- * number inside other words (`Up to 12%`) are not a percent.
+ * number inside other words (`Up to 12%`) are not a percent, and neither is
+ * a value without `%` when the network writes a percent with its sign.
  */
-function partnerValuePercent(value: unknown): number | null {
+function partnerValuePercent(
+  value: unknown,
+  signRequired: boolean,
+): number | null {
   if (typeof value === "number") {
-    return Number.isFinite(value) && value >= 0 ? value : null;
+    return !signRequired && Number.isFinite(value) && value >= 0 ? value : null;
   }
   if (typeof value !== "string") return null;
   const text = value.trim().toUpperCase();
   if (!text || AMOUNT.test(text)) return null;
+  if (signRequired && !text.includes("%")) return null;
   const percent = PERCENT_OR_RANGE.exec(text);
   if (percent && (text.includes("%") || !percent[2])) {
     const top = Math.max(Number(percent[1]), Number(percent[2] ?? percent[1]));
@@ -64,10 +80,16 @@ function partnerValuePercent(value: unknown): number | null {
 /**
  * Best partner % from the partner rows on file (no live API): the highest
  * percent among them, exactly as read, never cut or rounded. 0 when no value
- * is a percent, as Get best rate answers (#5125).
+ * is a percent, as Get best rate answers (#5125). `source` is the program's
+ * network (`offer.source`), which Get best rate reads the rows with too.
  */
-export function bestPartnerRawFromCommissions(commissions: unknown[]): number {
+export function bestPartnerRawFromCommissions(
+  commissions: unknown[],
+  source?: string | null,
+): number {
   if (!Array.isArray(commissions)) return 0;
+  const signRequired =
+    typeof source === "string" && PERCENT_SIGN_REQUIRED_SOURCES.has(source);
   let top: number | null = null;
   for (const entry of commissions) {
     const values =
@@ -75,7 +97,7 @@ export function bestPartnerRawFromCommissions(commissions: unknown[]): number {
         ? Object.values(entry as Record<string, unknown>)
         : [entry];
     for (const value of values) {
-      const percent = partnerValuePercent(value);
+      const percent = partnerValuePercent(value, signRequired);
       if (percent !== null && (top === null || percent > top)) top = percent;
     }
   }

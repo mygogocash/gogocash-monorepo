@@ -62,3 +62,40 @@ describe("mock API > POST admin/commission-management/fetch-best (#5491)", () =>
     );
   });
 });
+
+/*
+ * #5491 review (H1): `o6` is on AccessTrade, which writes a percent with its
+ * sign and a fixed reward as a plain number. Rows synced before the API wrote
+ * that number as an amount hold it bare (`{ CPC: "100" }`, a THB amount per
+ * click). As the API, the mock reads it as no percent: the answer is 5, so
+ * Auto at a 30% fee suggests 3.50, never 70.
+ */
+describe("mock API > POST admin/commission-management/fetch-best on an AccessTrade program (#5491 review)", () => {
+  const offer = mockOffers.find((row) => row._id === "o6")!;
+  const commissionsBefore = offer.commissions;
+
+  afterEach(() => {
+    offer.commissions = commissionsBefore;
+  });
+
+  it("a value without % is not a percent: rows [5%, CPC 100] answer 5, never 100", async () => {
+    offer.commissions = [
+      { CPA_SALES: "5%" },
+      { CPC: "100" },
+    ] as unknown as typeof offer.commissions;
+
+    const result = await handleMockApiRequest({
+      method: "POST",
+      path: ["admin", "commission-management", "fetch-best"],
+      searchParams: new URLSearchParams(),
+      body: { offerId: "o6", affiliateNetworkId: "accesstrade" },
+      role: "approver",
+    });
+
+    expect(result.status).toBe(200);
+    expect(result.body).toMatchObject({
+      bestRatePercent: 5,
+      affiliateNetworkId: "accesstrade",
+    });
+  });
+});

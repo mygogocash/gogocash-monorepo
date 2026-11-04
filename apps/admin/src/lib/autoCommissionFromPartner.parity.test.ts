@@ -28,20 +28,29 @@ const { bestRatePercentFromPartnerRates: apiBestRate } = (await import(
     apiDir,
     "admin/commission-management/commission-partner.util.ts",
   )
-)) as { bestRatePercentFromPartnerRates: (commissions: unknown[]) => number };
+)) as {
+  bestRatePercentFromPartnerRates: (
+    commissions: unknown[],
+    source?: string,
+  ) => number;
+};
 const { memberCeiling: apiMemberCeiling, classifyMemberRates } = (await import(
   /* @vite-ignore */ resolve(apiDir, "offer/member-rate-rule.ts")
 )) as {
   memberCeiling: (partner: number, feePercent: number) => number;
   classifyMemberRates: (
-    row: { commissions: unknown[] },
+    row: { commissions: unknown[]; source?: string },
     feePercent: number,
   ) => { percent_ceiling: number | null };
 };
 
 /** The member-rate limit for a programme's partner rows (null: none to read). */
-const apiLimit = (commissions: unknown[], fee: number): number | null =>
-  classifyMemberRates({ commissions }, fee).percent_ceiling;
+const apiLimit = (
+  commissions: unknown[],
+  fee: number,
+  source?: string,
+): number | null =>
+  classifyMemberRates({ commissions, source }, fee).percent_ceiling;
 
 /*
  * #5491: Get best rate (`POST /admin/commission-management/fetch-best`) and
@@ -81,6 +90,11 @@ const ROWS_CORPUS: ReadonlyArray<unknown[]> = [
   [{ "Successful Sales": "0.49% - 1.479%" }],
   [{ Commission: "3-5%" }],
   [{ Commission: "3–5%" }],
+  // A range reads as its top, whichever end comes first; a bare range with
+  // no % is not a rate at all (#5491 review).
+  [{ Commission: "5% - 3%" }],
+  [{ Commission: "3-5" }],
+  [{ Commission: "5 - 3" }],
   [{ Commission: "7.25" }],
   [{ Commission: "12% for new users" }, { Commission: "2.8%" }],
   [{ Team: "21%" }, { Single: "USD 9.10" }],
@@ -93,6 +107,25 @@ const ROWS_CORPUS: ReadonlyArray<unknown[]> = [
   [{ Commission: "" }, { Commission: "n/a" }],
   [5.5, "2%"],
   [],
+];
+
+/*
+ * #5491 review (H1): partner rows with the network that wrote them.
+ * AccessTrade writes a percent with its sign and a fixed reward as a plain
+ * number; rows synced before the API wrote that number as an amount hold it
+ * bare. On an AccessTrade row a value without % is not a percent; other
+ * networks read a bare number as a percent.
+ */
+const SOURCED_CORPUS: ReadonlyArray<{ source: string; rows: unknown[] }> = [
+  // The AccessTrade live item as rows synced before the fix, and as now.
+  { source: "accesstrade", rows: [{ CPA_SALES: "5%" }, { CPC: "100" }] },
+  { source: "accesstrade", rows: [{ CPA_SALES: "5%" }, { CPC: "THB 100" }] },
+  { source: "accesstrade", rows: [{ CPC: 100 }] },
+  { source: "accesstrade", rows: [{ CPL: "7.25" }, { CPA_SALES: "3-5%" }] },
+  { source: "accesstrade", rows: [{ CPA_SALES: "4.2857%" }, { CPC: "2 THB" }] },
+  { source: "optimise", rows: [{ payout: "CPS 5%" }, { commission: "5" }] },
+  { source: "involve", rows: [{ Commission: "7.25" }, { Single: "THB 50" }] },
+  { source: "involve", rows: [{ CPA_SALES: "5%" }, { CPC: "100" }] },
 ];
 
 describe("Auto mode on Get best rate's answer (#5491)", () => {
@@ -169,29 +202,108 @@ describe("Auto mode on Get best rate's answer (#5491)", () => {
       }
     },
   );
+
+  // #5491 review (H1): the AccessTrade live item, as rows synced before the
+  // API wrote its fixed reward as an amount. Read as a percent, the 100 put
+  // Get best rate at 100 and Auto at 70.00 against a partner paying 5%, and
+  // the limit agreed at 70.
+  it("the AccessTrade live row [5%, CPC 100] at a 30% fee: Get best rate answers 5, and Auto suggests 3.50, the limit, never 70 (#5491 review)", () => {
+    const rows = [{ CPA_SALES: "5%" }, { CPC: "100" }];
+
+    expect(apiBestRate(rows, "accesstrade")).toBe(5);
+    expect(apiLimit(rows, 30, "accesstrade")).toBe(3.5);
+    // The classic offer form, on Get best rate's answer.
+    expect(
+      commissionFieldsFromPartnerRaw(apiBestRate(rows, "accesstrade"), 30),
+    ).toEqual({ commissionRaw: "5", commission_store: 3.5 });
+    // The classic offer form, on the rows on file.
+    expect(
+      commissionFieldsFromPartnerRaw(
+        bestPartnerRawFromCommissions(rows, "accesstrade"),
+        30,
+      ),
+    ).toEqual({ commissionRaw: "5", commission_store: 3.5 });
+    // The redesign Commission page.
+    expect(membersGetAfterFee(apiBestRate(rows, "accesstrade"), 30)).toBe(
+      "Members get 3.5% after the fee",
+    );
+  });
+
+  it.each(SOURCED_CORPUS)(
+    "$source rows $rows: the classic form reads the rows on file as Get best rate does, and Auto lands on the limit",
+    ({ source, rows }) => {
+      expect(bestPartnerRawFromCommissions(rows, source)).toBe(
+        apiBestRate(rows, source),
+      );
+      for (const fee of FEES) {
+        expect([
+          fee,
+          commissionFieldsFromPartnerRaw(apiBestRate(rows, source), fee)
+            ?.commission_store ?? null,
+        ]).toEqual([fee, apiLimit(rows, fee, source)]);
+      }
+    },
+  );
 });
 
 describe("The admin mock's Get best rate answers as the API does (#5491)", () => {
-  // `o4` is on Involve Asia.
-  const offer = mockOffers.find((row) => row._id === "o4")!;
-  const commissionsBefore = offer.commissions;
+  // The mock puts offers on networks by id: `o4` is on Involve Asia, `o5` on
+  // Optimise and `o6` on AccessTrade.
+  const MOCK_PROGRAM: Record<string, { offerId: string; network: string }> = {
+    involve: { offerId: "o4", network: "involve_asia" },
+    optimise: { offerId: "o5", network: "optimise" },
+    accesstrade: { offerId: "o6", network: "accesstrade" },
+  };
+  const offers = Object.values(MOCK_PROGRAM).map(({ offerId }) =>
+    mockOffers.find((row) => row._id === offerId)!,
+  );
+  const commissionsBefore = offers.map((row) => row.commissions);
 
   afterEach(() => {
-    offer.commissions = commissionsBefore;
+    offers.forEach((row, index) => {
+      row.commissions = commissionsBefore[index];
+    });
   });
 
-  async function mockAnswer(rows: unknown[]): Promise<number> {
+  async function mockAnswer(
+    rows: unknown[],
+    source: keyof typeof MOCK_PROGRAM = "involve",
+  ): Promise<number> {
+    const { offerId, network } = MOCK_PROGRAM[source];
+    const offer = mockOffers.find((row) => row._id === offerId)!;
     offer.commissions = rows as typeof offer.commissions;
     const result = await handleMockApiRequest({
       method: "POST",
       path: ["admin", "commission-management", "fetch-best"],
       searchParams: new URLSearchParams(),
-      body: { offerId: "o4", affiliateNetworkId: "involve_asia" },
+      body: { offerId, affiliateNetworkId: network },
       role: "approver",
     });
     expect(result.status).toBe(200);
     return (result.body as { bestRatePercent: number }).bestRatePercent;
   }
+
+  // #5491 review (H1): on an AccessTrade program the mock reads a value
+  // without % as no percent, as the API does.
+  it("answers the API's number for every row with the network that wrote it", async () => {
+    const misses: string[] = [];
+    for (const { source, rows } of SOURCED_CORPUS) {
+      const answer = await mockAnswer(
+        rows,
+        source as keyof typeof MOCK_PROGRAM,
+      );
+      if (answer !== apiBestRate(rows, source)) {
+        misses.push(
+          `${source} ${JSON.stringify(rows)}: mock ${answer}, API ${apiBestRate(rows, source)}`,
+        );
+      }
+    }
+
+    expect({ misses: misses.length, first: misses.slice(0, 5) }).toEqual({
+      misses: 0,
+      first: [],
+    });
+  });
 
   it("answers the API's number for every corpus row and every whole x/7 rate", async () => {
     const misses: string[] = [];

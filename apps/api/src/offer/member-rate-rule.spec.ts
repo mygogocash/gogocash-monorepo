@@ -105,6 +105,64 @@ describe('partnerPercent (#5491)', () => {
   });
 });
 
+/*
+ * #5491 review (H1): AccessTrade writes a percent reward with its sign
+ * (`'5%'`) and a fixed reward as a plain number (`{ type: 'CPC', reward: 100
+ * }`, the live item in accesstrade.mappers.spec.ts). Rows synced before the
+ * mapper wrote that number as an amount hold it bare (`{ CPC: '100' }`). Read
+ * as a percent, it put Get best rate at 100 and the limit at 70 at a 30% fee,
+ * so Auto suggested 70% where the partner pays 5%, and the limit agreed.
+ */
+describe('partner rows from AccessTrade, which writes a percent with its sign (#5491 review)', () => {
+  const STORED_LIVE_ROW = [{ CPA_SALES: '5%' }, { CPC: '100' }];
+
+  it('a value without % is not a percent: the stored live row reads 5, never 100', () => {
+    expect(partnerPercent(STORED_LIVE_ROW, 'accesstrade')).toBe(5);
+    expect(partnerPercent([{ CPC: '100' }], 'accesstrade')).toBeNull();
+    expect(partnerPercent([{ CPC: 100 }], 'accesstrade')).toBeNull();
+    expect(partnerPercent([{ CPS: '3-5%' }], 'accesstrade')).toBe(5);
+  });
+
+  it('the limit reads the rows the same way: 3.50 at a 30% fee, so a saved 70% is above it', () => {
+    const result = classifyMemberRates(
+      {
+        source: 'accesstrade',
+        commissions: STORED_LIVE_ROW,
+        commission_store: 70,
+      },
+      30,
+    );
+
+    expect(result.percent_ceiling).toBe(3.5);
+    expect(result.status).toBe('over_ceiling');
+  });
+
+  it('a fixed reward written with its currency is an amount, and the percent limit is the same', () => {
+    const result = classifyMemberRates(
+      {
+        source: 'accesstrade',
+        commissions: [{ CPA_SALES: '5%' }, { CPC: 'THB 100' }],
+      },
+      30,
+    );
+
+    expect(result.percent_ceiling).toBe(3.5);
+    expect(result.amount_ceilings).toEqual({ THB: 70 });
+  });
+
+  it('other networks still read a bare number as a percent', () => {
+    const optimise = [{ payout: 'CPS 5%' }, { commission: '5' }];
+
+    expect(partnerPercent(optimise, 'optimise')).toBe(5);
+    expect(partnerPercent([{ Commission: '7.25' }], 'involve')).toBe(7.25);
+    expect(partnerPercent([{ Commission: '7.25' }])).toBe(7.25);
+    expect(
+      classifyMemberRates({ source: 'optimise', commissions: optimise }, 30)
+        .percent_ceiling,
+    ).toBe(3.5);
+  });
+});
+
 describe('hasMemberRate (#3112 S4)', () => {
   it('a headline rate above 0 is a member rate', () => {
     expect(hasMemberRate({ commission_store: 2.8 })).toBe(true);

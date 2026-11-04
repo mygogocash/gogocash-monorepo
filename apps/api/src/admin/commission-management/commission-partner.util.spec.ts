@@ -117,6 +117,29 @@ describe('commission-partner.util', () => {
       ).toBe(2);
     });
 
+    // #5491 review (H1): AccessTrade writes a fixed reward as a plain number,
+    // and rows synced before the mapper wrote it as an amount hold it bare
+    // (`{ CPC: '100' }`, a THB amount per click). It is not a percent: the
+    // answer is 5, so Auto at a 30% fee is 3.50, the limit, never 70.
+    it('an AccessTrade row: a value without % is not a percent, so the answer is 5 and Auto at 30% is 3.50, the limit', () => {
+      const commissions = [{ CPA_SALES: '5%' }, { CPC: '100' }];
+
+      const answer = bestRatePercentFromPartnerRates(
+        commissions,
+        'accesstrade',
+      );
+
+      expect(answer).toBe(5);
+      expect(memberCeiling(answer, 30)).toBe(3.5);
+      expect(
+        classifyMemberRates({ source: 'accesstrade', commissions }, 30)
+          .percent_ceiling,
+      ).toBe(3.5);
+      expect(
+        bestRatePercentFromPartnerRates([{ CPC: '100' }], 'accesstrade'),
+      ).toBe(0);
+    });
+
     it('answers 0 when no partner percent is on file (#5125)', () => {
       expect(bestRatePercentFromPartnerRates([])).toBe(0);
       expect(bestRatePercentFromPartnerRates(['Flat 10 THB'])).toBe(0);
