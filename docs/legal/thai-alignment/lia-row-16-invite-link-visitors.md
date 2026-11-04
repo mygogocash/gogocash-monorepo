@@ -34,6 +34,15 @@ schema `apps/api/src/user/schemas/referral-visit.schema.ts`). The record holds:
 
 Not collected: name, email, phone number, IP address, full browser details.
 
+After sign-up the same record gains up to four more steps: sign-up completed,
+then phone number verified, first Cashback activation and first approved
+Cashback (`REFERRAL_MEMBER_STEPS` in `referral-member-step.ts`). The server
+writes these against the new member's account, never from a browser, and
+Privacy Notice 4.8 names all three member steps. From that point the person is
+a member, not a visitor, and the record is kept with the referral relationship
+under row 1 (section 4, Retention). This assessment covers the visitor stage
+only.
+
 Two related stores hold nothing that identifies the visitor: an anonymous
 link-open row (`referral-link-open.schema.ts`, deleted after
 `REFERRAL_LINK_OPEN_RETENTION_DAYS = 90`) and daily step counts
