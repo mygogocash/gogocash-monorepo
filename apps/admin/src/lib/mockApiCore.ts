@@ -148,6 +148,8 @@ import {
   sumMoneyLines,
   ADMIN_V2_PROGRAM_FEE_MODES,
   type AdminV2ProgramFeeMode,
+  ADMIN_V2_REWARD_COMPENSATION_MESSAGE,
+  adminV2CompensationNotForOrderProblem,
 } from "@gogocash/contracts";
 import { resolveWithdrawAmountBreakdown } from "@/components/withdraw/withdrawAmountBreakdown";
 import type { OfferTermsHistoryResponse, WithdrawSummary } from "@/types/api";
@@ -3722,6 +3724,13 @@ async function handleMockPOST(
       reward_amount?: number | string;
       reward_currency?: string;
       user?: string;
+      reward_kind?: unknown;
+      reason?: unknown;
+      reference?: unknown;
+      not_for_order?: unknown;
+      order_partner?: unknown;
+      order_shop_offer_id?: unknown;
+      order_number?: unknown;
     };
     const userInput = String(b.user ?? "").trim();
     const rewardType = String(b.reward_type ?? "").trim();
@@ -3746,6 +3755,35 @@ async function handleMockPOST(
       .toUpperCase();
     if (currency !== "THB" && currency !== "USD") {
       return jsonErr(400, { message: "Invalid currency" });
+    }
+    // #4179: the API's checks of the not-for-an-order mark, with its words.
+    const notForOrderProblem = adminV2CompensationNotForOrderProblem(b);
+    if (notForOrderProblem) return jsonErr(400, notForOrderProblem);
+    const rewardKind =
+      typeof b.reward_kind === "string"
+        ? b.reward_kind.trim().toLowerCase()
+        : "";
+    if (rewardKind === "compensation" && b.not_for_order !== true) {
+      return jsonErr(400, {
+        code: "COMPENSATION_FROM_MEMBER_WALLET",
+        message: `${ADMIN_V2_REWARD_COMPENSATION_MESSAGE} Nothing was credited.`,
+      });
+    }
+    if (rewardKind === "compensation") {
+      // As the API with its reward record switch on: the record, with the
+      // mark and the ticket (the check above proved `reference` is one).
+      return ok({
+        record: "wallet_adjustment",
+        _id: `mock-reward-${Date.now()}`,
+        user_id: found._id,
+        type: "credit",
+        amount: Number(b.reward_amount) || 0,
+        currency,
+        reason: typeof b.reason === "string" ? b.reason.trim() : rewardType,
+        reward_kind: "compensation",
+        reference: String(b.reference).trim(),
+        not_for_order: true,
+      });
     }
     return ok({
       conversion_id: Date.now(),
