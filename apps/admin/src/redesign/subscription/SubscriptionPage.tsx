@@ -26,7 +26,7 @@ import type {
   SubscriptionPlanInput,
 } from "@/types/adminModules";
 
-import { EMPTY_VALUE, formatDateTimeParts } from "../format";
+import { formatDateTimeParts } from "../format";
 import { useDebouncedState } from "../member/useDebounced";
 import PageHeader from "../PageHeader";
 import Button from "../ui/Button";
@@ -568,7 +568,12 @@ function subscriptionColumns(
       header: "Member",
       width: "minmax(0, 1.4fr)",
       // D3: the username over the user ID; the ID alone when there is none.
-      cell: (row) => <MemberCell name={row.userName} id={row.userId} />,
+      cell: (row) =>
+        row.userId.trim() ? (
+          <MemberCell name={row.userName} id={row.userId} />
+        ) : (
+          <TextCell>{memberWords(row)}</TextCell>
+        ),
     },
     {
       key: "plan",
@@ -597,11 +602,7 @@ function subscriptionColumns(
       header: "Renewal",
       width: "130px",
       // The API stores no auto-renew (#5286): never "on" or "off".
-      cell: () => (
-        <StateBlock variant="waiting">
-          <TextCell>{EMPTY_VALUE}</TextCell>
-        </StateBlock>
-      ),
+      cell: () => <TextCell>Not available</TextCell>,
     },
     {
       key: "view",

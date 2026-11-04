@@ -211,10 +211,11 @@ describe("SubscriptionPage: drawn states", () => {
     const active = rowOf(rows, "nattaya.s");
     expect(within(active).getByText("Yearly plan")).toBeTruthy();
     expect(within(active).getByText("02/03/2026")).toBeTruthy();
-    // No auto-renew is stored: neither Renews nor Ends, and Renewal waits.
+    // No auto-renew is stored: neither Renews nor Ends, and Renewal says so.
     expect(within(active).queryByText(/Renews|Ends/)).toBeNull();
     expect(within(active).getByText("Active")).toBeTruthy();
-    expect(within(active).getByText("Waiting on the server")).toBeTruthy();
+    expect(within(active).getByText("Not available")).toBeTruthy();
+    expect(within(active).queryByText("Waiting on the server")).toBeNull();
     expect(
       within(active).getByRole("button", { name: "View nattaya.s" }),
     ).toBeTruthy();
@@ -1588,7 +1589,8 @@ describe("SubscriptionPage: review round 3", () => {
     expect(rows).toHaveLength(4);
     expect(screen.queryByText(/Auto-renew/)).toBeNull();
     for (const row of rows) {
-      expect(within(row).getByText("Waiting on the server")).toBeTruthy();
+      expect(within(row).getByText("Not available")).toBeTruthy();
+      expect(within(row).queryByText("Waiting on the server")).toBeNull();
     }
   });
 
@@ -1846,5 +1848,20 @@ describe("SubscriptionPage: review round 4", () => {
     expect(screen.queryByText(/every market/i)).toBeNull();
     expect(screen.queryByText("No subscribers yet")).toBeNull();
     expect(screen.getByText("842")).toBeTruthy();
+  });
+});
+
+describe("SubscriptionPage: a row whose member account is gone (#5286)", () => {
+  it("names the member Unknown member, with no user ID to copy", async () => {
+    api.getSubscriptions.mockResolvedValue(
+      subscriptionsPage([{ ...SUB_ACTIVE, userId: "", userName: "" }], 1),
+    );
+    renderPage();
+
+    const [row] = await tableRows();
+    expect(within(row).getByText("Unknown member")).toBeTruthy();
+    expect(
+      within(row).queryByRole("button", { name: /Copy user ID/ }),
+    ).toBeNull();
   });
 });

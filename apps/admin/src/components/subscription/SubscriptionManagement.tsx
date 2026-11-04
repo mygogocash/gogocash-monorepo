@@ -102,8 +102,10 @@ function stoppedLine(s: Subscription): string | null {
 type PlanDraft = {
   name: string;
   description: string;
-  billingCycle: SubscriptionBillingCycle;
-  price: number;
+  /** Null while the cycle is unknown: Save stays off until one is chosen. */
+  billingCycle: SubscriptionBillingCycle | null;
+  /** Null while the price is unknown or blank: Save stays off until one is typed. */
+  price: number | null;
   trialDays: number;
   status: SubscriptionPlan["status"];
 };
@@ -123,8 +125,10 @@ function draftOf(plan: SubscriptionPlan): PlanDraft {
   return {
     name: plan.name,
     description: plan.description,
-    billingCycle: plan.billingCycle ?? "monthly",
-    price: plan.price ?? 0,
+    // A cycle or price the server did not send stays blank, never a guess
+    // such as monthly or 0 (#5286).
+    billingCycle: plan.billingCycle,
+    price: plan.price,
     trialDays: plan.trialDays,
     status: plan.status,
   };
@@ -189,6 +193,10 @@ export default function SubscriptionManagement() {
 
   const savePlan = useMutation({
     mutationFn: async () => {
+      if (draft.price === null) throw new Error("Type the plan's price.");
+      if (draft.billingCycle === null) {
+        throw new Error("Choose the plan's billing cycle.");
+      }
       // Only the fields the API's plan DTO accepts (#5286); the server names
       // a new plan and counts its subscribers.
       const body: SubscriptionPlanInput = {
@@ -547,7 +555,7 @@ export default function SubscriptionManagement() {
           <select
             aria-label="Billing cycle"
             className="h-11 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm dark:border-gray-600 dark:bg-gray-900 dark:text-white"
-            value={draft.billingCycle}
+            value={draft.billingCycle ?? ""}
             onChange={(e) =>
               setDraft({
                 ...draft,
@@ -555,16 +563,30 @@ export default function SubscriptionManagement() {
               })
             }
           >
+            {draft.billingCycle === null ? (
+              <option value="" disabled>
+                Choose a billing cycle
+              </option>
+            ) : null}
             <option value="monthly">{CYCLE_LABEL.monthly}</option>
             <option value="quarterly">{CYCLE_LABEL.quarterly}</option>
             <option value="annual">{CYCLE_LABEL.annual}</option>
           </select>
           <Input
             type="number"
-            value={String(draft.price)}
+            ariaLabel="Price"
+            value={draft.price === null ? "" : String(draft.price)}
             onChange={(e) =>
-              setDraft({ ...draft, price: Number(e.target.value) })
+              setDraft({
+                ...draft,
+                price:
+                  e.target.value.trim() === "" ||
+                  !Number.isFinite(Number(e.target.value))
+                    ? null
+                    : Number(e.target.value),
+              })
             }
+            placeholder="Price"
           />
           <Input
             type="number"
@@ -591,6 +613,8 @@ export default function SubscriptionManagement() {
           <ControlButton
             disabled={
               savePlan.isPending ||
+              draft.price === null ||
+              draft.billingCycle === null ||
               !draft.description.trim() ||
               !isDirty(draft, initialDraft)
             }

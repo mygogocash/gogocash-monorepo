@@ -128,7 +128,12 @@ export class SubscriptionsService {
             { $group: { _id: '$plan_id', count: { $sum: 1 } } },
           ])
           .exec();
-      for (const entry of perPlan) counts.set(String(entry._id), entry.count);
+      // A plan stored once as an ObjectId and once as text groups twice, so
+      // the counts add up instead of the last group winning.
+      for (const entry of perPlan) {
+        const key = String(entry._id);
+        counts.set(key, (counts.get(key) ?? 0) + entry.count);
+      }
     }
     return plans.map((plan) => ({
       ...plan,

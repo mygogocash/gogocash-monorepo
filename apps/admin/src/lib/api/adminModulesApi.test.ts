@@ -193,6 +193,26 @@ describe("adminModulesApi", () => {
     ]);
   });
 
+  it("reads a currency code in any case or spacing, and anything else as THB (#5286)", async () => {
+    mockClient.get.mockResolvedValueOnce({
+      data: [
+        { _id: "6720f0c2a1b2c3d4e5f60718", name: "A", currency: " usd " },
+        { _id: "6720f0c2a1b2c3d4e5f60719", name: "B", currency: "Vnd" },
+        { _id: "6720f0c2a1b2c3d4e5f6071a", name: "C", currency: "dollars" },
+        { _id: "6720f0c2a1b2c3d4e5f6071b", name: "D", currency: 840 },
+      ],
+    });
+
+    const plans = await getSubscriptionPlans();
+
+    expect(plans.map((plan) => plan.currency)).toEqual([
+      "USD",
+      "VND",
+      "THB",
+      "THB",
+    ]);
+  });
+
   it("maps a list row's populated user_id and plan_id, period dates, paused_at and cancelled_at (#5286)", async () => {
     mockClient.get.mockResolvedValueOnce({
       data: {

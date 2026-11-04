@@ -225,4 +225,62 @@ describe("the plan editor's fields (#5286)", () => {
       },
     ]);
   });
+
+  it("a plan whose price the server did not send keeps the price blank, and Save stays off until one is typed (#5286)", async () => {
+    api.getSubscriptionPlans.mockResolvedValue([{ ...PLAN, price: null }]);
+    const user = userEvent.setup();
+    renderScreen();
+    await user.click(await screen.findByRole("button", { name: "Edit" }));
+
+    const price = screen.getByLabelText("Price");
+    expect(price).toHaveProperty("value", "");
+    await user.selectOptions(screen.getByLabelText("Plan status"), "active");
+    const save = screen.getByRole("button", { name: /^save$/i });
+    expect(save).toHaveProperty("disabled", true);
+
+    await user.type(price, "199");
+    expect(save).toHaveProperty("disabled", false);
+    await user.click(save);
+    await waitFor(() => expect(api.putSubscriptionPlan).toHaveBeenCalled());
+    expect(api.putSubscriptionPlan.mock.calls[0]?.[1]).toMatchObject({
+      price: 199,
+      status: "active",
+    });
+  });
+
+  it("a plan whose cycle the server did not send asks for one, never saving monthly by guess (#5286)", async () => {
+    api.getSubscriptionPlans.mockResolvedValue([
+      { ...PLAN, billingCycle: null },
+    ]);
+    const user = userEvent.setup();
+    renderScreen();
+    await user.click(await screen.findByRole("button", { name: "Edit" }));
+
+    const cycle = screen.getByLabelText("Billing cycle");
+    expect(cycle).toHaveProperty("value", "");
+    await user.selectOptions(screen.getByLabelText("Plan status"), "active");
+    const save = screen.getByRole("button", { name: /^save$/i });
+    expect(save).toHaveProperty("disabled", true);
+
+    await user.selectOptions(cycle, "quarterly");
+    expect(save).toHaveProperty("disabled", false);
+    await user.click(save);
+    await waitFor(() => expect(api.putSubscriptionPlan).toHaveBeenCalled());
+    expect(api.putSubscriptionPlan.mock.calls[0]?.[1]).toMatchObject({
+      billingCycle: "quarterly",
+    });
+  });
+
+  it("clearing the price turns Save off rather than saving 0 (#5286)", async () => {
+    const user = userEvent.setup();
+    renderScreen();
+    await user.click(await screen.findByRole("button", { name: "Edit" }));
+    await user.clear(screen.getByLabelText("Price"));
+    await user.selectOptions(screen.getByLabelText("Plan status"), "active");
+    expect(screen.getByRole("button", { name: /^save$/i })).toHaveProperty(
+      "disabled",
+      true,
+    );
+    expect(api.putSubscriptionPlan).not.toHaveBeenCalled();
+  });
 });

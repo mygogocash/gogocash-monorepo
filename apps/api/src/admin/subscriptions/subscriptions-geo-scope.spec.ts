@@ -289,6 +289,20 @@ describe('SubscriptionsService plans: subscriber_count (#5286)', () => {
     expect(countsByName(plans)).toEqual({ Pro: 3, Spare: 0, Plus: 1 });
   });
 
+  it('adds up a plan grouped twice (stored once as an id, once as text)', async () => {
+    const { service, subscriptionModel } = build();
+    subscriptionModel.aggregate.mockImplementationOnce(() =>
+      chain(() => [
+        { _id: PRO, count: 2 },
+        { _id: String(PRO), count: 1 },
+      ]),
+    );
+
+    const plans = (await service.getPlans()) as Doc[];
+
+    expect(countsByName(plans)).toEqual({ Pro: 3, Spare: 0, Plus: 0 });
+  });
+
   it('counts only members in the admin’s markets', async () => {
     const { service } = build();
 

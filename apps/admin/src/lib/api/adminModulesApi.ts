@@ -609,7 +609,8 @@ function finiteOrNull(value: unknown): number | null {
 
 /** ISO 4217; THB, the server's default, when none can be read. */
 function currencyOf(value: unknown): string {
-  return typeof value === "string" && /^[A-Z]{3}$/.test(value) ? value : "THB";
+  const code = typeof value === "string" ? value.trim().toUpperCase() : "";
+  return /^[A-Z]{3}$/.test(code) ? code : "THB";
 }
 
 function isoText(value: unknown): string {
