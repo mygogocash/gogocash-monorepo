@@ -150,6 +150,29 @@ describe('buildManagedAffiliateSyncUpdate', () => {
     ).toEqual({ currency: 'THB' });
   });
 
+  // #5465 (the card's note on #4969): the GoGoCash fee mode is the admin's
+  // choice, saved with the Cashback save (#5445). No partner sync or refresh
+  // writes it, on a new row or a stored one.
+  it('never writes the GoGoCash fee mode from a partner feed or refresh', () => {
+    const update = buildManagedAffiliateSyncUpdate(
+      'involve',
+      {
+        offer_id: 5117,
+        merchant_id: 5117,
+        offer_name: 'Partner programme',
+        fee_mode: 'manual',
+      },
+      syncedAt,
+    );
+
+    expect(update?.$set).not.toHaveProperty('fee_mode');
+    expect(update?.$setOnInsert).not.toHaveProperty('fee_mode');
+    expect(AFFILIATE_SYNC_FORBIDDEN_FIELDS).toContain('fee_mode');
+    expect(
+      fenceAffiliateSyncPatch({ fee_mode: 'auto', currency: 'THB' }),
+    ).toEqual({ currency: 'THB' });
+  });
+
   it('refuses malformed provider identities instead of inventing one', () => {
     expect(
       buildManagedAffiliateSyncUpdate('involve', {

@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 /**
  * Conversion lists (tab 20, #4205): one render test per drawn board 1A to 1E,
- * the permission rules, and the two parts that wait on the server (#4361
- * counts, #4364 export).
+ * the permission rules, and a real API: the counts drawn (#4361, #5291) and
+ * Export waiting on the server (#4364).
  */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
@@ -52,6 +52,9 @@ const perms = vi.hoisted(() => ({
 const url = vi.hoisted(() => ({ params: {} as Record<string, string> }));
 
 const nav = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }));
+
+/** Switches the counts gate off again, as a rollback PR would (#5291). */
+const gate = vi.hoisted(() => ({ countsOff: false }));
 
 vi.mock("@/lib/api", () => ({
   apiClient: { getConversion: api.getConversion },
@@ -103,6 +106,15 @@ vi.mock("@/hooks/useLiveMarketFilterOptions", () => ({
     loading: false,
   }),
 }));
+
+vi.mock("./conversionListModel", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./conversionListModel")>();
+  return {
+    ...actual,
+    conversionCountsReady: () =>
+      !gate.countsOff && actual.conversionCountsReady(),
+  };
+});
 
 import ConversionListsPage from "./ConversionListsPage";
 
@@ -243,6 +255,7 @@ beforeEach(() => {
   perms.apiRole = "superadmin";
   perms.countrySet = "all";
   url.params = {};
+  gate.countsOff = false;
   nav.push.mockReset();
   nav.replace.mockReset();
   // Dates print in the viewer's zone, and admins work in Bangkok.
@@ -331,6 +344,35 @@ describe("1A Conversion lists", () => {
 
     expect(screen.getByText("Showing 1 to 2 of 2 results")).toBeTruthy();
     expect(lastListQuery()).toEqual({ page: 1, limit: 10 });
+  });
+
+  it("a member is the username over the ID; with none, the ID alone with Copy user ID, as the kit cell does (D3)", async () => {
+    api.getConversion.mockResolvedValue(
+      listOf([
+        {
+          ...ROW_A,
+          memberName: { displayName: " mali.t ", source: "username" },
+        },
+        ROW_B,
+      ]),
+    );
+    renderPage();
+    const list = await table();
+    const rows = within(list).getAllByRole("row");
+    const named = cellUnder(list, rows[1], "Member");
+    expect(within(named).getByText("mali.t")).toBeTruthy();
+    expect(within(named).getAllByText(MEMBER_A)).toHaveLength(1);
+    expect(
+      within(named).getByRole("button", { name: "Copy user ID of mali.t" }),
+    ).toBeTruthy();
+    const bare = cellUnder(list, rows[2], "Member");
+    expect(within(bare).getAllByText(MEMBER_B)).toHaveLength(1);
+    expect(
+      within(bare).getByRole("button", { name: "Copy user ID" }),
+    ).toBeTruthy();
+    expect(
+      within(bare).queryByRole("button", { name: /^Copy user ID ./ }),
+    ).toBeNull();
   });
 
   it("a frame filters the list by its status, and a second press shows them all", async () => {
@@ -686,6 +728,85 @@ describe("1B One opened", () => {
     const alert = await within(panel).findByRole("alert");
     expect(alert.textContent).toMatch(/Could not read it again/);
     expect(alert.textContent).toMatch(/Forbidden resource/);
+  });
+
+  // #5211 (founder, 2 Nov 2026): one switch stops every partner re-read. The
+  // server refuses Read again while it is off, in the month Apply's words.
+  it("with the partner re-read switched off, Read again shows the switch's words and reads nothing back", async () => {
+    const user = userEvent.setup();
+    const off =
+      "Involve reconciliation is switched off on this server (INVOLVE_RECONCILIATION_ENABLED=false).";
+    http.patch.mockRejectedValue(apiError(403, off));
+    renderPage();
+    await table();
+    await user.click(
+      screen.getByRole("button", { name: "View conversion 600100" }),
+    );
+    const panel = await screen.findByRole("dialog");
+    await user.click(
+      within(panel).getByRole("button", {
+        name: "Read again from the partner",
+      }),
+    );
+
+    const alert = await within(panel).findByRole("alert");
+    expect(alert.textContent).toBe(`Could not read it again. ${off}`);
+    expect(await screen.findByText(`Conversion 600100: ${off}`)).toBeTruthy();
+    expect(http.patch.mock.calls).toEqual([
+      ["/admin/update-conversion/600100"],
+    ]);
+    // Refused, so nothing is read back.
+    expect(
+      api.getConversion.mock.calls.some(
+        ([query]) => (query as { limit?: number }).limit === 1,
+      ),
+    ).toBe(false);
+  });
+
+  // #5211 (founder decision, 4 Nov 2026): Read again is limited to the
+  // admin's own markets. A Thailand approver's list shows a conversion with no
+  // market (the list reads a missing market as Thailand), and the server keeps
+  // that one for head office. Asking again cannot change a refusal.
+  it("a conversion the server keeps for head office: Read again shows its words, with no Try again, and reads nothing back", async () => {
+    const user = userEvent.setup();
+    const words = "This record is outside your assigned markets.";
+    perms.role = "admin";
+    perms.apiRole = "approver";
+    perms.countrySet = ["TH"];
+    const noMarket: Partial<ConversionRow> = {
+      ...asTheApiSendsIt(ROW_A),
+      conversion_id: 600102,
+    };
+    delete noMarket.market;
+    api.getConversion.mockResolvedValue(listOf([noMarket as ConversionRow]));
+    http.patch.mockRejectedValue(apiError(403, words));
+    renderPage();
+    await table();
+    await user.click(
+      screen.getByRole("button", { name: "View conversion 600102" }),
+    );
+    const panel = await screen.findByRole("dialog");
+    await user.click(
+      within(panel).getByRole("button", {
+        name: "Read again from the partner",
+      }),
+    );
+
+    const alert = await within(panel).findByRole("alert");
+    expect(alert.textContent).toBe(`Could not read it again. ${words}`);
+    expect(await screen.findByText(`Conversion 600102: ${words}`)).toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: /try again|retry/i }),
+    ).toBeNull();
+    expect(http.patch.mock.calls).toEqual([
+      ["/admin/update-conversion/600102"],
+    ]);
+    // Refused, so nothing is read back.
+    expect(
+      api.getConversion.mock.calls.some(
+        ([query]) => (query as { limit?: number }).limit === 1,
+      ),
+    ).toBe(false);
   });
 
   it("after Read again, the panel shows what the partner sends now, even when the row leaves a filtered list", async () => {
@@ -1596,32 +1717,66 @@ describe("1E Could not load", () => {
   });
 });
 
-describe("parts waiting on the server (real API)", () => {
-  it("frames and Export are greyed 'Waiting on the server': no zeros, no Could not load, no call", async () => {
+describe("on a real API (#4361 counts on, #4364 Export waits)", () => {
+  it("the frames draw the server's counts and filter the list; only Export is greyed 'Waiting on the server', with no call", async () => {
+    vi.stubEnv("NEXT_PUBLIC_API_URL", "https://api.example.com");
+    const user = userEvent.setup();
+    renderPage();
+    await table();
+
+    const pending = await screen.findByRole("button", {
+      name: /Pending\s*1,834/,
+    });
+    expect(
+      screen.getByRole("button", { name: /Approved\s*83,120/ }),
+    ).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Rejected\s*757/ })).toBeTruthy();
+    expect(api.getConversionListSummary).toHaveBeenLastCalledWith({});
+    // Only Export waits on the server, and nothing says Could not load.
+    expect(screen.getAllByText("Waiting on the server")).toHaveLength(1);
+    expect(screen.queryByRole("group", { name: "Status counts" })).toBeNull();
+    expect(screen.queryByText(/Could not load/)).toBeNull();
+
+    // A frame filters the list; the counts never take its status.
+    await user.click(pending);
+    await waitFor(() =>
+      expect(lastListQuery()).toEqual({
+        page: 1,
+        limit: 10,
+        status: "pending",
+      }),
+    );
+    expect(pending.getAttribute("aria-pressed")).toBe("true");
+    expect(api.getConversionListSummary).toHaveBeenLastCalledWith({});
+
+    // The greyed Export is inert: it cannot be pressed and sends nothing.
+    expect(screen.queryByRole("button", { name: "Export" })).toBeNull();
+    expect(api.exportConversionListCsv).not.toHaveBeenCalled();
+  });
+
+  it("the greyed Export names what is waiting, for a screen reader", async () => {
     vi.stubEnv("NEXT_PUBLIC_API_URL", "https://api.example.com");
     renderPage();
     await table();
 
-    const waiting = screen.getAllByText("Waiting on the server");
-    expect(waiting).toHaveLength(2);
-    expect(api.getConversionListSummary).not.toHaveBeenCalled();
-    expect(screen.queryByText(/Could not load/)).toBeNull();
-    // Greyed parts are inert: neither the frames nor Export can be pressed.
-    expect(screen.queryByRole("button", { name: /^Pending/ })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Export" })).toBeNull();
-    expect(screen.queryByText("0")).toBeNull();
-    expect(api.exportConversionListCsv).not.toHaveBeenCalled();
+    const exporting = screen.getByRole("group", { name: "Export" });
+    expect(within(exporting).getByText("Waiting on the server")).toBeTruthy();
   });
 
-  it("each greyed part names what is waiting, for a screen reader", async () => {
+  it("with the counts switched off again, the frames are greyed and named, and the counts are never asked for", async () => {
+    gate.countsOff = true;
     vi.stubEnv("NEXT_PUBLIC_API_URL", "https://api.example.com");
     renderPage();
     await table();
 
     const counts = screen.getByRole("group", { name: "Status counts" });
     expect(within(counts).getByText("Waiting on the server")).toBeTruthy();
-    const exporting = screen.getByRole("group", { name: "Export" });
-    expect(within(exporting).getByText("Waiting on the server")).toBeTruthy();
+    expect(screen.getAllByText("Waiting on the server")).toHaveLength(2);
+    expect(api.getConversionListSummary).not.toHaveBeenCalled();
+    // Greyed frames are inert: no press, no zeros, no Could not load.
+    expect(screen.queryByRole("button", { name: /^Pending/ })).toBeNull();
+    expect(screen.queryByText("0")).toBeNull();
+    expect(screen.queryByText(/Could not load/)).toBeNull();
   });
 });
 

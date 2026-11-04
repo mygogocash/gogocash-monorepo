@@ -12,7 +12,12 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { createConnection, Types } from 'mongoose';
-import { SEEDED_COUNTRY_CODES } from '@gogocash/contracts';
+import {
+  ADMIN_V2_UPSIZE_MAX_CAP_CURRENCY_MESSAGE,
+  ADMIN_V2_UPSIZE_MAX_CAP_CURRENCY_REQUIRED_CODE,
+  ADMIN_V2_UPSIZE_MAX_CAP_CURRENCY_REQUIRED_MESSAGE,
+  SEEDED_COUNTRY_CODES,
+} from '@gogocash/contracts';
 import { HQ_ACCESS } from 'src/admin/scope/admin-geo-scope';
 import {
   conversionCapTimeExpression,
@@ -25,6 +30,7 @@ import {
   PAYOUT_PARITY_FEE,
   payoutNewOf,
 } from 'src/test-support/payout-new-evaluator';
+import { AdminController } from './admin.controller';
 import { AdminService } from './admin.service';
 import { ROLE_GRANT_FORBIDDEN_MESSAGE } from './admin-role-grant';
 import { SELF_APPROVAL_FORBIDDEN_MESSAGE } from './two-person-approval';
@@ -6871,6 +6877,236 @@ describe('AdminService', () => {
     });
   });
 
+  // #4969 (BE-26 fee): the program page's GoGoCash fee mode rides the Cashback
+  // save. Both write paths store it; a save that sends none leaves it alone.
+  describe('updateOffer > GoGoCash fee mode (#4969)', () => {
+    const offerId = new Types.ObjectId().toHexString();
+    const program = {
+      _id: offerId,
+      brand_id: new Types.ObjectId().toHexString(),
+      source: 'involve',
+      offer_id: 4969,
+      offer_name_display: 'Shopee TH - CPS',
+      commission_store: 2.94,
+      commissions: [{ Commission: '4.2%' }],
+    };
+    const ADMIN = { id: 'admin-7', label: 'ploy.k', role: 'superadmin' };
+
+    function routeWritesThrough(writePath: 'legacy' | 'enforced') {
+      categoryIntegrity.withNormalWrite.mockImplementation(
+        ({ legacy, enforced }) =>
+          writePath === 'legacy' ? legacy() : enforced(),
+      );
+    }
+
+    beforeEach(() => {
+      // A save that sends rates reads Fee Structure for the member-rate flag.
+      feeRateModel.findOne.mockReturnValue(makeQuery({ system: 30 }));
+    });
+
+    it.each(['legacy', 'enforced'] as const)(
+      'updateOffer > given Manual with the typed rate > stores both on the %s path',
+      async (writePath) => {
+        routeWritesThrough(writePath);
+        offerModel.findById.mockReturnValue(makeQuery(program));
+        offerModel.findByIdAndUpdate.mockReturnValue(
+          makeQuery({ ...program, commission_store: 3, fee_mode: 'manual' }),
+        );
+
+        await service.updateOffer(
+          offerId,
+          { commission_store: 3, fee_mode: 'manual' },
+          HQ_ACCESS,
+          ADMIN,
+        );
+
+        const persisted = offerModel.findByIdAndUpdate.mock.calls[0][1].$set;
+        expect(persisted).toMatchObject({
+          commission_store: 3,
+          fee_mode: 'manual',
+        });
+      },
+    );
+
+    it.each(['legacy', 'enforced'] as const)(
+      'updateOffer > given Auto > stores it on the %s path, so a program can leave Manual',
+      async (writePath) => {
+        routeWritesThrough(writePath);
+        offerModel.findById.mockReturnValue(
+          makeQuery({ ...program, fee_mode: 'manual' }),
+        );
+        offerModel.findByIdAndUpdate.mockReturnValue(
+          makeQuery({ ...program, fee_mode: 'auto' }),
+        );
+
+        await service.updateOffer(offerId, { fee_mode: 'auto' });
+
+        const persisted = offerModel.findByIdAndUpdate.mock.calls[0][1].$set;
+        expect(persisted).toHaveProperty('fee_mode', 'auto');
+      },
+    );
+
+    it.each(['legacy', 'enforced'] as const)(
+      'updateOffer > given a save that sends no mode > leaves the stored mode alone on the %s path',
+      async (writePath) => {
+        routeWritesThrough(writePath);
+        offerModel.findById.mockReturnValue(
+          makeQuery({ ...program, fee_mode: 'manual' }),
+        );
+        offerModel.findByIdAndUpdate.mockReturnValue(
+          makeQuery({ ...program, fee_mode: 'manual' }),
+        );
+
+        await service.updateOffer(offerId, { max_cap: 25 });
+
+        const persisted = offerModel.findByIdAndUpdate.mock.calls[0][1].$set;
+        expect(persisted).not.toHaveProperty('fee_mode');
+      },
+    );
+
+    it('updateOffer > given Manual on an Auto program > records the change in its brand history with who saved it', async () => {
+      routeWritesThrough('legacy');
+      offerModel.findById.mockReturnValue(makeQuery(program));
+      offerModel.findByIdAndUpdate.mockReturnValue(
+        makeQuery({ ...program, fee_mode: 'manual' }),
+      );
+
+      await service.updateOffer(
+        offerId,
+        { fee_mode: 'manual' },
+        HQ_ACCESS,
+        ADMIN,
+      );
+
+      const updated = adminActivity.append.mock.calls
+        .map(([entry]) => entry)
+        .filter((entry) => entry.action === 'offer.updated');
+      expect(updated).toEqual([
+        expect.objectContaining({
+          actor_id: 'admin-7',
+          entity_id: offerId,
+          summary: 'Changed GoGoCash fee on Shopee TH - CPS: auto → manual',
+          metadata: expect.objectContaining({
+            brand_id: program.brand_id,
+            changes: [{ field: 'fee_mode', from: 'auto', to: 'manual' }],
+          }),
+        }),
+      ]);
+    });
+
+    it('updateOffer > given Auto on a program that never saved a mode > records no change (no mode reads as Auto)', async () => {
+      routeWritesThrough('legacy');
+      offerModel.findById.mockReturnValue(makeQuery(program));
+      offerModel.findByIdAndUpdate.mockReturnValue(
+        makeQuery({ ...program, fee_mode: 'auto' }),
+      );
+
+      await service.updateOffer(
+        offerId,
+        { fee_mode: 'auto' },
+        HQ_ACCESS,
+        ADMIN,
+      );
+
+      expect(
+        adminActivity.append.mock.calls.filter(
+          ([entry]) => entry.action === 'offer.updated',
+        ),
+      ).toEqual([]);
+    });
+
+    // Review round 1, finding 1: the admin page saves one section at a time,
+    // and the controller passes every field the save did not send as
+    // undefined. Only a field the save sends is a change: a Max cap save on a
+    // Manual program said "GoGoCash fee: manual → auto" and "cashback rate:
+    // 2.94 → none" while neither changed.
+    it('updateOffer > given a partial save with unsent fields as undefined on a Manual program > records only the field it changed', async () => {
+      routeWritesThrough('legacy');
+      offerModel.findById.mockReturnValue(
+        makeQuery({ ...program, fee_mode: 'manual', max_cap: 10 }),
+      );
+      offerModel.findByIdAndUpdate.mockReturnValue(
+        makeQuery({ ...program, fee_mode: 'manual', max_cap: 25 }),
+      );
+
+      await service.updateOffer(
+        offerId,
+        {
+          max_cap: 25,
+          fee_mode: undefined,
+          commission_store: undefined,
+          competitor_rates: undefined,
+          disabled: undefined,
+          tracking_link: undefined,
+        },
+        HQ_ACCESS,
+        ADMIN,
+      );
+
+      const updated = adminActivity.append.mock.calls
+        .map(([entry]) => entry)
+        .filter((entry) => entry.action === 'offer.updated');
+      expect(updated).toEqual([
+        expect.objectContaining({
+          summary: 'Changed max cap on Shopee TH - CPS: 10.00 → 25.00',
+          metadata: expect.objectContaining({
+            changes: [{ field: 'max_cap', from: 10, to: 25 }],
+          }),
+        }),
+      ]);
+      const persisted = offerModel.findByIdAndUpdate.mock.calls[0][1].$set;
+      expect(persisted).not.toHaveProperty('fee_mode');
+    });
+
+    // Review round 1, finding 1, end to end (the review's probe): the real
+    // controller turns a section save into the request this service gets.
+    // The Live toggle sends only `disabled`; on a Manual program the brand
+    // change history records the switch alone, and the stored mode and rate
+    // stay as they were.
+    it('updateOffer > given the Live toggle through the real controller on a Manual program > records only the switch', async () => {
+      routeWritesThrough('legacy');
+      const stored = {
+        ...program,
+        fee_mode: 'manual',
+        max_cap: 10,
+        disabled: false,
+      };
+      offerModel.findById.mockReturnValue(makeQuery(stored));
+      offerModel.findByIdAndUpdate.mockReturnValue(
+        makeQuery({ ...stored, disabled: true }),
+      );
+      // Only the service is used by this route; no scope service is HQ.
+      const controller = new AdminController(
+        service,
+        {} as never,
+        {} as never,
+        {} as never,
+        {} as never,
+        undefined as never,
+        {} as never,
+        {} as never,
+      );
+
+      await controller.updateOffer(offerId, { disabled: 'true' } as never, {}, {
+        user: { sub: ADMIN.id, username: ADMIN.label },
+      } as never);
+
+      const updated = adminActivity.append.mock.calls
+        .map(([entry]) => entry)
+        .filter((entry) => entry.action === 'offer.updated');
+      expect(updated.map((entry) => entry.metadata.changes)).toEqual([
+        [{ field: 'disabled', from: false, to: true }],
+      ]);
+      const persisted = offerModel.findByIdAndUpdate.mock.calls[0][1].$set;
+      expect(persisted).not.toHaveProperty('fee_mode');
+      expect(persisted).toMatchObject({
+        disabled: true,
+        commission_store: 2.94,
+        max_cap: 10,
+      });
+    });
+  });
+
   describe('updateOffer', () => {
     const offerId = new Types.ObjectId().toHexString();
 
@@ -9928,6 +10164,314 @@ describe('AdminService', () => {
       const persisted = offerModel.findByIdAndUpdate.mock.calls[0][1].$set;
       expect(persisted.commission_store).toBe(3);
       expect(persisted.max_cap).toBe(-5);
+    });
+
+    // #4365 (BE-26): the upsize Max cap's currency is checked, never stored.
+    // The payout counts a THB purchase in THB and converts any other to USD
+    // at ingest, so the cap is THB on a THB program and USD on any other.
+    describe('upsize Max cap currency (#4365)', () => {
+      const persistedSet = () =>
+        offerModel.findByIdAndUpdate.mock.calls[0][1].$set as Record<
+          string,
+          unknown
+        >;
+
+      beforeEach(() => {
+        offerModel.findByIdAndUpdate.mockReturnValue(
+          makeQuery({ _id: offerId }),
+        );
+      });
+
+      it('updateOffer > given a positive cap and THB on a THB program > then saves the cap and stores no currency', async () => {
+        offerModel.findById.mockReturnValue(
+          makeQuery({ _id: offerId, currency: 'THB' }),
+        );
+
+        await service.updateOffer(offerId, {
+          upsize_max_cap: 500,
+          upsize_max_cap_currency: 'thb',
+          product_type: [],
+        });
+
+        expect(persistedSet()).toMatchObject({ upsize_max_cap: 500 });
+        expect(persistedSet()).not.toHaveProperty('upsize_max_cap_currency');
+      });
+
+      // Review round 2, finding 1: a VND purchase is paid out in USD, so a
+      // cap of 100000 on a VND program is 100000 USD. USD is taken; VND,
+      // which the payout never counts in, is refused.
+      it('updateOffer > given USD on a VND program > then saves the cap, the currency its purchases are paid out in', async () => {
+        offerModel.findById.mockReturnValue(
+          makeQuery({ _id: offerId, currency: 'VND' }),
+        );
+
+        await service.updateOffer(offerId, {
+          upsize_max_cap: 100000,
+          upsize_max_cap_currency: 'USD',
+          product_type: [],
+        });
+
+        expect(persistedSet()).toMatchObject({ upsize_max_cap: 100000 });
+        expect(persistedSet()).not.toHaveProperty('upsize_max_cap_currency');
+      });
+
+      it('updateOffer > given VND on a VND program > then refuses with USD before any write', async () => {
+        offerModel.findById.mockReturnValue(
+          makeQuery({ _id: offerId, currency: 'VND' }),
+        );
+
+        const failure = await service
+          .updateOffer(offerId, {
+            upsize_max_cap: 100000,
+            upsize_max_cap_currency: 'VND',
+            product_type: [],
+          })
+          .catch((error: unknown) => error);
+
+        expect(failure).toBeInstanceOf(BadRequestException);
+        expect(failure).toMatchObject({
+          message:
+            "Use USD for this program's upsize Max cap: its purchases are paid out in USD.",
+        });
+        expect(offerModel.findByIdAndUpdate).not.toHaveBeenCalled();
+        expect(categoryIntegrity.withNormalWrite).not.toHaveBeenCalled();
+      });
+
+      // Review round 1, finding 1: a 10 USD cap on a THB program would pay
+      // out as a 10 THB cap.
+      it('updateOffer > given USD on a THB program > then refuses with THB before any write', async () => {
+        offerModel.findById.mockReturnValue(
+          makeQuery({ _id: offerId, currency: 'THB' }),
+        );
+
+        const failure = await service
+          .updateOffer(offerId, {
+            upsize_max_cap: 10,
+            upsize_max_cap_currency: 'USD',
+            product_type: [],
+          })
+          .catch((error: unknown) => error);
+
+        expect(failure).toBeInstanceOf(BadRequestException);
+        expect(failure).toMatchObject({
+          message:
+            "Use THB for this program's upsize Max cap: its purchases are paid out in THB.",
+        });
+        expect(offerModel.findByIdAndUpdate).not.toHaveBeenCalled();
+        expect(categoryIntegrity.withNormalWrite).not.toHaveBeenCalled();
+      });
+
+      // Review round 2, finding L1: nothing is stored, so the program event
+      // has no currency change to record and a resync has none to leave stale.
+      it('updateOffer > given a save that sends only a matching currency > then writes and records nothing about it', async () => {
+        offerModel.findById.mockReturnValue(
+          makeQuery({
+            _id: offerId,
+            brand_id: 'brand-1',
+            offer_name: 'Shopee TH - CPS',
+            currency: 'THB',
+            countries_iso: ['TH'],
+            upsize_max_cap: 500,
+          }),
+        );
+
+        await service.updateOffer(
+          offerId,
+          { upsize_max_cap_currency: 'thb' },
+          undefined,
+          { id: 'admin-7', label: 'ops@gogocash.co' },
+        );
+
+        const writes = offerModel.findByIdAndUpdate.mock.calls as Array<
+          [unknown, { $set?: Record<string, unknown> }]
+        >;
+        for (const [, update] of writes) {
+          expect(update.$set ?? {}).not.toHaveProperty(
+            'upsize_max_cap_currency',
+          );
+        }
+        const events = (
+          adminActivity.append.mock.calls as Array<
+            [{ metadata?: { changes?: Array<{ field: string }> } }]
+          >
+        ).map(([event]) => event);
+        for (const event of events) {
+          expect(
+            (event.metadata?.changes ?? []).map((change) => change.field),
+          ).not.toContain('upsize_max_cap_currency');
+        }
+      });
+
+      // Review round 5, finding L1: both admin upsize saves send the currency
+      // with a positive cap, so a cap without one comes from a page loaded
+      // before they did (a tab left open across the deploy). Its help
+      // pointed at the partner cap in VND, so 140000 typed from it would pay
+      // out as a 140,000 USD cap. Refused with the reload words and a code
+      // the error filter passes, before any write.
+      it('updateOffer > given a positive cap from a page that sends no currency > then refuses with the reload words and the code before any write', async () => {
+        offerModel.findById.mockReturnValue(
+          makeQuery({ _id: offerId, currency: 'VND', upsize_max_cap: 500 }),
+        );
+
+        const failure = await service
+          .updateOffer(offerId, {
+            upsize_max_cap: 140000,
+            product_type: [],
+          })
+          .catch((error: unknown) => error);
+
+        expect(failure).toBeInstanceOf(BadRequestException);
+        expect((failure as BadRequestException).getResponse()).toEqual({
+          code: ADMIN_V2_UPSIZE_MAX_CAP_CURRENCY_REQUIRED_CODE,
+          message: ADMIN_V2_UPSIZE_MAX_CAP_CURRENCY_REQUIRED_MESSAGE,
+        });
+        expect(offerModel.findByIdAndUpdate).not.toHaveBeenCalled();
+        expect(categoryIntegrity.withNormalWrite).not.toHaveBeenCalled();
+      });
+
+      it('updateOffer > given a country team saving a positive cap with no currency > then refuses it the same way', async () => {
+        offerModel.findById.mockReturnValue(
+          makeQuery({
+            _id: offerId,
+            currency: 'VND',
+            countries_iso: ['VN'],
+            upsize_max_cap: 500,
+          }),
+        );
+
+        const failure = await service
+          .updateOffer(
+            offerId,
+            { upsize_max_cap: 140000, product_type: [] },
+            {
+              scope: { kind: 'country' as const, countryCodes: ['VN'] },
+              countrySet: ['VN'] as const,
+            },
+          )
+          .catch((error: unknown) => error);
+
+        expect(failure).toBeInstanceOf(BadRequestException);
+        expect((failure as BadRequestException).getResponse()).toMatchObject({
+          code: ADMIN_V2_UPSIZE_MAX_CAP_CURRENCY_REQUIRED_CODE,
+        });
+        expect(offerModel.findByIdAndUpdate).not.toHaveBeenCalled();
+      });
+
+      it.each([['TH1'], ['BAHT'], [null]])(
+        'updateOffer > given a positive cap and currency %j > then refuses with the currency words before any write',
+        async (currency) => {
+          offerModel.findById.mockReturnValue(
+            makeQuery({ _id: offerId, currency: 'THB' }),
+          );
+
+          const failure = await service
+            .updateOffer(offerId, {
+              upsize_max_cap: 500,
+              upsize_max_cap_currency: currency,
+              product_type: [],
+            })
+            .catch((error: unknown) => error);
+
+          expect(failure).toBeInstanceOf(BadRequestException);
+          expect(failure).toMatchObject({
+            message: ADMIN_V2_UPSIZE_MAX_CAP_CURRENCY_MESSAGE,
+          });
+          expect(offerModel.findByIdAndUpdate).not.toHaveBeenCalled();
+          expect(categoryIntegrity.withNormalWrite).not.toHaveBeenCalled();
+        },
+      );
+
+      it('updateOffer > given a save that sends no upsize cap or currency > then leaves the currency alone', async () => {
+        offerModel.findById.mockReturnValue(
+          makeQuery({ _id: offerId, commission_store: 15 }),
+        );
+
+        await service.updateOffer(offerId, {
+          commission_store: 3,
+          product_type: [],
+        });
+
+        expect(persistedSet()).not.toHaveProperty('upsize_max_cap_currency');
+      });
+
+      /**
+       * Review round 3, finding L1 (mutant R3-06): the program read as Mongo
+       * answers it. A `.select('a b')` gets only the fields it names (and
+       * `_id`), so a check that reads the program without `currency` sees a
+       * blank currency, as it would in production. Any other select (an
+       * exclusion, an object) and no select get the whole document.
+       */
+      const readAsMongo = (doc: Record<string, unknown>) => () => {
+        let named: string[] | null = null;
+        const answer = () =>
+          named === null
+            ? doc
+            : Object.fromEntries(
+                Object.entries(doc).filter(
+                  ([key]) => key === '_id' || named!.includes(key),
+                ),
+              );
+        const query: Record<string, unknown> = {};
+        for (const method of ['session', 'read', 'lean', 'sort']) {
+          query[method] = jest.fn(() => query);
+        }
+        query.select = jest.fn((spec: unknown) => {
+          const fields =
+            typeof spec === 'string' ? spec.split(/\s+/).filter(Boolean) : [];
+          named =
+            fields.length > 0 && fields.every((field) => !field.startsWith('-'))
+              ? fields
+              : null;
+          return query;
+        });
+        query.exec = jest.fn(() => Promise.resolve(answer()));
+        query.then = (
+          onfulfilled?: (value: unknown) => unknown,
+          onrejected?: (reason: unknown) => unknown,
+        ) => Promise.resolve(answer()).then(onfulfilled, onrejected);
+        return query;
+      };
+
+      it('updateOffer > given USD on a VND program read as Mongo answers it > then the check sees the currency and saves the cap', async () => {
+        offerModel.findById.mockImplementation(
+          readAsMongo({
+            _id: offerId,
+            offer_name: 'Shopee VN - CPS',
+            currency: 'VND',
+            upsize_max_cap: null,
+          }),
+        );
+
+        await service.updateOffer(offerId, {
+          upsize_max_cap: 100000,
+          upsize_max_cap_currency: 'USD',
+          product_type: [],
+        });
+
+        expect(persistedSet()).toMatchObject({ upsize_max_cap: 100000 });
+      });
+
+      it('updateOffer > given VND on a VND program read as Mongo answers it > then refuses and names USD', async () => {
+        offerModel.findById.mockImplementation(
+          readAsMongo({
+            _id: offerId,
+            offer_name: 'Shopee VN - CPS',
+            currency: 'VND',
+            upsize_max_cap: 500,
+          }),
+        );
+
+        const failure = await service
+          .updateOffer(offerId, { upsize_max_cap_currency: 'VND' })
+          .catch((error: unknown) => error);
+
+        expect(failure).toBeInstanceOf(BadRequestException);
+        expect(failure).toMatchObject({
+          message:
+            "Use USD for this program's upsize Max cap: its purchases are paid out in USD.",
+        });
+        expect(offerModel.findByIdAndUpdate).not.toHaveBeenCalled();
+      });
     });
 
     // #697 — a bare Error from the durable media-write path (e.g. R2/plan
@@ -13491,15 +14035,85 @@ describe('AdminService', () => {
   });
 
   describe('updateConversionDataByConversionId', () => {
+    // #5211 (founder, 2 Nov 2026): one switch stops every partner re-read.
+    // These run as head office, which reads no stored row first (founder,
+    // 4 Nov 2026); the admin's own markets are pinned in
+    // update-conversion-own-markets.http.spec.ts.
+    const SWITCH_BEFORE = process.env.INVOLVE_RECONCILIATION_ENABLED;
+    beforeEach(() => {
+      delete process.env.INVOLVE_RECONCILIATION_ENABLED;
+    });
+    afterEach(() => {
+      if (SWITCH_BEFORE === undefined)
+        delete process.env.INVOLVE_RECONCILIATION_ENABLED;
+      else process.env.INVOLVE_RECONCILIATION_ENABLED = SWITCH_BEFORE;
+    });
+
     it('updateConversionDataByConversionId > given a conversion id > then it delegates to the job service', async () => {
       jobService.syncConversionByConversionId.mockResolvedValue({ ok: true });
 
-      const result = await service.updateConversionDataByConversionId('CV-99');
+      const result = await service.updateConversionDataByConversionId(
+        'CV-99',
+        HQ_ACCESS,
+      );
 
       expect(jobService.syncConversionByConversionId).toHaveBeenCalledWith(
         'CV-99',
       );
       expect(result).toEqual({ ok: true });
+    });
+
+    it('updateConversionDataByConversionId > given INVOLVE_RECONCILIATION_ENABLED=false > then it answers 403 in the month Apply words and never calls Involve (#5211)', async () => {
+      process.env.INVOLVE_RECONCILIATION_ENABLED = 'false';
+      jobService.syncConversionByConversionId.mockResolvedValue({ fetched: 1 });
+
+      const refusal: unknown = await service
+        .updateConversionDataByConversionId('CV-99', HQ_ACCESS)
+        .then(
+          () => 'not refused',
+          (error: unknown) => error,
+        );
+
+      expect(refusal).toBeInstanceOf(ForbiddenException);
+      expect((refusal as ForbiddenException).getStatus()).toBe(403);
+      expect((refusal as ForbiddenException).message).toBe(
+        'Involve reconciliation is switched off on this server (INVOLVE_RECONCILIATION_ENABLED=false).',
+      );
+      expect(jobService.syncConversionByConversionId).not.toHaveBeenCalled();
+    });
+
+    it.each(['true', '1', '0', '', 'False', 'FALSE', ' false'])(
+      'updateConversionDataByConversionId > given INVOLVE_RECONCILIATION_ENABLED=%p > then it still re-reads, since only the exact word false stops it (#5211)',
+      async (value) => {
+        process.env.INVOLVE_RECONCILIATION_ENABLED = value;
+        jobService.syncConversionByConversionId.mockResolvedValue({
+          fetched: 1,
+        });
+
+        await expect(
+          service.updateConversionDataByConversionId('CV-99', HQ_ACCESS),
+        ).resolves.toEqual({ fetched: 1 });
+        expect(jobService.syncConversionByConversionId).toHaveBeenCalledWith(
+          'CV-99',
+        );
+      },
+    );
+
+    it('updateConversionDataByConversionId > given the switch flips between calls > then each call reads it afresh (#5211)', async () => {
+      jobService.syncConversionByConversionId.mockResolvedValue({ fetched: 1 });
+
+      await service.updateConversionDataByConversionId('CV-1', HQ_ACCESS);
+      process.env.INVOLVE_RECONCILIATION_ENABLED = 'false';
+      await expect(
+        service.updateConversionDataByConversionId('CV-2', HQ_ACCESS),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+      delete process.env.INVOLVE_RECONCILIATION_ENABLED;
+      await service.updateConversionDataByConversionId('CV-3', HQ_ACCESS);
+
+      expect(jobService.syncConversionByConversionId.mock.calls).toEqual([
+        ['CV-1'],
+        ['CV-3'],
+      ]);
     });
   });
 

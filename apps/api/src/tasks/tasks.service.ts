@@ -55,6 +55,7 @@ import {
 import { QuestConversionTransition } from 'src/quest-task-engine/schemas/quest-conversion-transition.schema';
 import { QuestTaskTransactionService } from 'src/quest-task-engine/quest-task-transaction.service';
 import { tryLoadOfferMaxCapIndex } from 'src/withdraw/conversion-offer-identity.util';
+import { assertInvolveReconciliationEnabled } from 'src/admin/involve-reconciliation-gate';
 
 @Injectable()
 export class TasksService {
@@ -341,6 +342,12 @@ export class TasksService {
   }
 
   async updateStatusConversionIsPending() {
+    // #5211 (founder, 4 Nov 2026: "Yes, gate it"): one switch stops every
+    // partner re-read, this break-glass too. With
+    // INVOLVE_RECONCILIATION_ENABLED=false it answers 403 in the month Apply's
+    // words before anything is read or written. Outside the try, so the
+    // refusal is not logged as a failed update.
+    assertInvolveReconciliationEnabled();
     try {
       let allConversions: any[] = [];
       const pendingDocs = await this.conversionModel

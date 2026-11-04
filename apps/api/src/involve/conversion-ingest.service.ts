@@ -27,6 +27,10 @@ import {
 } from 'src/withdraw/cashback-lock';
 import { PARTNER_REVERSAL_ROW_FIELDS } from 'src/common/partner-reversal';
 import {
+  SYSTEM_FLAG_SOURCE,
+  systemFlag,
+} from 'src/common/transaction-flag-source';
+import {
   PARTNER_REVERSAL_OPEN_CODE,
   PARTNER_REVERSAL_OPEN_MESSAGE,
   applyPartnerReversal,
@@ -530,6 +534,10 @@ const INTERNAL_ATTRIBUTION_FIELDS = [
   // from the row's own order fields. A feed that could set them could make an
   // order findable under a number it does not name.
   'order_number_keys',
+  // #5305: what an admin's note was written for is ours, written only by the
+  // admin flag route. (`flag_source` is kept apart below: a feed may never
+  // name a flag an admin's, but the system's own stamp must survive.)
+  'admin_flag_reason_flagged',
   // `market` is deliberately NOT stripped here. It cannot be injected: both
   // postback lanes build their payload through `mapPostbackQueryToConversion`,
   // an explicit field whitelist, and the admin lane builds its payload
@@ -544,6 +552,14 @@ const INTERNAL_ATTRIBUTION_FIELDS = [
  * Removes every field a feed must not set: the internal attribution list above,
  * and any `referral_bonus_*` field (#3484). The referral bonus row is minted by
  * GoGoCash only, so a feed cannot name or price one.
+ *
+ * #5305: `flag_source` too, unless it is the system's own stamp. A feed that
+ * could say `admin` could make a system hold one an admin may remove. The
+ * system's stamp stays: the Involve postback mapper's soft flags write it
+ * before this runs, and the guards between the two strips write it again. A
+ * row replayed from storage (the admin re-approval sweep) keeps its stored
+ * stamp either way: an `admin` stamp is simply not rewritten. Saying
+ * `system` only keeps a hold, as a feed's own flag already does.
  */
 function stripInternalAttributionFields(
   conversion: Record<string, unknown>,
@@ -553,6 +569,9 @@ function stripInternalAttributionFields(
   }
   for (const key of Object.keys(conversion)) {
     if (key.startsWith('referral_bonus_')) delete conversion[key];
+  }
+  if (conversion.flag_source !== SYSTEM_FLAG_SOURCE) {
+    delete conversion.flag_source;
   }
 }
 
@@ -1309,6 +1328,44 @@ export class ConversionIngestService {
           ? new Date(String(mint.createdAt))
           : null;
     return mintedAt && Number.isFinite(mintedAt.getTime()) ? mintedAt : null;
+  }
+
+  /**
+   * #5185: the ids of the member's links that SEC-9 accepts for an order's
+   * shop, read with the filter {@link hasIssuedMint} and
+   * {@link earliestIssuedMintAt} use (the network's link sources, the member,
+   * the order's offer and merchant), plus for an Involve order the relinked
+   * card's identity. The Held screen counts the clicks on these links as
+   * "this shop", so its count, its first link and the hold judge one shop.
+   * Empty when no link can be judged (a non-positive merchant or an unknown
+   * network). Read only.
+   */
+  async issuedMintIds(
+    userId: string,
+    offerId: number,
+    source: string,
+    merchantId: number,
+  ): Promise<string[]> {
+    if (!Number.isSafeInteger(merchantId) || merchantId <= 0) return [];
+    const sourceFilter = mintSourceFilter(source);
+    if (!sourceFilter) return [];
+    const identities = [{ offer_id: offerId, merchant_id: merchantId }];
+    if (source === 'involve') {
+      const relinked = await this.relinkedInvolveMintIdentity(
+        offerId,
+        merchantId,
+      );
+      if (relinked) identities.push(relinked);
+    }
+    const links = await this.deeplinkModel
+      .find({
+        ...sourceFilter,
+        user_id: new Types.ObjectId(userId),
+        $and: [{ $or: identities }],
+      })
+      .select('_id')
+      .lean<Array<{ _id: unknown }>>();
+    return links.map((link) => String(link._id));
   }
 
   /**
@@ -3596,8 +3653,8 @@ export class ConversionIngestService {
       ...deferred,
       conversion_status: heldStatus,
       ingest_fx_pending: true,
-      flagged: true,
-      flag_reason: guardReason ?? INGEST_FX_PENDING_REASON,
+      // #5305: the system's own flag.
+      ...systemFlag(guardReason ?? INGEST_FX_PENDING_REASON),
       raw: {
         ...rawBase,
         ...(heldStatus !== providerStatus
@@ -3687,8 +3744,8 @@ export class ConversionIngestService {
     return {
       ...payload,
       conversion_status: QUARANTINE_STATUS,
-      flagged: true,
-      flag_reason: reason,
+      // #5305: the system's own flag.
+      ...systemFlag(reason),
       raw: {
         ...rawBase,
         original_conversion_status: payload.conversion_status,

@@ -6,8 +6,10 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import {
   ArrayMaxSize,
+  ArrayMinSize,
   Equals,
   IsArray,
+  IsBoolean,
   IsIn,
   IsInt,
   IsOptional,
@@ -63,6 +65,14 @@ export class MoneyOperationConfirmDto {
   idempotency_key: string;
 }
 
+/**
+ * #5185: `include_review` (true in a body, `true` in a query) adds the Review
+ * panel's facts: the member in full, their username (D3) and the click proof.
+ * Any other value leaves them out.
+ */
+const includeReview = ({ value }: { value: unknown }) =>
+  value === true || value === 'true';
+
 export class HeldConversionPreviewDto {
   @ApiProperty({ description: 'The conversion_id of the held row.' })
   @Transform(trim)
@@ -71,6 +81,25 @@ export class HeldConversionPreviewDto {
   @MaxLength(120)
   @Matches(/^[A-Za-z0-9_.:-]+$/)
   conversion_id: string;
+
+  @ApiPropertyOptional({
+    description: "Add the row's member, username and click proof.",
+  })
+  @IsOptional()
+  @Transform(includeReview)
+  @IsBoolean()
+  include_review?: boolean;
+}
+
+/** #5185: the held list's one parameter (see HeldConversionPreviewDto). */
+export class HeldListQueryDto {
+  @ApiPropertyOptional({
+    description: "Add each row's member, username and click proof.",
+  })
+  @IsOptional()
+  @Transform(includeReview)
+  @IsBoolean()
+  include_review?: boolean;
 }
 
 export class HeldConversionDecisionDto extends MoneyOperationConfirmDto {
@@ -253,7 +282,8 @@ export class UnclaimedListQueryDto {
   limit?: number;
 }
 
-const INVOLVE_CONVERSION_ID = /^\d{1,20}$/;
+/** An Involve conversion_id: digits only, as Involve and claim-attach have them. */
+export const INVOLVE_CONVERSION_ID = /^\d{1,20}$/;
 /**
  * #3108: the characters the order-number key reader keeps (letters, digits and
  * `._/-`, `looksLikeMerchantOrderId`), plus `:` as before, so every order
@@ -314,4 +344,45 @@ export class ClaimAttachDto extends MoneyOperationConfirmDto {
   @MaxLength(120)
   @Matches(ORDER_ID)
   order_id: string;
+}
+
+/**
+ * #5211: "Refresh these conversion IDs" on page 22 reads at most this many
+ * Involve conversions again in one batch, the limit the page already kept.
+ */
+export const INVOLVE_REREAD_MAX_IDS = 20;
+
+/**
+ * #5211: the IDs one re-read batch names, in the order typed. 1 to 20 Involve
+ * conversion IDs, digits only. The service keeps each ID once.
+ */
+export class InvolveRereadIdsPreviewDto {
+  @ApiProperty({
+    description:
+      'Involve conversion IDs to read again from Involve, 1 to 20, digits only.',
+    type: [String],
+    example: ['670041412', '671101377'],
+  })
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(INVOLVE_REREAD_MAX_IDS)
+  @IsString({ each: true })
+  @Matches(INVOLVE_CONVERSION_ID, { each: true })
+  conversion_ids: string[];
+}
+
+/** #5211: the same IDs with the confirm step (reason, preview, request id). */
+export class InvolveRereadIdsApplyDto extends MoneyOperationConfirmDto {
+  @ApiProperty({
+    description:
+      'The Involve conversion IDs the preview named, in the same order.',
+    type: [String],
+    example: ['670041412', '671101377'],
+  })
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(INVOLVE_REREAD_MAX_IDS)
+  @IsString({ each: true })
+  @Matches(INVOLVE_CONVERSION_ID, { each: true })
+  conversion_ids: string[];
 }

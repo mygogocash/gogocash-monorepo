@@ -89,6 +89,7 @@ import {
 import { canonicalConversionStatus } from 'src/common/conversion-status';
 import { resolvePaidOnlyWithdrawFrom } from 'src/common/confirmed-conversion';
 import { escapeRegexLiteral } from 'src/common/escape-regex';
+import { systemFlag } from 'src/common/transaction-flag-source';
 import { isBoundedAdminMoneyAmount } from 'src/common/admin-money-amount';
 import { resolveMemberRejectionFields } from 'src/common/conversion-rejection-reason';
 import { resolvePublicOfferLogo } from 'src/offer/offer-logo.util';
@@ -197,12 +198,15 @@ import { WalletAdjustment } from 'src/admin/wallets/schemas/wallet-adjustment.sc
 import { commitWalletAdjustment } from 'src/admin/wallets/wallet-adjustment-command';
 import {
   MEMBER_CREDIT_STATE_PROJECTION,
+  closedAccountCreditRefusal,
   frozenWalletCreditRefusal,
+  isAccountClosed,
   isWalletFrozen,
 } from 'src/admin/wallets/frozen-wallet-refusal';
 import { NOT_MERGED, refuseIfMerged } from 'src/user/merged-account-lock';
 import {
   REWARD_CONVERSION_OFFER_NAME,
+  REWARD_REASON_MAX,
   isRewardGrantToWalletAdjustmentEnabled,
   normalizeRewardFields,
   partnerReversalRowFromAdjustment,
@@ -210,6 +214,7 @@ import {
   rewardRowFromAdjustment,
   rewardRowFromConversion,
 } from 'src/admin/rewards/reward-record';
+import { assertRewardWithinCap } from 'src/admin/rewards/reward-cap';
 import {
   recordPayoutAfterWrite,
   recordPayoutSource,
@@ -1576,6 +1581,8 @@ export class WithdrawService {
           authorization_slot_active: true,
           authorization_expires_at: { $lte: cutoff },
         };
+        // #5305: each hold is the system's own flag (`systemFlag`), so the
+        // admin cannot remove it as their own.
         if (recordedCount === conversionIds.length) {
           unresolvedOutcome = true;
           await this.withdrawModel.findOneAndUpdate(
@@ -1584,8 +1591,7 @@ export class WithdrawService {
               $set: {
                 authorization_state: 'executed_unclaimed',
                 chain_record_confirmed_at: new Date(),
-                flagged: true,
-                flag_reason: 'signature_executed_unclaimed',
+                ...systemFlag('signature_executed_unclaimed'),
               },
             },
             { session },
@@ -1597,11 +1603,11 @@ export class WithdrawService {
             {
               $set: {
                 authorization_state: 'expired_unverified',
-                flagged: true,
-                flag_reason:
+                ...systemFlag(
                   recordedCount === 0
                     ? 'signature_expired_chain_unconfirmed'
                     : 'signature_partial_chain_state',
+                ),
               },
             },
             { session },
@@ -4378,8 +4384,8 @@ export class WithdrawService {
           {
             $set: {
               chain_record_state: 'failed',
-              flagged: true,
-              flag_reason: 'chain_record_failed_after_external_submission',
+              // #5305: the system's own flag.
+              ...systemFlag('chain_record_failed_after_external_submission'),
             },
             $unset: {
               chain_record_lease_until: 1,
@@ -4567,10 +4573,12 @@ export class WithdrawService {
         },
         {
           $set: {
-            flagged: true,
-            flag_reason: dt.chain_record_broadcast_hash
-              ? 'chain_record_receipt_pending'
-              : 'chain_record_broadcast_unknown',
+            // #5305: the system's own flag.
+            ...systemFlag(
+              dt.chain_record_broadcast_hash
+                ? 'chain_record_receipt_pending'
+                : 'chain_record_broadcast_unknown',
+            ),
             chain_record_lease_until: new Date(
               Date.now() + CHAIN_RECORD_LEASE_MS,
             ),
@@ -7304,7 +7312,13 @@ export class WithdrawService {
     idempotencyKeyRaw: string | undefined,
     actor: AdminActor,
     access: AdminGeoAccess = HQ_ACCESS,
-    questRank?: { questId: string; rank: number; payoutKey: string },
+    questRank?: {
+      questId: string;
+      rank: number;
+      payoutKey: string;
+      /** #4368: written on the activity event only, never in the effect hash. */
+      reason: string;
+    },
   ) {
     if (!isRewardConversionIdempotencyIndexReady()) {
       throw new ServiceUnavailableException({
@@ -7427,6 +7441,12 @@ export class WithdrawService {
             message: COMPENSATION_FROM_MEMBER_WALLET_MESSAGE,
           });
         }
+        // #3504 S0: at most 10,000.00 THB or 300.00 USD per reward (decision
+        // A), after the replay and spent-key checks so a key that already
+        // paid replays. Quest rank prizes keep today's rules.
+        if (!questRank) {
+          assertRewardWithinCap(command.rewardAmount, command.rewardCurrency);
+        }
         // #5124: a frozen wallet takes no reward (decision A on #3504). The
         // member row is locked in this transaction, the per-member
         // serialization point withdrawals and wallet adjustments use, so a
@@ -7454,6 +7474,13 @@ export class WithdrawService {
           await refuseIfMerged(this.userModel, memberId, session);
           throw new HttpException({ message: 'User not found' }, 400);
         }
+        // #3504 S0: a closed account (#5124's rule: anonymized, or a deletion
+        // scheduled) takes no reward either, read from the same locked row and
+        // checked before the frozen wallet. Quest rank prizes keep today's
+        // rules; a merged account was refused by the lock above.
+        if (!questRank && isAccountClosed(member)) {
+          throw closedAccountCreditRefusal();
+        }
         if (!questRank && isWalletFrozen(member)) {
           throw frozenWalletCreditRefusal();
         }
@@ -7476,7 +7503,11 @@ export class WithdrawService {
               currency: command.rewardCurrency,
               idempotency_effect_hash: idempotencyEffectHash,
               ...(questRank
-                ? { quest_id: questRank.questId, rank: questRank.rank }
+                ? {
+                    quest_id: questRank.questId,
+                    rank: questRank.rank,
+                    reason: questRank.reason,
+                  }
                 : {}),
             },
           },
@@ -7600,6 +7631,7 @@ export class WithdrawService {
         },
         actor,
         idempotencyKey,
+        refuseClosedAccount: true,
         beforeWrite: async (session) => {
           const racing = await this.conversionModel
             .findOne({ reward_idempotency_key: idempotencyKey })
@@ -7620,6 +7652,8 @@ export class WithdrawService {
               message: COMPENSATION_FROM_MEMBER_WALLET_MESSAGE,
             });
           }
+          // #3504 S0: the cap, after the replay and racing-conversion checks.
+          assertRewardWithinCap(amount, command.rewardCurrency);
         },
         activity: (adjustmentId) => ({
           actor_type: 'admin',
@@ -7690,6 +7724,14 @@ export class WithdrawService {
     if (!Types.ObjectId.isValid(reviewedUserId)) {
       throw new BadRequestException('reward user must be a valid member id');
     }
+    // #4368: the pipe refuses a missing reason first; checked again here, as
+    // every field is. It goes on the activity event only, so a retry with
+    // another reason still answers the first credit.
+    const reason = requireTrimmedString(
+      payload?.reason,
+      REWARD_REASON_MAX,
+      'reason',
+    );
 
     const quest = await this.questModel.findById(questId).lean();
     if (!quest) {
@@ -7821,6 +7863,7 @@ export class WithdrawService {
         questId,
         rank,
         payoutKey,
+        reason,
       },
     );
   }

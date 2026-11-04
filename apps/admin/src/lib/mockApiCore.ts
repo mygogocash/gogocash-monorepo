@@ -120,6 +120,7 @@ import { tryMockContestedRequest } from "@/lib/mockContested";
 import { deriveQuestStatus } from "@/lib/questStatus";
 import {
   APP_OPEN_POPUP_DURATIONS,
+  cutMoney2,
   HOME_MARKET,
   HOME_MARKET_ALWAYS_LAUNCHED_MESSAGE,
   MARKET_FEE_RULE_REQUIRED_TO_UNPAUSE_MESSAGE,
@@ -143,7 +144,10 @@ import {
   type HomeLayoutModule,
   BANGKOK_UTC_OFFSET_MS,
   isSettledWithdrawStatus,
+  checkAdminV2UpsizeMaxCapCurrency,
   sumMoneyLines,
+  ADMIN_V2_PROGRAM_FEE_MODES,
+  type AdminV2ProgramFeeMode,
 } from "@gogocash/contracts";
 import { resolveWithdrawAmountBreakdown } from "@/components/withdraw/withdrawAmountBreakdown";
 import type { OfferTermsHistoryResponse, WithdrawSummary } from "@/types/api";
@@ -549,6 +553,10 @@ const jsonErr = (status: number, body: unknown): MockApiResult => ({
   status,
   body,
 });
+
+/** #4969: a GoGoCash fee mode the API takes (`auto` or `manual`). */
+const isProgramFeeMode = (value: unknown): value is AdminV2ProgramFeeMode =>
+  (ADMIN_V2_PROGRAM_FEE_MODES as readonly unknown[]).includes(value);
 
 const MAX_TOP_BRANDS = 30;
 
@@ -1131,7 +1139,7 @@ type WithdrawDetailUserPatch = Partial<{
   mobile: string;
   emails: string[];
   mobiles: string[];
-  fullName: string;
+  username: string;
   gender: string;
   birthdate: string;
   wallet: string;
@@ -3529,7 +3537,10 @@ async function handleMockPOST(
       patch.mobile = t;
       patch.mobiles = t ? [t] : [];
     }
-    if (typeof b.fullName === "string") patch.fullName = b.fullName.trim();
+    // As the API does (#5314): `fullName` is stored as the username, and a
+    // blank one leaves the username as it is.
+    const username = typeof b.fullName === "string" ? b.fullName.trim() : "";
+    if (username) patch.username = username;
     if (typeof b.gender === "string") patch.gender = b.gender.trim();
     if (typeof b.birthdate === "string") patch.birthdate = b.birthdate.trim();
     if (typeof b.wallet === "string") patch.wallet = b.wallet.trim();
@@ -4302,7 +4313,10 @@ async function handleMockPOST(
       fromPartner > 0
         ? fromPartner + (networkBonus[affiliateNetworkId] ?? 0)
         : 0;
-    const bestRatePercent = Math.round(base * 100) / 100;
+    // #5465: as the API, cut to 2 decimals, never rounded: Auto takes the fee
+    // off this number, and a rounded one could land above the member-rate
+    // limit (4.2857% rounded to 4.29 gave 3.00 against 2.99 at a 30% fee).
+    const bestRatePercent = cutMoney2(base);
     const suggestedDeeplink = buildSuggestedAppDeeplink(
       offer,
       affiliateNetworkId,
@@ -5922,6 +5936,18 @@ async function handleMockPATCH(
   }
 
   if (path[0] === "admin" && path[1] === "update-offer" && path[2]) {
+    // #4969 (BE-26 fee): the GoGoCash fee mode, checked first, as the API's
+    // DTO checks it before the program is read: `auto` or `manual` is stored,
+    // a save that sends none leaves the stored one, and any other value
+    // (null too) is the API's 400 and changes nothing.
+    const sentFeeMode = (body as Record<string, unknown> | null | undefined)
+      ?.fee_mode;
+    if (sentFeeMode !== undefined && !isProgramFeeMode(sentFeeMode)) {
+      return jsonErr(400, {
+        statusCode: 400,
+        message: `fee_mode must be one of the following values: ${ADMIN_V2_PROGRAM_FEE_MODES.join(", ")}`,
+      });
+    }
     const offerId = path[2];
     const offer = mockOffers.find((o) => o._id === offerId) as
       Offer | undefined;
@@ -5929,6 +5955,29 @@ async function handleMockPATCH(
       return jsonErr(404, { message: "Offer not found" });
     }
     const b = body as Record<string, string | undefined>;
+    // #4365: the upsize Max cap's currency, checked by the API's rule before
+    // anything changes and never stored (read it from the program currency).
+    // A positive cap sent with none is refused with the API's code too.
+    const upsizeCurrency = checkAdminV2UpsizeMaxCapCurrency({
+      sentCap:
+        b.upsize_max_cap === undefined
+          ? undefined
+          : b.upsize_max_cap === "" || b.upsize_max_cap == null
+            ? null
+            : Number(b.upsize_max_cap),
+      sentCurrency:
+        b.upsize_max_cap_currency === undefined
+          ? undefined
+          : (b.upsize_max_cap_currency ?? null),
+      storedCap: offer.upsize_max_cap,
+      programCurrency: offer.currency,
+    });
+    if (!upsizeCurrency.ok) {
+      return jsonErr(400, {
+        ...(upsizeCurrency.code ? { code: upsizeCurrency.code } : {}),
+        message: upsizeCurrency.message,
+      });
+    }
     if (b.offer_name_display != null) {
       offer.offer_name_display = b.offer_name_display;
     }
@@ -5941,6 +5990,9 @@ async function handleMockPATCH(
     if (b.commission_store != null && b.commission_store !== "") {
       const n = Number(b.commission_store);
       if (Number.isFinite(n)) offer.commission_store = n;
+    }
+    if (isProgramFeeMode(sentFeeMode)) {
+      offer.fee_mode = sentFeeMode;
     }
     if (b.competitor_rates != null && b.competitor_rates !== "") {
       try {

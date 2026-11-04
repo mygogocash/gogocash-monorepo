@@ -45,7 +45,7 @@ describe("QuestWinnerPayoutCell", () => {
     distributeQuestRank.mockResolvedValue({ conversion_status: "approved" });
   });
 
-  it("given an unpaid funded rank > then Distribute credits the wallet after confirm", async () => {
+  it("given an unpaid funded rank > then Credit wallet asks for a reason and sends it trimmed (#4368)", async () => {
     const user = userEvent.setup();
     const onPaid = vi.fn();
     render(
@@ -62,7 +62,15 @@ describe("QuestWinnerPayoutCell", () => {
     expect(
       screen.getByText(/Pay 1,200 THB to Winner \(rank 1\)/i),
     ).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Credit wallet" }));
+    expect(screen.getByText("Saved to Platform activity.")).toBeInTheDocument();
+    const credit = screen.getByRole("button", { name: "Credit wallet" });
+    expect(credit).toBeDisabled();
+    await user.type(
+      screen.getByLabelText(/Reason/),
+      "  Paid by hand after the board fix  ",
+    );
+    expect(credit).toBeEnabled();
+    await user.click(credit);
 
     await waitFor(() => expect(distributeQuestRank).toHaveBeenCalledTimes(1));
     expect(distributeQuestRank).toHaveBeenCalledWith(
@@ -72,11 +80,56 @@ describe("QuestWinnerPayoutCell", () => {
         user: unpaid.user_id,
         expected_amount: 1200,
         expected_currency: "THB",
+        reason: "Paid by hand after the board fix",
       },
       `legacy:quest:quest-aug:rank:1:user:${unpaid.user_id}`,
       "admin-1",
     );
     await waitFor(() => expect(onPaid).toHaveBeenCalledTimes(1));
+  });
+
+  it("given a reason of only spaces > then Credit wallet stays off and nothing is sent (#4368)", async () => {
+    const user = userEvent.setup();
+    render(
+      <QuestWinnerPayoutCell
+        questId="quest-aug"
+        row={unpaid}
+        canPay
+        onPaid={() => undefined}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Distribute" }));
+    await user.type(screen.getByLabelText(/Reason/), "   ");
+    const credit = screen.getByRole("button", { name: "Credit wallet" });
+    expect(credit).toBeDisabled();
+    await user.click(credit);
+    expect(distributeQuestRank).not.toHaveBeenCalled();
+  });
+
+  it("given a pasted reason past 500 UTF-16 code units > then the box keeps the first 500, the API's count, and an emoji-heavy reason at the limit is sent whole (#4368)", async () => {
+    const user = userEvent.setup();
+    render(
+      <QuestWinnerPayoutCell
+        questId="quest-aug"
+        row={unpaid}
+        canPay
+        onPaid={() => undefined}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Distribute" }));
+    const box = screen.getByLabelText(/Reason/) as HTMLTextAreaElement;
+    expect(box.maxLength).toBe(500);
+    await user.click(box);
+    await user.paste("\u{1F600}".repeat(251));
+    expect(box.value).toBe("\u{1F600}".repeat(250));
+    await user.click(screen.getByRole("button", { name: "Credit wallet" }));
+
+    await waitFor(() => expect(distributeQuestRank).toHaveBeenCalledTimes(1));
+    expect(distributeQuestRank.mock.calls[0][0]).toMatchObject({
+      reason: "\u{1F600}".repeat(250),
+    });
   });
 
   it("given canPay is false > then Distribute stays hidden", () => {

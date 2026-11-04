@@ -166,6 +166,8 @@ jobs:
               - '.depot/workflows/images.yml'
               - 'docs/posthog-web-sourcemaps.md'
               - 'scripts/ops/tiktok-shop-1525*'
+              # The card-delivery skill's scripts: tests/run-all.sh runs in the delivery job.
+              - '.claude/skills/gogocash-card-delivery/**'
             workflows:
               - 'package.json'
               - '.githooks/pre-push'
@@ -383,6 +385,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.depot/actions/setup-node-monorepo
       - run: npm run test:delivery-scripts
+      # The card-delivery skill's closeout, gate, ship and card-check scripts and its
+      # workflows: offline tests with throwaway repos and a stub gh (git, jq, python3, node;
+      # the zsh passes are skipped when the runner has no zsh).
+      - run: bash .claude/skills/gogocash-card-delivery/scripts/tests/run-all.sh
 
   workflows:
     name: workflow contract · drift guard

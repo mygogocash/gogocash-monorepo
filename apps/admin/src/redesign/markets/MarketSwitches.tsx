@@ -7,8 +7,10 @@ import {
   type UseQueryResult,
 } from "@tanstack/react-query";
 import {
+  useEffect,
   useId,
   useMemo,
+  useRef,
   useState,
   useSyncExternalStore,
   type ReactNode,
@@ -73,14 +75,22 @@ const NOT_KNOWN = (
 );
 
 /** New sign-ups: a switch for a Super Admin, words for everyone else. */
-export function SignupsControl({ row, canEdit, onAsk }: Props) {
+export function SignupsControl({
+  row,
+  canEdit,
+  onAsk,
+  homeNote = true,
+}: Props & {
+  /** Says the home country is always open; off where the line already says it (1A). */
+  homeNote?: boolean;
+}) {
   if (!row.state) return NOT_KNOWN;
   if (row.isHome) {
     return (
       <StatusPill
         label="Open"
         tone="positive"
-        sub="Home country, always open"
+        sub={homeNote ? "Home country, always open" : undefined}
       />
     );
   }
@@ -192,7 +202,8 @@ function dialogWords(
       : {
           title: `Close new sign-ups in ${name}?`,
           consequence: closeConsequence(name, counts),
-          confirmLabel: `Close new sign-ups in ${name}`,
+          // Board 1D's button; the title names the country.
+          confirmLabel: "Close sign-ups",
           tone: "danger",
           reason: { required: true, label: "Why are new sign-ups closing?" },
         }
@@ -207,7 +218,8 @@ function dialogWords(
       : {
           title: `Pause withdrawals in ${name}?`,
           consequence: pauseConsequence(row, counts),
-          confirmLabel: `Pause withdrawals in ${name}`,
+          // Board 1E's button; the title names the country.
+          confirmLabel: "Pause withdrawals",
           tone: "danger",
           reason: { required: true, label: "Why are withdrawals pausing?" },
         };
@@ -331,8 +343,14 @@ const serverSnapshot = () => false;
 /**
  * What a question says before it opens, while its read is out: a polite live
  * region that is always in the page, so a screen reader hears it, with Cancel
- * for a read that waits for the network. Focus stays on the switch meanwhile.
- * It is drawn at the body, so a transformed page column cannot move it.
+ * for a read that waits for the network. Focus stays on the switch meanwhile,
+ * and Escape ends the question there, as it does once the question opens.
+ * It is drawn at the body, so a transformed page column cannot move it. It is
+ * the one page part outside the kit that does (#5210): a waiting line, not a
+ * dialog, and the kit's Toast closes on its own after 6 seconds and holds no
+ * action, so it cannot carry Cancel. The gate that keeps every other page
+ * pop-up in the kit Dialog lists it, with this reason, in
+ * `src/lib/redesignPortalsGate.test.ts`.
  */
 function QuestionWaiting({
   text,
@@ -346,6 +364,19 @@ function QuestionWaiting({
     clientSnapshot,
     serverSnapshot,
   );
+  const waiting = text !== null;
+  // Capture phase, as the kit's ConfirmDialog: it runs before the page's own
+  // Escape handlers, such as a side panel behind the line.
+  useEffect(() => {
+    if (!waiting) return undefined;
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      onCancel();
+    }
+    document.addEventListener("keydown", onKeyDown, true);
+    return () => document.removeEventListener("keydown", onKeyDown, true);
+  }, [waiting, onCancel]);
   if (!mounted) return null;
   return createPortal(
     <div className="pointer-events-none fixed inset-x-0 bottom-6 z-50 flex justify-center px-4">
@@ -429,6 +460,9 @@ export function useMarketSwitchFlow(
   // An admin waiting on a read. Set only by handlers; the note it leads to is
   // worked out on each draw.
   const [waiting, setWaiting] = useState<Waiting | null>(null);
+  // What had focus when the question was asked (the switch), so ending it on
+  // the checking line hands focus back, as the dialog does once open.
+  const opener = useRef<HTMLElement | null>(null);
 
   const stateKnown = !overview.isError;
   const { data } = overview;
@@ -458,6 +492,16 @@ export function useMarketSwitchFlow(
     setPending(null);
     setError(null);
     setWaiting(null);
+  }
+
+  /**
+   * Cancel or Escape on the checking line: the question ends before it
+   * opened, and focus goes back to the switch it was asked from.
+   */
+  function cancelWaiting() {
+    endQuestion();
+    const from = opener.current;
+    if (from && from !== document.body && from.isConnected) from.focus();
   }
 
   // The counts only matter to close and pause, so they are read when one asks:
@@ -594,6 +638,10 @@ export function useMarketSwitchFlow(
     if (next.kind === "signups" && row.isHome) return;
     save.reset();
     endQuestion();
+    opener.current =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
     setPending(next);
     readAgain(!next.next);
   }
@@ -634,7 +682,7 @@ export function useMarketSwitchFlow(
           onCancel={endQuestion}
         />
       ) : null}
-      <QuestionWaiting text={waitingLine} onCancel={endQuestion} />
+      <QuestionWaiting text={waitingLine} onCancel={cancelWaiting} />
       <Toast message={toast} onClose={() => setToast(null)} />
     </>
   );

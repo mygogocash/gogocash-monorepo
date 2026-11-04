@@ -21,6 +21,7 @@ const h = vi.hoisted(() => ({
   list: vi.fn(),
   members: vi.fn(),
   apiRole: "superadmin" as string | undefined,
+  search: "",
 }));
 
 vi.mock("@/lib/notificationCampaignApi", async (importOriginal) => ({
@@ -49,7 +50,7 @@ vi.mock("@/hooks/usePermissions", () => ({
 }));
 
 vi.mock("next/navigation", () => ({
-  useSearchParams: () => new URLSearchParams(""),
+  useSearchParams: () => new URLSearchParams(h.search),
 }));
 
 vi.mock("next/link", () => ({
@@ -91,12 +92,23 @@ function renderPage() {
   client.setDefaultOptions({
     queries: { ...client.getDefaultOptions().queries, retryDelay: 0 },
   });
-  return render(
+  const page = () => (
     <QueryClientProvider client={client}>
       <CampaignsPage />
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
+  const view = render(page());
+  // Draws the page again, as a new URL (h.search) does.
+  return { client, rerender: () => view.rerender(page()) };
 }
+
+/** Waits long enough for a second read to show in the call count. */
+function settle() {
+  return new Promise((resolve) => setTimeout(resolve, 50));
+}
+
+/** 120 member emails: page 1 of 3. */
+const MANY = { ...MEMBERS, pagination: { page: 1, limit: 50, total: 120 } };
 
 async function openMemberEmails(user: ReturnType<typeof userEvent.setup>) {
   await screen.findByText("No campaigns in Thailand yet");
@@ -106,6 +118,7 @@ async function openMemberEmails(user: ReturnType<typeof userEvent.setup>) {
 
 beforeEach(() => {
   h.apiRole = "superadmin";
+  h.search = "";
   h.list.mockResolvedValue({
     campaigns: [],
     sendingEnabled: true,
@@ -146,13 +159,15 @@ describe("Member emails (#4239, slice 2)", () => {
     expect(screen.queryByRole("button", { name: "New campaign" })).toBeNull();
   });
 
-  it("is read only when a Super Admin opens it: never on page load", async () => {
+  it("is read only when a Super Admin opens it: never on page load, and once per opening", async () => {
     const user = userEvent.setup();
     renderPage();
     await screen.findByText("No campaigns in Thailand yet");
     expect(h.members).not.toHaveBeenCalled();
-    await openMemberEmails(user);
-    await waitFor(() => expect(h.members).toHaveBeenCalledTimes(1));
+    const section = await openMemberEmails(user);
+    await within(section).findByRole("table", { name: "Member emails" });
+    await settle();
+    expect(h.members).toHaveBeenCalledTimes(1);
   });
 
   it("every opening is a new read: a second opening asks the server again", async () => {
@@ -163,7 +178,11 @@ describe("Member emails (#4239, slice 2)", () => {
     await user.click(screen.getByRole("radio", { name: "Campaigns" }));
     expect(screen.queryByRole("region", { name: "Member emails" })).toBeNull();
     await user.click(screen.getByRole("radio", { name: "Member emails" }));
-    await waitFor(() => expect(h.members).toHaveBeenCalledTimes(2));
+    await within(
+      screen.getByRole("region", { name: "Member emails" }),
+    ).findByRole("table", { name: "Member emails" });
+    await settle();
+    expect(h.members).toHaveBeenCalledTimes(2);
   });
 
   it("a failed read is not retried, because every read is written to the access log", async () => {
@@ -222,6 +241,119 @@ describe("Member emails (#4239, slice 2)", () => {
     await user.click(within(section).getByRole("button", { name: "Next" }));
     await waitFor(() =>
       expect(h.members).toHaveBeenLastCalledWith("TH", 2, 50),
+    );
+  });
+});
+
+describe("Member emails: the cache, the classic tab and the pager (#5265)", () => {
+  it("keeps no member email in the cache once the board closes", async () => {
+    const user = userEvent.setup();
+    const { client } = renderPage();
+    const section = await openMemberEmails(user);
+    await within(section).findByRole("table", { name: "Member emails" });
+    const cached = () =>
+      client
+        .getQueryCache()
+        .findAll({ queryKey: ["admin", "campaigns", "member-emails"] });
+    expect(cached()).toHaveLength(1);
+    await user.click(screen.getByRole("radio", { name: "Campaigns" }));
+    await waitFor(() => expect(cached()).toHaveLength(0));
+  });
+
+  it("?tab=members, the classic page's tab, opens on Campaigns and reads no member emails", async () => {
+    h.search = "tab=members";
+    renderPage();
+    expect(
+      await screen.findByText("No campaigns in Thailand yet"),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: "Campaigns" })).toBeChecked();
+    expect(screen.queryByRole("region", { name: "Member emails" })).toBeNull();
+    await settle();
+    expect(h.members).not.toHaveBeenCalled();
+  });
+
+  it("a page change moves focus to the board's heading, as the pager leaves with the table", async () => {
+    const user = userEvent.setup();
+    h.members.mockResolvedValue(MANY);
+    renderPage();
+    const section = await openMemberEmails(user);
+    await within(section).findByRole("table", { name: "Member emails" });
+    await user.click(within(section).getByRole("button", { name: "Next" }));
+    expect(
+      within(section).getByRole("heading", { name: "Member emails" }),
+    ).toHaveFocus();
+    await waitFor(() =>
+      expect(h.members).toHaveBeenLastCalledWith("TH", 2, 50),
+    );
+  });
+
+  it("an empty later page offers Back to the first page, which reads page 1 again", async () => {
+    const user = userEvent.setup();
+    // Page 2 came back empty: the list shrank after page 1 was read.
+    h.members.mockImplementation(async (_market: string, page: number) =>
+      page === 2
+        ? { members: [], pagination: { page: 2, limit: 50, total: 120 } }
+        : MANY,
+    );
+    renderPage();
+    const section = await openMemberEmails(user);
+    await within(section).findByRole("table", { name: "Member emails" });
+    await user.click(within(section).getByRole("button", { name: "Next" }));
+    await user.click(
+      await within(section).findByRole("button", {
+        name: "Back to the first page",
+      }),
+    );
+    expect(
+      await within(section).findByRole("table", { name: "Member emails" }),
+    ).toBeInTheDocument();
+    expect(h.members).toHaveBeenLastCalledWith("TH", 1, 50);
+    expect(
+      within(section).getByRole("heading", { name: "Member emails" }),
+    ).toHaveFocus();
+  });
+
+  it("a failed later page offers Back to the first page too", async () => {
+    const user = userEvent.setup();
+    h.members.mockImplementation(async (_market: string, page: number) => {
+      if (page === 2) {
+        throw {
+          status: 500,
+          data: { statusCode: 500, message: "Internal server error" },
+        };
+      }
+      return MANY;
+    });
+    renderPage();
+    const section = await openMemberEmails(user);
+    await within(section).findByRole("table", { name: "Member emails" });
+    await user.click(within(section).getByRole("button", { name: "Next" }));
+    expect(
+      await within(section).findByText("Could not load member emails"),
+    ).toBeInTheDocument();
+    await user.click(
+      within(section).getByRole("button", { name: "Back to the first page" }),
+    );
+    expect(
+      await within(section).findByRole("table", { name: "Member emails" }),
+    ).toBeInTheDocument();
+    expect(h.members).toHaveBeenLastCalledWith("TH", 1, 50);
+  });
+
+  it("a market change starts the board again on page 1, read for the new market", async () => {
+    const user = userEvent.setup();
+    h.members.mockResolvedValue(MANY);
+    const { rerender } = renderPage();
+    const section = await openMemberEmails(user);
+    await within(section).findByRole("table", { name: "Member emails" });
+    await user.click(within(section).getByRole("button", { name: "Next" }));
+    await waitFor(() =>
+      expect(h.members).toHaveBeenLastCalledWith("TH", 2, 50),
+    );
+    h.search = "market=VN";
+    rerender();
+    await waitFor(() =>
+      expect(h.members).toHaveBeenLastCalledWith("VN", 1, 50),
     );
   });
 });

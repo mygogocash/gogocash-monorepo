@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import {
   cleanup,
   fireEvent,
@@ -8,10 +8,13 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import toast from "react-hot-toast";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import MemberBenefitsPage from "./MemberBenefitsPage";
 import { memberLinks } from "./memberLinks";
+
+import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
 
 const api = vi.hoisted(() => ({
   getSubscriptions: vi.fn(),
@@ -188,11 +191,7 @@ afterEach(() => {
 
 function renderPage() {
   return render(
-    <QueryClientProvider
-      client={
-        new QueryClient({ defaultOptions: { queries: { retry: false } } })
-      }
-    >
+    <QueryClientProvider client={makeTestQueryClient()}>
       <MemberBenefitsPage
         userId="u1"
         username="somchai.p"
@@ -218,7 +217,7 @@ describe("MemberBenefitsPage as board 3A draws it (owner, 25 Oct 2026)", () => {
     expect(within(card).getByText("Membership")).toBeTruthy();
     expect(within(card).getByText("Active")).toBeTruthy();
     expect(within(card).getByText("01/10/2026 to 31/10/2026")).toBeTruthy();
-    expect(within(card).getByText("500 THB")).toBeTruthy();
+    expect(within(card).getByText("500.00 THB")).toBeTruthy();
     expect(
       within(card)
         .getByRole("link", { name: "Open membership admin →" })
@@ -330,6 +329,136 @@ describe("MemberBenefitsPage as board 3A draws it (owner, 25 Oct 2026)", () => {
     expect(await screen.findByText("Scoring weights (%)")).toBeTruthy();
     expect(screen.getByText("Tier thresholds")).toBeTruthy();
     expect(screen.getByText("501 to 800")).toBeTruthy();
+  });
+});
+
+/** The plan card whose title is `title`: "GoGoPass Plus", "Monthly". */
+async function benefitCard(title: string): Promise<HTMLElement> {
+  const cell = await screen.findByText(title, {
+    selector: "[data-benefit-card] *",
+  });
+  return cell.closest("[data-benefit-card]") as HTMLElement;
+}
+
+describe("Cancel asks in the kit ConfirmDialog, never the browser's own confirm (#5457)", () => {
+  /** The browser's question, so a call to it shows. happy-dom has none. */
+  const browserConfirm = vi.fn(() => false);
+
+  beforeEach(() => {
+    Object.defineProperty(window, "confirm", {
+      configurable: true,
+      writable: true,
+      value: browserConfirm,
+    });
+    api.putSubscriptionAction.mockResolvedValue({});
+  });
+
+  afterEach(() => {
+    Reflect.deleteProperty(window, "confirm");
+  });
+
+  it("membership > Cancel asks first in a modal named for it; Cancel membership sends the cancel with the question busy, closes it, and focus goes back to Actions", async () => {
+    let answer: (body: unknown) => void = () => {};
+    api.putMembershipUserAction.mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    renderPage();
+    const card = await benefitCard("GoGoPass Plus");
+    const actions = within(card).getByLabelText("Actions");
+    actions.focus();
+    fireEvent.change(actions, { target: { value: "cancel" } });
+
+    const dialog = screen.getByRole("dialog", {
+      name: "Cancel this membership?",
+    });
+    expect(dialog).toHaveAttribute("aria-modal", "true");
+    expect(dialog).toHaveAccessibleDescription(
+      "The membership is marked Cancelled now and does not renew.",
+    );
+    expect(browserConfirm).not.toHaveBeenCalled();
+    expect(api.putMembershipUserAction).not.toHaveBeenCalled();
+    expect(
+      within(dialog).getByRole("button", { name: "Cancel" }),
+    ).toHaveFocus();
+
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Cancel membership" }),
+    );
+    // While the cancel runs, both buttons are off and focus rests on the question.
+    await waitFor(() => expect(dialog).toHaveAttribute("aria-busy", "true"));
+    for (const button of within(dialog).getAllByRole("button")) {
+      expect(button).toBeDisabled();
+    }
+    expect(dialog).toHaveFocus();
+
+    answer({});
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(api.putMembershipUserAction).toHaveBeenCalledTimes(1);
+    expect(api.putMembershipUserAction).toHaveBeenCalledWith(
+      "u1",
+      "cancel",
+      undefined,
+    );
+    expect(toast.success).toHaveBeenCalledWith("Membership updated");
+    expect(actions).toHaveFocus();
+  });
+
+  it("subscription > Cancel in the question closes it and sends nothing; asked again, Cancel subscription sends the cancel for the subscription's own id", async () => {
+    renderPage();
+    const card = await benefitCard("Monthly");
+    const actions = within(card).getByLabelText("Actions");
+    fireEvent.change(actions, { target: { value: "cancel" } });
+    const asked = screen.getByRole("dialog", {
+      name: "Cancel this subscription?",
+    });
+    expect(asked).toHaveAccessibleDescription(
+      "The subscription is marked Cancelled now and does not renew.",
+    );
+    fireEvent.click(within(asked).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(api.putSubscriptionAction).not.toHaveBeenCalled();
+
+    fireEvent.change(actions, { target: { value: "cancel" } });
+    fireEvent.click(
+      within(
+        screen.getByRole("dialog", { name: "Cancel this subscription?" }),
+      ).getByRole("button", { name: "Cancel subscription" }),
+    );
+    await waitFor(() =>
+      expect(api.putSubscriptionAction).toHaveBeenCalledWith(
+        "s1",
+        "cancel",
+        undefined,
+      ),
+    );
+    expect(browserConfirm).not.toHaveBeenCalled();
+  });
+
+  it("a refused cancel keeps the question open with the server's words as an alert, not a toast, and sends it once", async () => {
+    api.putSubscriptionAction.mockRejectedValue({
+      data: { message: "Subscription is already cancelled" },
+    });
+    renderPage();
+    const card = await benefitCard("Monthly");
+    fireEvent.change(within(card).getByLabelText("Actions"), {
+      target: { value: "cancel" },
+    });
+    const dialog = screen.getByRole("dialog", {
+      name: "Cancel this subscription?",
+    });
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Cancel subscription" }),
+    );
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "Subscription is already cancelled",
+    );
+    expect(
+      screen.getByRole("dialog", { name: "Cancel this subscription?" }),
+    ).toBe(dialog);
+    expect(api.putSubscriptionAction).toHaveBeenCalledTimes(1);
+    expect(toast.error).not.toHaveBeenCalled();
   });
 });
 

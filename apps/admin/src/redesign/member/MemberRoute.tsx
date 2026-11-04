@@ -36,6 +36,7 @@ import {
 } from "./memberModel";
 import { useMemberQuestPoints } from "./useMemberQuestPoints";
 import { useMemberRecord } from "./useMemberRecord";
+import { useMemberSignIns } from "./useMemberSignIns";
 
 /** The trail each section page adds after the member's name. */
 const SECTION_CRUMBS: Readonly<Record<string, readonly string[]>> = {
@@ -105,7 +106,9 @@ function MemberRedesign({
   }, [mergeDenied, pathname, router]);
   const record = useMemberRecord(userId, from);
   const name =
-    record.phase === "ready" ? memberHeading(record.source.user) : "";
+    record.phase === "ready"
+      ? memberHeading(record.source.user, record.source.routeUserId)
+      : "";
   // The board's trail: "… › Withdraw requests › Somchai Jaidee", then the
   // section a card opens.
   // A member lives under Members, wherever they were opened from: the
@@ -153,6 +156,7 @@ function MemberRedesign({
         userId={profile.userId}
         from={from}
         heading={profile.heading}
+        username={record.source.user?.username ?? null}
         chip={profile.chip}
         links={links}
       />
@@ -188,7 +192,6 @@ function MemberRedesign({
         heading={profile.heading}
         chip={profile.chip}
         links={links}
-        log={record.source.user?.userLog}
       />
     );
   }
@@ -240,11 +243,38 @@ function MemberRedesign({
     );
   }
   return (
-    <MemberHub
-      model={buildMemberHub(record.source)}
+    <MemberHubSection
+      source={record.source}
       links={links}
       sample={!isAdminApiConfigured(process.env.NEXT_PUBLIC_API_URL)}
       mergeHref={merge && superAdmin ? links.merge : null}
+    />
+  );
+}
+
+/**
+ * The hub is the only view that draws the newest sign-ins (Last login and the
+ * Login and tracking card, #3478), so only it reads them: a section page never
+ * asks for, or logs a read of, sign-ins it does not show.
+ */
+function MemberHubSection({
+  source,
+  links,
+  sample,
+  mergeHref,
+}: {
+  source: MemberSource;
+  links: MemberLinks;
+  sample: boolean;
+  mergeHref: string | null;
+}) {
+  const signIns = useMemberSignIns(source.routeUserId);
+  return (
+    <MemberHub
+      model={buildMemberHub({ ...source, signIns })}
+      links={links}
+      sample={sample}
+      mergeHref={mergeHref}
     />
   );
 }

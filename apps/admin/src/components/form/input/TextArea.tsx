@@ -10,6 +10,8 @@ interface TextareaProps {
   disabled?: boolean; // Disabled state
   error?: boolean; // Error state
   hint?: string; // Hint text to display
+  maxLength?: number; // Most UTF-16 code units the box takes
+  required?: boolean; // Announced as required; pair it with Label's `required`
 }
 
 const TextArea: React.FC<TextareaProps> = ({
@@ -22,7 +24,11 @@ const TextArea: React.FC<TextareaProps> = ({
   disabled = false, // Disabled state
   error = false, // Error state
   hint = "", // Default hint text
+  maxLength, // No limit unless given
+  required,
 }) => {
+  // The hint is read with the box, as InputField reads its own (#5304).
+  const hintId = id && hint ? `${id}-hint` : undefined;
   const handleChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
     if (onChange) {
       onChange(e.target.value);
@@ -48,10 +54,14 @@ const TextArea: React.FC<TextareaProps> = ({
         value={value}
         onChange={handleChange}
         disabled={disabled}
+        maxLength={maxLength}
+        required={required}
+        aria-describedby={hintId}
         className={textareaClasses}
       />
       {hint && (
         <p
+          id={hintId}
           className={`mt-2 text-sm ${
             error ? "text-error-500" : "text-gray-500 dark:text-gray-400"
           }`}

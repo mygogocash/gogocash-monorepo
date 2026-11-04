@@ -11,7 +11,7 @@ import type { MyCashbackResponse } from "@/types/user";
 
 import { EMPTY_VALUE, formatMoney } from "../format";
 import { memberLinks } from "../member/memberLinks";
-import { memberFullName, type MemberUser } from "../member/memberModel";
+import type { MemberUser } from "../member/memberModel";
 import type { SummaryType } from "../ui/SummaryFrames";
 import type { StatusTone } from "../ui/statusTones";
 
@@ -200,18 +200,21 @@ export function accountPageHref(mcbId: string): string {
   return memberLinks(mcbId, "mycashback", false).hub;
 }
 
-export type McbLinkedMember = { id: string; name: string };
-
-/** The member link's words when the server sends no name and no username. */
-const MEMBER_LINK_FALLBACK = "Open member profile";
+export type McbLinkedMember = {
+  id: string;
+  /** The username, trimmed (D3, #3667); empty when the account has none. */
+  name: string;
+};
 
 /**
  * The member `POST /withdraw/list-check-admin/<mcbId>` resolved from the
- * stored link. The server sends a member's username, never a first or last
- * name (`buildWithdrawUserSummary`), so the link reads the username; with
- * none, it says what it opens rather than the bare word "Member". Null when
- * the server answers with the MyCashback account alone (`myCashbackOnly`): no
- * member links to it now, and the account is never shown as one.
+ * stored link. D3 (#3667): a member is named by the username alone. The
+ * server sends no first or last name for a member (`buildWithdrawUserSummary`),
+ * and the ones the admin mock still carries are not read. With no username the
+ * name is empty: the card then shows the user ID alone, never the email or a
+ * placeholder. Null when the server answers with the MyCashback account alone
+ * (`myCashbackOnly`): no member links to it now, and the account is never
+ * shown as one.
  */
 export function linkedMemberOf(
   detail: { user?: MemberUser | null; myCashbackOnly?: boolean } | undefined,
@@ -220,8 +223,7 @@ export function linkedMemberOf(
   const user = detail.user;
   const id = text(user?._id);
   if (!id) return null;
-  const name = memberFullName(user).trim() || text(user?.username);
-  return { id, name: name || MEMBER_LINK_FALLBACK };
+  return { id, name: text(user?.username) };
 }
 
 /* ---------- The frames ---------- */

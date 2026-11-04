@@ -14,7 +14,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {
-  QueryClient,
+  type QueryClient,
   QueryClientProvider,
   notifyManager,
   onlineManager,
@@ -22,6 +22,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { makeQueryClient } from "@/lib/query/queryClient";
+import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
 
 import { formatDateTimeLine } from "../format";
 import { STATUS_TONE_CLASSES } from "../ui/statusTones";
@@ -157,13 +158,16 @@ const SUMMARY = {
   },
 };
 
+/** 1A's count line, as the board words it, with the open count kept (rule 16). */
+function countText(total: number, open: number): string {
+  return `${total} ${total === 1 ? "country" : "countries"}, ${open} open to new sign-ups. Switches work right away, with no app update. Closing a country stops new sign-ups there; members already there keep their accounts, but cannot withdraw until it opens again.`;
+}
+
 /** The page's query client, so a test can make a background re-read fail. */
 let client: QueryClient;
 
 function renderPage() {
-  client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
+  client = makeTestQueryClient();
   return render(
     <QueryClientProvider client={client}>
       <MarketsPage />
@@ -172,7 +176,7 @@ function renderPage() {
 }
 
 function rowOf(name: string): HTMLElement {
-  const cell = screen.getByText(new RegExp(`^\\S+ ${name}$`));
+  const cell = screen.getByText(new RegExp(`^${name} \\([A-Z]{2}\\)$`));
   const row = cell.closest('[role="row"]');
   if (!(row instanceof HTMLElement)) throw new Error(`no row for ${name}`);
   return row;
@@ -198,17 +202,35 @@ describe("MarketsPage boards", () => {
     expect(
       await screen.findByRole("heading", { name: "Markets" }),
     ).toBeTruthy();
-    expect(
-      await screen.findByText("4 countries · 2 open to new sign-ups"),
-    ).toBeTruthy();
-    // Closing also stops withdrawals for members already there (the gate needs launched).
+    // The board's subtitle, and its Countries heading over the count line.
     expect(
       screen.getByText(
-        "Switches take effect right away. Closing a country stops new sign-ups there, and stops withdrawals for members already placed without moving them. Thailand is the home country and is always open.",
+        "Each country GoGoCash runs in: can people sign up, can they withdraw, which fees apply. Open a country for its app menu, home layout and sign-in options.",
       ),
     ).toBeTruthy();
+    // Closing also stops withdrawals for members already there (the gate
+    // needs launched), so the board's "members already there stay" says so.
+    expect(await screen.findByText(countText(4, 2))).toBeTruthy();
+    expect(
+      screen.getByRole("heading", { level: 2, name: "Countries" }),
+    ).toBeTruthy();
+    expect(screen.queryByText(/Switches take effect right away/)).toBeNull();
 
     const table = screen.getByRole("table", { name: "Countries" });
+    // The board's column names.
+    expect(
+      within(table)
+        .getAllByRole("columnheader")
+        .map((header) => header.textContent),
+    ).toEqual([
+      "Country",
+      "New sign-ups",
+      "Withdrawals",
+      "Fee rule",
+      "Legal",
+      "App menu",
+      "Open country",
+    ]);
     const names = within(table)
       .getAllByRole("row")
       .slice(1)
@@ -219,23 +241,25 @@ describe("MarketsPage boards", () => {
     expect(names[2]).toMatch(/Laos/);
     expect(names[3]).toMatch(/Cambodia/);
 
+    // The board's country cell: "Thailand (TH)", then what the line says.
     const th = rowOf("Thailand");
-    expect(within(th).getByText(/TH · Home country/)).toBeTruthy();
-    expect(within(th).getByText("Home country, always open")).toBeTruthy();
+    const [thCountry, thSignups] = within(th).getAllByRole("cell");
+    expect(thCountry.textContent).toBe(
+      "Thailand (TH)Home country, always open",
+    );
+    expect(thSignups.textContent).toBe("Open");
     expect(
       within(th).queryByRole("switch", { name: "New sign-ups in Thailand" }),
     ).toBeNull();
     expect(within(th).getByText("Uses the global rule")).toBeTruthy();
-    expect(within(th).getByText("Base documents")).toBeTruthy();
-    expect(within(th).getByText("5 tabs · Quest")).toBeTruthy();
+    expect(within(th).getByText("Shared documents")).toBeTruthy();
+    expect(within(th).getByText("5 tabs")).toBeTruthy();
 
     const vn = rowOf("Vietnam");
     // When the country was set, from the server's record, not the time now.
-    expect(
-      within(vn).getByText(
-        `VN · Set ${formatDateTimeLine("2026-10-27T03:15:00.000Z")}`,
-      ),
-    ).toBeTruthy();
+    expect(within(vn).getAllByRole("cell")[0].textContent).toBe(
+      `Vietnam (VN)Set ${formatDateTimeLine("2026-10-27T03:15:00.000Z")}`,
+    );
     const vnSignups = within(vn).getByRole("switch", {
       name: "New sign-ups in Vietnam",
     });
@@ -246,8 +270,8 @@ describe("MarketsPage boards", () => {
         .getAttribute("aria-checked"),
     ).toBe("false");
     expect(within(vn).getByText("Own rule")).toBeTruthy();
-    expect(within(vn).getByText("2 country versions")).toBeTruthy();
-    expect(within(vn).getByText("5 tabs · Favorites")).toBeTruthy();
+    expect(within(vn).getByText("2 own documents")).toBeTruthy();
+    expect(within(vn).getByText("5 tabs")).toBeTruthy();
     expect(
       within(vn)
         .getByRole("link", { name: "Open Vietnam" })
@@ -318,6 +342,20 @@ describe("MarketsPage boards", () => {
     const panel = screen.getByRole("dialog", { name: "Add a country" });
     const add = within(panel).getByRole("button", { name: "Add country" });
     expect((add as HTMLButtonElement).disabled).toBe(true);
+    // The board's helper lines.
+    expect(
+      within(panel).getByText(
+        "It starts closed to new sign-ups unless you tick the box.",
+      ),
+    ).toBeTruthy();
+    expect(
+      within(panel).getByLabelText("Country code"),
+    ).toHaveAccessibleDescription("2 letters, like TH or PH.");
+    expect(
+      within(panel).getByLabelText("Fee rule"),
+    ).toHaveAccessibleDescription(
+      "You can give it its own rule later on Fee structure.",
+    );
 
     // A code already in the list is caught before the server.
     await user.type(within(panel).getByLabelText("Country code"), "kh");
@@ -429,13 +467,14 @@ describe("MarketsPage boards", () => {
     const panel = await fillSingapore(user);
     const fee = within(panel).getByLabelText("Fee rule") as HTMLSelectElement;
     expect(Array.from(fee.options).map((option) => option.text)).toEqual([
-      "US dollar lane: uses the US dollar rule",
-      "Thai baht lane: needs its own rule in Fee structure",
+      "Uses the US dollar rule",
+      "Needs its own rule (Thai baht lane)",
     ]);
-    // On the US dollar lane, opening starts payouts too, and the panel says so.
+    // On the US dollar lane, opening starts payouts too, and the panel says
+    // so after the board's line.
     expect(
       within(panel).getByText(
-        "Withdrawals run there too once it opens, unless you pause them.",
+        "Leave off until the app menu and legal documents are ready. Withdrawals run there too once it opens, unless you pause them.",
       ),
     ).toBeTruthy();
 
@@ -451,6 +490,9 @@ describe("MarketsPage boards", () => {
         "A Thai baht lane country has no fee rule until you add one in Fee structure. Open it from the list after that.",
       ),
     ).toBeTruthy();
+    expect(fee).toHaveAccessibleDescription(
+      "It needs its own rule on Fee structure before it can open.",
+    );
     // Back on the US dollar lane, the old tick is gone: opening is asked again.
     await user.selectOptions(fee, "USD");
     expect(openNow.checked).toBe(false);
@@ -527,7 +569,7 @@ describe("MarketsPage boards", () => {
       "2 withdrawal requests from Vietnam are waiting for review.",
     );
     const confirm = within(dialog).getByRole("button", {
-      name: "Close new sign-ups in Vietnam",
+      name: "Close sign-ups",
     }) as HTMLButtonElement;
     expect(confirm.disabled).toBe(true);
     await user.type(
@@ -599,7 +641,7 @@ describe("MarketsPage boards", () => {
     );
     await user.click(
       within(dialog).getByRole("button", {
-        name: "Close new sign-ups in Vietnam",
+        name: "Close sign-ups",
       }),
     );
     expect((await within(dialog).findByRole("alert")).textContent).toMatch(
@@ -640,8 +682,14 @@ describe("MarketsPage boards", () => {
         "9 withdrawal requests from Thailand are waiting for review.",
       ),
     );
+    // The board's amount waiting to be asked for has no server yet: it waits,
+    // never hidden and never 0.
+    expect(dialog.textContent).toContain(
+      "Amount waiting to be asked for: Waiting on the server.",
+    );
+    // The board's button name.
     const confirm = within(dialog).getByRole("button", {
-      name: "Pause withdrawals in Thailand",
+      name: "Pause withdrawals",
     }) as HTMLButtonElement;
     expect(confirm.disabled).toBe(true);
     await user.type(
@@ -700,10 +748,15 @@ describe("MarketsPage boards", () => {
     });
     renderPage();
 
-    expect(await screen.findByText("Could not load markets")).toBeTruthy();
-    expect(screen.getByText("Internal server error")).toBeTruthy();
     expect(
-      screen.getByText(/Do not read this as closed or paused\./),
+      await screen.findByText("Could not load the countries"),
+    ).toBeTruthy();
+    expect(screen.getByText("Internal server error")).toBeTruthy();
+    // The board's note: the switches stay hidden, so nothing looks closed.
+    expect(
+      screen.getByText(
+        "The switches stay hidden until the list loads, so no country looks closed by mistake.",
+      ),
     ).toBeTruthy();
     expect(screen.queryByRole("switch")).toBeNull();
     expect(screen.queryByText("Closed")).toBeNull();
@@ -869,7 +922,7 @@ describe("MarketsPage opening and the review round 1 cases", () => {
     );
     await user.click(
       within(dialog).getByRole("button", {
-        name: "Close new sign-ups in Zambia",
+        name: "Close sign-ups",
       }),
     );
 
@@ -920,7 +973,7 @@ describe("MarketsPage opening and the review round 1 cases", () => {
     await user.paste("x".repeat(501));
     await user.click(
       within(dialog).getByRole("button", {
-        name: "Close new sign-ups in Vietnam",
+        name: "Close sign-ups",
       }),
     );
     expect((await within(dialog).findByRole("alert")).textContent).toBe(
@@ -958,11 +1011,13 @@ describe("MarketsPage opening and the review round 1 cases", () => {
     );
     await user.click(
       within(dialog).getByRole("button", {
-        name: "Close new sign-ups in Vietnam",
+        name: "Close sign-ups",
       }),
     );
 
-    expect(await screen.findByText("Could not load markets")).toBeTruthy();
+    expect(
+      await screen.findByText("Could not load the countries"),
+    ).toBeTruthy();
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(screen.getByText("The change was not saved")).toBeTruthy();
     expect(
@@ -1002,9 +1057,7 @@ describe("MarketsPage review round 2 cases", () => {
       countries: [overview().countries[0]],
     });
     renderPage();
-    expect(
-      await screen.findByText("1 country · 1 open to new sign-ups"),
-    ).toBeTruthy();
+    expect(await screen.findByText(countText(1, 1))).toBeTruthy();
   });
 
   it("resuming in a closed country says withdrawals wait for it to open", async () => {
@@ -1070,7 +1123,7 @@ describe("MarketsPage review round 2 cases", () => {
     await user.paste("x".repeat(500));
     await user.click(
       within(dialog).getByRole("button", {
-        name: "Pause withdrawals in Thailand",
+        name: "Pause withdrawals",
       }),
     );
     await waitFor(() => expect(api.setMarketSwitch).toHaveBeenCalledTimes(1));
@@ -1135,7 +1188,7 @@ describe("MarketsPage review round 2 cases", () => {
     );
     await user.click(
       within(first).getByRole("button", {
-        name: "Close new sign-ups in Vietnam",
+        name: "Close sign-ups",
       }),
     );
     expect((await within(first).findByRole("alert")).textContent).toMatch(
@@ -1194,7 +1247,7 @@ describe("MarketsPage review round 2 cases", () => {
     );
     await user.click(
       within(dialog).getByRole("button", {
-        name: "Close new sign-ups in Vietnam",
+        name: "Close sign-ups",
       }),
     );
     await waitFor(() => expect(api.setMarketSwitch).toHaveBeenCalledTimes(1));
@@ -1208,7 +1261,9 @@ describe("MarketsPage review round 2 cases", () => {
         queryKey: ["admin", "markets", "overview"],
       });
     });
-    expect(await screen.findByText("Could not load markets")).toBeTruthy();
+    expect(
+      await screen.findByText("Could not load the countries"),
+    ).toBeTruthy();
     // The write is still out, so its answer must be shown, not lost.
     expect(
       await screen.findByRole("dialog", {
@@ -1615,7 +1670,7 @@ describe("MarketsPage review round 3 cases", () => {
     );
     await user.click(
       within(dialog).getByRole("button", {
-        name: "Pause withdrawals in Thailand",
+        name: "Pause withdrawals",
       }),
     );
     expect(
@@ -1637,8 +1692,18 @@ describe("MarketsPage review round 3 cases", () => {
     expect(document.activeElement).toBe(laos);
     await user.click(laos);
     await user.keyboard(" ");
+    // A question waits for its read before it opens, so look after any read
+    // the press could have started has answered (review round 6, B46): the
+    // press asked nothing, so nothing was read, checked or said.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 30));
+    });
+    expect(api.loadMarketsOverview).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(/Checking the current state/)).toBeNull();
+    expect(screen.queryByText(/cannot resume/)).toBeNull();
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(api.setMarketSwitch).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(laos);
   });
 
   it("a live withdrawals switch in a closed country carries its note as its description", async () => {
@@ -1691,9 +1756,7 @@ describe("MarketsPage review round 3 cases", () => {
     );
 
     expect(await screen.findByText("Added Singapore")).toBeTruthy();
-    expect(
-      await screen.findByText("5 countries · 2 open to new sign-ups"),
-    ).toBeTruthy();
+    expect(await screen.findByText(countText(5, 2))).toBeTruthy();
     const table = screen.getByRole("table", { name: "Countries" });
     expect(within(table).getByText(/Singapore/)).toBeTruthy();
     expect(api.loadMarketsOverview).toHaveBeenCalledTimes(2);
@@ -2208,7 +2271,7 @@ describe("MarketsPage review round 4 cases", () => {
       "Checking the current state of Thailand…",
     );
     const confirm = within(dialog).getByRole("button", {
-      name: "Pause withdrawals in Thailand",
+      name: "Pause withdrawals",
     });
     await user.click(confirm);
     expect(api.setMarketSwitch).not.toHaveBeenCalled();
@@ -2273,7 +2336,9 @@ describe("MarketsPage review round 4 cases", () => {
     });
     await user.click(toggle);
 
-    expect(await screen.findByText("Could not load markets")).toBeTruthy();
+    expect(
+      await screen.findByText("Could not load the countries"),
+    ).toBeTruthy();
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(screen.getByText("The question closed")).toBeTruthy();
     expect(api.setMarketSwitch).not.toHaveBeenCalled();
@@ -2282,14 +2347,12 @@ describe("MarketsPage review round 4 cases", () => {
   it("1A > the open count covers every country, not just the ones the search shows", async () => {
     const user = userEvent.setup();
     renderPage();
-    await screen.findByText("4 countries · 2 open to new sign-ups");
+    await screen.findByText(countText(4, 2));
     await user.type(
       screen.getByRole("searchbox", { name: "Search countries" }),
       "laos",
     );
-    expect(
-      screen.getByText("4 countries · 2 open to new sign-ups"),
-    ).toBeTruthy();
+    expect(screen.getByText(countText(4, 2))).toBeTruthy();
   });
 
   it("1A > a new page size from the last page starts again on page 1", async () => {
@@ -2349,7 +2412,7 @@ describe("MarketsPage review round 4 cases", () => {
     );
     await user.click(
       within(dialog).getByRole("button", {
-        name: "Pause withdrawals in Thailand",
+        name: "Pause withdrawals",
       }),
     );
     expect(
@@ -2377,7 +2440,7 @@ describe("MarketsPage review round 4 cases", () => {
     const openNow = within(panel).getByLabelText("Open to new sign-ups now");
     // The tick carries what opening also does.
     expect(openNow).toHaveAccessibleDescription(
-      "Withdrawals run there too once it opens, unless you pause them.",
+      "Leave off until the app menu and legal documents are ready. Withdrawals run there too once it opens, unless you pause them.",
     );
     await user.click(openNow);
     await user.click(
@@ -2470,7 +2533,7 @@ describe("MarketsPage review round 5 cases", () => {
       name: "Withdrawals in Thailand",
       title: "Pause withdrawals in Thailand?",
       data: overview,
-      does: "Members in Thailand cannot ask for a withdrawal until you resume it. 9 withdrawal requests from Thailand are waiting for review.",
+      does: "Members in Thailand cannot ask for a withdrawal until you resume it. 9 withdrawal requests from Thailand are waiting for review. Amount waiting to be asked for: Waiting on the server.",
     },
   ])(
     "$title enters the page with what it does as its description, never Checking",
@@ -2545,7 +2608,7 @@ describe("MarketsPage review round 5 cases", () => {
     });
     expect(api.loadMarketsSummary).toHaveBeenCalledTimes(2);
     expect(dialog).toHaveAccessibleDescription(
-      "Members in Thailand cannot ask for a withdrawal until you resume it. 12 withdrawal requests from Thailand are waiting for review.",
+      "Members in Thailand cannot ask for a withdrawal until you resume it. 12 withdrawal requests from Thailand are waiting for review. Amount waiting to be asked for: Waiting on the server.",
     );
     expect(screen.queryByText(/Checking the current state/)).toBeNull();
 
@@ -2695,7 +2758,7 @@ describe("MarketsPage review round 5 cases", () => {
     });
     await user.click(
       within(dialog).getByRole("button", {
-        name: "Close new sign-ups in Vietnam",
+        name: "Close sign-ups",
       }),
     );
     expect((await within(dialog).findByRole("alert")).textContent).toBe(
@@ -2783,7 +2846,7 @@ describe("MarketsPage review round 5 cases", () => {
     expect(dialog.textContent).not.toContain("9 withdrawal requests");
     await user.click(
       within(dialog).getByRole("button", {
-        name: "Pause withdrawals in Thailand",
+        name: "Pause withdrawals",
       }),
     );
     expect(api.setMarketSwitch).not.toHaveBeenCalled();
@@ -2810,10 +2873,66 @@ describe("MarketsPage review round 5 cases", () => {
       name: "Pause withdrawals in Thailand?",
     });
     expect(redrawn).toHaveAccessibleDescription(
-      "Members in Thailand cannot ask for a withdrawal until you resume it. 12 withdrawal requests from Thailand are waiting for review.",
+      "Members in Thailand cannot ask for a withdrawal until you resume it. 12 withdrawal requests from Thailand are waiting for review. Amount waiting to be asked for: Waiting on the server.",
     );
     expect(redrawn.contains(document.activeElement)).toBe(true);
   });
+
+  it.each(["Cancel", "Escape"] as const)(
+    "a question drawn anew by new counts, then closed with %s > focus goes back to the switch, not the page body (#5210)",
+    async (how) => {
+      const user = userEvent.setup();
+      renderPage();
+      const toggle = await screen.findByRole("switch", {
+        name: "Withdrawals in Thailand",
+      });
+      await user.click(toggle);
+      const dialog = await screen.findByRole("dialog", {
+        name: "Pause withdrawals in Thailand?",
+      });
+      const later = deferred<typeof SUMMARY>();
+      api.loadMarketsSummary.mockReturnValueOnce(later.promise);
+      await act(async () => {
+        void client.refetchQueries({
+          queryKey: ["admin", "markets", "summary"],
+        });
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+      await act(async () => {
+        later.resolve({
+          summary: {
+            ...SUMMARY.summary,
+            items: {
+              ...SUMMARY.summary.items,
+              TH: {
+                counts: {
+                  members: 15890,
+                  signups_7d: 214,
+                  withdrawals_in_review: 12,
+                },
+              },
+            },
+          },
+        });
+      });
+      await waitFor(() => expect(dialog.isConnected).toBe(false));
+      const redrawn = screen.getByRole("dialog", {
+        name: "Pause withdrawals in Thailand?",
+      });
+      expect(redrawn.contains(document.activeElement)).toBe(true);
+      if (how === "Cancel") {
+        await user.click(
+          within(redrawn).getByRole("button", { name: "Cancel" }),
+        );
+      } else {
+        await user.keyboard("{Escape}");
+      }
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(
+        screen.getByRole("switch", { name: "Withdrawals in Thailand" }),
+      ).toHaveFocus();
+    },
+  );
 
   it("the read-again note goes while the question is read again, and when it is pressed", async () => {
     const user = userEvent.setup();
@@ -2835,7 +2954,7 @@ describe("MarketsPage review round 5 cases", () => {
     await user.paste("x".repeat(500));
     await user.click(
       within(dialog).getByRole("button", {
-        name: "Close new sign-ups in Vietnam",
+        name: "Close sign-ups",
       }),
     );
     await waitFor(() =>
@@ -2872,7 +2991,7 @@ describe("MarketsPage review round 5 cases", () => {
     await user.paste("y");
     await user.click(
       within(dialog).getByRole("button", {
-        name: "Close new sign-ups in Vietnam",
+        name: "Close sign-ups",
       }),
     );
     expect(within(dialog).getByRole("alert").textContent).toBe(
@@ -2906,7 +3025,7 @@ describe("MarketsPage review round 5 cases", () => {
     });
     await user.click(
       within(dialog).getByRole("button", {
-        name: "Pause withdrawals in Thailand",
+        name: "Pause withdrawals",
       }),
     );
     expect(within(dialog).getByRole("alert").textContent).toMatch(
@@ -3015,7 +3134,7 @@ describe("MarketsPage review round 5 cases", () => {
     await user.click(
       within(panel).getByRole("button", { name: "Add country" }),
     );
-    await screen.findByText("5 countries · 2 open to new sign-ups");
+    await screen.findByText(countText(5, 2));
     expect(rowNames()).toEqual([
       "Thailand",
       "Vietnam",
@@ -3072,7 +3191,7 @@ describe("MarketsPage review round 5 cases", () => {
       "No fee rule yet",
     );
     await user.click(
-      within(dialog).getByRole("button", { name: "Pause withdrawals in Laos" }),
+      within(dialog).getByRole("button", { name: "Pause withdrawals" }),
     );
     await waitFor(() =>
       expect(api.setMarketSwitch).toHaveBeenCalledWith({
@@ -3198,7 +3317,7 @@ describe("MarketsPage review round 5 cases", () => {
     });
     await user.click(
       within(first).getByRole("button", {
-        name: "Pause withdrawals in Thailand",
+        name: "Pause withdrawals",
       }),
     );
     expect(within(first).getByRole("alert").textContent).toMatch(
@@ -3246,9 +3365,7 @@ describe("MarketsPage review round 5 cases", () => {
     await user.selectOptions(filter, "Closed");
     expect(rowNames()).toEqual(["Laos"]);
     // The count line still covers every country.
-    expect(
-      screen.getByText("4 countries · 2 open to new sign-ups"),
-    ).toBeTruthy();
+    expect(screen.getByText(countText(4, 2))).toBeTruthy();
     await user.selectOptions(filter, "Open");
     expect(rowNames()).toEqual(["Thailand", "Vietnam"]);
 
@@ -3302,5 +3419,104 @@ describe("MarketsPage review round 5 cases", () => {
         screen.getByRole("navigation", { name: "Countries pages" }),
       ).getByText("Showing 1 to 2 of 2 results"),
     ).toBeTruthy();
+  });
+});
+
+describe("MarketsPage follow-up cases (option A, review round 6 Lows)", () => {
+  it("1F > with no words from the server, the board's reason says to try again", async () => {
+    api.loadMarketsOverview.mockRejectedValueOnce(new Error(""));
+    renderPage();
+    expect(
+      await screen.findByText("Could not load the countries"),
+    ).toBeTruthy();
+    expect(
+      screen.getByText("The server did not answer. Try again in a moment."),
+    ).toBeTruthy();
+    expect(screen.queryByRole("switch")).toBeNull();
+  });
+
+  it("an open question asked offline waits for its read, and never draws from the list as it was (B13)", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const toggle = await screen.findByRole("switch", {
+      name: "New sign-ups in Laos",
+    });
+    // Opening reads no counts, so only the list's own read waits.
+    onlineManager.setOnline(false);
+    try {
+      await user.click(toggle);
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(
+        screen.getByText(
+          "Checking the current state of Laos… Waiting for the network to come back.",
+        ),
+      ).toBeTruthy();
+    } finally {
+      onlineManager.setOnline(true);
+    }
+    const dialog = await screen.findByRole("dialog", {
+      name: "Open new sign-ups in Laos?",
+    });
+    expect(dialog).toHaveAccessibleDescription(
+      "New members who pick Laos are placed there from now on. Withdrawals there stay paused.",
+    );
+    expect(api.loadMarketsSummary).not.toHaveBeenCalled();
+  });
+
+  it("Escape on the checking line ends the question: nothing opens when the read answers, and focus stays on the switch", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const toggle = await screen.findByRole("switch", {
+      name: "New sign-ups in Vietnam",
+    });
+    const reread = deferred<MarketsOverview>();
+    api.loadMarketsOverview.mockReturnValueOnce(reread.promise);
+    await user.click(toggle);
+    expect(
+      screen.getByText("Checking the current state of Vietnam…"),
+    ).toBeTruthy();
+
+    await user.keyboard("{Escape}");
+    expect(screen.queryByText(/Checking the current state/)).toBeNull();
+    expect(document.activeElement).toBe(toggle);
+
+    await act(async () => {
+      reread.resolve(overview());
+    });
+    await waitFor(() =>
+      expect(
+        client.getQueryState(["admin", "markets", "overview"])?.fetchStatus,
+      ).toBe("idle"),
+    );
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(api.setMarketSwitch).not.toHaveBeenCalled();
+  });
+
+  it("Cancel on the checking line ends the question and hands focus back to the switch", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const toggle = await screen.findByRole("switch", {
+      name: "Withdrawals in Thailand",
+    });
+    const reread = deferred<MarketsOverview>();
+    api.loadMarketsOverview.mockReturnValueOnce(reread.promise);
+    await user.click(toggle);
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByText(/Checking the current state/)).toBeNull();
+    expect(document.activeElement).toBe(toggle);
+
+    await act(async () => {
+      reread.resolve(overview());
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 });

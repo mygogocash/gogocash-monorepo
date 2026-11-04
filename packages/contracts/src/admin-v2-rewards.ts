@@ -115,10 +115,11 @@
  * The single give (`POST /withdraw/create-conversion-reward`) keeps its own
  * shape. Its frozen-wallet refusal is live since #5137 as 403
  * `MEMBER_WALLET_FROZEN` (the #3504 draft called it `REWARD_WALLET_FROZEN`);
- * #3504 S0 adds the same cap there as 400 `REWARD_OVER_CAP`. It does not
- * refuse a closed account today: #5124 refuses one only on "Give points
- * now". Whether S0 adds 403 `MEMBER_ACCOUNT_CLOSED` there, to match decision
- * (b), is for #3504.
+ * #3504 S0 added the same cap there as 400 `REWARD_OVER_CAP`, and refuses an
+ * account that is anonymized or scheduled for deletion with 403
+ * `MEMBER_ACCOUNT_CLOSED` (#5124's rule, decision (b)). A merged account
+ * keeps #4336's 409 `MEMBER_ACCOUNT_MERGED` there; a list row answers it
+ * `account_closed`.
  *
  * Field case is snake_case, as the rewards module. Erasable TypeScript only:
  * the API loads this file at Node runtime.

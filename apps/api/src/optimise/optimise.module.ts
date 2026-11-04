@@ -10,6 +10,7 @@ import {
   PartnerFeedBaseline,
   PartnerFeedBaselineSchema,
 } from 'src/affiliate/schemas/partner-feed-baseline.schema';
+import { FeeRate, FeeRateSchema } from 'src/withdraw/schemas/feeRate.schema';
 import { OptimiseService } from './optimise.service';
 import { OptimiseController } from './optimise.controller';
 
@@ -27,6 +28,8 @@ import { OptimiseController } from './optimise.controller';
       // #3112 S1: the short-list guard's baseline; without it the guard
       // fails closed and the sync hides nothing.
       { name: PartnerFeedBaseline.name, schema: PartnerFeedBaselineSchema },
+      // #4969: Fee Structure's fee for the Manual fee flag.
+      { name: FeeRate.name, schema: FeeRateSchema },
     ]),
   ],
   controllers: [OptimiseController],

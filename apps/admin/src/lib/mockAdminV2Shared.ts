@@ -714,10 +714,10 @@ const FEATURES: Record<AdminV2FeatureKey, FeatureFixture> = {
       "Quests keep the old task list; the new task types cannot be saved.",
   },
   partner_reread: {
-    label: "Nightly partner re-read",
+    label: "Partner re-read (nightly, quest and admin)",
     enabled: true,
     when_off:
-      "Partner changes are not read again at night until it is back on.",
+      "Until it is back on, the nightly re-read and its manual runs are skipped, the quest-score re-read stops (the 12-hour pull still updates quest scores), and the admin re-reads are refused. The 12-hour pull and the month previews still read the partner.",
   },
   support_chat: {
     label: "In-app chat",
@@ -742,6 +742,18 @@ const FEATURES: Record<AdminV2FeatureKey, FeatureFixture> = {
     enabled: false,
     when_off:
       "App brand cards still follow the hand-set Extra cashback and Grab Coupon switches. Brand info already shows live Upsize and Coupon rows. Engineering turns this on when the Brands redesign goes live.",
+  },
+  reward_list: {
+    label: "Give a list of rewards",
+    enabled: true,
+    when_off:
+      "Rewards are given one at a time with Create Reward. Engineering turns the list on after a check on preview.",
+  },
+  reward_schedule: {
+    label: "Pay a reward later",
+    enabled: true,
+    when_off:
+      "Every reward in a list pays when it is given; a row with a later time is refused. Engineering turns later payouts on after a check on preview.",
   },
 };
 
@@ -843,6 +855,14 @@ const MEMBER_ROWS: MemberRow[] = [
  */
 export function isMockLookupMemberId(id: string): boolean {
   return MEMBER_ROWS.some((row) => row.userId === id);
+}
+
+/**
+ * True for a lookup fixture member (lower-case ID) whose account is disabled:
+ * the points grant refuses it, as the API does (#5325).
+ */
+export function isMockLookupMemberDisabled(id: string): boolean {
+  return MEMBER_ROWS.some((row) => row.userId === id && row.disabled);
 }
 
 /**

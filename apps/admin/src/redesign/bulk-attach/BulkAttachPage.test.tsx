@@ -5,7 +5,7 @@
  * and Escape with focus back on the opener.
  */
 import React from "react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import {
   cleanup,
   fireEvent,
@@ -71,15 +71,14 @@ import {
   FIXTURE_RATES_PREVIEW,
   tickedOn,
 } from "./bulkAttachFixtures";
+import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
 import type { BulkAttachTrackingPreviewResponse } from "@/lib/api";
 
 const FORBIDDEN =
   "You don't have permission for this action. Ask an administrator if you need access.";
 
 function renderPage() {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-  });
+  const client = makeTestQueryClient();
   const tree = () => (
     <QueryClientProvider client={client}>
       <BulkAttachPage />
@@ -487,6 +486,19 @@ describe("BulkAttachPage: drawn states", () => {
     expect(document.activeElement).toBe(close);
     await userEvent.tab({ shift: true });
     expect(document.activeElement).toBe(confirm);
+  });
+
+  it("1B: a focus move behind the pop-up (Cmd/Ctrl+K, a script) comes back to the tick (#5210)", async () => {
+    serve(FIXTURE_LIVE_ADDRESS_PREVIEW);
+    renderPage();
+    chooseFile(FIXTURE_CSV);
+    await dryRunShown();
+    const apply = screen.getByRole("button", { name: "Link 1 brand" });
+    await userEvent.click(apply);
+    const tick = within(screen.getByRole("dialog")).getByRole("checkbox");
+    expect(document.activeElement).toBe(tick);
+    apply.focus();
+    expect(document.activeElement).toBe(tick);
   });
 
   it("1B: the pop-up is described by its line, and a press on the backdrop does not close it", async () => {

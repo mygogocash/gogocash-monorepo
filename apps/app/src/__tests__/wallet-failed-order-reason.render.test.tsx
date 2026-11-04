@@ -65,7 +65,6 @@ const FULL_EN =
   "The store did not confirm this order in its sales report (e.g. cancelled/returned, or another link was clicked before payment)";
 const FULL_TH =
   "ร้านค้าไม่พบคำสั่งซื้อนี้ในรายงานยอดขาย (เช่น ยกเลิก/คืนสินค้า หรือมีการคลิกลิงก์อื่นก่อนชำระเงิน)";
-const SHORT_TH = "ร้านค้าไม่ยืนยันคำสั่งซื้อนี้";
 
 function renderList(locale: "en" | "th", rows = rejected()) {
   state.locale = locale;
@@ -119,20 +118,20 @@ describe("legacy wallet list > failed order reason (#3052)", () => {
 });
 
 describe("design-guide wallet list > failed order reason (#3052)", () => {
-  it("puts the short Thai reason on the row, never the partner's note", () => {
+  it("puts the short Thai reason on the row in the brand's name (owner 2026-11-04), never the partner's note", () => {
     renderGuideList("th");
     const row = screen.getByTestId("guide-wallet-row");
-    expect(row.textContent).toContain(SHORT_TH);
+    expect(row.textContent).toContain("Shopee ไม่พบคำสั่งซื้อนี้");
     expect(row.textContent).not.toMatch(/advertiser report/i);
   });
 
-  it("gives the full reason its own line on the detail sheet, in Thai", async () => {
+  it("gives the full reason from the brand its own box on the detail sheet, in Thai", async () => {
     renderGuideList("th");
     fireEvent.click(screen.getByTestId("guide-wallet-row"));
     const sheet = await screen.findByTestId("guide-wallet-detail");
     const reason = within(sheet).getByTestId("guide-wallet-failure-reason");
-    expect(within(reason).getByText("เหตุผล")).toBeTruthy();
-    expect(within(reason).getByText(FULL_TH)).toBeTruthy();
+    expect(within(reason).getByText("เหตุผลจาก Shopee")).toBeTruthy();
+    expect(within(reason).getByText("ไม่ตรงกับรายงานยอดขายของ Shopee เช่น ยกเลิก คืนสินค้า หรือคลิกลิงก์อื่นก่อนจ่าย")).toBeTruthy();
     expect(sheet.textContent).not.toMatch(/advertiser report/i);
   });
 
@@ -141,7 +140,7 @@ describe("design-guide wallet list > failed order reason (#3052)", () => {
     fireEvent.click(screen.getByTestId("guide-wallet-row"));
     const sheet = await screen.findByTestId("guide-wallet-detail");
     expect(within(sheet).getByText("Thick 4-ply tissue paper")).toBeTruthy();
-    expect(within(sheet).getByText(FULL_EN)).toBeTruthy();
+    expect(within(sheet).getByText("It didn't match Shopee's sales report, e.g. cancelled, returned, or another link clicked before paying")).toBeTruthy();
   });
 
   it("shows no reason line for a row the store did not turn down", async () => {

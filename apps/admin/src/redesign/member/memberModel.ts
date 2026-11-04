@@ -4,11 +4,12 @@
  * the current member page already shows, plus the activity timeline (#3477)
  * and the member's tracking links (#2882).
  *
- * Drawn but not served yet, so shown in words: the sign-in log behind Last
- * login (#3478) and the member's missing claims (#3481). Score history and the
+ * Last login and the sign-ins on the Login and tracking card come from the
+ * sign-in log (#3478), which only the hub reads. Drawn but not served yet, so
+ * shown in words: the member's missing claims (#3481). Score history and the
  * invite QR stay off this view (#3480, #3482).
  */
-import { cutMoney2 } from "@gogocash/contracts";
+import { cutMoney2, type AdminV2MemberSignIn } from "@gogocash/contracts";
 import { parsePhoneNumberFromString } from "libphonenumber-js";
 
 import {
@@ -23,6 +24,7 @@ import {
 } from "@/lib/cashbackTotals";
 import { tierFromScore } from "@/lib/creditTier";
 import { marketDisplayName, parseMarketFilter } from "@/lib/marketFilter";
+import { signInAction, signInIp } from "@/lib/memberSignIns";
 import { formatDate } from "@/lib/dateFormat";
 import { CYCLE_LABEL, planCycle } from "@/lib/subscriptionCycle";
 import type { Subscription, UserMembership } from "@/types/adminModules";
@@ -40,6 +42,7 @@ import {
   formatDateTimeParts,
   formatMoney,
 } from "../format";
+import { memberWords } from "../ui/memberWords";
 import type { StatusTone } from "../ui/statusTones";
 import {
   isOpenRequest,
@@ -163,8 +166,6 @@ export type MemberUser = {
   phoneVerified?: boolean;
   /** #4066: when the nightly purge anonymized the member; null until then. */
   anonymizedAt?: string | null;
-  /** Sign-ins and the like, as today's page lists them. */
-  userLog?: readonly { action?: string; at?: string; ip?: string }[];
 };
 
 export type WalletRead =
@@ -199,6 +200,12 @@ export type TrackingRead =
   | { state: "error" }
   | { state: "ready"; links: readonly TrackingLinkRow[] };
 
+/** The member's newest sign-ins, newest first (#3478). */
+export type SignInsRead =
+  | { state: "loading" }
+  | { state: "error" }
+  | { state: "ready"; rows: readonly AdminV2MemberSignIn[] };
+
 /** The member's open missing-conversion claims (#3481): all, and the New ones. */
 export type ClaimsRead =
   | { state: "loading" }
@@ -227,6 +234,12 @@ export type MemberSource = {
   activity: ActivityRead;
   tracking: TrackingRead;
   claims: ClaimsRead;
+  /**
+   * #3478: the newest sign-ins. Only the hub fills it, the one view that
+   * draws them, so a section page never reads (or logs a read of) sign-ins
+   * it does not show. Absent reads as loading.
+   */
+  signIns?: SignInsRead;
   /**
    * #4068: the member's points on the live GGQ. Only the Profile details
    * section fills it, the one page that draws it. Absent reads as loading.
@@ -288,7 +301,12 @@ export type HubCard =
       /** In place of the list when it is empty or could not load. */
       note: string | null;
     }
-  | { kind: "login"; rows: readonly HubRow[]; note: string | null }
+  | {
+      kind: "login";
+      rows: readonly HubRow[];
+      /** Under the rows when a read failed; in their place when there are none. */
+      note: string | null;
+    }
   | { kind: "referrals"; rows: readonly HubRow[] }
   | { kind: "delete" };
 
@@ -373,12 +391,26 @@ export function memberFullName(user: MemberUser | null | undefined): string {
   );
 }
 
-export function memberHeading(user: MemberUser | null | undefined): string {
-  return memberFullName(user) || user?.username?.trim() || "Member";
+/**
+ * The member's name on their own pages (heading, breadcrumb, back links): the
+ * mock's name card while it carries one, else the username (D3, #3667), else
+ * the user ID. Never a placeholder name such as "Member".
+ */
+export function memberHeading(
+  user: MemberUser | null | undefined,
+  routeUserId?: string,
+): string {
+  return (
+    memberFullName(user) ||
+    memberWords(user?.username, user?._id?.trim() || routeUserId)
+  );
 }
 
-function memberChip(user: MemberUser | null | undefined): MemberChip {
-  const heading = memberHeading(user);
+function memberChip(
+  user: MemberUser | null | undefined,
+  routeUserId: string,
+): MemberChip {
+  const heading = memberHeading(user, routeUserId);
   const username = user?.username?.trim();
   return {
     initials: memberInitials(heading),
@@ -612,6 +644,18 @@ function pendingTotal(source: MemberSource): number {
   return typeof amount === "number" && Number.isFinite(amount) ? amount : 0;
 }
 
+/**
+ * The newest row of the sign-in log (#3478), in the viewer's zone like every
+ * other time on the hub; Not recorded while the log holds none for this
+ * member.
+ */
+function lastLoginText(read: SignInsRead | undefined): string {
+  if (!read || read.state === "loading") return "…";
+  if (read.state === "error") return "Could not load";
+  const newest = read.rows[0];
+  return newest ? formatDateTimeLine(newest.at) : "Not recorded";
+}
+
 function contactStat(
   emailVerified: boolean | undefined,
   phoneVerified: boolean | undefined,
@@ -641,13 +685,7 @@ function headerStats(
   if (created) {
     stats.push({ label: "Member since", value: formatDate(created) });
   }
-  // The newest sign-in in the user log; the server does not record them yet
-  // (#3478), so on the live API this reads Not recorded.
-  const lastLogin = signIns(user ?? null)[0];
-  stats.push({
-    label: "Last login",
-    value: lastLogin ? formatDateTimeLine(lastLogin.at) : "Not recorded",
-  });
+  stats.push({ label: "Last login", value: lastLoginText(source.signIns) });
 
   if (source.gogoPassEnabled) {
     const membership = source.membership;
@@ -928,34 +966,38 @@ function activityCard(read: ActivityRead): HubCard {
   };
 }
 
-/** The member's sign-ins from the user log, newest first. */
-function signIns(user: MemberUser | null): { at: string; ip: string }[] {
-  return (user?.userLog ?? [])
-    .filter(
-      (entry) =>
-        String(entry.action ?? "")
-          .trim()
-          .toLowerCase() === "login" && timeOf(entry.at ?? "") > 0,
-    )
-    .map((entry) => ({ at: entry.at ?? "", ip: entry.ip?.trim() ?? "" }))
-    .sort((a, b) => timeOf(b.at) - timeOf(a.at));
-}
+const UNVERIFIED_PILL: MemberPill = { label: "Unverified", tone: "warning" };
 
 /**
- * Login and tracking: sign-ins (the user log, which only the sample data fills
- * until #3478) and the brand links the member opened, newest first together.
+ * Login and tracking: the newest sign-ins (#3478) and the brand links the
+ * member opened, newest first together, in the viewer's zone like every
+ * other time on the hub. The list waits for both reads, and a read that
+ * failed is named, so a missing answer never reads as "none".
  */
-function loginCard(read: TrackingRead, user: MemberUser | null): HubCard {
+function loginCard(
+  read: TrackingRead,
+  signIns: SignInsRead | undefined,
+): HubCard {
+  const signInRead: SignInsRead = signIns ?? { state: "loading" };
+  if (read.state === "loading" || signInRead.state === "loading") {
+    return { kind: "login", rows: [], note: "…" };
+  }
   const opened = (row: TrackingLinkRow) => row.lastClickAt || row.createDate;
-  const logins = signIns(user).map((entry) => ({
-    at: timeOf(entry.at),
-    row: {
-      label: formatDateTimeLine(entry.at),
-      value: "Login",
-      aside: entry.ip || undefined,
-      asideMono: entry.ip ? true : undefined,
+  const logins = (signInRead.state === "ready" ? signInRead.rows : []).map(
+    (entry) => {
+      const ip = signInIp(entry);
+      return {
+        at: timeOf(entry.at),
+        row: {
+          label: formatDateTimeLine(entry.at),
+          value: signInAction(entry),
+          pill: ip.unverified ? UNVERIFIED_PILL : undefined,
+          aside: ip.text,
+          asideMono: ip.known ? true : undefined,
+        },
+      };
     },
-  }));
+  );
   const brands =
     read.state === "ready"
       ? read.links.map((row) => ({
@@ -967,20 +1009,24 @@ function loginCard(read: TrackingRead, user: MemberUser | null): HubCard {
           },
         }))
       : [];
+  const failed =
+    signInRead.state === "error" && read.state === "error"
+      ? "Could not load the history."
+      : signInRead.state === "error"
+        ? "Could not load the sign-ins."
+        : read.state === "error"
+          ? "Could not load the brand links."
+          : null;
   const rows = [...logins, ...brands]
     .sort((a, b) => b.at - a.at)
-    .slice(0, LOGIN_FITS)
+    // A line under the list takes the last row's place in the 340px card.
+    .slice(0, failed ? LOGIN_FITS - 1 : LOGIN_FITS)
     .map((item) => item.row);
-  if (rows.length > 0) return { kind: "login", rows, note: null };
   return {
     kind: "login",
     rows,
     note:
-      read.state === "loading"
-        ? "…"
-        : read.state === "error"
-          ? "Could not load the history."
-          : "No sign-ins or brand links yet.",
+      rows.length > 0 ? failed : (failed ?? "No sign-ins or brand links yet."),
   };
 }
 
@@ -1039,7 +1085,7 @@ function countLabel(count: number, word: string): string {
 
 export function buildMemberHub(source: MemberSource): MemberHubModel {
   const user = source.user;
-  const heading = memberHeading(user);
+  const heading = memberHeading(user, source.routeUserId);
   const subtitle = [user?.username?.trim(), emailsOf(user)[0]]
     .filter(Boolean)
     .join(" · ");
@@ -1071,7 +1117,7 @@ export function buildMemberHub(source: MemberSource): MemberHubModel {
     rows: byNewest(source.withdrawals).slice(0, 5).map(withdrawalRow),
   });
   cards.push(activityCard(source.activity));
-  cards.push(loginCard(source.tracking, source.user));
+  cards.push(loginCard(source.tracking, source.signIns));
   cards.push({ kind: "referrals", rows: referralRows(source.referral) });
   cards.push({ kind: "delete" });
   return {
@@ -1305,8 +1351,8 @@ export function buildMemberProfile(source: MemberSource): MemberProfileModel {
       ? source.myCashback.phoneNumber.trim()
       : "";
   return {
-    heading: memberHeading(user),
-    chip: memberChip(user),
+    heading: memberHeading(user, source.routeUserId),
+    chip: memberChip(user, source.routeUserId),
     deleted: isErased(user),
     userId: user?._id?.trim() || source.routeUserId,
     wallet: user?.wallet?.trim() || null,

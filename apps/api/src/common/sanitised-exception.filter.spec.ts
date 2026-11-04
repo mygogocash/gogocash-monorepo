@@ -168,9 +168,18 @@ const PINNED_FEATURE_ERROR_CODES = [
   'PAYOUT_WALLET_COOLDOWN',
   'MEMBER_WALLET_FROZEN',
   'MEMBER_ACCOUNT_CLOSED',
+  'MEMBER_ACCOUNT_DISABLED',
   'MEMBER_ACCOUNT_MERGED',
   'MEMBER_RATE_ABOVE_PARTNER',
+  'UPSIZE_MAX_CAP_CURRENCY_REQUIRED',
+  'REWARD_OVER_CAP',
+  'REWARD_BATCH_DISABLED',
+  'REWARD_SCHEDULE_DISABLED',
+  'REWARD_ALREADY_PAID',
+  'REWARD_NOT_SCHEDULED',
   'GLOBAL_SETTING_COUNTRY_SCOPED',
+  'USER_NOT_FOUND',
+  'MEMBERSHIP_TIER_REVENUECAT_MAPPED',
 ] as const;
 
 /** Non-spec TypeScript files under apps/api/src, found recursively. */
@@ -548,6 +557,31 @@ describe('SanitisedExceptionFilter', () => {
       statusCode: 409,
       code: PARTNER_REVERSAL_OPEN_CODE,
       message: PARTNER_REVERSAL_OPEN_MESSAGE,
+      timestamp: expect.any(String),
+      path,
+    });
+  });
+
+  // #5305: Remove flag on a flag the system set is refused with this code
+  // (behind SYSTEM_FLAG_REMOVAL_REFUSE_ENABLED). Only the code and the
+  // message pass; the system's reason never does.
+  it('given a Remove flag refused on a system flag > then the admin gets the code and the message, and nothing else', () => {
+    const path = '/admin/transactions/66f000000000000000000005/flag';
+    const message =
+      'The system flagged this withdrawal, so the flag cannot be removed here.';
+    const { status, body } = invoke(
+      new ConflictException({
+        code: 'TRANSACTION_SYSTEM_HOLD',
+        message,
+        flag_reason: 'chain_record_failed_after_external_submission',
+      }),
+      path,
+    );
+    expect(status).toBe(409);
+    expect(body).toEqual({
+      statusCode: 409,
+      code: 'TRANSACTION_SYSTEM_HOLD',
+      message,
       timestamp: expect.any(String),
       path,
     });

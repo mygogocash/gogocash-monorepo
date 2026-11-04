@@ -12,8 +12,10 @@ const NOTE =
   "Statuses are what Involve reports now. Statuses only move forward: a partner row that would move a final row back to open is skipped.";
 
 /**
- * Board 1A: 312 to approve, 41 rejected, 12 new. The server sends 100 rows a
- * page (`job.service.ts`), previews up to 50 pages and applies up to 500
+ * Board 1A: 312 to approve, 41 rejected, 12 new, which Involve reports as
+ * pending with 588.20 THB commission (#5211; the server writes its exact
+ * decimal, "588.2"). The server sends 100 rows a page (`job.service.ts`),
+ * previews up to 50 pages and applies up to 500
  * (`admin-money-operations.service.ts`), so this is a month the preview reads
  * whole: 4,417 rows in 45 pages. The board's own 18,417-row month is
  * `FIXTURE_PREVIEW_CAPPED`.
@@ -32,6 +34,9 @@ export const FIXTURE_SUMMARY: PartnerRefreshSummary = {
   partner_rows: 4417,
   unchanged: 4044,
   new_rows: 12,
+  new_rows_by_status: {
+    pending: { count: 12, payout_by_currency: { THB: "588.2" } },
+  },
   held_rows: 5,
   skipped_backwards: 3,
   skipped_final: 0,
@@ -96,11 +101,25 @@ export const FIXTURE_PREVIEW_NOTHING: Preview<PartnerRefreshSummary> = {
     ...FIXTURE_SUMMARY,
     unchanged: 4417,
     new_rows: 0,
+    new_rows_by_status: {},
     held_rows: 0,
     skipped_backwards: 0,
     transitions: {},
     newly_approved: { count: 0, payout_by_currency: {} },
   },
+};
+
+/**
+ * Board 1A's month from a server before #5211 PR 3, which sends no
+ * `new_rows_by_status` at all: the page then greys the new rows' commission.
+ */
+const { new_rows_by_status: _notSent, ...OLDER_SERVER_SUMMARY } =
+  FIXTURE_SUMMARY;
+
+export const FIXTURE_PREVIEW_OLDER_SERVER: Preview<PartnerRefreshSummary> = {
+  preview_token: "preview-oct-2026-older-server",
+  expires_at: "2026-11-01T05:15:00.000Z",
+  summary: OLDER_SERVER_SUMMARY,
 };
 
 /** Board 1C: the bounded re-read finished and passed every row on. */

@@ -24,9 +24,22 @@ const api = vi.hoisted(() => ({
   },
 }));
 vi.mock("@/lib/api", () => api);
-vi.mock("@/hooks/usePermissions", () => ({
-  usePermissions: () => ({ can: () => true }),
+const perms = vi.hoisted(() => ({
+  /** The admin's scope: head office, a region lead, or a country team. */
+  scope: "hq" as "hq" | "region" | "country",
 }));
+vi.mock("@/hooks/usePermissions", async () => {
+  // The app's own head-office rule (#5326), so the section reads what it reads.
+  const { canChangeGlobalSetting } = await vi.importActual<
+    typeof import("@/lib/rbac/geoScope")
+  >("@/lib/rbac/geoScope");
+  return {
+    usePermissions: () => ({
+      can: () => true,
+      canChangeGlobalSetting: canChangeGlobalSetting(perms.scope),
+    }),
+  };
+});
 const toast = vi.hoisted(() => ({
   default: { success: vi.fn(), error: vi.fn() },
 }));
@@ -34,9 +47,17 @@ vi.mock("react-hot-toast", () => toast);
 
 import BonusPeriodSection from "./BonusPeriodSection";
 
+/** #5367: why the period cannot be launched or edited outside head office. */
+const HEAD_OFFICE_NOTE =
+  "The special bonus period is set by head office for every country, so it is read only here.";
+/** The API's words for a refused global-setting write (#5326). */
+const HEAD_OFFICE_REFUSAL =
+  "This setting applies to every country, so only head office can change it. Nothing was saved.";
+
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  perms.scope = "hq";
 });
 
 async function show(reward: Record<string, unknown>) {
@@ -302,5 +323,76 @@ describe("BonusPeriodSection, whole Bangkok days", () => {
       Record<string, unknown> | undefined;
     expect(sent?.bonus_period_starts_at).toBeNull();
     expect(sent?.bonus_period_ends_at).toBeNull();
+  });
+});
+
+/*
+ * #5367 (founder decision, 3 Nov 2026): the referral programme is one offer
+ * for every country, so only head office changes it (#5326). The classic
+ * Referral page (the referral-program piece off) lets anyone else neither
+ * launch nor edit a period, and says why; a save the server still refuses
+ * shows the server's words.
+ */
+describe("BonusPeriodSection the bonus period is head office's (#5367)", () => {
+  it.each(["region", "country"] as const)(
+    "given a %s admin and no period > then Launch is greyed with the reason",
+    async (scope) => {
+      perms.scope = scope;
+      await show({});
+
+      const launch = screen.getByRole("button", {
+        name: "Launch special bonus period",
+      });
+      expect(launch).toBeDisabled();
+      expect(launch).toHaveAccessibleDescription(HEAD_OFFICE_NOTE);
+      expect(screen.getByText(HEAD_OFFICE_NOTE)).toBeTruthy();
+      expect(screen.queryByLabelText(/^Starts/)).toBeNull();
+    },
+  );
+
+  it.each(["region", "country"] as const)(
+    "given a %s admin and a launched period > then it reads with the reason and no Edit",
+    async (scope) => {
+      perms.scope = scope;
+      await show({
+        bonus_period_starts_at: "2026-09-15",
+        bonus_period_ends_at: "2026-10-15",
+        bonus_period_max_conversions: 0,
+        bonus_period_max_cap: 500,
+      });
+
+      expect(screen.getByText("Max cap: 500")).toBeTruthy();
+      expect(screen.getByText(HEAD_OFFICE_NOTE)).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
+      expect(api.default.saveReferralProgramme).not.toHaveBeenCalled();
+    },
+  );
+
+  it("given head office > then Launch opens the dates as before, with no note", async () => {
+    await show({});
+    expect(screen.queryByText(HEAD_OFFICE_NOTE)).toBeNull();
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Launch special bonus period" }),
+    );
+    expect(screen.getByLabelText(/^Starts/)).toBeTruthy();
+  });
+
+  it("given head office and the server refuses the save > then its words show and the dates stay open", async () => {
+    api.default.saveReferralProgramme.mockRejectedValue(
+      Object.assign(new Error(HEAD_OFFICE_REFUSAL), {
+        status: 403,
+        code: "GLOBAL_SETTING_COUNTRY_SCOPED",
+      }),
+    );
+    await launchWithDates();
+
+    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+
+    await waitFor(() =>
+      expect(toast.default.error).toHaveBeenCalledWith(HEAD_OFFICE_REFUSAL),
+    );
+    expect(toast.default.success).not.toHaveBeenCalled();
+    expect(screen.getByLabelText(/^Starts/)).toBeTruthy();
   });
 });

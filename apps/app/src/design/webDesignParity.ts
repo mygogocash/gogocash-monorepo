@@ -4204,6 +4204,12 @@ export const webMissingOrdersPage = {
   ],
   faqTitle: "Need help with cashback? We're here to assist you.",
   faqs: [
+    // The brand decides, not GoGoCash (owner 2026-11-04): asked first.
+    {
+      question: "Who decides whether I get cashback?",
+      answer:
+        "The brand you bought from confirms or rejects your cashback. GoGoCash shows what the brand tells us. Each brand reserves the right to change cashback rates, terms and conditions, or suspend promotions without prior notice.",
+    },
     {
       question: "What is GoGoCash?",
       answer:
@@ -4213,6 +4219,11 @@ export const webMissingOrdersPage = {
       question: "How to claim cashback?",
       answer:
         "Shop via GoGoCash tracked links, complete your purchase, and eligible cashback will show in your wallet after the merchant confirms the order.",
+    },
+    {
+      question: "Why did a brand take back cashback it had confirmed?",
+      answer:
+        "The brand cancelled the order after confirming it, so that cashback came off your balance. If your balance is short, the rest comes off your next cashback. You never pay it back. If the brand confirms again, the cashback comes back automatically.",
     },
     {
       question: "Why cashback transfer is incomplete?",

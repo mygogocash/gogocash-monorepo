@@ -1,0 +1,89 @@
+#!/usr/bin/env bash
+# Stub gh for closeout.sh tests. State lives in $STUB_STATE; every call is logged.
+S=$STUB_STATE
+printf 'gh %s%s\n' "$*" "${GH_TOKEN:+   [GH_TOKEN set]}" >> "$S/calls.log"
+jqexpr=""
+prev=""
+for a in "$@"; do [ "$prev" = "--jq" ] && jqexpr=$a; prev=$a; done
+upd() { jq "$2" "$S/$1" > "$S/$1.tmp" && mv "$S/$1.tmp" "$S/$1"; }
+behaviour() { cat "$S/$1" 2>/dev/null || echo ok; }
+# A close that GitHub applies a few seconds after the merge ("closedelay" below) lands on the
+# first call made once its time has come.
+if [ -e "$S/close_due" ] && [ "$(date +%s)" -ge "$(cat "$S/close_due")" ]; then
+  upd issue.json "$(cat "$S/close_edit")"; rm -f "$S/close_due" "$S/close_edit"
+fi
+case "$1 $2" in
+  "auth token") echo stubtoken ;;
+  "pr view")
+    [ "$(behaviour view)" = ok ] || { echo "HTTP 502" >&2; exit 1; }
+    case " $* " in *closingIssuesReferences*) [ "$(behaviour refs)" = ok ] || { echo "HTTP 502" >&2; exit 1; } ;; esac
+    case " $* " in *" title,body,commits "*) [ "$(behaviour commitsread)" = ok ] || { echo "HTTP 502" >&2; exit 1; } ;; esac
+    jq -r "$jqexpr" "$S/pr.json" ;;
+  "pr list")
+    [ "$(behaviour list)" = ok ] || { echo "HTTP 502" >&2; exit 1; }
+    # GitHub search lags new PRs: with --search, a PR marked "indexed": false is not found.
+    case " $* " in
+      *" --search "*) jq '[.[] | select(.indexed != false)]' "$S/prs.json" | jq -r "$jqexpr" ;;
+      *) jq -r "$jqexpr" "$S/prs.json" ;;
+    esac ;;
+  "issue view")
+    case " $* " in *" --json state "*) [ "$(behaviour stateread)" = ok ] || { echo "HTTP 502" >&2; exit 1; } ;; esac
+    jq -r "$jqexpr" "$S/issue.json" ;;
+  "pr ready")
+    case " $* " in
+      *" --undo "*)
+        case "$(behaviour undo)" in
+          ok) upd pr.json '.isDraft = true' ;;
+          # The PR was closed or merged meanwhile: the undo fails, and the state changes.
+          CLOSED|MERGED) upd pr.json ".state = \"$(behaviour undo)\""; echo "HTTP 422" >&2; exit 1 ;;
+          *) echo "HTTP 502" >&2; exit 1 ;;
+        esac ;;
+      *) upd pr.json '.isDraft = false' ;;
+    esac ;;
+  "pr merge")
+    want=""; prev=""; for a in "$@"; do [ "$prev" = "--match-head-commit" ] && want=$a; prev=$a; done
+    if [ "$(behaviour merge)" = ok ] && [ "$want" = "$(jq -r .headRefOid "$S/pr.json")" ]; then
+      upd pr.json '.state = "MERGED" | .mergeCommit = {oid: "abcdef1234567890abcdef1234567890abcdef12"}'
+      # GitHub closes the card that a merged PR closes (a closing keyword or a Development
+      # link). "mergecloses" stands for one that closeout.sh could not see before the merge; it
+      # holds "commit" when the squash commit's message closes it (the closer is then the merge
+      # commit, not the PR). "closedelay" holds the seconds GitHub takes to close it.
+      u="https://github.com/mygogocash/gogocash-monorepo/issues/$(jq -r .number "$S/issue.json")"
+      if [ -e "$S/mergecloses" ] || jq -e --arg u "$u" 'any((.closingIssuesReferences // [])[]; .url == $u)' "$S/pr.json" >/dev/null; then
+        case "$(cat "$S/mergecloses" 2>/dev/null)" in
+          commit) c="{__typename: \"Commit\", oid: $(jq .mergeCommit.oid "$S/pr.json")}" ;;
+          *) c="{__typename: \"PullRequest\", number: $3}" ;;
+        esac
+        if [ -e "$S/closedelay" ]; then
+          echo $(( $(date +%s) + $(cat "$S/closedelay") )) > "$S/close_due"; echo ".state = \"CLOSED\" | .closer = $c" > "$S/close_edit"
+        else
+          upd issue.json ".state = \"CLOSED\" | .closer = $c"
+        fi
+      fi
+      echo "merged"
+    else echo "GraphQL: Head branch was modified" >&2; exit 1; fi ;;
+  "issue comment")
+    [ "$(behaviour comment)" = ok ] || { echo "HTTP 502" >&2; exit 1; }
+    f=""; prev=""; for a in "$@"; do [ "$prev" = "--body-file" ] && f=$a; prev=$a; done
+    jq --rawfile b "$f" '.comments += [{body: $b}]' "$S/issue.json" > "$S/i.tmp" && mv "$S/i.tmp" "$S/issue.json" ;;
+  "issue edit")
+    l=""; prev=""; for a in "$@"; do [ "$prev" = "--remove-label" ] && l=$a; prev=$a; done
+    jq --arg l "$l" '.labels |= map(select(.name != $l))' "$S/issue.json" > "$S/i.tmp" && mv "$S/i.tmp" "$S/issue.json" ;;
+  # A close by hand or by a script (gh issue close) has no closer: GitHub records it as null.
+  "issue close") upd issue.json '.state = "CLOSED" | .closer = null' ;;
+  "issue reopen") [ "$(behaviour reopen)" = ok ] || { echo "HTTP 502" >&2; exit 1; }; upd issue.json '.state = "OPEN"' ;;
+  "project item-edit") [ "$(behaviour project)" = ok ] || exit 1 ;;
+  "api -X")
+    case "$(behaviour delete)" in
+      ok) ;;
+      422) echo "gh: Reference does not exist (HTTP 422)" >&2; exit 1 ;;
+      *) echo "gh: Resource not accessible (HTTP 403)" >&2; exit 1 ;;
+    esac ;;
+  # The card's latest ClosedEvent and its closer (null, a PullRequest, a Commit or a ProjectV2).
+  "api graphql")
+    [ "$(behaviour closer)" = ok ] || { echo "HTTP 502" >&2; exit 1; }
+    jq '{data: {repository: {issue: {timelineItems: {nodes: (if has("closer") then [{closer: .closer}] else [] end)}}}}}' "$S/issue.json" \
+      | jq -r "$jqexpr" ;;
+  api\ repos/*) [ "$(behaviour checks)" = ok ] || { echo "gh: Server Error (HTTP 502)" >&2; exit 1; }; jq -r "$jqexpr" "$S/checks.json" ;;
+  *) echo "stub gh: unhandled $*" >&2; exit 9 ;;
+esac

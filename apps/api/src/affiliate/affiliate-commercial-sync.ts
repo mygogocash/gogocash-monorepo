@@ -1,6 +1,7 @@
 import { Logger } from '@nestjs/common';
 
 import type { OfferSource } from 'src/offer/schemas/offer.schema';
+import { isProgramManualFeeEnabled } from 'src/offer/program-fee-mode';
 import { safeTrackingUrlOrNull } from 'src/offer/safe-tracking-link';
 import { countriesToIso2Tokens } from 'src/utils/country';
 import { toMarket } from 'src/utils/market';
@@ -54,6 +55,19 @@ export const AFFILIATE_COMMERCIAL_SYNC_FIELDS = [
   'commission_store',
   'max_cap',
 ] as const;
+
+/**
+ * #4969 (BE-26 fee, founder decision A, 1 Nov 2026): a partner resync never
+ * overwrites a Manual member rate. With PROGRAM_MANUAL_FEE_ENABLED=1 the
+ * member rate (`commission_store`) leaves every partner sync write: the
+ * allowlist above (`commercialFields`) and the refresh fence
+ * (`fenceAffiliateSyncPatch`). No partner feed sends GoGoCash's
+ * member rate today, so an Auto program sees no change either. Dropping it
+ * from the write itself, rather than reading the program's mode first, means
+ * an admin who saves Manual while a sync runs cannot lose the typed rate. Off,
+ * the allowlist is as before.
+ */
+const MEMBER_RATE_FIELD = 'commission_store';
 
 /**
  * This list doubles as a regression fence in mapper/sync tests. Do not make a
@@ -123,6 +137,10 @@ export const AFFILIATE_SYNC_FORBIDDEN_FIELDS = [
   'partner_hidden_by_label',
   // #4108 N1: whether the row was live before its hide, written by the hide too.
   'partner_hidden_was_live',
+  // #4969: the GoGoCash fee mode is the admin's choice, saved with the
+  // Cashback save. No partner feed or refresh (Get best rate included, #5465)
+  // ever writes it.
+  'fee_mode',
 ] as const;
 
 /**
@@ -135,6 +153,8 @@ export function fenceAffiliateSyncPatch(
   patch: Record<string, unknown>,
 ): Record<string, unknown> {
   const forbidden = new Set<string>(AFFILIATE_SYNC_FORBIDDEN_FIELDS);
+  // #4969: with the Manual fee on, no refresh writes the member rate.
+  if (isProgramManualFeeEnabled()) forbidden.add(MEMBER_RATE_FIELD);
   return Object.fromEntries(
     Object.entries(patch).filter(([field]) => !forbidden.has(field)),
   );
@@ -254,7 +274,9 @@ function commercialFields(
   mapped: Record<string, unknown>,
 ): Record<string, unknown> {
   const commercial: Record<string, unknown> = {};
+  const keepMemberRate = isProgramManualFeeEnabled();
   for (const field of AFFILIATE_COMMERCIAL_SYNC_FIELDS) {
+    if (keepMemberRate && field === MEMBER_RATE_FIELD) continue;
     const value = mapped[field];
     if (value === undefined) continue;
     // #1331 removed tracking_link and #1516 removed preview_url: both are

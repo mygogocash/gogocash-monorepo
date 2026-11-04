@@ -23,6 +23,16 @@ const APP_ADS = readFileSync(
 const PUBLISHER_ID = "pub-5764948750549562";
 /** Google's certification authority id, fixed for google.com as an ad system. */
 const GOOGLE_CERTIFICATION_AUTHORITY_ID = "f08c47fec0942fa0";
+/**
+ * The Meta business that owns the Audience Network property for GoGoCash.
+ * Monetization Manager asks for this exact line before it reviews the app.
+ */
+const META_BUSINESS_ID = "2396281177134952";
+/** Meta's certification authority id for facebook.com as an ad system. */
+const META_CERTIFICATION_AUTHORITY_ID = "c3e20eee3f780d68";
+
+const GOOGLE_LINE = `google.com, ${PUBLISHER_ID}, DIRECT, ${GOOGLE_CERTIFICATION_AUTHORITY_ID}`;
+const META_LINE = `facebook.com, ${META_BUSINESS_ID}, DIRECT, ${META_CERTIFICATION_AUTHORITY_ID}`;
 
 function dataLines(source: string): string[] {
   return source
@@ -33,17 +43,19 @@ function dataLines(source: string): string[] {
 
 describe("app-ads.txt", () => {
   it("authorizes the AdMob publisher that owns the Android app", () => {
-    expect(dataLines(APP_ADS)).toContain(
-      `google.com, ${PUBLISHER_ID}, DIRECT, ${GOOGLE_CERTIFICATION_AUTHORITY_ID}`,
-    );
+    expect(dataLines(APP_ADS)).toContain(GOOGLE_LINE);
+  });
+
+  it("authorizes the Meta business that owns the Audience Network property", () => {
+    expect(dataLines(APP_ADS)).toContain(META_LINE);
   });
 
   /**
    * A stray authorization here lets another network sell this app's inventory,
    * so every data line is accounted for rather than merely containing ours.
    */
-  it("authorizes nothing beyond that one line", () => {
-    expect(dataLines(APP_ADS)).toHaveLength(1);
+  it("authorizes nothing beyond those lines", () => {
+    expect(dataLines(APP_ADS)).toEqual([GOOGLE_LINE, META_LINE]);
   });
 
   /** The IAB parser is comma-delimited and rejects a leading BOM. */

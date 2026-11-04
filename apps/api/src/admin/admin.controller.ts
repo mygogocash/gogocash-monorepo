@@ -1270,6 +1270,11 @@ export class AdminController {
       // #3112: "Partner allows cashback"; only a clear yes/no is forwarded.
       cashback_allowed: coerceOptionalBoolean(updateAdminDto.cashback_allowed),
       commission_store: coerceOptionalNumber(updateAdminDto.commission_store),
+      // #4969: the GoGoCash fee mode; the DTO takes only auto or manual. A
+      // save that sends none forwards no key (review round 1, finding 1).
+      ...(updateAdminDto.fee_mode !== undefined
+        ? { fee_mode: updateAdminDto.fee_mode }
+        : {}),
       competitor_rates: parseCompetitorRatesField(
         updateAdminDto.competitor_rates,
       ),
@@ -1327,6 +1332,10 @@ export class AdminController {
       upsize_max_cap: coerceOptionalNullableNumber(
         updateAdminDto.upsize_max_cap,
       ),
+      // #4365: checked by the service against the cap, never stored.
+      upsize_max_cap_currency: coerceOptionalNullableString(
+        updateAdminDto.upsize_max_cap_currency,
+      ),
       upsize_all_product_types: coerceOptionalBoolean(
         updateAdminDto.upsize_all_product_types,
       ),
@@ -1365,13 +1374,17 @@ export class AdminController {
       : HQ_ACCESS;
     // #3112: a "Partner allows cashback" answer is audited with who saved it,
     // and so is a member rate above partner x 70% (S4), so a save that sends
-    // either needs the admin's identity. Any other save passes the admin when
-    // the session names one, so a brand-terms version (#3106) and programme
-    // field history (#3982) still record who saved when the session names one.
+    // either needs the admin's identity. So does a GoGoCash fee mode (#4969
+    // review round 1, finding 5): its change is written to the brand change
+    // history, which records only a save that names its admin. Any other save
+    // passes the admin when the session names one, so a brand-terms version
+    // (#3106) and programme field history (#3982) still record who saved when
+    // the session names one.
     const actor =
       updateData.cashback_allowed !== undefined ||
       updateData.commission_store !== undefined ||
-      updateData.product_type !== undefined
+      updateData.product_type !== undefined ||
+      updateData.fee_mode !== undefined
         ? requireAdminActor(req ?? {})
         : optionalAdminActor(req ?? {});
     return this.adminService.updateOffer(id, updateData, access, actor);
@@ -1703,7 +1716,8 @@ export class AdminController {
    * the list. A search makes a count an existence check over email, phone,
    * buyer ID and name, so every view writes a read row like the list's: the
    * kind and length of the search, the accounts counted and, for a search,
-   * the accounts it matched (owner call, 31 Oct 2026), never the search.
+   * the accounts it matched (owner call, 31 Oct 2026), never the search text
+   * (an account id that matched is named, as on the list).
    * The scope service is required here, so a wiring mistake fails closed.
    */
   @ApiSecurity('access-token')
@@ -1731,7 +1745,8 @@ export class AdminController {
       search: query?.search,
       // As the list's row: the accounts the search matched (at most the
       // list's largest page) and every account counted (Linked and Not
-      // linked split them), so a row naming fewer than it counted is capped.
+      // linked split them), so a searched row naming fewer than it counted
+      // is capped.
       result: {
         data: matchedIds.map((_id) => ({ _id })),
         pagination: { total: linked + unlinked },
@@ -1893,15 +1908,25 @@ export class AdminController {
     stream.pipe(res);
   }
 
+  /**
+   * The single-ID re-read (#5211, founder 4 Nov 2026): limited to the admin's
+   * own markets, so the service gets the caller's scope. There is no
+   * head-office fallback: without the scope service nothing is read again.
+   */
   @UseGuards(AuthAdminGuard)
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth()
   @Roles('approver')
   @RequirePermission('conversion:manage')
   @Patch('update-conversion/:id')
-  updateConversionDataByConversionId(@Param('id') id: string) {
-    // console.log('Updating conversion data for ID:', id);
-    return this.adminService.updateConversionDataByConversionId(id);
+  async updateConversionDataByConversionId(
+    @Param('id') id: string,
+    @Req() req: Request,
+  ) {
+    return this.adminService.updateConversionDataByConversionId(
+      id,
+      await this.adminScope.resolveFromRequest(req),
+    );
   }
 
   @UseGuards(AuthAdminGuard, RolesGuard)

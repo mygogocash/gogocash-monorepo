@@ -2,15 +2,20 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { handleMockApiRequest } from "@/lib/mockApiCore";
 import { tryMockHeldConversionsRequest } from "@/lib/mockHeldConversions";
-import { BOARD_ROWS, boardList, emptyList } from "@/redesign/held/heldFixtures";
+import {
+  BOARD_REVIEW_ROWS,
+  BOARD_ROWS,
+  boardList,
+  emptyList,
+} from "@/redesign/held/heldFixtures";
 
 const PATH = "admin/money-operations/held-conversions";
 
-function call(method = "GET", path = PATH) {
+function call(method = "GET", path = PATH, query = "") {
   return tryMockHeldConversionsRequest({
     method,
     path: path.split("/"),
-    searchParams: new URLSearchParams(),
+    searchParams: new URLSearchParams(query),
     body: undefined,
     role: "viewer",
   });
@@ -307,5 +312,104 @@ describe("mockHeldConversions preview and decide (#4202 slice 2)", () => {
           'Forbidden: this action requires the "adminUsers:manage" permission.',
       },
     });
+  });
+});
+
+/** A held row's #5185 facts, as the list and the preview send them. */
+type ReviewRow = {
+  conversion_id: string;
+  ordered_at?: string | null;
+  source?: string | null;
+  user_id?: string | null;
+  memberName?: { displayName: string | null; source: string | null };
+  click_proof?: {
+    window_days: number;
+    this_shop_clicks: number | null;
+    other_clicks: number | null;
+    first_link_at: string | null;
+  } | null;
+};
+
+function rowsOf(answer: ReturnType<typeof call>): ReviewRow[] {
+  const body = answer?.body as { rows: ReviewRow[] };
+  return body.rows;
+}
+
+function summaryOf(answer: ReturnType<typeof post>): ReviewRow {
+  expect(answer?.status).toBe(200);
+  const body = answer?.body as { summary: ReviewRow };
+  return body.summary;
+}
+
+describe("mockHeldConversions review facts (#5185)", () => {
+  it("every list row carries its order date and network; only include_review=true adds the member, D3's name and the click proof", () => {
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_V2_MOCK", "held-conversions:board");
+    const plain = rowsOf(call());
+    expect(plain).toHaveLength(10);
+    for (const row of plain) {
+      expect(row.ordered_at).toMatch(/^2026-10-\d\dT/);
+      expect(row).toHaveProperty("source");
+      expect(row).not.toHaveProperty("user_id");
+      expect(row).not.toHaveProperty("memberName");
+      expect(row).not.toHaveProperty("click_proof");
+    }
+    // The API's DTO reads only true: any other value is the plain list.
+    for (const query of ["include_review=false", "include_review=1"]) {
+      expect(rowsOf(call("GET", PATH, query))).toEqual(plain);
+    }
+    const reviewed = rowsOf(call("GET", PATH, "include_review=true"));
+    expect(reviewed).toEqual(BOARD_REVIEW_ROWS);
+    const byId = new Map(reviewed.map((row) => [row.conversion_id, row]));
+    // 90418's member has no username: the cell shows the user ID alone.
+    expect(byId.get("90418")).toMatchObject({
+      user_id: "6650a1b2c3d4e5f6a7b83e10",
+      memberName: { displayName: null, source: null },
+    });
+    // 90472 is held as an order dated before the member's first link.
+    const predates = byId.get("90472");
+    expect(
+      Date.parse(String(predates?.click_proof?.first_link_at)),
+    ).toBeGreaterThan(Date.parse(String(predates?.ordered_at)));
+    // 90455 has no recorded click: none on this shop, and no first link.
+    expect(byId.get("90455")?.click_proof).toEqual({
+      window_days: 30,
+      this_shop_clicks: 0,
+      other_clicks: 0,
+      first_link_at: null,
+    });
+    for (const row of reviewed) {
+      expect(row.user_id).toMatch(/^[0-9a-f]{24}$/);
+    }
+  });
+
+  it("the preview takes include_review as the API's DTO does: true adds the member and the click proof, any other value adds nothing", () => {
+    const asked = post("preview", {
+      conversion_id: "90411",
+      include_review: true,
+    });
+    expect(summaryOf(asked)).toMatchObject({
+      conversion_id: "90411",
+      ordered_at: "2026-10-19T06:40:00.000Z",
+      source: null,
+      user_id: "6650a1b2c3d4e5f6a74f2a91",
+      memberName: { displayName: "nok_sirin", source: "username" },
+      click_proof: {
+        window_days: 30,
+        this_shop_clicks: 1,
+        other_clicks: 0,
+        first_link_at: "2026-10-05T09:10:00.000Z",
+      },
+    });
+    for (const value of ["yes", false, undefined]) {
+      const answer = post("preview", {
+        conversion_id: "90411",
+        include_review: value,
+      });
+      const summary = summaryOf(answer);
+      expect(summary.ordered_at).toBe("2026-10-19T06:40:00.000Z");
+      expect(summary).not.toHaveProperty("user_id");
+      expect(summary).not.toHaveProperty("memberName");
+      expect(summary).not.toHaveProperty("click_proof");
+    }
   });
 });

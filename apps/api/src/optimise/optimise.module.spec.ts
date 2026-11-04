@@ -4,6 +4,7 @@ import { getModelToken } from '@nestjs/mongoose';
 import { AdminActivityModule } from 'src/admin/activity/admin-activity.module';
 import { PartnerFeedBaseline } from 'src/affiliate/schemas/partner-feed-baseline.schema';
 import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
+import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
 
 import { OptimiseModule } from './optimise.module';
 
@@ -33,5 +34,18 @@ describe('OptimiseModule wiring', () => {
     expect(imports()).toEqual(
       expect.arrayContaining([AdminActivityModule, OpsAlertModule]),
     );
+  });
+
+  // #4969: the Manual fee flag reads Fee Structure's fee. It is @Optional()
+  // in OptimiseService, so without the model the flag would stay silent.
+  it('registers the FeeRate model for the Manual fee flag', () => {
+    const tokens = imports()
+      .flatMap(
+        (imported) =>
+          (imported as { providers?: { provide?: unknown }[] })?.providers ??
+          [],
+      )
+      .map((provider) => provider?.provide);
+    expect(tokens).toContain(getModelToken(FeeRate.name));
   });
 });

@@ -24,8 +24,11 @@ import {
   ClaimAttachPreviewDto,
   HeldConversionDecisionDto,
   HeldConversionPreviewDto,
+  HeldListQueryDto,
   InvolveRefreshApplyDto,
   InvolveRefreshPreviewDto,
+  InvolveRereadIdsApplyDto,
+  InvolveRereadIdsPreviewDto,
   MyCashbackAdjudicationDto,
   MyCashbackAdjudicationPreviewDto,
   PartnerRefreshApplyDto,
@@ -57,6 +60,9 @@ import {
  *   the nightly cron and GET /tasks/reconcile-conversions/:id use (#3098) for
  *   one month, so it can move a whole month of rows at once. Its preview is
  *   read-only and sits at `approver`.
+ * - Involve re-read by ID (#5211): `approver` + conversion:manage, the tier of
+ *   the single-ID re-read it replaces on page 22, for up to 20 IDs with a
+ *   reason and a request id. Off while INVOLVE_RECONCILIATION_ENABLED=false.
  * All of them are HQ-only in the service.
  */
 @ApiTags('admin')
@@ -71,11 +77,17 @@ export class AdminMoneyOperationsController {
     private readonly adminActivity: AdminActivityService,
   ) {}
 
+  /**
+   * #5185: `include_review=true` adds each row's member, username (D3) and
+   * click proof. Only page 17 asks; the classic panel and the dashboard read
+   * the list without them.
+   */
   @Roles('viewer')
   @Get('held-conversions')
-  async listHeld(@Req() request: Request) {
+  async listHeld(@Query() query: HeldListQueryDto, @Req() request: Request) {
     return this.service.listHeldConversions(
       await this.adminScope.resolveFromRequest(request),
+      { includeReview: query.include_review === true },
     );
   }
 
@@ -111,6 +123,7 @@ export class AdminMoneyOperationsController {
       body.conversion_id,
       requireAdminActor(request),
       await this.adminScope.resolveFromRequest(request),
+      { includeReview: body.include_review === true },
     );
   }
 
@@ -232,6 +245,42 @@ export class AdminMoneyOperationsController {
     @Req() request: Request,
   ) {
     return this.service.applyInvolveRefresh(
+      body,
+      requireAdminActor(request),
+      await this.adminScope.resolveFromRequest(request),
+    );
+  }
+
+  /**
+   * #5211: page 22's "Refresh these conversion IDs". Reads nothing from
+   * Involve; it returns the preview the apply names.
+   */
+  @Roles('approver')
+  @RequirePermission('conversion:manage')
+  @Post('involve-reread-ids/preview')
+  async previewInvolveRereadIds(
+    @Body() body: InvolveRereadIdsPreviewDto,
+    @Req() request: Request,
+  ) {
+    return this.service.previewInvolveRereadIds(
+      body,
+      requireAdminActor(request),
+      await this.adminScope.resolveFromRequest(request),
+    );
+  }
+
+  /**
+   * #5211: reads up to 20 Involve conversions again, with a reason and a
+   * request id; a retry with the same id replays the first answer.
+   */
+  @Roles('approver')
+  @RequirePermission('conversion:manage')
+  @Post('involve-reread-ids/apply')
+  async applyInvolveRereadIds(
+    @Body() body: InvolveRereadIdsApplyDto,
+    @Req() request: Request,
+  ) {
+    return this.service.applyInvolveRereadIds(
       body,
       requireAdminActor(request),
       await this.adminScope.resolveFromRequest(request),

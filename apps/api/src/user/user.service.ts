@@ -46,7 +46,10 @@ import {
 import { ReferralFunnelDay } from './schemas/referral-funnel-day.schema';
 import { referralVisitDevice } from './referral-device';
 import { convertReferralVisitToMember } from './referral-visit-conversion';
-import { routeConfirmsInviter } from './referral-attribution';
+import {
+  openedBeforeJoining,
+  routeConfirmsInviter,
+} from './referral-attribution';
 import {
   NAME_MY_INVITER_SOURCES,
   type NameMyInviterSource,
@@ -1105,43 +1108,28 @@ export class UserService {
           .exec(),
       ]);
 
-      const joinedAt = UserService.validDate(
-        (friend as { createdAt?: unknown } | null)?.createdAt,
-      );
-      if (!joinedAt) return 'inviter_reported';
-      const openedBeforeJoining = (
+      // The shared rule (`openedBeforeJoining`): with no readable join time
+      // no row counts, so the answer is `inviter_reported`.
+      const joinedAt = (friend as { createdAt?: unknown } | null)?.createdAt;
+      const beforeJoining = (
         (visits ?? []) as {
           converted_at?: unknown;
           first_seen_at?: unknown;
           referral_code?: unknown;
         }[]
-      ).filter((visit) => {
-        const firstSeen = UserService.validDate(visit.first_seen_at);
-        return firstSeen !== null && firstSeen.getTime() <= joinedAt.getTime();
-      });
+      ).filter((visit) => openedBeforeJoining(visit, joinedAt));
 
       return routeConfirmsInviter({
         inviterCode: (inviter as { referral_code?: string } | null)
           ?.referral_code,
         inviterId,
-        visits: openedBeforeJoining,
+        visits: beforeJoining,
       })
         ? 'route'
         : 'inviter_reported';
     } catch {
       return 'inviter_reported';
     }
-  }
-
-  /** A stored date, or null when it is missing or unreadable. */
-  private static validDate(value: unknown): Date | null {
-    const at =
-      value instanceof Date
-        ? value
-        : typeof value === 'string'
-          ? new Date(value)
-          : null;
-    return at && Number.isFinite(at.getTime()) ? at : null;
   }
 
   /**

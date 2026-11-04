@@ -1,6 +1,7 @@
 import { Types } from 'mongoose';
 
 import {
+  ADMIN_V2_INVITE_CODE_JOURNEYS_READ_ACTION,
   ADMIN_V2_MEMBER_MERGE_PREVIEW_ACTION,
   ADMIN_V2_SIGN_INS_READ_ACTION,
 } from '@gogocash/contracts';
@@ -220,6 +221,22 @@ describe('admin-activity-read', () => {
     expect(isAdminReadAction('mycashback.stranded_searched')).toBe(true);
   });
 
+  it('isAdminReadAction > registers the Transactions search by User ID (#5303)', () => {
+    expect(isAdminReadAction('transaction.member_searched')).toBe(true);
+    // Reading the list without a User ID search is not logged.
+    expect(isAdminReadAction('transaction.list_viewed')).toBe(false);
+  });
+
+  it('isAdminReadAction > registers the Transactions export searched for a person (#5341)', () => {
+    expect(isAdminReadAction('transaction.member_exported')).toBe(true);
+    // Only an export searched for a person is logged, not every export.
+    expect(isAdminReadAction('transaction.list_exported')).toBe(false);
+  });
+
+  it("isAdminReadAction > registers opening one transaction that holds a person's own data (#5423)", () => {
+    expect(isAdminReadAction('transaction.detail_viewed')).toBe(true);
+  });
+
   it('isAdminReadAction > registers the MyCashback users summary (#4361)', () => {
     expect(isAdminReadAction('usermycashback.summary_viewed')).toBe(true);
   });
@@ -233,6 +250,10 @@ describe('admin-activity-read', () => {
     ]) {
       expect(isAdminReadAction(action)).toBe(true);
     }
+  });
+
+  it("isAdminReadAction > registers one invited friend's journey (#5392)", () => {
+    expect(isAdminReadAction('referral.friend_journey_viewed')).toBe(true);
   });
 
   it('isAdminReadAction > registers the #5041 viewer reads', () => {
@@ -290,6 +311,17 @@ describe('admin-activity-read', () => {
   it('isAdminReadAction > registers the member sign-ins read under the contract name (#3478)', () => {
     expect(ADMIN_V2_SIGN_INS_READ_ACTION).toBe('member.sign_ins_viewed');
     expect(isAdminReadAction(ADMIN_V2_SIGN_INS_READ_ACTION)).toBe(true);
+  });
+
+  it('isAdminReadAction > registers the invite code search under the contract name (#4971)', () => {
+    expect(ADMIN_V2_INVITE_CODE_JOURNEYS_READ_ACTION).toBe(
+      'referral.invite_code_searched',
+    );
+    expect(isAdminReadAction(ADMIN_V2_INVITE_CODE_JOURNEYS_READ_ACTION)).toBe(
+      true,
+    );
+    // The funnel itself is counts only and is never logged.
+    expect(isAdminReadAction('referral.funnel_viewed')).toBe(false);
   });
 
   it('readExpireAt > stamps a deadline ADMIN_READ_EVENT_RETENTION_DAYS from now', () => {

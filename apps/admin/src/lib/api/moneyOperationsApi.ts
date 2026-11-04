@@ -1,3 +1,5 @@
+import type { AdminV2MemberName } from "@gogocash/contracts";
+
 import client from "@/lib/axios/client";
 
 /**
@@ -58,18 +60,53 @@ export type HeldReleaseRefusal =
   | "programme_hold"
   | "refused_earlier";
 
+/**
+ * #5185: board 1B's click proof for a held row, sent only on request
+ * (`include_review`). Both counts take the member's clicks from `window_days`
+ * (30) before the order up to the order: on this shop (the member's links the
+ * hold itself accepts for the order: its network, merchant and offer, and an
+ * Involve card's relinked identity) and on every other link of the member. A
+ * count is null when the order date cannot be read. `first_link_at` is the
+ * date the "Order dated before the member's first link" hold compares with;
+ * null when the member has no link for this shop.
+ */
+export type HeldClickProof = {
+  window_days: number;
+  this_shop_clicks: number | null;
+  other_clicks: number | null;
+  first_link_at: string | null;
+};
+
 export type HeldConversionRow = {
   conversion_id: string | number;
   offer_id: number | null;
   offer_name: string | null;
   member_ref: string;
+  /**
+   * #5185, only when the list or the preview was asked with `include_review`
+   * (page 17): the member the click proof reads, 24 hex in lower case; null
+   * when the row names no member. The classic panel never asks, so it gets
+   * only the masked `member_ref`.
+   */
+  user_id?: string | null;
+  /** #5185, with `include_review` only: D3's name, the username or none. */
+  memberName?: AdminV2MemberName;
   market: string | null;
   payout: string | null;
   currency: string | null;
   flag_reason: HeldReason | string | null;
   awaiting_fx: boolean;
   held_since: string | null;
+  /**
+   * #5185: the order date the partner sent (`datetime_conversion`), or null.
+   * Absent from an API before #5370, which the page greys.
+   */
+  ordered_at?: string | null;
+  /** #5185: the order's network; null means Involve, the schema's default. */
+  source?: string | null;
   evidence: EvidenceBucket;
+  /** #5185, only with `include_review`: null when the row names no member. */
+  click_proof?: HeldClickProof | null;
   open_hold: boolean;
   original_conversion_status: string | null;
   release: {
@@ -135,6 +172,18 @@ export type MyCashbackPreviewSummary = {
   verdict?: MyCashbackVerdict;
 };
 
+/**
+ * A count of conversions and their commission per currency, as exact decimal
+ * strings. #5211 round 2: `payout_unknown`, sent only when above 0, counts
+ * those whose commission the server could not read; none of it is in the
+ * totals.
+ */
+export type CountAndCommission = {
+  count: number;
+  payout_by_currency: MoneyAmounts;
+  payout_unknown?: number;
+};
+
 export type PartnerRefreshSummary = {
   cohort: string;
   range: { start_date: string; end_date: string };
@@ -149,6 +198,13 @@ export type PartnerRefreshSummary = {
   partner_rows: number;
   unchanged: number;
   new_rows: number;
+  /**
+   * #5211: the rows in `new_rows` by the status Involve gives them, before our
+   * checks (the ingest may still hold some), each with its count and
+   * commission per currency, the shape of `transitions`. A server before
+   * #5211 PR 3 does not send it.
+   */
+  new_rows_by_status?: Record<string, CountAndCommission>;
   held_rows: number;
   /** Would move a final row back to open; the re-read never passes these on. */
   skipped_backwards: number;
@@ -162,7 +218,7 @@ export type PartnerRefreshSummary = {
     string,
     { count: number; payout_by_currency: MoneyAmounts }
   >;
-  newly_approved: { count: number; payout_by_currency: MoneyAmounts };
+  newly_approved: CountAndCommission;
   samples: Array<{
     conversion_id: string;
     from: string;
@@ -361,12 +417,34 @@ export async function listHeldConversions(): Promise<HeldConversionList> {
   return res.data;
 }
 
+/**
+ * Page 17's held list (#5185): the same rows plus each row's member, D3 name
+ * and click proof (`include_review=true`). The classic panel and the
+ * dashboard keep `listHeldConversions` and never ask. A function of its own,
+ * not an option: the classic panel passes `listHeldConversions` itself as a
+ * `queryFn`, which TanStack calls with its query context.
+ */
+export async function listHeldConversionsForReview(): Promise<HeldConversionList> {
+  const res = await client.get<HeldConversionList>(`${BASE}/held-conversions`, {
+    params: { include_review: true },
+  });
+  return res.data;
+}
+
+/**
+ * The held preview. Page 17 sets `includeReview` (#5185), so the summary
+ * carries the member, D3's name and the click proof its panel draws; the
+ * classic panel sets nothing and sends `{ conversion_id }` as before.
+ */
 export async function previewHeldConversion(
   conversionId: string,
+  { includeReview = false }: { includeReview?: boolean } = {},
 ): Promise<Preview<HeldConversionPreview>> {
   const res = await client.post<Preview<HeldConversionPreview>>(
     `${BASE}/held-conversions/preview`,
-    { conversion_id: conversionId },
+    includeReview
+      ? { conversion_id: conversionId, include_review: true }
+      : { conversion_id: conversionId },
   );
   return res.data;
 }

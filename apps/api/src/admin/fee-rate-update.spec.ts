@@ -1,5 +1,10 @@
-import { BadRequestException } from '@nestjs/common';
-import { assertFeeRateUpdate, buildFeeRateUpdate } from './fee-rate-update';
+import { BadRequestException, ForbiddenException } from '@nestjs/common';
+import {
+  assertFeeRateUpdate,
+  assertReferralBonusWrite,
+  buildFeeRateUpdate,
+} from './fee-rate-update';
+import type { AdminGeoAccess } from './scope/admin-geo-scope';
 
 describe('buildFeeRateUpdate', () => {
   it('normalizes structured values and mirrors THB/USD legacy fields', () => {
@@ -403,5 +408,187 @@ describe('assertFeeRateUpdate', () => {
         },
       ),
     ).toThrow(/KH USD minimum must be more than the fee/);
+  });
+});
+
+/*
+ * #5366 (founder decision, 3 Nov 2026): the referral bonus is head office's,
+ * like the referral offer card, whose rate falls back to it. A number the
+ * record already holds is not a change, so a region lead's save of the other
+ * fees can send it back; any other value from outside head office is refused
+ * with the global-setting 403. Review round 2: creating the fee record is
+ * head office's too, because a new record carries the schema's bonus (M1),
+ * and a record that holds no bonus yet gets words that say head office must
+ * set it first (L4).
+ */
+describe('assertReferralBonusWrite (#5366)', () => {
+  const HEAD_OFFICE: Pick<AdminGeoAccess, 'scope'> = { scope: { kind: 'hq' } };
+  const REGION_LEAD: Pick<AdminGeoAccess, 'scope'> = {
+    scope: { kind: 'region', regionIds: ['sea'] },
+  };
+  const THAILAND_TEAM: Pick<AdminGeoAccess, 'scope'> = {
+    scope: { kind: 'country', countryCodes: ['TH'] },
+  };
+  const STORED = { system: 30, referral_bonus_percent: 15 };
+  const REFUSAL = {
+    code: 'GLOBAL_SETTING_COUNTRY_SCOPED',
+    message:
+      'This setting applies to every country, so only head office can change it. Nothing was saved.',
+  };
+  const NOT_SET = {
+    code: 'GLOBAL_SETTING_COUNTRY_SCOPED',
+    message:
+      'The referral bonus has not been set yet, and only head office can set it. Ask head office to set it first. Nothing was saved.',
+  };
+
+  function refusalOf(run: () => void): unknown {
+    try {
+      run();
+    } catch (error) {
+      return error;
+    }
+    return 'not refused';
+  }
+
+  it.each<[string, Pick<AdminGeoAccess, 'scope'>]>([
+    ['a region lead', REGION_LEAD],
+    ['a Thailand team', THAILAND_TEAM],
+  ])(
+    'given %s who changes the referral bonus > then 403 with the allowlisted code',
+    (_label, access) => {
+      const refusal = refusalOf(() =>
+        assertReferralBonusWrite(
+          { referral_bonus_percent: 12 },
+          STORED,
+          access,
+        ),
+      );
+
+      expect(refusal).toBeInstanceOf(ForbiddenException);
+      expect((refusal as ForbiddenException).getStatus()).toBe(403);
+      expect((refusal as ForbiddenException).getResponse()).toEqual(REFUSAL);
+    },
+  );
+
+  // Review round 2, L1: the smallest change the field allows still counts,
+  // and a record with no number for the bonus has nothing to match: the admin
+  // shows the schema's 10 there while the engine pays 15.
+  it.each<[string, Record<string, unknown>, number]>([
+    ['15.01, a hundredth over the stored 15', STORED, 15.01],
+    ['14.99, a hundredth under it', STORED, 14.99],
+    ['15.5, half a point over it', STORED, 15.5],
+    ['15 to a record that holds no referral bonus', { system: 30 }, 15],
+    [
+      '10, the number the admin shows, to a record that holds no referral bonus',
+      { system: 30 },
+      10,
+    ],
+    [
+      '15 to a record that holds it as text',
+      { system: 30, referral_bonus_percent: '15' },
+      15,
+    ],
+  ])(
+    'given a region lead who sends %s > then it is a change, and it is refused',
+    (_label, before, value) => {
+      const refusal = refusalOf(() =>
+        assertReferralBonusWrite(
+          { referral_bonus_percent: value },
+          before,
+          REGION_LEAD,
+        ),
+      );
+
+      expect(refusal).toBeInstanceOf(ForbiddenException);
+      expect((refusal as ForbiddenException).getStatus()).toBe(403);
+      expect((refusal as ForbiddenException).getResponse()).toMatchObject({
+        code: 'GLOBAL_SETTING_COUNTRY_SCOPED',
+      });
+    },
+  );
+
+  // Review round 2, L4: on a record with no bonus, the refusal says why, in
+  // words a region lead can act on (their classic save sends the shown 10).
+  it.each<[string, Record<string, unknown>]>([
+    ['holds no referral bonus', { system: 30 }],
+    ['holds it as text', { system: 30, referral_bonus_percent: '15' }],
+  ])(
+    'given a region lead whose save changes a record that %s > then the words say head office must set it first',
+    (_label, before) => {
+      const refusal = refusalOf(() =>
+        assertReferralBonusWrite(
+          { system: 28, referral_bonus_percent: 10 },
+          before,
+          REGION_LEAD,
+        ),
+      );
+
+      expect(refusal).toBeInstanceOf(ForbiddenException);
+      expect((refusal as ForbiddenException).getResponse()).toEqual(NOT_SET);
+    },
+  );
+
+  // Review round 2, M1: with no record under the id, the save would create
+  // one, and a new record carries the schema's referral bonus.
+  it.each<[string, Record<string, unknown>]>([
+    ['another fee', { system: 28 }],
+    ['nothing at all', {}],
+    ['the engine default 15', { referral_bonus_percent: 15 }],
+  ])(
+    'given a region lead and no fee record > then a save of %s is refused, since creating the record writes the schema bonus',
+    (_label, update) => {
+      const refusal = refusalOf(() =>
+        assertReferralBonusWrite(update, null, REGION_LEAD),
+      );
+
+      expect(refusal).toBeInstanceOf(ForbiddenException);
+      expect((refusal as ForbiddenException).getResponse()).toEqual(REFUSAL);
+    },
+  );
+
+  it('given a region lead who sends the stored number back with another fee > then it goes ahead', () => {
+    expect(() =>
+      assertReferralBonusWrite(
+        { system: 28, referral_bonus_percent: 15 },
+        STORED,
+        REGION_LEAD,
+      ),
+    ).not.toThrow();
+  });
+
+  it('given a region lead whose save leaves the referral bonus out > then it goes ahead on an existing record, with or without a bonus', () => {
+    expect(() =>
+      assertReferralBonusWrite({ system: 28 }, STORED, REGION_LEAD),
+    ).not.toThrow();
+    expect(() =>
+      assertReferralBonusWrite({ system: 28 }, { system: 30 }, REGION_LEAD),
+    ).not.toThrow();
+  });
+
+  it('given head office > then a changed bonus, a first bonus and a new record all go ahead', () => {
+    expect(() =>
+      assertReferralBonusWrite(
+        { referral_bonus_percent: 12 },
+        STORED,
+        HEAD_OFFICE,
+      ),
+    ).not.toThrow();
+    expect(() =>
+      assertReferralBonusWrite(
+        { referral_bonus_percent: 15 },
+        { system: 30 },
+        HEAD_OFFICE,
+      ),
+    ).not.toThrow();
+    expect(() =>
+      assertReferralBonusWrite(
+        { referral_bonus_percent: 15 },
+        null,
+        HEAD_OFFICE,
+      ),
+    ).not.toThrow();
+    expect(() =>
+      assertReferralBonusWrite({ system: 28 }, null, HEAD_OFFICE),
+    ).not.toThrow();
   });
 });

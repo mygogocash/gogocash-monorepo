@@ -4,7 +4,7 @@ Two records in two columns, one fact per row, with a "Same on both" pill between
 
 ## When to use
 
-- Deciding between two records: who owns a MyCashback account (page 14), which account to keep in Merge (page 3).
+- Deciding between two records: who owns a MyCashback account (page 14), which account to keep in Merge (page 3), what a partner says against what is saved (Commission's Best rate, page 36).
 
 Not for:
 
@@ -35,6 +35,7 @@ Not for:
 
 - A real table: each record is a column heading and each fact a row heading, so a screen reader reads every value with its fact and its record.
 - Controls in the headings keep their own names; a radio pair shares one `name`.
+- When the box is too narrow for the table and holds no control (no `action`, nothing `between`), it is a stop of its own, a region named by `label`, so a keyboard can scroll it in every browser, and the kit Dialog's Tab wrap lands on it (Best rate, #5210). It is read again when the window is resized, and it is no stop while the table fits. With a control in it, Tab reaches the control, which scrolls the box.
 
 ## Do / Don't
 

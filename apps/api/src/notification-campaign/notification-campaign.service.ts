@@ -1,9 +1,14 @@
 import { randomUUID } from 'node:crypto';
 
 import {
+  ADMIN_V2_CAMPAIGN_SEND_BACK_NOT_WAITING_MESSAGE,
+  ADMIN_V2_CAMPAIGN_SEND_BACK_NOTE_MAX_LENGTH,
+  ADMIN_V2_CAMPAIGN_SEND_BACK_NOTE_REQUIRED_MESSAGE,
   CAMPAIGN_RETRACT_REASON_MAX,
   NOTIFICATION_CAMPAIGN_BATCH_SIZE,
   NOTIFICATION_CAMPAIGN_STATUSES,
+  type AdminV2CampaignSendBackRecord,
+  type AdminV2CampaignSendBackResponse,
   type CampaignCategory,
   type NotificationCampaign,
   type NotificationCampaignAudience,
@@ -48,7 +53,7 @@ import {
 } from './campaign-inbox-enabled';
 import {
   campaignApprovalHash,
-  campaignRequiresApproval,
+  campaignRequiredApprovalBeforeD5,
   campaignUpdateFieldsError,
   hasValidApproval,
 } from './campaign-inbox-rules';
@@ -145,6 +150,8 @@ type CampaignRow = {
   retracted_at?: Date | null;
   retracted_by?: string;
   retract_reason?: string;
+  send_back?: { note?: string; by?: string; at?: Date | null } | null;
+  approval_required?: boolean;
   created_by?: string;
   updated_by?: string;
   sent_by?: string;
@@ -179,6 +186,43 @@ function iso(value: Date | null | undefined): string | null {
   return value instanceof Date ? value.toISOString() : null;
 }
 
+/** The stored send-back note as the writer reads it; null when incomplete. */
+function sendBackRecord(
+  row: CampaignRow['send_back'],
+): AdminV2CampaignSendBackRecord | null {
+  const at = iso(row?.at);
+  if (!row || typeof row.note !== 'string' || typeof row.by !== 'string') {
+    return null;
+  }
+  return at ? { note: row.note, by: row.by, at } : null;
+}
+
+/**
+ * Whether the campaign needs, or needed, a second admin's approval. Since D5
+ * (#4232) every campaign that can still send does, and every create, save,
+ * send start and cancel before sending stamps `approval_required` on the row.
+ * A campaign that started
+ * sending or was cancelled without the stamp left draft before D5, so it
+ * answers the rule in force then: it must not read as an unapproved campaign
+ * when no approval was asked for.
+ */
+function answersApprovalRequired(
+  row: CampaignRow,
+  status: NotificationCampaignStatus,
+): boolean {
+  if (EDITABLE_STATUSES.includes(status)) return true;
+  if (row.approval_required === true) return true;
+  return campaignRequiredApprovalBeforeD5({
+    channels: normalizeCampaignChannels(row.channels),
+    category: row.category,
+    copy: row.copy,
+  });
+}
+
+/** 409 for a campaign that changed after the reviewer or sender loaded it. */
+const CAMPAIGN_CHANGED_WHILE_REVIEWING =
+  'This campaign changed while you were reviewing it. Reload it and try again.';
+
 function toContract(row: CampaignRow): NotificationCampaign {
   const persistedStatus = String(row.status ?? '');
   const status: NotificationCampaignStatus = (
@@ -186,6 +230,7 @@ function toContract(row: CampaignRow): NotificationCampaign {
   ).includes(persistedStatus)
     ? (persistedStatus as NotificationCampaignStatus)
     : 'draft';
+  const sendBack = sendBackRecord(row.send_back);
   return {
     id: String(row._id),
     name: String(row.name ?? ''),
@@ -215,16 +260,13 @@ function toContract(row: CampaignRow): NotificationCampaign {
     ...(row.expires_at !== undefined
       ? { expires_at: iso(row.expires_at) }
       : {}),
-    approval_required: campaignRequiresApproval({
-      channels: normalizeCampaignChannels(row.channels),
-      category: row.category,
-      copy: row.copy,
-    }),
+    approval_required: answersApprovalRequired(row, status),
     ...(row.approved_by ? { approved_by: row.approved_by } : {}),
     ...(row.approved_at ? { approved_at: iso(row.approved_at) } : {}),
     ...(row.retracted_at ? { retracted_at: iso(row.retracted_at) } : {}),
     ...(row.retracted_by ? { retracted_by: row.retracted_by } : {}),
     ...(row.retract_reason ? { retract_reason: row.retract_reason } : {}),
+    ...(sendBack ? { send_back: sendBack } : {}),
     ...(row.created_by ? { created_by: row.created_by } : {}),
     ...(row.updated_by ? { updated_by: row.updated_by } : {}),
     ...(row.sent_by ? { sent_by: row.sent_by } : {}),
@@ -363,6 +405,8 @@ export class NotificationCampaignService {
       ...(dto.category ? { category: dto.category } : {}),
       ...(dto.expires_at ? { expires_at: new Date(dto.expires_at) } : {}),
       ...(actorId ? { created_by: actorId, updated_by: actorId } : {}),
+      // D5 (#4232): the rule this campaign is written under.
+      approval_required: true,
       scheduled_at: dto.scheduled_at ? new Date(dto.scheduled_at) : null,
       ...(scheduledRecipientCount === undefined
         ? {}
@@ -421,6 +465,8 @@ export class NotificationCampaignService {
             ...(dto.category ? { category: dto.category } : {}),
             ...(dto.expires_at ? { expires_at: new Date(dto.expires_at) } : {}),
             ...(actorId ? { updated_by: actorId } : {}),
+            // D5 (#4232): a campaign saved before D5 now falls under it.
+            approval_required: true,
             schedule_attempts: 0,
           },
           $unset: {
@@ -436,6 +482,8 @@ export class NotificationCampaignService {
             approved_by: 1,
             approved_at: 1,
             approved_content_hash: 1,
+            // The writer has acted on a send-back note (#4232).
+            send_back: 1,
             schedule_actual_recipient_count: 1,
             schedule_review_reason: 1,
             schedule_lease_token: 1,
@@ -519,14 +567,23 @@ export class NotificationCampaignService {
    *
    * Five fences, in order, before a single push can leave:
    *  1. the fail-closed `NOTIFICATION_CAMPAIGNS_ENABLED` flag;
-   *  2. the "GoGoCash updates" gates (`inboxGate`): the inbox flag, the update
-   *     fields, the promotional lock and the second-admin approval;
+   *  2. the send gates (`sendGate`): the inbox flag, the update fields, the
+   *     promotional lock and, for every campaign since D5 (#4232), the
+   *     second-admin approval;
    *  3. the unique indexes that make a replay safe (plus the inbox ones);
    *  4. the operator's confirmed recipient count still matching reality;
    *  5. an atomic `draft|scheduled -> sending` transition, which is also what
-   *     makes a double-click a 409 rather than a second fan-out. When the
-   *     gates in (2) applied, the transition is also pinned to the version
-   *     they checked, so an edit landing in between cannot ride an approval.
+   *     makes a double-click a 409 rather than a second fan-out. It is pinned
+   *     to the version, approver and content hash the gates in (2) checked,
+   *     so an edit landing in between cannot ride an approval.
+   *
+   * `dto.expected_updated_at` is the `updated_at` of the version on the
+   * sender's screen (#5265), as on approve. This request loads the campaign
+   * itself, so without it a stale screen would send a version saved, and
+   * approved by a second admin, after that screen loaded. When it is sent and
+   * the stored version differs (or the row records none), the send is refused
+   * with 409 `CAMPAIGN_CHANGED` after the status check and before the gates in
+   * (2), the count or any write. Without it the send keeps today's behaviour.
    *
    * `adminId` is the verified admin (`requireAdminActor`), stored as `sent_by`.
    */
@@ -538,6 +595,15 @@ export class NotificationCampaignService {
     adminId?: string,
   ): Promise<NotificationCampaign> {
     assertCanMutateGlobal(access);
+    const shownVersion =
+      dto.expected_updated_at === undefined
+        ? undefined
+        : new Date(dto.expected_updated_at);
+    if (shownVersion && Number.isNaN(shownVersion.getTime())) {
+      throw new BadRequestException(
+        'expected_updated_at must be an ISO-8601 timestamp.',
+      );
+    }
 
     if (!areNotificationCampaignsEnabled()) {
       throw new ServiceUnavailableException(
@@ -554,6 +620,21 @@ export class NotificationCampaignService {
         `This campaign is already ${existing.status ?? 'unknown'}.`,
       );
     }
+    // A campaign changed since the sender's screen loaded is not judged,
+    // counted or sent on their behalf (#5265).
+    if (
+      shownVersion &&
+      !(
+        existing.updatedAt instanceof Date &&
+        existing.updatedAt.getTime() === shownVersion.getTime()
+      )
+    ) {
+      throw campaignHttpError(
+        409,
+        'CAMPAIGN_CHANGED',
+        CAMPAIGN_CHANGED_WHILE_REVIEWING,
+      );
+    }
 
     const payload = campaignPushPayload({
       campaignId: String(existing._id),
@@ -566,16 +647,11 @@ export class NotificationCampaignService {
       );
     }
 
-    const gate = this.inboxGate(existing, new Date());
+    const gate = this.sendGate(existing, new Date());
     if (gate) throw campaignHttpError(gate.status, gate.code, gate.message);
-    const channels = normalizeCampaignChannels(existing.channels);
-    const wantsInbox = channels.includes('inbox');
-    const needsApproval = campaignRequiresApproval({
-      channels,
-      category: existing.category,
-      copy: existing.copy,
-    });
-    const pinVersion = wantsInbox || needsApproval;
+    const wantsInbox = normalizeCampaignChannels(existing.channels).includes(
+      'inbox',
+    );
 
     try {
       await this.ensureIndexes();
@@ -613,10 +689,10 @@ export class NotificationCampaignService {
           _id: campaignId,
           market: scope,
           status: { $in: [...EDITABLE_STATUSES] },
-          ...(pinVersion && existing.updatedAt instanceof Date
+          ...(existing.updatedAt instanceof Date
             ? { updatedAt: existing.updatedAt }
             : {}),
-          ...(needsApproval ? approvalPin(existing) : {}),
+          ...approvalPin(existing),
         },
         {
           $set: {
@@ -627,6 +703,8 @@ export class NotificationCampaignService {
             dispatched_count: 0,
             sent_at: recipientCount === 0 ? new Date() : null,
             cancelled_at: null,
+            // The rule it was sent under (D5, #4232).
+            approval_required: true,
             ...(adminId ? { sent_by: adminId } : {}),
             ...(audit ? { audience_audit: audit } : {}),
           },
@@ -636,15 +714,13 @@ export class NotificationCampaignService {
       .lean()) as unknown as CampaignRow | null;
 
     if (!claimed) {
-      if (pinVersion) {
-        throw campaignHttpError(
-          409,
-          'CAMPAIGN_CHANGED',
-          'This campaign changed or is already sending. Reload it and try again.',
-        );
-      }
-      // Another request won the transition — a double-click, or two operators.
-      throw new ConflictException('This campaign is already sending.');
+      // An edit since the gates ran, or another request won the transition
+      // (a double-click, or two operators).
+      throw campaignHttpError(
+        409,
+        'CAMPAIGN_CHANGED',
+        'This campaign changed or is already sending. Reload it and try again.',
+      );
     }
 
     if (recipientCount > 0) {
@@ -754,7 +830,7 @@ export class NotificationCampaignService {
     }
 
     // A schedule may not slip past a check an explicit send would refuse.
-    const gate = this.inboxGate(campaign, now);
+    const gate = this.sendGate(campaign, now);
     if (gate) {
       await this.markScheduleReview(
         campaign,
@@ -792,13 +868,7 @@ export class NotificationCampaignService {
           _id: campaign._id,
           status: 'scheduled',
           schedule_lease_token: leaseToken,
-          ...(campaignRequiresApproval({
-            channels: normalizeCampaignChannels(campaign.channels),
-            category: campaign.category,
-            copy: campaign.copy,
-          })
-            ? approvalPin(campaign)
-            : {}),
+          ...approvalPin(campaign),
         },
         {
           $set: {
@@ -808,6 +878,8 @@ export class NotificationCampaignService {
             recipient_count: freshCount,
             dispatched_count: 0,
             sent_at: freshCount === 0 ? now : null,
+            // The rule it was sent under (D5, #4232).
+            approval_required: true,
             ...(audit ? { audience_audit: audit } : {}),
           },
           $unset: {
@@ -892,18 +964,46 @@ export class NotificationCampaignService {
     assertCanMutateGlobal(access);
     const scope = await this.resolveMarket(market, access);
     const campaignId = this.toObjectId(id);
+    const cancelledAt = new Date();
 
-    const cancelled = (await this.campaignModel
+    // D5 (#4232): a campaign cancelled before it started sending is cancelled
+    // under D5, like a save, so it is stamped. One already sending keeps the
+    // rule it started under (stamped only if it started under D5), so a send
+    // that began before D5 does not read as an unapproved one.
+    const cancelledUnsent = (await this.campaignModel
       .findOneAndUpdate(
         {
           _id: campaignId,
           market: scope,
-          status: { $in: [...CANCELLABLE_STATUSES] },
+          status: { $in: [...EDITABLE_STATUSES] },
         },
-        { $set: { status: 'cancelled', cancelled_at: new Date() } },
+        {
+          $set: {
+            status: 'cancelled',
+            cancelled_at: cancelledAt,
+            approval_required: true,
+          },
+        },
         { returnDocument: 'after' },
       )
       .lean()) as unknown as CampaignRow | null;
+    const cancelled =
+      cancelledUnsent ??
+      ((await this.campaignModel
+        .findOneAndUpdate(
+          {
+            _id: campaignId,
+            market: scope,
+            status: {
+              $in: CANCELLABLE_STATUSES.filter(
+                (status) => !EDITABLE_STATUSES.includes(status),
+              ),
+            },
+          },
+          { $set: { status: 'cancelled', cancelled_at: cancelledAt } },
+          { returnDocument: 'after' },
+        )
+        .lean()) as unknown as CampaignRow | null);
 
     if (!cancelled) {
       const existing = await this.requireCampaign(id, scope);
@@ -936,8 +1036,9 @@ export class NotificationCampaignService {
    * of an approval for copy nobody reviewed, and it stores
    * `approved_content_hash` of that version: if an edit still slips in, the
    * hash no longer matches the document and send refuses with
-   * `APPROVAL_REQUIRED`. Any later edit clears it. Legacy campaigns saved
-   * before authorship was recorded have no author to exclude.
+   * `APPROVAL_REQUIRED`. Any later edit clears it. A campaign saved before
+   * authorship was recorded (18 Oct 2026) names no writer to exclude, so it
+   * gets 409 `APPROVAL_NOT_ALLOWED` until someone saves it once.
    *
    * `expectedUpdatedAt` is the `updated_at` of the copy on the approver's
    * screen. This request loads the campaign itself, so without it a stale
@@ -977,6 +1078,16 @@ export class NotificationCampaignService {
         403,
         'SELF_APPROVAL_FORBIDDEN',
         'You wrote or last edited this campaign, so another admin must approve it.',
+      );
+    }
+    if (!existing.created_by && !existing.updated_by) {
+      // Its writer is unknown, so the bar above cannot hold: the writer could
+      // approve their own campaign. A save records the saver as the last
+      // editor, who then may not approve it either.
+      throw campaignHttpError(
+        409,
+        'APPROVAL_NOT_ALLOWED',
+        'This campaign was saved before its writer was recorded. Save it once, then ask another admin to approve it.',
       );
     }
     if (existing.approved_by === approver) {
@@ -1020,6 +1131,8 @@ export class NotificationCampaignService {
             // send re-derives the hash and refuses anything else.
             approved_content_hash: campaignApprovalHash(existing),
           },
+          // An approval answers an earlier send-back note (#4232).
+          $unset: { send_back: 1 },
         },
         { returnDocument: 'after' },
       )
@@ -1032,6 +1145,145 @@ export class NotificationCampaignService {
       );
     }
     return { campaign: toContract(approved), changed: true };
+  }
+
+  /**
+   * Send a campaign back to its writer with a note (#4232 BE-18, D5).
+   *
+   * Same bar as `approve`: the writer and the last editor may not (403
+   * `SELF_APPROVAL_FORBIDDEN`), and only a campaign that has not started
+   * sending can go back. It returns to an unscheduled `draft` carrying the
+   * note, who sent it back and when, with any approval cleared, so nothing
+   * sends until the writer saves again and a second admin approves that
+   * version. Not an edit: `updated_by` stays the writer's.
+   *
+   * The write is pinned to the version the reviewer was shown
+   * (`expectedUpdatedAt`, else the one this request loaded), so an edit
+   * landing in between gets 409 `CAMPAIGN_CHANGED`. The same reviewer sending
+   * the same note again is a no-op (`changed: false`).
+   */
+  async sendBack(
+    id: string,
+    note: string,
+    actor: { id: string; by: string },
+    access: AdminGeoAccess = HQ_ACCESS,
+    market?: string,
+    expectedUpdatedAt?: string,
+  ): Promise<AdminV2CampaignSendBackResponse> {
+    assertCanMutateGlobal(access);
+    const text = String(note ?? '').trim();
+    if (!text) {
+      throw new BadRequestException(
+        ADMIN_V2_CAMPAIGN_SEND_BACK_NOTE_REQUIRED_MESSAGE,
+      );
+    }
+    if ([...text].length > ADMIN_V2_CAMPAIGN_SEND_BACK_NOTE_MAX_LENGTH) {
+      throw new BadRequestException(
+        `note must be shorter than or equal to ${ADMIN_V2_CAMPAIGN_SEND_BACK_NOTE_MAX_LENGTH} characters`,
+      );
+    }
+    const shownVersion =
+      expectedUpdatedAt === undefined ? undefined : new Date(expectedUpdatedAt);
+    if (shownVersion && Number.isNaN(shownVersion.getTime())) {
+      throw new BadRequestException(
+        'expected_updated_at must be an ISO-8601 timestamp.',
+      );
+    }
+    const scope = await this.resolveMarket(market, access);
+    const campaignId = this.toObjectId(id);
+    const existing = await this.requireCampaign(id, scope);
+
+    if (!EDITABLE_STATUSES.includes(existing.status as never)) {
+      throw new ConflictException(
+        ADMIN_V2_CAMPAIGN_SEND_BACK_NOT_WAITING_MESSAGE,
+      );
+    }
+    const reviewer = String(actor.id ?? '').trim();
+    if (reviewer === existing.created_by || reviewer === existing.updated_by) {
+      throw campaignHttpError(
+        403,
+        'SELF_APPROVAL_FORBIDDEN',
+        'You wrote or last edited this campaign, so another admin must review it.',
+      );
+    }
+    const by = String(actor.by ?? '').trim() || reviewer;
+    const kept = sendBackRecord(existing.send_back);
+    if (
+      existing.status === 'draft' &&
+      !existing.approved_by &&
+      kept?.note === text &&
+      kept.by === by
+    ) {
+      // A retry: the writer already has this note and nothing was approved
+      // since, so a second send-back would only repeat the first.
+      return {
+        campaign: { ...toContract(existing), status: 'draft', send_back: kept },
+        changed: false,
+      };
+    }
+    if (
+      shownVersion &&
+      !(
+        existing.updatedAt instanceof Date &&
+        existing.updatedAt.getTime() === shownVersion.getTime()
+      )
+    ) {
+      throw campaignHttpError(
+        409,
+        'CAMPAIGN_CHANGED',
+        CAMPAIGN_CHANGED_WHILE_REVIEWING,
+      );
+    }
+
+    const at = new Date();
+    const sentBack = (await this.campaignModel
+      .findOneAndUpdate(
+        {
+          _id: campaignId,
+          market: scope,
+          status: { $in: [...EDITABLE_STATUSES] },
+          ...(shownVersion
+            ? { updatedAt: shownVersion }
+            : existing.updatedAt instanceof Date
+              ? { updatedAt: existing.updatedAt }
+              : {}),
+        },
+        {
+          $set: {
+            status: 'draft',
+            scheduled_at: null,
+            schedule_attempts: 0,
+            send_back: { note: text, by, at },
+          },
+          $unset: {
+            approved_by: 1,
+            approved_at: 1,
+            approved_content_hash: 1,
+            scheduled_recipient_count: 1,
+            schedule_actual_recipient_count: 1,
+            schedule_review_reason: 1,
+            schedule_lease_token: 1,
+            schedule_lease_expires_at: 1,
+          },
+        },
+        { returnDocument: 'after' },
+      )
+      .lean()) as unknown as CampaignRow | null;
+    if (!sentBack) {
+      throw campaignHttpError(
+        409,
+        'CAMPAIGN_CHANGED',
+        CAMPAIGN_CHANGED_WHILE_REVIEWING,
+      );
+    }
+    return {
+      campaign: {
+        ...toContract(sentBack),
+        status: 'draft',
+        send_back: { note: text, by, at: at.toISOString() },
+      },
+      changed: true,
+    };
   }
 
   /**
@@ -1251,11 +1503,12 @@ export class NotificationCampaignService {
   }
 
   /**
-   * The "GoGoCash updates" gates, shared by an explicit send and a due
-   * schedule. Null when the campaign may go. Push-only and email-only
-   * campaigns without a category pass unchanged.
+   * The send gates, shared by an explicit send and a due schedule. Null when
+   * the campaign may go. The first three are the "GoGoCash updates" rules,
+   * which push-only and email-only campaigns without a category pass; the
+   * second-admin approval applies to every campaign since D5 (#4232).
    */
-  private inboxGate(row: CampaignRow, now: Date): CampaignGateFailure | null {
+  private sendGate(row: CampaignRow, now: Date): CampaignGateFailure | null {
     const channels = normalizeCampaignChannels(row.channels);
     if (channels.includes('inbox') && !isCampaignInboxEnabled()) {
       return {
@@ -1287,19 +1540,11 @@ export class NotificationCampaignService {
         review: 'promo_locked',
       };
     }
-    if (
-      campaignRequiresApproval({
-        channels,
-        category: row.category,
-        copy: row.copy,
-      }) &&
-      !hasValidApproval(row)
-    ) {
+    if (!hasValidApproval(row)) {
       return {
         status: 409,
         code: 'APPROVAL_REQUIRED',
-        message:
-          'This campaign makes a claim or is promotional, so a second admin must approve it before it is sent.',
+        message: 'A second admin must approve this campaign before it is sent.',
         review: 'approval_required',
       };
     }

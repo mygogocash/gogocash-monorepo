@@ -100,6 +100,7 @@ import {
   MAX_CAP_OFF_COPY,
   MAX_CAP_REQUIRED_MESSAGE,
   MAX_CAP_USE_DOT_MESSAGE,
+  formatUpsizeMaxCap,
   maxCapCurrency,
   maxCapHasComma,
   parseMaxCapAmount,
@@ -204,6 +205,37 @@ function FieldLabel({
         {description}
       </p>
     </div>
+  );
+}
+
+/**
+ * #2849, #4365: the currency a Max cap is counted in, beside its amount box.
+ * The payout counts a THB purchase in THB and converts any other to USD when
+ * it comes in, so the base and the upsize Max cap share it (`maxCapCurrency`).
+ */
+function CapCurrencyBox({
+  currency,
+  testId,
+}: {
+  currency: string;
+  testId: string;
+}) {
+  return (
+    <span
+      data-testid={testId}
+      className="text-head-sm inline-flex h-11 w-24 items-center rounded-lg border border-gray-300 bg-gray-50 px-3.5 text-gray-600 dark:border-gray-600 dark:bg-white/[0.03] dark:text-gray-400"
+    >
+      {currency}
+    </span>
+  );
+}
+
+/** The rule under a Max cap's currency box. */
+function CapCurrencyRule() {
+  return (
+    <p className="text-head-sm-desc mt-1.5 text-gray-600 dark:text-gray-400">
+      THB when the shop pays in THB, USD for any other currency.
+    </p>
   );
 }
 
@@ -1733,6 +1765,15 @@ const FormOffer = ({
   const [maxCapOn, setMaxCapOn] = useState(false);
   const [maxCapText, setMaxCapText] = useState("");
   const capCurrency = maxCapCurrency(offer?.currency);
+  // #4365: the upsize Max cap is counted in `capCurrency` too. The partner
+  // cap on this page is in the partner's currency, so when that differs (a
+  // VND shop's caps are in USD) the help says to convert it first.
+  const partnerCurrency = offer?.currency?.trim().toUpperCase() ?? "";
+  const upsizeCapHelp = `Maximum cap offered to users during the promo, in ${capCurrency}. Enter the value already reduced by ${feePercent}% from the affiliate partner cap${
+    partnerCurrency && partnerCurrency !== capCurrency
+      ? `, converted from ${partnerCurrency} to ${capCurrency}`
+      : ""
+  }.`;
   const [cashbackSnapshot, setCashbackSnapshot] = useState<
     | (Pick<
         OfferRequestForm,
@@ -2013,16 +2054,22 @@ const FormOffer = ({
     setUpsizeSaveError(null);
     try {
       const fd = new FormData();
-      appendUpsizePatchFields(fd, {
-        upsize_start_date: form.upsize_start_date,
-        upsize_end_date: form.upsize_end_date,
-        upsize_start_time: form.upsize_start_time,
-        upsize_end_time: form.upsize_end_time,
-        upsize_all_product_types: form.upsize_all_product_types,
-        upsize_special_commission: form.upsize_special_commission,
-        upsize_max_cap: form.upsize_max_cap,
-        upsize_product_types: form.upsize_product_types,
-      });
+      // #4365: a positive upsize Max cap goes with the currency this form
+      // shows, so the API refuses it if the program's currency has changed.
+      appendUpsizePatchFields(
+        fd,
+        {
+          upsize_start_date: form.upsize_start_date,
+          upsize_end_date: form.upsize_end_date,
+          upsize_start_time: form.upsize_start_time,
+          upsize_end_time: form.upsize_end_time,
+          upsize_all_product_types: form.upsize_all_product_types,
+          upsize_special_commission: form.upsize_special_commission,
+          upsize_max_cap: form.upsize_max_cap,
+          upsize_product_types: form.upsize_product_types,
+        },
+        capCurrency,
+      );
       await client.patch(`/admin/update-offer/${form.id}`, fd, {
         headers: {
           "Content-Type": "multipart/form-data",
@@ -3455,22 +3502,17 @@ const FormOffer = ({
                                     disabled={isLoading}
                                   />
                                 </div>
-                                <span
-                                  data-testid="offer-max-cap-currency"
-                                  className="text-head-sm inline-flex h-11 w-24 items-center rounded-lg border border-gray-300 bg-gray-50 px-3.5 text-gray-600 dark:border-gray-600 dark:bg-white/[0.03] dark:text-gray-400"
-                                >
-                                  {capCurrency}
-                                </span>
+                                <CapCurrencyBox
+                                  currency={capCurrency}
+                                  testId="offer-max-cap-currency"
+                                />
                               </div>
                               {maxCapHasComma(maxCapText) ? (
                                 <p className="text-head-sm mt-1.5 rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-red-800 dark:border-red-800 dark:bg-red-900/20 dark:text-red-300">
                                   {MAX_CAP_USE_DOT_MESSAGE}
                                 </p>
                               ) : null}
-                              <p className="text-head-sm-desc mt-1.5 text-gray-600 dark:text-gray-400">
-                                THB when the shop pays in THB, USD for any other
-                                currency.
-                              </p>
+                              <CapCurrencyRule />
                             </>
                           ) : (
                             <p className="text-head-sm mt-2 text-gray-600 dark:text-gray-400">
@@ -3993,9 +4035,7 @@ const FormOffer = ({
                         </p>
                         <p className={CASHBACK_READONLY_VALUE}>
                           Max cap:{" "}
-                          {form.upsize_max_cap != null
-                            ? form.upsize_max_cap
-                            : "—"}
+                          {formatUpsizeMaxCap(form.upsize_max_cap, capCurrency)}
                         </p>
                         <p className={CASHBACK_READONLY_VALUE}>
                           Period:{" "}
@@ -4691,30 +4731,47 @@ const FormOffer = ({
                                     <div className="sm:col-span-2">
                                       <FieldLabel
                                         label="Max cap for upsize"
-                                        description={`Maximum cap offered to users during the promo. Enter the value already reduced by ${feePercent}% from the affiliate partner cap.`}
+                                        description={upsizeCapHelp}
                                       />
                                       {editingUpsize ? (
-                                        <Input
-                                          type="number"
-                                          name="upsize_max_cap"
-                                          onChange={(e) =>
-                                            setForm({
-                                              ...form,
-                                              upsize_max_cap:
-                                                e.target.value === ""
-                                                  ? null
-                                                  : Number(e.target.value),
-                                            })
-                                          }
-                                          defaultValue={
-                                            form.upsize_max_cap ?? ""
-                                          }
-                                          disabled={isLoading}
-                                        />
+                                        <>
+                                          <div className="flex flex-wrap gap-2">
+                                            <div className="w-[220px] max-w-full">
+                                              <Input
+                                                type="number"
+                                                name="upsize_max_cap"
+                                                ariaLabel={`Max cap for upsize amount, in ${capCurrency}`}
+                                                onChange={(e) =>
+                                                  setForm({
+                                                    ...form,
+                                                    upsize_max_cap:
+                                                      e.target.value === ""
+                                                        ? null
+                                                        : Number(
+                                                            e.target.value,
+                                                          ),
+                                                  })
+                                                }
+                                                defaultValue={
+                                                  form.upsize_max_cap ?? ""
+                                                }
+                                                disabled={isLoading}
+                                              />
+                                            </div>
+                                            <CapCurrencyBox
+                                              currency={capCurrency}
+                                              testId="offer-upsize-max-cap-currency"
+                                            />
+                                          </div>
+                                          <CapCurrencyRule />
+                                        </>
                                       ) : (
                                         <p className={CASHBACK_READONLY_VALUE}>
                                           {form.upsize_max_cap != null
-                                            ? form.upsize_max_cap
+                                            ? formatUpsizeMaxCap(
+                                                form.upsize_max_cap,
+                                                capCurrency,
+                                              )
                                             : "—"}
                                         </p>
                                       )}

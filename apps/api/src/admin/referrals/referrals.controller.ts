@@ -20,10 +20,13 @@ import { HQ_ACCESS } from '../scope/admin-geo-scope';
 import { requireAdminActor } from '../activity/admin-activity.actor';
 import { AdminActivityService } from '../activity/admin-activity.service';
 import { recordAdminRead } from '../activity/admin-activity-read';
+import { requireObjectIdHex } from 'src/common/mongo-query';
 import { RateLimit } from 'src/auth/rate-limit.decorator';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
+import { ADMIN_V2_INVITE_CODE_JOURNEYS_READ_ACTION } from '@gogocash/contracts';
 import { ReferralsService } from './referrals.service';
 import {
+  InviteCodeJourneysQueryDto,
   ReferralInsightsQueryDto,
   ReferralPayoutListQueryDto,
   ReferralQueryDto,
@@ -203,6 +206,58 @@ export class ReferralsController {
   }
 
   /*
+   * #4971 (BE-19, page 46 board 1B): search one invite code and read the
+   * journeys of the friends who opened it before joining (founder decision,
+   * 1 Nov 2026: joined friends only). Opened is not credited: the friend's
+   * inviter may be someone else. Thailand only, enforced in the service, like
+   * the funnel above.
+   *
+   * It names members, so it takes GET /admin/referrals' protections: its rate
+   * limit, and one admin access-log entry per search holding the count, the
+   * friends shown and the inviter searched, never the code typed. If that
+   * write fails, the search fails. Stricter than the funnel in two ways: a
+   * session with no admin identity is refused first, and without the scope
+   * service nothing is read as head office.
+   */
+  @Roles('viewer')
+  @UseGuards(RateLimitGuard)
+  @RateLimit({ windowMs: 60_000, max: 60 })
+  @Get('referral-funnel/journeys')
+  async getInviteCodeJourneys(
+    @Query() query: InviteCodeJourneysQueryDto,
+    @Req() req: Request,
+  ) {
+    requireAdminActor(req);
+    if (!this.adminScope) {
+      throw new ForbiddenException(
+        'The invite code search is unavailable right now.',
+      );
+    }
+    const { answer, inviterId } =
+      await this.referralsService.getInviteCodeJourneys(
+        query,
+        await this.adminScope.resolveFromRequest(req),
+      );
+    // The friends shown, then the inviter whose invite was searched (as GET
+    // /admin/referrals names its inviters), so a request from either can be
+    // answered from this log. The inviter is named even when nobody is listed.
+    const friends = answer.journeys.map((journey) => ({
+      _id: journey.friend_id,
+    }));
+    await recordAdminRead(this.adminActivity, req, {
+      action: ADMIN_V2_INVITE_CODE_JOURNEYS_READ_ACTION,
+      entity_type: 'referral',
+      summary: 'Searched an invite code',
+      search: query.code,
+      result: {
+        data: inviterId ? [...friends, { _id: inviterId }] : friends,
+        pagination: { total: answer.total },
+      },
+    });
+    return answer;
+  }
+
+  /*
    * The Referrals tab on one member's own profile: who invited them, their own
    * invite code, and every friend they invited.
    *
@@ -288,6 +343,13 @@ export class ReferralsController {
    *
    * Read-only, so `viewer` — the same bar as the receipt it opens beside, and
    * it names no one the receipt does not already name.
+   *
+   * #5392: it reads one member, so each read writes one admin access-log
+   * entry, the way GET /admin/referrals logs its page. The entry names the
+   * friend by the id as stored, and nothing read about them: not the invite
+   * code, the device or a time. A session with no admin identity is refused
+   * before anything is read, and if the entry cannot be written, the read
+   * fails. A refused read writes nothing.
    */
   @Roles('viewer')
   @Get('referrals/:friendId/journey')
@@ -295,10 +357,21 @@ export class ReferralsController {
     @Param('friendId') friendId: string,
     @Req() req?: Request,
   ) {
-    return this.referralsService.getFriendJourney(
+    requireAdminActor(req);
+    const answer = await this.referralsService.getFriendJourney(
       friendId,
       await this.resolveAccess(req),
     );
+    // The id the service read, so a capitalised link logs the stored id.
+    const friend = requireObjectIdHex(friendId, 'friend id');
+    await recordAdminRead(this.adminActivity, req, {
+      action: 'referral.friend_journey_viewed',
+      entity_type: 'referral',
+      entity_id: friend,
+      summary: "Viewed an invited friend's journey",
+      result: { data: [{ _id: friend }] },
+    });
+    return answer;
   }
 
   /*

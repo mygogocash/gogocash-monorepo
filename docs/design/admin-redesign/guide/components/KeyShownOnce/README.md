@@ -36,6 +36,7 @@ Not for:
 - A dialog named by its title and described by the warning. Focus moves to Copy on open, Tab wraps inside (from the dialog itself it enters at Copy), and focus returns to the opener on close. While the key is made, keep the opener focusable: mark it `aria-disabled` and ignore presses until the reply lands, rather than `disabled`. A disabled button cannot take focus back, and `aria-disabled` alone does not stop a click, so a second press would make a second key that is never shown.
 - Escape is caught before a side panel under the dialog sees it, so the panel stays open. Before the tick, Escape moves focus to the tick (closing would throw the key away); after the tick, Escape is Done.
 - A press on the dimmed page does nothing and keeps focus inside, so Tab cannot reach the page behind. The same rules as ConfirmDialog.
+- A focus move behind the dialog (Cmd+K or Ctrl+K to the top bar's search box) comes back to the control that had it (#5309).
 - It never closes by itself.
 
 ## Do / Don't
@@ -49,4 +50,4 @@ Not for:
 
 - `apps/admin/src/redesign/ui/KeyShownOnce.tsx` and its test.
 - Page 75 (#4267), board 1C: "a new key shown once with Copy and an 'I copied it' tick before Done".
-- The portal and its client-only guard: `apps/admin/src/components/ui/modal/index.tsx`.
+- It is drawn in the kit Dialog (`Dialog/README.md`), which holds the portal, its client-only guard and the focus and key rules; KeyShownOnce keeps its own Escape rule.

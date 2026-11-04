@@ -6,7 +6,7 @@
  */
 import React, { useEffect } from "react";
 import { act, cleanup, render, screen } from "@testing-library/react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const api = vi.hoisted(() => ({
@@ -21,6 +21,8 @@ vi.mock("./marketsApi", () => ({
   MARKETS_SUMMARY_KEY: ["admin", "markets", "summary"],
   ...api,
 }));
+
+import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
 
 import { useMarketSwitchFlow, type SwitchAsk } from "./MarketSwitches";
 import type { MarketsOverview } from "./marketsApi";
@@ -109,9 +111,7 @@ function mountFlow({
   vietnam?: CountryState;
 } = {}): (next: SwitchAsk) => Promise<void> {
   let latest: ((next: SwitchAsk) => void) | null = null;
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
+  const client = makeTestQueryClient();
   render(
     <QueryClientProvider client={client}>
       <Harness

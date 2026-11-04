@@ -1,10 +1,12 @@
 // @vitest-environment happy-dom
 import { ADMIN_V2_OUT_OF_SCOPE_MESSAGE } from "@gogocash/contracts";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { GENERIC_ERROR_MESSAGE } from "@/lib/getApiErrorMessage";
+import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
 import type { ReferralFunnel } from "@/types/adminModules";
 
 const h = vi.hoisted(() => ({ useInviteFunnel: vi.fn() }));
@@ -49,10 +51,33 @@ function axiosError(status: number, message: string) {
   });
 }
 
+/**
+ * What the admin client rejects with when the server answers: the response
+ * itself, with its status on top (`lib/axios/client.ts`), not an axios error.
+ */
+function clientAnswer(status: number, data: unknown) {
+  return { status, data };
+}
+
+/**
+ * The API's error body on the wire (sanitised-exception.filter.ts): the
+ * status, one message, when and where, and no `error` key.
+ */
+function apiBody(statusCode: number, message: string) {
+  return {
+    statusCode,
+    message,
+    timestamp: "2026-11-03T05:00:00.000Z",
+    path: "/admin/referral-funnel?range=[redacted]",
+  };
+}
+
+/** What the admin client throws when no answer comes back at all. */
+const NO_ANSWER =
+  "Couldn't reach the server. Check your connection and try again.";
+
 function renderPage() {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
+  const client = makeTestQueryClient();
   return render(
     <QueryClientProvider client={client}>
       <InviteFunnelPage />
@@ -173,7 +198,7 @@ describe("Invite funnel, page 46 (#4235)", () => {
     expect(screen.getByText("Last 7 days · Thailand")).toBeInTheDocument();
   });
 
-  it("1B · Search an invite code opens One friend's journey, greyed with Waiting on the server, and nothing in it can be used", async () => {
+  it("1B · Search an invite code opens One friend's journey with the Invite code box and Search, ready to use and asking nothing yet (#5402)", async () => {
     answer({ data: boardFunnel() });
     const user = userEvent.setup();
     renderPage();
@@ -181,20 +206,20 @@ describe("Invite funnel, page 46 (#4235)", () => {
       screen.getByRole("button", { name: "Search an invite code" }),
     );
     const panel = screen.getByRole("dialog", { name: "One friend's journey" });
-    expect(
-      within(panel).getByText("Waiting on the server"),
-    ).toBeInTheDocument();
-    const box = within(panel).getByLabelText("Invite code", {
-      selector: "input",
-    });
-    expect(box.closest("[inert]")).not.toBeNull();
-    expect(within(panel).queryByRole("searchbox")).toBeNull();
+    // BE-19 is live (#4971): the panel is no longer greyed.
+    expect(within(panel).queryByText("Waiting on the server")).toBeNull();
+    const box = within(panel).getByRole("searchbox", { name: "Invite code" });
+    expect(box.closest("[inert]")).toBeNull();
     expect(
       within(panel)
         .getAllByRole("button")
-        .map((button) => button.getAttribute("aria-label")),
-    ).toEqual(["Close one friend's journey"]);
-    // No friend and no time is made up while the server is missing.
+        .map(
+          (button) =>
+            button.getAttribute("aria-label") ?? button.textContent?.trim(),
+        ),
+    ).toEqual(["Close one friend's journey", "Search"]);
+    // No friend and no time is drawn before a search.
+    expect(within(panel).queryByRole("table")).toBeNull();
     expect(within(panel).queryByText(/\d{2}\/\d{2}\/\d{4}/)).toBeNull();
   });
 
@@ -278,6 +303,38 @@ describe("Invite funnel, page 46 (#4235)", () => {
     await user.click(within(alert).getByRole("button", { name: "Try again" }));
     expect(refetch).toHaveBeenCalledTimes(1);
   });
+
+  // #5363: only a refusal loses Try again. A 5xx, a timeout at the edge and
+  // no answer at all can read differently next time, so they keep it.
+  it.each([
+    [
+      "a 500 in the API's own words",
+      clientAnswer(500, apiBody(500, "Internal server error")),
+      "Internal server error",
+    ],
+    [
+      "a 504 from the edge (a timeout)",
+      clientAnswer(504, ""),
+      GENERIC_ERROR_MESSAGE,
+    ],
+    ["no answer at all (a blocked request)", new Error(NO_ANSWER), NO_ANSWER],
+  ])(
+    "1E · %s keeps Could not load and Try again, which reads again (#5363)",
+    async (_what, error, words) => {
+      const refetch = answer({ isError: true, error });
+      const user = userEvent.setup();
+      renderPage();
+      const alert = screen.getByRole("alert");
+      expect(
+        within(alert).getByText("Could not load the invite funnel"),
+      ).toBeInTheDocument();
+      expect(within(alert).getByText(words)).toBeInTheDocument();
+      await user.click(
+        within(alert).getByRole("button", { name: "Try again" }),
+      );
+      expect(refetch).toHaveBeenCalledTimes(1);
+    },
+  );
 });
 
 describe("permission: a viewer (analyst@gogocash.co)", () => {
@@ -303,16 +360,43 @@ describe("permission: a viewer (analyst@gogocash.co)", () => {
     expect(screen.queryByRole("combobox")).toBeNull();
   });
 
-  it("a refusal shows the server's words (an admin whose markets leave out Thailand)", () => {
-    answer({
-      isError: true,
-      error: axiosError(403, ADMIN_V2_OUT_OF_SCOPE_MESSAGE),
-    });
+  it.each([
+    [
+      "the admin client's answer",
+      clientAnswer(403, apiBody(403, ADMIN_V2_OUT_OF_SCOPE_MESSAGE)),
+    ],
+    ["a raw axios error", axiosError(403, ADMIN_V2_OUT_OF_SCOPE_MESSAGE)],
+  ])(
+    "a refusal (403) as %s: the server's words, announced, with no Try again (an admin whose markets leave out Thailand) (#5363)",
+    (_shape, error) => {
+      answer({ isError: true, error });
+      renderPage();
+      expect(screen.getByRole("alert").textContent).toBe(
+        ADMIN_V2_OUT_OF_SCOPE_MESSAGE,
+      );
+      // Trying again cannot change a refusal: no Try again, no Could not
+      // load, nothing of the funnel, and the header's button is the only one.
+      expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+      expect(screen.queryByText("Could not load the invite funnel")).toBeNull();
+      expect(
+        screen.queryByRole("list", { name: "Where they stop" }),
+      ).toBeNull();
+      expect(screen.queryByText("What we keep")).toBeNull();
+      expect(
+        screen
+          .getAllByRole("button")
+          .map((button) => button.textContent?.trim()),
+      ).toEqual(["Search an invite code"]);
+    },
+  );
+
+  it("a refusal (403) with no words of its own reads the permission sentence, with no Try again (#5363)", () => {
+    answer({ isError: true, error: clientAnswer(403, "") });
     renderPage();
-    const alert = screen.getByRole("alert");
-    expect(
-      within(alert).getByText(ADMIN_V2_OUT_OF_SCOPE_MESSAGE),
-    ).toBeInTheDocument();
+    expect(screen.getByRole("alert").textContent).toBe(
+      "You don't have permission to do that. Ask an administrator if you need access.",
+    );
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
   });
 
   it("every control has an accessible name, the panel's included", async () => {
@@ -328,6 +412,7 @@ describe("permission: a viewer (analyst@gogocash.co)", () => {
     const controls = [
       ...screen.getAllByRole("button"),
       ...screen.getAllByRole("radio"),
+      ...screen.getAllByRole("searchbox"),
     ];
     expect(controls.length).toBeGreaterThan(0);
     for (const control of controls) expect(control).toHaveAccessibleName();

@@ -24,6 +24,21 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## admin
 
+### 2026-11-01 — Edit forms send only the fields that changed
+- Lesson: An admin edit or toggle must PATCH only the keys the operator changed, one change at a time (rename → `{ name }`; switch off → `{ disabled }`; name vs password as separate saves).
+- Why: A full-form resave rewrites unrelated fields from a stale form (UTC windows, currency, password) and can switch records back on.
+- Source: #5171, #5172
+
+### 2026-11-01 — A typed value must survive a slower server answer
+- Lesson: Do not overwrite an input the operator already typed when a slower GET lands; only fill empty fields from the server, and keep a just-saved value over a stale answer.
+- Why: A cold or slow profile GET snapped the name box back to the stored value and Save sent the old name.
+- Source: #5172
+
+### 2026-11-01 — Sign-in link params never render free text
+- Lesson: Reset/invite `email` (and similar query text) may render or send only when it is a plain address; anything else shows the broken-link page before submit.
+- Why: A crafted link printed an arbitrary sentence on the real admin sign-in domain (phishing lever; React escapes markup but not the words).
+- Source: #5144 (for #5109)
+
 ### 2026-10-31 — Fee coupon writes follow the list Thailand rule
 - Lesson: Creating, editing, and switching off fee coupons must honour the same Thailand list/filter rule as the list view.
 - Why: A region admin without TH could still mutate a coupon it could no longer list, and see Used counts that belong elsewhere.
@@ -35,6 +50,21 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Source: #938; see [mock-mode](../../knowledge/admin/mock-mode.md)
 
 ## api
+
+### 2026-11-01 — Email change ends other sessions and retires the old password
+- Lesson: After an email change, retire password sign-in on the old main login whatever `provider` says, bump sessions so other devices sign out, and return a fresh token pair so this device can stay signed in.
+- Why: A Google rewrite of `provider` left the old password live; other devices kept a valid session after the inbox moved.
+- Source: #5162, #5168, #5174 (for #4430)
+
+### 2026-11-01 — Read-modify-write reorders must not drop a concurrent add
+- Lesson: List/section reorder that read-modify-writes must bump a version (or equivalent) on concurrent add so the save fails closed (409) instead of overwriting the new row.
+- Why: Discover `addItem` without `$inc: { __v: 1 }` let a reorder `save()` drop a concurrent add as a silent overwrite or 500.
+- Source: #5181
+
+### 2026-11-01 — Raised body-size limits stay scoped and kill-switched
+- Lesson: Raise JSON body limits only for one exact method+path, only through the admin forwarder, behind an off-by-default kill switch, with a hard concurrency cap; fail closed when the secret is missing on a deployed API.
+- Why: A global or always-on raise opens parse-cost DoS before auth; Nest guards run after the body is read.
+- Source: #5139
 
 ### 2026-10-31 — Prefer coded exceptions on duplicate-key races
 - Lesson: Duplicate-key losers on identity/social-link paths must throw the same coded exception as the pre-check path (message alone is not enough).
@@ -48,12 +78,37 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## app
 
+### 2026-11-01 — Analytics must drop sign-in codes and cookies
+- Lesson: PostHog/GA4 must scrub sign-in codes, tokens, oobCode, invite ids, and app cookies from every channel (initial URL, vitals, replay, heatmaps, ingest relay) — not only `before_send`.
+- Why: `before_send` never sees `$initial_current_url`, web-vitals URLs, or Cookie/Referer on `/ingest`, so invite and LINE return codes leaked on every later page.
+- Source: #5052
+
 ### 2026-10-31 — Cloud VM Node and Mongo caveats before local proof
 - Lesson: Use the nvm Node (>=24), not `/exec-daemon` Node 22; start local Mongo as replica set `rs0`.
 - Why: Native ABI mismatch and `MONGO_URI` with `replicaSet=rs0` fail closed without that setup.
 - Source: #4881; see [cursor-cloud](../../knowledge/delivery/cursor-cloud.md)
 
+### 2026-11-04 — Wallet reason English is shared with the API
+- Lesson: To reword a wallet reason or take-back line for members, map the existing English to new words in the app (see `screens/guide/wallet/walletBrandWords.ts`); never change the English in `walletTransactions.ts`.
+- Why: The same English is stored on the API's take-back lines and read by admin, so a reworded key stops translating those lines and breaks API and admin tests.
+- Source: #5487 (owner 2026-11-04)
+
+### 2026-11-04 — Catalog English must be unique across keys
+- Lesson: After adding `mobile-overlay.*.json` lines, scan the English file for a value held by more than one key and rename the new English if it clashes.
+- Why: `tc()` looks up by English text, so two keys with one English value show one of the two Thai readings on both screens, with no test failing.
+- Source: #5487 ("Taken back" clash)
+
+### 2026-11-04 — No prettier --write in apps/app
+- Lesson: apps/app has no prettier config; never run `prettier --write` there (defaults rewrap to 80), and never with a glob. If it happens, `git merge-file --theirs HEAD-copy prettier(HEAD) prettier(current)` keeps only the real edits.
+- Why: One glob rewrapped five untouched files and grew a 20-line change to 420 lines of churn.
+- Source: #5487
+
 ## money
+
+### 2026-11-01 — Every value-giving admin action refuses a frozen wallet
+- Lesson: Create Reward, Add extra cashback (credits), and Give points now must refuse a frozen wallet inside the same write lock; do not add a new credit path that skips the check. Debits/take-backs may still commit.
+- Why: Three admin money paths still paid into frozen wallets after the earlier rewards refusal. Founder rule: [R121](../../.claude/skills/gogocash-founder-decisions/references/precedents.md).
+- Source: #5137 (R121; for #5124)
 
 ### 2026-10-31 — Measure before non-THB referral money moves
 - Lesson: Run the founder read-only USD referral purchase count before allowing or promoting USD bonuses; park other THB-labelled splits until the count exists.
@@ -87,6 +142,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## CI
 
+### 2026-11-01 — Auto-merge refuses founder-locked paths and fails closed
+- Lesson: Automerge must refuse any PR that touches a founder-locked path (`scripts/risk-tier.mjs --founder-locked`); if the changed-file list cannot be computed or exceeds 100 files, treat it as locked and leave the PR open.
+- Why: Label-only squash merge could land withdraw/risk-tier changes without a founder merge. Fail-open on a broken check would re-open that hole.
+- Source: #5038
+
 ### 2026-11-01 — Claim a card before a second PR
 - Lesson: Before starting a card, stop if an open PR says `Part of #n` or a `claimed:` label exists; do not stack another PR on an open PR for the same card.
 - Why: Parallel sessions opened duplicate PRs for one card (including #5017 after #5005 on #3885, and #5011 after #4993 on #3668).
@@ -113,6 +173,16 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Source: #4788
 
 ## testing
+
+### 2026-11-01 — Tests should run the real code path
+- Lesson: Prefer the live helper or full fixture table (real sign-out, every callbackUrl row) over a mock that freezes one happy path; kill mutants that delete the production call.
+- Why: Mocked sign-out and a single `/quest` callback left the live BFF revoke/marker and open-redirect guard unpinned while tests stayed green.
+- Source: #5145, #5187
+
+### 2026-11-01 — Admin API shapes stay in lockstep with mocks via contract-parity tests
+- Lesson: When an admin API response shape changes, update the mock and add or extend a `*.contract-parity.test.ts` in the same PR so mock and live stay identical.
+- Why: Drift lets redesign screens pass on mock while production shows session leftovers or missing fields (`GET /admin/profile`, GoGoPass reads, merge preview).
+- Source: #5146, #5140, #5165
 
 ### 2026-10-31 — RED must fail the intended behaviour
 - Lesson: Prove the new test fails for the missing behaviour on main (or a mutant), not for missing deps, syntax, or unrelated breakage — then make it green.

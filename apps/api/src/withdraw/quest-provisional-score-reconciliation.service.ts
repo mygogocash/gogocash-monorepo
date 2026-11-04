@@ -18,6 +18,7 @@ import {
 import { CURRENT_QUEST_SCORE_SCOPE } from 'src/tasks/quest-conversion-score-operator';
 
 import { JobService } from './cronjob/job.service';
+import { isInvolveReconciliationEnabled } from './involve-reconciliation-enabled';
 import { Conversion, ConversionDocument } from './schemas/conversion.schema';
 
 const RECONCILIATION_LEASE_KEY =
@@ -195,6 +196,17 @@ export class QuestProvisionalScoreReconciliationService {
       !provisionalScoreQuestIds().has(CURRENT_QUEST_SCORE_SCOPE.quest_id) ||
       !withinGrace(now)
     ) {
+      return false;
+    }
+    // #5211 (founder, 4 Nov 2026: "Yes, obey the switch"): one switch stops
+    // every partner re-read, this one too. Checked after the checks above, so
+    // a tick they skip logs nothing, and before the first read, so a stopped
+    // tick reads, writes and asks Involve for nothing. Nothing is queued: the
+    // first tick with the switch back on carries on where the lease left off.
+    if (!isInvolveReconciliationEnabled()) {
+      this.logger.warn(
+        'quest_provisional_score_authoritative_reconciliation_skipped reason=involve_reconciliation_disabled',
+      );
       return false;
     }
 

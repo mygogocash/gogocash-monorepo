@@ -32,6 +32,7 @@ import DetailPanelDock from "../ui/DetailPanelDock";
 import FormField from "../ui/FormField";
 import { CopyButton } from "../ui/IdCopy";
 import MemberCell from "../ui/MemberCell";
+import { memberWords } from "../ui/memberWords";
 import Notice from "../ui/Notice";
 import StateBlock from "../ui/StateBlock";
 import StatusPill from "../ui/StatusPill";
@@ -77,8 +78,9 @@ type Note = {
   focus?: boolean;
 };
 
-function memberName(row: QuestLeaderboardRow): string {
-  return row.username || "Unknown member";
+/** How a sentence or a button names the winner (D3, #3667). */
+function winnerWords(row: QuestLeaderboardRow): string {
+  return memberWords(row.username, row.user_id);
 }
 
 function rowKey(row: QuestLeaderboardRow): string {
@@ -216,7 +218,7 @@ export default function QuestWinnersPage() {
       setNote({
         questId: target.questId,
         tone: "confirmation",
-        text: `Paid ${prizeWords(row)} into ${memberName(row)}'s wallet for rank ${row.rank}.`,
+        text: `Paid ${prizeWords(row)} into ${winnerWords(row)}'s wallet for rank ${row.rank}.`,
         focus: true,
       });
       reloadBoard(target);
@@ -359,7 +361,7 @@ export default function QuestWinnersPage() {
       key: "member",
       header: "Member",
       width: "minmax(0, 1.2fr)",
-      cell: (row) => <MemberCell name={memberName(row)} id={row.user_id} />,
+      cell: (row) => <MemberCell name={row.username} id={row.user_id} />,
     },
     {
       key: "email",
@@ -382,7 +384,7 @@ export default function QuestWinnersPage() {
             </span>
             <CopyButton
               value={email}
-              label={`Copy email of ${memberName(row)}`}
+              label={`Copy email of ${winnerWords(row)}`}
             />
           </span>
         );
@@ -428,7 +430,7 @@ export default function QuestWinnersPage() {
               <Button
                 variant="secondary"
                 size="sm"
-                aria-label={`Pay into wallet for rank ${row.rank}, ${memberName(row)}`}
+                aria-label={`Pay into wallet for rank ${row.rank}, ${winnerWords(row)}`}
                 // One credit at a time: the panel, its "Paying…" and the
                 // server's answer stay on the member being paid.
                 disabled={payM.isPending}
@@ -564,6 +566,9 @@ export default function QuestWinnersPage() {
       <DetailPanelDock>
         {payTarget ? (
           <WinnerPayPanel
+            // #4368: one panel per winner, so a reason typed for one winner
+            // never carries over to another winner's credit.
+            key={`${payTarget.questId}:${payTarget.row.rank}:${payTarget.row.user_id}`}
             row={payTarget.row}
             questLabel={payTarget.questLabel}
             hold={payHold}

@@ -23,6 +23,9 @@ export const ADMIN_DESIGN_MIX_PIECES = [
   "rewards", // Page 4, #3511
   "missing", // Page 5, #3512
   "brands", // Page 6, #3513
+  // Page 6's Create brand, Group links and Pending review (#3513), on their
+  // own piece so the Brands production switch keeps them classic (#5485).
+  "create-brand",
   "dashboard", // tab 7, Platform dashboard
   "fee", // tab 8, Fee structure
   // Admin redesign v2 (#4393): every other page of the 28 Oct canvas,

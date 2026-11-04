@@ -1,25 +1,50 @@
 import { ForbiddenException } from '@nestjs/common';
 
-import { canMutateGlobalBrand } from './admin-geo-scope';
+import type { AdminGeoAccess } from './admin-geo-scope';
 import type { AdminScopeService } from './admin-scope.service';
 
 /**
- * #5301: founder decision of 2 Nov 2026 (batch item 1, option A). A setting
- * that applies to every country is changed only by an admin with worldwide
- * scope; a country team sees it read-only. The settings are the referral
- * offer card (`PATCH /point/admin-referral-programme`), a paid product's
- * access mode (`PATCH /admin/product-access/:product`) and the credit-score
- * set-up (`PUT /admin/credit-scores/config`).
+ * #5301 and #5326: founder decisions of 2 Nov 2026. A setting that applies to
+ * every country is changed by head office only; a region lead and a country
+ * team see it read only. The settings are the referral offer card
+ * (`PATCH /point/admin-referral-programme`), a paid product's access mode
+ * (`PATCH /admin/product-access/:product`) and the credit-score set-up
+ * (`PUT /admin/credit-scores/config`).
  *
- * The rule is the Fee structure page's: `canMutateGlobal` on the admin side,
- * `canMutateGlobalBrand` here. Head office and a region lead pass; a country
- * scope is refused. The code is on the client allowlist
- * (`feature-error-codes.ts`), and the admin shows the message as written.
+ * #5366 (founder decision, 3 Nov 2026): the Fee structure's referral bonus
+ * (`referral_bonus_percent` on `PATCH /admin/update-fee-rate/:id`) too, since
+ * the referral offer falls back to it, and so creating the fee record through
+ * that save, since a new record carries a referral bonus. Every other Fee
+ * structure field keeps that page's rule: `canMutateGlobalBrand` (and
+ * `canMutateGlobal` on the admin side) still lets a region lead through
+ * there. The code is on the client allowlist (`feature-error-codes.ts`), and
+ * the admin shows the message as written.
  *
  * Fails closed: with no scope service the write is refused rather than read
  * as head office, and a scope read that throws stops the write.
  */
 const GLOBAL_SETTING_COUNTRY_SCOPED = 'GLOBAL_SETTING_COUNTRY_SCOPED';
+
+/** What the refusal says unless the caller gives a more precise reason. */
+const ONLY_HEAD_OFFICE =
+  'This setting applies to every country, so only head office can change it. Nothing was saved.';
+
+/**
+ * The refusal itself, for a caller that already holds the admin's scope (the
+ * Fee structure save, #5366): head office goes ahead, anyone else gets 403
+ * with the same code. `message` lets that caller give a more precise reason,
+ * such as a fee record that holds no referral bonus yet.
+ */
+export function assertGlobalSettingWrite(
+  access: Pick<AdminGeoAccess, 'scope'>,
+  message = ONLY_HEAD_OFFICE,
+): void {
+  if (access.scope.kind === 'hq') return;
+  throw new ForbiddenException({
+    code: GLOBAL_SETTING_COUNTRY_SCOPED,
+    message,
+  });
+}
 
 export async function requireGlobalSettingWrite(
   adminScope: Pick<AdminScopeService, 'resolveFromRequest'> | undefined,
@@ -30,11 +55,5 @@ export async function requireGlobalSettingWrite(
       message: 'This setting cannot be changed right now. Nothing was saved.',
     });
   }
-  const access = await adminScope.resolveFromRequest(req);
-  if (canMutateGlobalBrand(access.scope.kind)) return;
-  throw new ForbiddenException({
-    code: GLOBAL_SETTING_COUNTRY_SCOPED,
-    message:
-      'This setting applies to every country, so a country team cannot change it. Nothing was saved.',
-  });
+  assertGlobalSettingWrite(await adminScope.resolveFromRequest(req));
 }

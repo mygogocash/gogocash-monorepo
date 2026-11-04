@@ -516,3 +516,70 @@ export async function withRewardGrantCommandLock<T>(
   }
   return locks.request(REWARD_GRANT_LOCK_NAME, { mode: "exclusive" }, task);
 }
+
+const DEFINITE_PRE_WRITE_CONFLICT_CODES = new Set([
+  "ADMIN_ACTOR_PRECONDITION_FAILED",
+  "ADMIN_SESSION_IDENTITY_CHANGED",
+]);
+
+/**
+ * The classic Create Reward rule: a refusal the route gave before it wrote
+ * anything, so the pending command may be released. Moved here unchanged
+ * from `components/reward/CreateRewardForm.tsx` so the redesigned Rewards
+ * page (#4373) builds on it instead of a copy.
+ */
+export function isDefiniteRewardGrantRefusal(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const failure = error as { status?: unknown; code?: unknown };
+  if (
+    typeof failure.status === "number" &&
+    [400, 401, 403, 404, 422].includes(failure.status)
+  ) {
+    return true;
+  }
+  return (
+    failure.status === 409 &&
+    typeof failure.code === "string" &&
+    DEFINITE_PRE_WRITE_CONFLICT_CODES.has(failure.code)
+  );
+}
+
+/**
+ * The only statuses a retry releases its key on: a 400 or a 422 refuses the
+ * same body the first send carried, so that send cannot have paid either.
+ * Every other refusal keeps the key, new ones included (#5410). 401, a 403
+ * without a code, 404 and 409 can answer before the route reads the key, so
+ * they say nothing about the send that went first. A coded 403 (a frozen
+ * wallet, a closed account) depends on the member's state, which can change
+ * while an earlier send of the same key is still running on the server.
+ * Keeping never pays twice: a key that held nothing pays once on the next
+ * send, and one an earlier send paid replays. A refusal that stays (a closed
+ * account) leaves the reward waiting in that browser until a server-side
+ * release exists (#5383).
+ */
+const RETRY_RELEASES: readonly number[] = [400, 422];
+
+/**
+ * Whether a refused send releases its key (#4373 fix round, built on the
+ * classic Create Reward rule, `isDefiniteRewardGrantRefusal`):
+ * - a first send, whose key this press staged, follows the classic rule,
+ *   plus 409 MEMBER_ACCOUNT_MERGED: the reward record path refuses a merge
+ *   before it reads the key, so a key never sent before cannot have paid;
+ * - a retry of a key already sent is released only on a 400 or a 422, which
+ *   refuse the same body the first send carried; every other refusal keeps
+ *   it (#5410).
+ */
+export function rewardKeyReleased(error: unknown, retry: boolean): boolean {
+  const failure = (error && typeof error === "object" ? error : {}) as {
+    status?: unknown;
+    code?: unknown;
+  };
+  if (!retry) {
+    return (
+      isDefiniteRewardGrantRefusal(error) ||
+      (failure.status === 409 && failure.code === "MEMBER_ACCOUNT_MERGED")
+    );
+  }
+  if (!isDefiniteRewardGrantRefusal(error)) return false;
+  return RETRY_RELEASES.includes(Number(failure.status));
+}

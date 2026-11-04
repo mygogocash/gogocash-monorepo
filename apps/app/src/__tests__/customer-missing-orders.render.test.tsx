@@ -145,12 +145,12 @@ describe("CustomerMissingOrdersScreen (render)", () => {
 
   it("FAQ accordion (web parity): first answer open; tapping another question reveals its answer", () => {
     renderMissingOrders();
-    // The first FAQ is expanded by default → its answer is visible.
-    expect(screen.getByText(/GoGoCash is a cashback platform/)).toBeTruthy();
+    // The first FAQ (who decides, owner 2026-11-04) is expanded by default → its answer is visible.
+    expect(screen.getByText(/The brand you bought from confirms or rejects your cashback/)).toBeTruthy();
     // The second FAQ's answer stays hidden until its question is tapped.
-    expect(screen.queryByText(/Shop via GoGoCash tracked links/)).toBeNull();
-    fireEvent.click(screen.getByText("How to claim cashback?"));
-    expect(screen.getByText(/Shop via GoGoCash tracked links/)).toBeTruthy();
+    expect(screen.queryByText(/GoGoCash is a cashback platform/)).toBeNull();
+    fireEvent.click(screen.getByText("What is GoGoCash?"));
+    expect(screen.getByText(/GoGoCash is a cashback platform/)).toBeTruthy();
   });
 
   it("store field is a dropdown select (web parity): opening it and picking a shop fills the field", () => {

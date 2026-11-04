@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 
 import { usePermissions } from "@/hooks/usePermissions";
 import { getAffiliateCatalogCoverage } from "@/lib/api/adminModulesApi";
@@ -15,6 +15,7 @@ import PageHeader from "../PageHeader";
 import Button from "../ui/Button";
 import DataTable, { type DataTableColumn } from "../ui/DataTable";
 import FormField from "../ui/FormField";
+import Notice from "../ui/Notice";
 import StateBlock from "../ui/StateBlock";
 import StatusPill from "../ui/StatusPill";
 import Toast, { type ToastMessage } from "../ui/Toast";
@@ -38,6 +39,28 @@ import {
 const COVERAGE_QUERY_KEY = ["admin", "affiliate-catalog-coverage"] as const;
 const NETWORKS_QUERY_KEY = ["commission-management-networks"] as const;
 const FEE_QUERY_KEY = ["admin", "system-fee-percent"] as const;
+
+/**
+ * One program of one partner. A best-rate answer and an App link draft belong
+ * to the program they were made for, and are only drawn or saved while that
+ * program is the one picked (#5458).
+ */
+type ProgramKey = { offerId: string; affiliateNetworkId: string };
+
+/**
+ * One press of Get best rate: the program it asks about, its name, and how
+ * many Partner or Program changes came before it.
+ */
+type BestRateAsk = ProgramKey & { name: string; changeCount: number };
+
+/** One press of Save link: the program, its own link, and the toast line. */
+type LinkSave = ProgramKey & { deeplink: string; programLine: string };
+
+function isSameProgram(a: ProgramKey, b: ProgramKey): boolean {
+  return (
+    a.offerId === b.offerId && a.affiliateNetworkId === b.affiliateNetworkId
+  );
+}
 
 const NETWORK_COLUMNS: readonly DataTableColumn<PartnerNetworkRow>[] = [
   {
@@ -133,33 +156,79 @@ export default function CommissionPage() {
   const [programId, setProgramId] = useState("");
   const resolvedProgramId = programId || programs[0]?.id || "";
   const selected = programs.find((row) => row.id === resolvedProgramId) ?? null;
+  // The pinned program left the list on a reload (another admin turned it
+  // off, or the list moved). The select says so, not the first program left,
+  // and nothing is asked for it or saved to it until a listed one is picked.
+  const pinnedGone = Boolean(programId) && !selected;
+  const here: ProgramKey = {
+    offerId: resolvedProgramId,
+    affiliateNetworkId: resolvedNetworkId,
+  };
 
-  const [linkOverride, setLinkOverride] = useState<string | null>(null);
+  // A draft typed or suggested for one program is never another one's (#5458).
+  const [linkOverride, setLinkOverride] = useState<{
+    program: ProgramKey;
+    value: string;
+  } | null>(null);
   const linkDraft =
-    linkOverride !== null ? linkOverride : (selected?.appDeeplink ?? "");
+    linkOverride && isSameProgram(linkOverride.program, here)
+      ? linkOverride.value
+      : (selected?.appDeeplink ?? "");
   const linkDirty = isDirty(linkDraft, selected?.appDeeplink ?? "");
 
-  const [best, setBest] = useState<BestRateResponse | null>(null);
-  const [bestOpen, setBestOpen] = useState(false);
+  // The best-rate answer, with the program it was asked for and whether its
+  // pop-up is open. Drawn only while that program is picked (#5458).
+  const [best, setBest] = useState<{
+    program: ProgramKey;
+    answer: BestRateResponse;
+    open: boolean;
+  } | null>(null);
+  const bestHere = best && isSameProgram(best.program, here) ? best : null;
+  // Get best rate opens the pop-up, and is off while the rate loads, so a
+  // browser drops focus from it first: the pop-up hands focus back here.
+  const getBestRef = useRef<HTMLButtonElement>(null);
   const [fetchError, setFetchError] = useState<string | null>(null);
-  const [saveError, setSaveError] = useState<string | null>(null);
+  // A refused save, with the program it was for: drawn only on that program,
+  // never in another program's pop-up or under its Save link.
+  const [saveError, setSaveError] = useState<{
+    program: ProgramKey;
+    message: string;
+  } | null>(null);
+  const saveErrorHere =
+    saveError && isSameProgram(saveError.program, here)
+      ? saveError.message
+      : null;
   const [toast, setToast] = useState<ToastMessage | null>(null);
+  const saveWaitId = useId();
+
+  // The best rate Save link waits for: set by Get best rate, cleared only when
+  // the answer (or the refusal) for the program picked is shown (#5458).
+  const [awaited, setAwaited] = useState<BestRateAsk | null>(null);
+  // Partner and Program changes so far. An answer asked for before the latest
+  // change is dropped when it lands: never drawn, never in the App link.
+  const changeCount = useRef(0);
 
   const fetchBest = useMutation({
-    mutationFn: () =>
+    mutationFn: (ask: BestRateAsk) =>
       fetchBestRate({
-        offerId: resolvedProgramId,
-        affiliateNetworkId: resolvedNetworkId,
+        offerId: ask.offerId,
+        affiliateNetworkId: ask.affiliateNetworkId,
       }),
-    onSuccess: (data) => {
+    onSuccess: (answer, ask) => {
+      if (ask.changeCount !== changeCount.current) return;
+      const program = {
+        offerId: ask.offerId,
+        affiliateNetworkId: ask.affiliateNetworkId,
+      };
+      setAwaited(null);
       setFetchError(null);
-      setBest(data);
-      setLinkOverride(data.suggestedDeeplink);
-      setBestOpen(true);
+      setBest({ program, answer, open: true });
+      setLinkOverride({ program, value: answer.suggestedDeeplink });
     },
-    onError: (error) => {
+    onError: (error, ask) => {
+      if (ask.changeCount !== changeCount.current) return;
+      setAwaited(null);
       setBest(null);
-      setBestOpen(false);
       setFetchError(
         getApiErrorMessage(
           error,
@@ -170,31 +239,101 @@ export default function CommissionPage() {
   });
 
   const saveLink = useMutation({
-    mutationFn: () =>
-      saveProgramLink({
-        offerId: resolvedProgramId,
-        deeplink: linkDraft.trim(),
-      }),
-    onSuccess: () => {
-      setSaveError(null);
-      setLinkOverride(null);
-      setBestOpen(false);
-      setToast({
-        title: "Link saved",
-        text: selected
-          ? `${selected.name} · ${selected.affiliateNetworkName}`
-          : undefined,
-      });
+    mutationFn: (save: LinkSave) =>
+      saveProgramLink({ offerId: save.offerId, deeplink: save.deeplink }),
+    onSuccess: (_data, save) => {
+      // Only the saved program's refusal, draft and pop-up end here: the
+      // admin may have picked another program while it saved.
+      setSaveError((shown) =>
+        shown && isSameProgram(shown.program, save) ? null : shown,
+      );
+      setLinkOverride((draft) =>
+        draft && isSameProgram(draft.program, save) ? null : draft,
+      );
+      setBest((shown) =>
+        shown && isSameProgram(shown.program, save)
+          ? { ...shown, open: false }
+          : shown,
+      );
+      setToast({ title: "Link saved", text: save.programLine });
       void queryClient.invalidateQueries({
         queryKey: COMMISSION_MANAGEMENT_BRANDS_ROOT_QUERY_KEY,
       });
     },
-    onError: (error) => {
-      setSaveError(
-        getApiErrorMessage(error, "The app link could not be saved."),
-      );
+    onError: (error, save) => {
+      setSaveError({
+        program: {
+          offerId: save.offerId,
+          affiliateNetworkId: save.affiliateNetworkId,
+        },
+        message: getApiErrorMessage(error, "The app link could not be saved."),
+      });
     },
   });
+
+  // A change resets the request and Get best rate pins the program, so a rate
+  // still loading is always for the program picked.
+  const asking = fetchBest.isPending;
+  const bestOpen = Boolean(bestHere?.open);
+  const saveWait =
+    canManage && awaited
+      ? asking
+        ? `Save link is off until the best rate for ${awaited.name} is shown.`
+        : `The program changed while the best rate for ${awaited.name} was loading, so that rate was not used. Get the best rate for ${selected?.name ?? "a program"} to turn Save link on.`
+      : null;
+
+  /**
+   * Pin the program the admin works on: a reload of the list never moves an
+   * answer or a typed link to whichever program it puts first.
+   */
+  function pinProgram() {
+    setNetworkId(resolvedNetworkId);
+    setProgramId(resolvedProgramId);
+  }
+
+  function askBestRate() {
+    if (!canManage || !selected || !resolvedNetworkId) return;
+    pinProgram();
+    const ask: BestRateAsk = {
+      ...here,
+      name: selected.name,
+      changeCount: changeCount.current,
+    };
+    setAwaited(ask);
+    fetchBest.mutate(ask);
+  }
+
+  /**
+   * Save link sends the program picked with its own link, never another
+   * program's. The page button is off while `saveWait` holds; the pop-up's is
+   * only drawn once the fresh answer for the program picked is shown.
+   */
+  function saveLinkHere() {
+    const deeplink = linkDraft.trim();
+    if (!selected || !deeplink) return;
+    saveLink.mutate({
+      ...here,
+      deeplink,
+      programLine: `${selected.name} · ${selected.affiliateNetworkName}`,
+    });
+  }
+
+  /**
+   * Partner or Program changed. A best rate still loading is dropped when it
+   * lands, and Save link waits for the next one asked for this program.
+   */
+  function programChanged() {
+    changeCount.current += 1;
+    fetchBest.reset();
+    setLinkOverride(null);
+    setBest(null);
+    setFetchError(null);
+  }
+
+  function editLink(value: string) {
+    pinProgram();
+    setLinkOverride({ program: here, value });
+  }
 
   const partnerRows = useMemo(
     () => partnerNetworkRows(coverageQuery.data ?? []),
@@ -205,10 +344,21 @@ export default function CommissionPage() {
     value: network.id,
     label: network.name,
   }));
-  const programOptions = programs.map((program) => ({
-    value: program.id,
-    label: program.name,
-  }));
+  const programOptions = [
+    ...(pinnedGone
+      ? [
+          {
+            value: programId,
+            label: "Program no longer listed",
+            disabled: true,
+          },
+        ]
+      : []),
+    ...programs.map((program) => ({
+      value: program.id,
+      label: program.name,
+    })),
+  ];
 
   const partnersLoading = coverageQuery.isPending || networksQuery.isPending;
   const partnersError = coverageQuery.isError || networksQuery.isError;
@@ -313,10 +463,7 @@ export default function CommissionPage() {
             onChange={(event) => {
               setNetworkId(event.target.value);
               setProgramId("");
-              setLinkOverride(null);
-              setBest(null);
-              setBestOpen(false);
-              setFetchError(null);
+              programChanged();
             }}
           />
           <FormField
@@ -343,10 +490,7 @@ export default function CommissionPage() {
             }
             onChange={(event) => {
               setProgramId(event.target.value);
-              setLinkOverride(null);
-              setBest(null);
-              setBestOpen(false);
-              setFetchError(null);
+              programChanged();
             }}
           />
         </div>
@@ -354,34 +498,33 @@ export default function CommissionPage() {
         {canManage ? (
           <div>
             <Button
+              ref={getBestRef}
               size="sm"
               disabled={
-                !resolvedProgramId ||
+                !selected ||
                 !resolvedNetworkId ||
-                fetchBest.isPending ||
+                asking ||
                 programsQuery.isPending
               }
-              onClick={() => fetchBest.mutate()}
+              onClick={askBestRate}
             >
-              {fetchBest.isPending ? "Getting best rate…" : "Get best rate"}
+              {asking ? "Getting best rate…" : "Get best rate"}
             </Button>
           </div>
         ) : null}
 
-        {fetchError ? (
+        {/* Not for a program no longer listed: its Try again would ask nothing. */}
+        {fetchError && !pinnedGone ? (
           <StateBlock
             variant="error"
             what="the partner rate"
             reason={fetchError}
-            onRetry={() => {
-              if (!canManage) return;
-              fetchBest.mutate();
-            }}
+            onRetry={askBestRate}
           />
         ) : null}
 
         {selected ? (
-          <FactsRow program={selected} best={best} />
+          <FactsRow program={selected} best={bestHere?.answer ?? null} />
         ) : programsQuery.isPending ? (
           <StateBlock
             variant="loading"
@@ -400,7 +543,7 @@ export default function CommissionPage() {
               type="url"
               value={linkDraft}
               disabled={!selected || !canManage || saveLink.isPending}
-              onChange={(event) => setLinkOverride(event.target.value)}
+              onChange={(event) => editLink(event.target.value)}
               placeholder="https://…"
               className="border-ggc-line bg-ggc-surface-raised text-ggc-body text-ggc-ink font-ggc-mono focus-visible:outline-ggc-focus rounded-ggc-md h-9 border px-3 focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-60"
             />
@@ -414,39 +557,56 @@ export default function CommissionPage() {
                   !selected ||
                   !linkDirty ||
                   !linkDraft.trim() ||
-                  saveLink.isPending
+                  saveLink.isPending ||
+                  saveWait !== null
                 }
-                onClick={() => saveLink.mutate()}
+                aria-describedby={saveWait ? saveWaitId : undefined}
+                onClick={saveLinkHere}
               >
                 {saveLink.isPending ? "Saving…" : "Save link"}
               </Button>
+              {/* Always mounted, so a screen reader hears the reason when it
+                  shows or changes, e.g. right after a Program change. */}
+              <div role="status">
+                {saveWait ? (
+                  <div className="pt-2">
+                    <Notice tone="rule" id={saveWaitId}>
+                      {saveWait}
+                    </Notice>
+                  </div>
+                ) : null}
+              </div>
             </div>
           ) : null}
-          {saveError && !bestOpen ? (
+          {saveErrorHere && !bestOpen ? (
             <p role="alert" className="text-ggc-body text-ggc-danger m-0">
-              {saveError}
+              {saveErrorHere}
             </p>
           ) : null}
         </div>
       </section>
 
-      {best && selected ? (
+      {bestHere && selected ? (
         <BestRateDialog
-          open={bestOpen}
+          open={bestHere.open}
           program={selected}
-          best={best}
+          best={bestHere.answer}
           feePercent={feeQuery.data ?? null}
           linkDraft={linkDraft}
           busy={saveLink.isPending}
-          error={saveError}
+          error={saveErrorHere}
           canSave={canManage}
-          onLinkChange={setLinkOverride}
-          onSave={() => saveLink.mutate()}
+          onLinkChange={editLink}
+          onSave={saveLinkHere}
           onClose={() => {
             if (saveLink.isPending) return;
-            setBestOpen(false);
-            setSaveError(null);
+            setBest((shown) => (shown ? { ...shown, open: false } : shown));
+            // Another program's refusal stays for when it is picked again.
+            setSaveError((shown) =>
+              shown && isSameProgram(shown.program, here) ? null : shown,
+            );
           }}
+          returnFocus={() => getBestRef.current}
         />
       ) : null}
 

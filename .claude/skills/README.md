@@ -39,6 +39,8 @@ YAML `description`. Prefer loading **one** matching skill, not the whole set.
 | `gogocash-app-testing` | `apps/app` Vitest (unit vs render config) |
 | `gogocash-admin` | Mock mode, 24h time, FormData headers |
 | `gogocash-admin-redesign-page` | Admin redesign v2 page pre-flight: pinned tests, cache, races, real API shapes, money cut, Bangkok time, roles, focus |
+| `gogocash-admin-api-endpoint` | Admin API route: guards, country scope, who may change global settings, RBAC and route-inventory pins, read logs, live regression |
+| `gogocash-money-write` | Wallet, points, reward, payout or merge write: key replay first, member lock, refusals, effect hash, cut money, real-Mongo specs of the three families, e2e included (`npm run test:mongo -w gogocash-api`) |
 | `gogocash-activation` | Shop Now / Xtra / GoGoLink / GoGoTrack mint |
 | `gogocash-ota-vs-native` | OTA vs EAS rebuild |
 | `gogocash-identity` | Session JWT vs Firebase; LINE mini-app vs store app |
@@ -51,6 +53,7 @@ YAML `description`. Prefer loading **one** matching skill, not the whole set.
 | --- | --- |
 | `gogocash-ship-pr` | `commit+pr`, `if ci pass merge it`, cleanup; every PR opens as a Draft and is marked ready only right before the merge, on a branch that contains `origin/main`; done means verify-gogocash proof attached |
 | `gogocash-solve-issue` | Solve a ticket end to end, status comment, batch ticket updates; attach verify proof before ready-for-review |
+| `gogocash-card-delivery` | Many Project 17 cards in parallel: live check, claim, Draft PR, fresh review, fix rounds, merge on PASS plus a green gate, close-out, recovery; bundled scripts |
 | `gogocash-prod-ops-handoff` | Production reads and guarded writes that the founder runs |
 | `gogocash-catalog-ops` | Bulk catalog Offers and tracking links via the catalog-ops CLI |
 | `gogocash-founder-decisions` | Before asking the founder or acting on his behalf: what is already decided, what is always his, how to recommend and frame a Decision Brief, how to read his short replies |

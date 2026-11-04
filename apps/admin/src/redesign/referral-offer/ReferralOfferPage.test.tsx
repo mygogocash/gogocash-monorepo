@@ -28,6 +28,8 @@ vi.mock("@/lib/api", () => ({ default: api, apiClient: api }));
 const perms = vi.hoisted(() => ({
   apiRole: "superadmin" as string | undefined,
   ready: true,
+  /** The admin's scope: head office, a region lead, or one country. */
+  scope: "hq" as "hq" | "region" | "country",
 }));
 
 vi.mock("@/hooks/usePermissions", () => ({
@@ -36,12 +38,21 @@ vi.mock("@/hooks/usePermissions", () => ({
     ready: perms.ready,
     can: () => true,
     canAny: () => true,
-    canMutateGlobal: true,
+    // The Fee structure rule (head office or a region lead), which this page
+    // does not read, and the head-office rule it does (#5326).
+    canMutateGlobal: perms.scope !== "country",
+    canChangeGlobalSetting: perms.scope === "hq",
     role: perms.apiRole === "superadmin" ? "super_admin" : "viewer",
     rolesLoaded: true,
-    isHq: true,
-    countrySet: "all",
-    scope: { kind: "hq" },
+    isHq: perms.scope === "hq",
+    countrySet: { hq: "all", region: ["TH", "VN"], country: ["TH"] }[
+      perms.scope
+    ],
+    scope: {
+      hq: { kind: "hq" },
+      region: { kind: "region", regionIds: ["sea"] },
+      country: { kind: "country", countryCodes: ["TH"] },
+    }[perms.scope],
   }),
 }));
 
@@ -147,6 +158,7 @@ function pageSave() {
 beforeEach(() => {
   perms.apiRole = "superadmin";
   perms.ready = true;
+  perms.scope = "hq";
   api.get.mockReset().mockResolvedValue(serverRead());
   api.saveReferralProgramme
     .mockReset()
@@ -1254,6 +1266,10 @@ describe("ReferralOfferPage a line changed in one language (M1)", () => {
   });
 });
 
+/** The read-only note for a Super Admin who is not head office (#5326). */
+const HEAD_OFFICE_NOTE =
+  "The card wording is set by head office for every country, so it is read only here.";
+
 describe("ReferralOfferPage permissions", () => {
   it("viewer (analyst@gogocash.co) whom the server refuses sees its refusal words, never the boxes or Save wording", async () => {
     perms.apiRole = "viewer";
@@ -1302,8 +1318,52 @@ describe("ReferralOfferPage permissions", () => {
       await loaded();
       expect(screen.getAllByRole("textbox")).toHaveLength(8);
       expect(pageSave()).toBeDisabled();
+      expect(screen.queryByText(HEAD_OFFICE_NOTE)).toBeNull();
     },
   );
+
+  // #5326 (founder decision, 2 Nov 2026): the card is one offer for every
+  // country, so its wording is head office's. A region lead or a country
+  // admin who is a Super Admin reads the card with the note, and gets no box,
+  // no Save wording and no bar. The server refuses their save too.
+  it.each<[string, "region" | "country"]>([
+    ["a region lead", "region"],
+    ["a Super Admin assigned to one country", "country"],
+  ])(
+    "%s sees the card read only with the head-office note",
+    async (_label, scope) => {
+      perms.scope = scope;
+      renderPage();
+
+      expect(await screen.findByText(HEAD_OFFICE_NOTE)).toBeTruthy();
+      expect(screen.queryByText(/needs a Super Admin/)).toBeNull();
+      expect(screen.queryByRole("textbox")).toBeNull();
+      expect(screen.queryByRole("button", { name: "Save wording" })).toBeNull();
+      expect(
+        screen.queryByRole("region", { name: "Unsaved changes" }),
+      ).toBeNull();
+      expect(
+        screen.getByRole("figure", { name: "Referral card preview, English" }),
+      ).toBeTruthy();
+      expect(
+        screen.getByRole("region", { name: "Set on other pages" }),
+      ).toBeTruthy();
+      expect(api.saveReferralProgramme).not.toHaveBeenCalled();
+    },
+  );
+
+  it("a viewer in a region > the Super Admin note, as the role is the reason", async () => {
+    perms.apiRole = "viewer";
+    perms.scope = "region";
+    renderPage();
+
+    expect(
+      await screen.findByText(
+        "Read only. Changing the card wording needs a Super Admin.",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText(HEAD_OFFICE_NOTE)).toBeNull();
+  });
 
   it("viewer whose read is answered anyway gets the card read only: no box, no Save wording, no bar", async () => {
     perms.apiRole = "viewer";

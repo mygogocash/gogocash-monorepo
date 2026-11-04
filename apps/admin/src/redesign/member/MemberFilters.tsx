@@ -1,5 +1,7 @@
 "use client";
 
+import type { Ref } from "react";
+
 import { FrameIcon } from "../frame/frameIcons";
 
 export type MemberFilterSelect = {
@@ -39,6 +41,7 @@ export default function MemberFilters({
   onSearch,
   selects,
   more = true,
+  searchRef,
 }: {
   searchLabel: string;
   placeholder: string;
@@ -46,6 +49,8 @@ export default function MemberFilters({
   onSearch: (value: string) => void;
   selects: readonly MemberFilterSelect[];
   more?: boolean;
+  /** The search box, for a page that sends focus back to it (a pop-up's `returnFocus`). */
+  searchRef?: Ref<HTMLInputElement>;
 }) {
   return (
     <div
@@ -85,6 +90,7 @@ export default function MemberFilters({
             className="text-ggc-ink-faint shrink-0"
           />
           <input
+            ref={searchRef}
             type="search"
             aria-label={searchLabel}
             placeholder={placeholder}

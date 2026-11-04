@@ -90,6 +90,8 @@ apps/app/public/sitemap.xml
 # misc
 .worktrees/
 .superpowers/
+# Downloaded MongoDB builds for the real-Mongo specs (scripts/mongo-test-replset.mjs).
+.cache/
 .DS_Store
 *.log
 coverage/

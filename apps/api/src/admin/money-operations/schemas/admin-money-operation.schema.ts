@@ -32,6 +32,8 @@ export const ADMIN_MONEY_OPERATION_KINDS = [
   'partner.refresh',
   // #3103: give a held untagged Involve order the member who filed the claim.
   'conversion.claim_attach',
+  // #5211: page 22's "Refresh these conversion IDs", up to 20 Involve IDs.
+  'involve.reread_ids',
 ] as const;
 export type AdminMoneyOperationKind =
   (typeof ADMIN_MONEY_OPERATION_KINDS)[number];
@@ -42,6 +44,7 @@ export const ADMIN_MONEY_PREVIEW_KINDS = [
   'involve.refresh',
   'partner.refresh',
   'conversion.claim_attach',
+  'involve.reread_ids',
 ] as const;
 export type AdminMoneyPreviewKind = (typeof ADMIN_MONEY_PREVIEW_KINDS)[number];
 
@@ -139,6 +142,14 @@ export class AdminMoneyOperation {
 
   @Prop({ type: Object, required: false })
   result?: Record<string, unknown>;
+
+  /**
+   * #5211 review M1: what a run has done so far, one entry per step as it
+   * lands (the Involve re-read by ID pushes one row per ID). A run that stops
+   * part-way keeps it, so its record says how far it got.
+   */
+  @Prop({ type: [Object], required: false })
+  progress?: Record<string, unknown>[];
 
   @Prop({ type: String, required: false })
   error?: string;

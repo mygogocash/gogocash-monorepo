@@ -25,7 +25,7 @@ export const HOW_IT_WORKS_FLAG_DEFAULT: HowItWorksFlag = "off";
 /** The store list: Explore Brands, the same page Home's "See all" opens. */
 export const HOW_IT_WORKS_STORE_LIST_HREF = "/brand";
 
-/** Logos in step one before the "More" tile (as drawn). */
+/** Logos in step one's store window (as drawn, owner 2026-11-04). */
 export const HOW_IT_WORKS_LOGO_COUNT = 4;
 
 /**
@@ -41,24 +41,32 @@ export const HOW_IT_WORKS_COPY = {
   step1Title: "Pick a store in GoGoCash",
   step1Body: "Search or browse. Every store shows its cashback rate.",
   popularIn: "Popular in {country}",
-  more: "More",
   seeAllStores: "See all stores",
   step2Title: "Tap Shop now, then buy as usual",
   step2Body: "We open the store and track your order. Finish buying in the same visit.",
-  shopNow: "Shop now",
-  cashbackTracked: "Cashback tracked",
+  step2Rule: "One click earns cashback on one order. For your next order, tap Shop now again.",
   step3Title: "Watch it land, then withdraw",
-  step3Body: "Cashback shows as pending until the store confirms it.",
+  // The brand decides, not GoGoCash (owner 2026-11-04).
+  step3Body: "The brand confirms your cashback, and you follow it in GoGoCash.",
   goodToKnow: "Good to know",
-  confirmTime: "How long confirming takes depends on the store. Each store page shows it.",
+  confirmTime: "How long confirming takes depends on each brand. Each store page shows it.",
   // Terms of Use 5.4: a cancelled, returned or refunded purchase has its cashback reversed.
-  cancelled: "Cancelled or returned orders don't earn cashback.",
+  cancelled: "Cancelled or returned orders don't earn cashback. A partial return lowers the amount.",
+  takeBack: "A brand can take cashback back even after confirming it. If your balance is short, it comes off your next cashback. You never pay it back.",
+  otherLinks: "Don't click another affiliate's link or use a discount code from elsewhere before you pay.",
+  noCashbackItems: 'Some items earn no cashback, such as bill payments. See each store\'s "Rates and terms".',
+  travel: "For stays and tickets, the brand confirms after you stay or travel.",
+  // The brand's legal reservation, worded on the owner's Traveloka model (2026-11-04).
+  reserve: "Each brand reserves the right to change cashback rates, terms and conditions, or suspend promotions without prior notice.",
   goLink: "Found it somewhere else? Paste the link into GoGoLink.",
   findStore: "Find a store",
   // Entry points.
   faqsRow: "How GoGoCash works",
   shopLink: "How cashback works",
   onboardingLink: "How it works",
+  // Home and Profile, so the rules never feel hidden (owner 2026-11-04).
+  homeStrip: "Things to know before you shop",
+  profileShortcut: "Cashback rules",
 } as const;
 
 /**

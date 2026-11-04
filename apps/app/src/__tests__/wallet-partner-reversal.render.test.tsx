@@ -81,6 +81,8 @@ const TAKE_BACK = {
   createdAt: "2026-10-29T03:00:00.000Z",
 };
 const NOTICE_TEXT = "Lazada notice: Order was cancelled or returned";
+/** The guide page words the same line in the brand's name (owner 2026-11-04). */
+const GUIDE_NOTICE_TEXT = "Lazada cancelled after confirming";
 const OWED_LINE =
   "Amount still owed: ฿93.64. It comes off your next cashback. You do not need to do anything.";
 
@@ -129,15 +131,16 @@ afterEach(() => {
 });
 
 describe("#3107 D3-B Wallet > the partner take-back line", () => {
-  it('guide page > given a take-back line > then a row shows the brand, "Lazada notice: Order was cancelled or returned" and "-50.00"', async () => {
+  it('guide page > given a take-back line > then a row shows "Lazada notice", "Lazada cancelled after confirming", "Lazada took it back" and "-50.00"', async () => {
     payloads.listCheck = LIST_CHECK;
     payloads.check = CHECK;
     renderWallet();
 
     const rows = await screen.findAllByTestId("guide-wallet-row");
-    const notice = rows.find((row) => row.textContent?.includes(NOTICE_TEXT));
+    const notice = rows.find((row) => row.textContent?.includes(GUIDE_NOTICE_TEXT));
     expect(notice).toBeDefined();
-    expect(notice?.textContent).toContain("Lazada");
+    expect(notice?.textContent).toContain("Lazada notice");
+    expect(notice?.textContent).toContain("Lazada took it back");
     expect(notice?.textContent).toContain("-50.00");
   });
 
@@ -160,25 +163,25 @@ describe("#3107 D3-B Wallet > the partner take-back line", () => {
     expect(screen.queryByTestId("wallet-amount-still-owed")).toBeNull();
   });
 
-  it("guide page > tapping the take-back row > then the sheet says Balance adjustment, the brand and the notice", async () => {
+  it("guide page > tapping the take-back row > then the sheet says Balance adjustment, the brand and why it was taken back", async () => {
     payloads.listCheck = LIST_CHECK;
     payloads.check = CHECK;
     renderWallet();
 
     const rows = await screen.findAllByTestId("guide-wallet-row");
-    const notice = rows.find((row) => row.textContent?.includes(NOTICE_TEXT));
+    const notice = rows.find((row) => row.textContent?.includes(GUIDE_NOTICE_TEXT));
     expect(notice).toBeDefined();
     fireEvent.click(notice as HTMLElement);
 
     const sheet = await screen.findByTestId("guide-wallet-detail");
     expect(sheet.textContent).toContain("Balance adjustment");
     expect(sheet.textContent).toContain("Lazada");
-    expect(
-      within(sheet).getByTestId("guide-wallet-partner-notice").textContent,
-    ).toContain(NOTICE_TEXT);
+    const why = within(sheet).getByTestId("guide-wallet-partner-notice").textContent;
+    expect(why).toContain("Why it was taken back");
+    expect(why).toContain("If Lazada confirms again, the cashback comes back automatically.");
     expect(sheet.textContent).not.toContain("Product");
-    // 18B (#4812): the partner notice keeps the sheet's only "Reason" line.
-    expect(within(sheet).getAllByText("Reason")).toHaveLength(1);
+    // 18B (#4812): the take-back box is the sheet's only explanation; no bare "Reason" line.
+    expect(within(sheet).queryAllByText("Reason")).toHaveLength(0);
   });
 
   it("today's page > given the design mix off, a take-back and the owed amount > then the row, its kind word and the owed notice show", async () => {

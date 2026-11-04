@@ -44,6 +44,7 @@ import FormField from "../ui/FormField";
 import ImageUpload from "../ui/ImageUpload";
 import MemberCell from "../ui/MemberCell";
 import MemberLookupField from "../ui/MemberLookupField";
+import { memberWords } from "../ui/memberWords";
 import Notice from "../ui/Notice";
 import ProofPhoto from "../ui/ProofPhoto";
 import SideBySideCompare, { type CompareRow } from "../ui/SideBySideCompare";
@@ -58,6 +59,7 @@ import {
   memberMergeEndpointsReady,
   mergeAfter,
   mergeBlockView,
+  mergeCellName,
   mergeCompareRows,
   mergeDoneView,
   mergeFactLabels,
@@ -99,6 +101,11 @@ type Props = {
   /** The list the profile was opened from, kept on links to another member. */
   from: string | null;
   heading: string;
+  /**
+   * The profile member's username (D3, #3667), null when the account has
+   * none. Left out, the waiting sheet names the member by `heading`.
+   */
+  username?: string | null;
   chip: MemberChip;
   links: MemberLinks;
 };
@@ -146,6 +153,7 @@ export default function MemberMergePage({
   userId,
   from,
   heading,
+  username,
   chip,
   links,
 }: Props) {
@@ -327,7 +335,11 @@ export default function MemberMergePage({
                 writer={writer}
               />
             ) : (
-              <WaitingSheet heading={heading} userId={userId} other={other} />
+              <WaitingSheet
+                ownName={username === undefined ? heading : username}
+                userId={userId}
+                other={other}
+              />
             )
           ) : null}
         </>
@@ -755,7 +767,10 @@ function MergeCompare({
       label={COMPARE_LABEL}
       left={{
         title: (
-          <MemberCell name={preview.member.name} id={preview.member.userId} />
+          <MemberCell
+            name={mergeCellName(preview.member.name, preview.member.userId)}
+            id={preview.member.userId}
+          />
         ),
         action: (
           <KeepRadio
@@ -769,7 +784,10 @@ function MergeCompare({
       }}
       right={{
         title: (
-          <MemberCell name={preview.other.name} id={preview.other.userId} />
+          <MemberCell
+            name={mergeCellName(preview.other.name, preview.other.userId)}
+            id={preview.other.userId}
+          />
         ),
         action: (
           <KeepRadio
@@ -1143,16 +1161,22 @@ function BlockedBox({
  * section 6).
  */
 function WaitingSheet({
-  heading,
+  ownName,
   userId,
   other,
 }: {
-  heading: string;
+  /** The profile member's username, or what stands in for it. */
+  ownName: string | null;
   userId: string;
   other: AdminV2MemberLookupHit;
 }) {
   const group = useId();
-  const otherName = other.name.displayName ?? other.userId;
+  // D3 (#3667): each cell shows the username, else the user ID alone; a
+  // sentence names the member by the username, else the user ID.
+  const own = mergeCellName(ownName, userId);
+  const ownWords = memberWords(own, userId);
+  const otherCell = mergeCellName(other.name.displayName, other.userId);
+  const otherWords = memberWords(otherCell, other.userId);
   const rows: CompareRow[] = mergeFactLabels().map((label) => ({
     label,
     left: EMPTY_VALUE,
@@ -1165,17 +1189,17 @@ function WaitingSheet({
           <SideBySideCompare
             label={COMPARE_LABEL}
             left={{
-              title: <MemberCell name={heading} id={userId} />,
+              title: <MemberCell name={own} id={userId} />,
               action: (
-                <KeepRadio group={group} name={heading} checked disabled />
+                <KeepRadio group={group} name={ownWords} checked disabled />
               ),
             }}
             right={{
-              title: <MemberCell name={otherName} id={other.userId} />,
+              title: <MemberCell name={otherCell} id={other.userId} />,
               action: (
                 <KeepRadio
                   group={group}
-                  name={otherName}
+                  name={otherWords}
                   checked={false}
                   disabled
                 />
@@ -1198,7 +1222,7 @@ function WaitingSheet({
             />
             <TickConfirm
               mode="unlocks"
-              text={`I checked both accounts belong to ${heading}`}
+              text={`I checked both accounts belong to ${ownWords}`}
               actionLabel={MERGE_LABEL}
               onAction={() => undefined}
               resetKey="waiting"

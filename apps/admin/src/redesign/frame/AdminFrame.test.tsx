@@ -60,6 +60,7 @@ vi.mock("@/lib/adminResponsive", () => ({
   publishAdminSidebarRight: vi.fn(),
 }));
 
+import ConfirmDialog from "../ui/ConfirmDialog";
 import DetailPanelDock from "../ui/DetailPanelDock";
 import AdminFrame from "./AdminFrame";
 import { useFramePageCrumbs, useFramePagePlace } from "./pageCrumbs";
@@ -357,6 +358,34 @@ describe("admin frame > the top search (#4354)", () => {
       false,
     );
     expect(document.activeElement).toBe(
+      within(screen.getByRole("banner")).getByRole("searchbox"),
+    );
+  });
+
+  it("given a kit dialog open over the page > then Cmd+K leaves focus in the dialog, never in the search box behind it (#5309)", () => {
+    render(
+      <AdminFrame>
+        <ConfirmDialog
+          open
+          title="Switch off Shopee TH?"
+          consequence="Members stop seeing Shopee TH until it is switched on again."
+          confirmLabel="Switch off Shopee TH"
+          onConfirm={() => {}}
+          onCancel={() => {}}
+        />
+      </AdminFrame>,
+    );
+    const dialog = screen.getByRole("dialog", {
+      name: "Switch off Shopee TH?",
+    });
+    const cancel = within(dialog).getByRole("button", { name: "Cancel" });
+    expect(document.activeElement).toBe(cancel);
+    // The top bar still keeps Cmd+K from the browser.
+    expect(fireEvent.keyDown(document, { key: "k", metaKey: true })).toBe(
+      false,
+    );
+    expect(document.activeElement).toBe(cancel);
+    expect(document.activeElement).not.toBe(
       within(screen.getByRole("banner")).getByRole("searchbox"),
     );
   });
