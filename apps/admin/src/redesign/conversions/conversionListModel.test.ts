@@ -89,7 +89,7 @@ describe("conversionStatusPill > status in words", () => {
   it("reads the other live statuses in words, a quarantine as Held, and never invents one", () => {
     expect(
       conversionStatusPill(row({ conversion_status: "yet to consume" })),
-    ).toEqual({ kind: "free", label: "Yet to consume", tone: "neutral" });
+    ).toEqual({ kind: "free", label: "Waiting for the stay", tone: "neutral" });
     expect(conversionStatusPill(row({ conversion_status: "invalid" }))).toEqual(
       { kind: "free", label: "Invalid", tone: "neutral" },
     );
@@ -305,7 +305,8 @@ describe("filters", () => {
       "Pending",
       "Approved",
       "Rejected",
-      "Yet to consume",
+      // #5456: a travel booking whose stay has not happened yet.
+      "Waiting for the stay",
       "Invalid",
     ]);
     // The words the API's `status` filter folds and matches (stored spelling).

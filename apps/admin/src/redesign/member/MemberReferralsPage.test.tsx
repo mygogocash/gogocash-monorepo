@@ -685,7 +685,7 @@ describe("MemberReferralsPage: the referral receipt is drawn in the kit Dialog (
     expect(view).toHaveFocus();
   });
 
-  it("when View has left the page by the time the pop-up closes (a search typed just before it), focus goes to the friends search box, never the page body", async () => {
+  it("when View has left the page by the time the pop-up closes (a search typed just before it), focus goes to the Invited friends heading, never the search box or the page body (#5478)", async () => {
     const user = userEvent.setup();
     let answer: (summary: typeof SUMMARY) => void = () => {};
     h.getUserReferralSummary.mockImplementation(
@@ -712,7 +712,10 @@ describe("MemberReferralsPage: the referral receipt is drawn in the kit Dialog (
     });
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(search).toHaveFocus();
+    expect(
+      screen.getByRole("heading", { level: 2, name: "Invited friends" }),
+    ).toHaveFocus();
+    expect(search).not.toHaveFocus();
     answer(SUMMARY);
   });
 
@@ -836,5 +839,28 @@ describe("MemberReferralsPage: the referral receipt is drawn with kit parts (#54
     );
     expect(source).not.toContain("ReferralReceiptPanel");
     expect(source).toContain("MemberReferralReceipt");
+  });
+});
+
+describe("MemberReferralsPage: where focus goes when the receipt closes (#5478)", () => {
+  it("opened with nothing focused (Safari does not focus a clicked button), a mouse close gives focus to the friend's View, never the search box", async () => {
+    h.getReferralReceipt.mockResolvedValue(RECEIPT);
+    renderPage();
+    const table = await screen.findByRole("table", { name: "Invited friends" });
+    const view = within(table).getByRole("button", { name: "View" });
+    (document.activeElement as HTMLElement | null)?.blur();
+    fireEvent.click(view);
+    const dialog = await screen.findByRole("dialog", {
+      name: "Referral receipt",
+    });
+    await receiptShown(dialog);
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Close referral receipt" }),
+    );
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(view).toHaveFocus();
+    expect(
+      screen.getByRole("searchbox", { name: "Search invited friends" }),
+    ).not.toHaveFocus();
   });
 });

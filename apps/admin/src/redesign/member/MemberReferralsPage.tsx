@@ -102,7 +102,12 @@ function friendColumns(
       header: "Actions",
       width: "90px",
       cell: (row) => (
-        <Button variant="secondary" size="sm" onClick={() => open(row)}>
+        <Button
+          variant="secondary"
+          size="sm"
+          onClick={() => open(row)}
+          data-referral-view={row.friendId}
+        >
           View
         </Button>
       ),
@@ -162,7 +167,7 @@ export default function MemberReferralsPage({
   const [conversions, setConversions] = useState("");
   const [joined, setJoined] = useState("");
   const [openFriend, setOpenFriend] = useState<string | null>(null);
-  const searchRef = useRef<HTMLInputElement>(null);
+  const friendsTitleRef = useRef<HTMLHeadingElement>(null);
   const search = useDebounced(searchInput.trim());
   const params = friendsQuery(
     { search, conversions, joined },
@@ -361,13 +366,13 @@ export default function MemberReferralsPage({
         </div>
         <DrillBlock
           title="Invited friends"
+          titleRef={friendsTitleRef}
           chip={`${totals.friends} ${totals.friends === 1 ? "friend" : "friends"}`}
           desc="View opens the referral receipt."
         >
           <MemberFilters
             searchLabel="Search invited friends"
             placeholder="Friend name or user ID…"
-            searchRef={searchRef}
             search={searchInput}
             onSearch={(value) => {
               setSearchInput(value);
@@ -410,9 +415,17 @@ export default function MemberReferralsPage({
           width={760}
           closeLabel="Close referral receipt"
           onClose={() => setOpenFriend(null)}
-          // A search typed just before View lands while the receipt is open,
-          // and the table makes way for "Loading…", View with it.
-          returnFocus={() => searchRef.current}
+          // The kit Dialog uses this when nothing had focus as it opened
+          // (Safari does not focus a clicked button) or when the opener has
+          // left the page (a search typed just before View lands while the
+          // receipt is open). The friend's View when it is still drawn, else
+          // the Invited friends heading: never the search box, where a mouse
+          // close would leave a cursor and a focus ring (#5478).
+          returnFocus={() =>
+            document.querySelector<HTMLElement>(
+              `[data-referral-view="${CSS.escape(openFriend)}"]`,
+            ) ?? friendsTitleRef.current
+          }
         >
           {/* Try again puts a read with no receipt back to pending, so
               "Loading…" shows while it runs and a second failure is a new alert. */}

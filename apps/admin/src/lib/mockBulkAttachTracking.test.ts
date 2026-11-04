@@ -204,6 +204,84 @@ describe("mock bulk attach Impact links: the dry run", () => {
   });
 });
 
+// #5466: the server with PROGRAM_MANUAL_FEE_ENABLED=1 keeps a Manual program's
+// typed member rate. The fixture's Lush TH link is a Manual program, so its
+// percent rate row says member_rate_kept and carries no member rate, in the
+// dry run and in the apply's answer.
+describe("mock bulk attach Impact links: a Manual program's member rate (#5466)", () => {
+  const KEPT: BulkAttachTrackingRow = {
+    brand_name: "Lush TH",
+    campaign_id: 7003,
+    commission_type: "percent",
+    default_rate: 7,
+  };
+
+  it("the dry run marks the rate row kept, with the partner rate and no member rate", async () => {
+    const body = (await call("preview", { rows: [ROWS[1], KEPT] }))
+      .body as BulkAttachTrackingPreviewResponse;
+
+    expect(body.commission_update).toHaveLength(2);
+    expect(body.commission_update[0]).toMatchObject({
+      brand_name: "Adidas TH",
+      proposed_commission_store: 5.6,
+    });
+    expect(body.commission_update[0]).not.toHaveProperty("member_rate_kept");
+    expect(body.commission_update[1]).toMatchObject({
+      brand_name: "Lush TH",
+      status: "commission-update",
+      will_update_commission: true,
+      commission_type: "percent",
+      proposed_commissions: [{ Commission: "7%" }],
+      member_rate_kept: true,
+    });
+    expect(body.commission_update[1]).not.toHaveProperty(
+      "proposed_commission_store",
+    );
+  });
+
+  it("the apply writes the partner rate only and says the member rate was kept", async () => {
+    const body = (await call("commit", { rows: [ROWS[1], KEPT] }))
+      .body as BulkAttachTrackingCommitResponse;
+
+    expect(body.commission_updated).toEqual([
+      expect.objectContaining({
+        brand_name: "Adidas TH",
+        commission_store: 5.6,
+      }),
+      expect.objectContaining({
+        brand_name: "Lush TH",
+        commission_type: "percent",
+        commissions: [{ Commission: "7%" }],
+        member_rate_kept: true,
+      }),
+    ]);
+    expect(body.commission_updated[0]).not.toHaveProperty("member_rate_kept");
+    expect(body.commission_updated[1]).not.toHaveProperty("commission_store");
+  });
+
+  it("a flat rate on the Manual program is the server's flat – manual row, not kept", async () => {
+    const body = (
+      await call("preview", {
+        rows: [
+          {
+            brand_name: "Lush TH",
+            campaign_id: 7003,
+            commission_type: "flat",
+            default_rate: 50,
+            currency: "THB",
+          },
+        ],
+      })
+    ).body as BulkAttachTrackingPreviewResponse;
+
+    expect(body.commission_update[0]).toMatchObject({
+      commission_type: "flat",
+      commission_note: "flat – manual",
+    });
+    expect(body.commission_update[0]).not.toHaveProperty("member_rate_kept");
+  });
+});
+
 describe("mock bulk attach Impact links: the apply", () => {
   it("writes the matched rows, and a second dry run sees them linked", async () => {
     const res = await call("commit", { rows: ROWS });
