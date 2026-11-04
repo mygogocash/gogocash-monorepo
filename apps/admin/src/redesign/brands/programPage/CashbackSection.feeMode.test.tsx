@@ -59,7 +59,12 @@ function offer(over: Partial<Offer> = {}): Offer {
 
 function renderSection(
   program: Offer,
-  { open = true, upsizeOpen = false } = {},
+  {
+    open = true,
+    upsizeOpen = false,
+    feePercent = 30,
+    feeIsFallback = false,
+  } = {},
 ) {
   const onSaved = vi.fn();
   const edit = {
@@ -70,20 +75,30 @@ function renderSection(
     onClose: vi.fn(),
     onSaved,
   };
-  const section = (next: Offer) => (
+  let shown = program;
+  let fee = { feePercent, feeIsFallback };
+  const section = () => (
     <CashbackSection
-      offer={next}
-      feePercent={30}
-      feeIsFallback={false}
+      offer={shown}
+      feePercent={fee.feePercent}
+      feeIsFallback={fee.feeIsFallback}
       edit={edit}
       upsizeOpen={upsizeOpen}
       onEditUpsize={vi.fn()}
     />
   );
-  const view = render(section(program));
+  const view = render(section());
   /** The page's read of the program lands again with the draft still open. */
-  const programReadAgain = (next: Offer) => view.rerender(section(next));
-  return { onSaved, programReadAgain };
+  const programReadAgain = (next: Offer) => {
+    shown = next;
+    view.rerender(section());
+  };
+  /** Fee Structure answers with the draft still open (#5512). */
+  const feeStructureLands = (next: number) => {
+    fee = { feePercent: next, feeIsFallback: false };
+    view.rerender(section());
+  };
+  return { onSaved, programReadAgain, feeStructureLands };
 }
 
 /** The value next to a label in the section's read view. */
@@ -367,6 +382,402 @@ describe("CashbackSection > the GoGoCash fee mode (#5466)", () => {
         ),
       ).toBeTruthy();
       expect(mocks.patch).not.toHaveBeenCalled();
+    });
+
+    // #5512, item 3: what each mode's box remembers across a switch. Each
+    // test kills one mutant of `withFeeMode` that the tests above let live.
+    it("given a member rate typed in Manual, then Auto and back > then Members get is the typed rate, not the stored one", async () => {
+      renderSection(
+        offer({
+          fee_mode: "manual",
+          commission_store: 3,
+          commissions: [{ Commission: "4%" }],
+        }),
+      );
+      const fee = screen.getByLabelText("GoGoCash fee");
+
+      const membersGet = screen.getByLabelText("Members get");
+      await userEvent.clear(membersGet);
+      await userEvent.type(membersGet, "3.25");
+      await userEvent.selectOptions(fee, "auto");
+      await userEvent.selectOptions(fee, "manual");
+      expect(screen.getByLabelText("Members get")).toHaveValue("3.25");
+      await save();
+
+      const body = await savedBody();
+      expect(body.has("fee_mode")).toBe(false);
+      expect(body.get("commission_store")).toBe("3.25");
+    });
+
+    it("given a Manual program, Auto, a partner rate typed and back to Manual > then Members get is what members get from that partner rate", async () => {
+      renderSection(
+        offer({
+          fee_mode: "manual",
+          commission_store: 3,
+          commissions: [{ Commission: "4%" }],
+        }),
+      );
+      const fee = screen.getByLabelText("GoGoCash fee");
+
+      await userEvent.selectOptions(fee, "auto");
+      const partner = screen.getByLabelText("Partner rate");
+      await userEvent.clear(partner);
+      await userEvent.type(partner, "5");
+      await userEvent.selectOptions(fee, "manual");
+      // 5 x 0.7, not the Manual 3 the box held before.
+      expect(screen.getByLabelText("Members get")).toHaveValue("3.5");
+      await save();
+
+      const body = await savedBody();
+      expect(body.has("fee_mode")).toBe(false);
+      expect(body.get("commission_store")).toBe("3.5");
+    });
+
+    it("given a partner rate typed in Auto, then Manual and back > then Partner rate is the typed rate, not the one the draft opened with", async () => {
+      renderSection(offer());
+      const fee = screen.getByLabelText("GoGoCash fee");
+
+      const partner = screen.getByLabelText("Partner rate");
+      await userEvent.clear(partner);
+      await userEvent.type(partner, "5");
+      await userEvent.selectOptions(fee, "manual");
+      expect(screen.getByLabelText("Members get")).toHaveValue("3.5");
+      await userEvent.selectOptions(fee, "auto");
+      // Not the 4.2 the draft opened with.
+      expect(screen.getByLabelText("Partner rate")).toHaveValue("5");
+      await save();
+
+      const body = await savedBody();
+      expect(body.has("fee_mode")).toBe(false);
+      expect(body.get("commission_store")).toBe("3.5");
+    });
+  });
+
+  // #5512, item 1: a draft opened while Fee Structure was loading shows the
+  // stored rate through the 30% fallback. When the real fee then lands, the
+  // draft must not work that number back with the other fee: a stored 2.94
+  // came back as 4.2 at 30%, and 4.2 at a 5% fee saved 3.99 with nothing
+  // typed. The draft keeps the fee it opened with.
+  describe("Fee Structure lands with the draft open (#5512)", () => {
+    it("given an Auto program saved with nothing typed > then the stored member rate is saved unchanged", async () => {
+      const { feeStructureLands } = renderSection(offer(), {
+        feeIsFallback: true,
+      });
+      expect(screen.getByLabelText("Partner rate")).toHaveValue("4.2");
+
+      feeStructureLands(5);
+      // The draft still reads its rate with the fee it opened with.
+      expect(
+        screen.getByRole("option", { name: "Auto · 30%" }),
+      ).toBeInTheDocument();
+      expect(screen.getByText("Members get 2.94%.")).toBeInTheDocument();
+      await save();
+
+      const body = await savedBody();
+      expect(body.has("fee_mode")).toBe(false);
+      // 4.2 at 5% would be 3.99.
+      expect(body.get("commission_store")).toBe("2.94");
+    });
+
+    it("given an Auto program switched to Manual with nothing typed > then Manual saves the stored member rate", async () => {
+      const { feeStructureLands } = renderSection(offer(), {
+        feeIsFallback: true,
+      });
+
+      feeStructureLands(5);
+      await userEvent.selectOptions(
+        screen.getByLabelText("GoGoCash fee"),
+        "manual",
+      );
+      expect(screen.getByLabelText("Members get")).toHaveValue("2.94");
+      await save();
+
+      const body = await savedBody();
+      expect(body.get("fee_mode")).toBe("manual");
+      expect(body.get("commission_store")).toBe("2.94");
+    });
+
+    it("given a Manual program saved with nothing typed > then the stored member rate is saved unchanged", async () => {
+      const { feeStructureLands } = renderSection(
+        offer({ fee_mode: "manual", commission_store: 3 }),
+        { feeIsFallback: true },
+      );
+
+      feeStructureLands(5);
+      await save();
+
+      const body = await savedBody();
+      expect(body.has("fee_mode")).toBe(false);
+      expect(body.get("commission_store")).toBe("3");
+    });
+
+    it("given a partner rate typed after the fee landed > then the save takes the fee the draft shows off it", async () => {
+      const { feeStructureLands } = renderSection(offer(), {
+        feeIsFallback: true,
+      });
+
+      feeStructureLands(5);
+      const partner = screen.getByLabelText("Partner rate");
+      await userEvent.clear(partner);
+      await userEvent.type(partner, "5");
+      // What the draft says is what the save sends.
+      expect(screen.getByText("Members get 3.5%.")).toBeInTheDocument();
+      await save();
+
+      const body = await savedBody();
+      expect(body.get("commission_store")).toBe("3.5");
+    });
+  });
+
+  // #5512, item 2: Auto is partner x (1 - fee). A product type's rate typed
+  // in Manual is a member rate with no partner rate behind it, so in Auto it
+  // stays only up to the member-rate limit: the partner's one percent with
+  // the fee taken off, cut. Here 4% at 30% is 2.8.
+  describe("Product types in Auto (#5512)", () => {
+    const LIMIT_REFUSAL =
+      "In Auto, members get at most 2.8%: the partner's 4% after the 30% fee. Above it: Hotels. Remove each one and add it again with its partner rate, or keep Manual.";
+
+    function productTypes(
+      ...rows: Array<[name: string, rate: string]>
+    ): Partial<Offer> {
+      return {
+        all_product_types: false,
+        product_types: rows.map(([name, rate]) => ({
+          name,
+          pay_in: "cashback" as const,
+          commission_info: rate,
+          description: "",
+        })),
+      };
+    }
+
+    function savedLines(body: FormData) {
+      return (
+        JSON.parse(String(body.get("product_types"))) as Array<{
+          name: string;
+          commission_info: string;
+        }>
+      ).map(({ name, commission_info }) => [name, commission_info]);
+    }
+
+    it("given a Manual program with a product type above the limit switched to Auto > then the save is refused and nothing is sent", async () => {
+      renderSection(
+        offer({
+          fee_mode: "manual",
+          commission_store: 3,
+          commissions: [{ Commission: "4%" }],
+          ...productTypes(["Hotels", "3"], ["Flights", "1"]),
+        }),
+      );
+
+      await userEvent.selectOptions(
+        screen.getByLabelText("GoGoCash fee"),
+        "auto",
+      );
+      await save();
+
+      expect(await screen.findByText(LIMIT_REFUSAL)).toBeInTheDocument();
+      expect(mocks.patch).not.toHaveBeenCalled();
+    });
+
+    it("given every product type at or below the limit > then the switch to Auto is saved with the rates as they are", async () => {
+      renderSection(
+        offer({
+          fee_mode: "manual",
+          commission_store: 2.8,
+          commissions: [{ Commission: "4%" }],
+          ...productTypes(["Hotels", "2.8"], ["Flights", "1"]),
+        }),
+      );
+
+      await userEvent.selectOptions(
+        screen.getByLabelText("GoGoCash fee"),
+        "auto",
+      );
+      await save();
+
+      const body = await savedBody();
+      expect(body.get("fee_mode")).toBe("auto");
+      expect(body.get("commission_store")).toBe("2.8");
+      expect(savedLines(body)).toEqual([
+        ["Hotels", "2.8"],
+        ["Flights", "1"],
+      ]);
+    });
+
+    it("given a partner with no single rate > then a product type typed in Manual cannot be kept in Auto", async () => {
+      renderSection(
+        offer({
+          fee_mode: "manual",
+          commission_store: 1,
+          commissions: [{ Commission: "2%" }, { Commission: "8%" }],
+          ...productTypes(["Flights", "1"]),
+        }),
+      );
+
+      await userEvent.selectOptions(
+        screen.getByLabelText("GoGoCash fee"),
+        "auto",
+      );
+      await save();
+
+      expect(
+        await screen.findByText(
+          "In Auto, members get the partner's rate after the fee, and the partner has no single rate. Typed in Manual: Flights. Remove each one and add it again with its partner rate, or keep Manual.",
+        ),
+      ).toBeInTheDocument();
+      expect(mocks.patch).not.toHaveBeenCalled();
+    });
+
+    it("given the product type removed and added again with its partner rate in Auto > then the switch is saved with what members get from it", async () => {
+      renderSection(
+        offer({
+          fee_mode: "manual",
+          commission_store: 3,
+          commissions: [{ Commission: "2%" }, { Commission: "8%" }],
+          ...productTypes(["Hotels", "3"]),
+        }),
+      );
+
+      await userEvent.selectOptions(
+        screen.getByLabelText("GoGoCash fee"),
+        "auto",
+      );
+      await userEvent.click(screen.getByRole("button", { name: "Remove" }));
+      await userEvent.type(
+        screen.getByLabelText("Product type name"),
+        "Hotels",
+      );
+      await userEvent.type(screen.getByLabelText("Partner rate"), "5");
+      await userEvent.click(screen.getByRole("button", { name: "Add" }));
+      await save();
+
+      const body = await savedBody();
+      expect(body.get("fee_mode")).toBe("auto");
+      // 5 x 0.7.
+      expect(body.get("commission_store")).toBe("3.5");
+      expect(savedLines(body)).toEqual([["Hotels", "3.5"]]);
+    });
+
+    it("given an Auto program with a product type added in Manual and saved back in Auto > then that rate is held to the limit too", async () => {
+      renderSection(
+        offer({
+          commission_store: 2.8,
+          commissions: [{ Commission: "4%" }],
+          ...productTypes(["Flights", "2.8"]),
+        }),
+      );
+      const fee = screen.getByLabelText("GoGoCash fee");
+
+      await userEvent.selectOptions(fee, "manual");
+      await userEvent.type(
+        screen.getByLabelText("Product type name"),
+        "Hotels",
+      );
+      await userEvent.type(screen.getByLabelText("Members get"), "3");
+      await userEvent.click(screen.getByRole("button", { name: "Add" }));
+      await userEvent.selectOptions(fee, "auto");
+      await save();
+
+      expect(await screen.findByText(LIMIT_REFUSAL)).toBeInTheDocument();
+      expect(mocks.patch).not.toHaveBeenCalled();
+    });
+
+    // A stored Manual rate that is not one number ("3-5%") cannot be checked
+    // against the limit, so it is not kept under Auto either.
+    it("given a Manual product type whose rate is not a number > then the switch to Auto is refused too", async () => {
+      renderSection(
+        offer({
+          fee_mode: "manual",
+          commission_store: 1,
+          commissions: [{ Commission: "4%" }],
+          ...productTypes(["Hotels", "3-5%"], ["Flights", "1"]),
+        }),
+      );
+
+      await userEvent.selectOptions(
+        screen.getByLabelText("GoGoCash fee"),
+        "auto",
+      );
+      await save();
+
+      expect(await screen.findByText(LIMIT_REFUSAL)).toBeInTheDocument();
+      expect(mocks.patch).not.toHaveBeenCalled();
+    });
+
+    it("given a Manual program with a product type above the limit kept on Manual > then it is saved as typed", async () => {
+      renderSection(
+        offer({
+          fee_mode: "manual",
+          commission_store: 3,
+          commissions: [{ Commission: "4%" }],
+          ...productTypes(["Hotels", "3"]),
+        }),
+      );
+
+      await save();
+
+      const body = await savedBody();
+      expect(body.has("fee_mode")).toBe(false);
+      expect(body.get("commission_store")).toBe("3");
+      expect(savedLines(body)).toEqual([["Hotels", "3"]]);
+    });
+
+    // The stored rates of an Auto program came from partner rates typed in
+    // Auto. One above the limit is the server's to flag (#3112 S4); a save
+    // of another field is not refused for it here.
+    it("given an Auto program whose stored product type is above the limit > then a save that changes another field is not refused", async () => {
+      renderSection(
+        offer({
+          commission_store: 3,
+          commissions: [{ Commission: "4%" }],
+          ...productTypes(["Hotels", "3"]),
+        }),
+      );
+
+      await userEvent.type(screen.getByLabelText("Max cap"), "250");
+      await save();
+
+      const body = await savedBody();
+      expect(body.get("max_cap")).toBe("250");
+      expect(savedLines(body)).toEqual([["Hotels", "3"]]);
+    });
+  });
+
+  // #5512, item 3: the read view's Default rate in Product types mode, the
+  // top product type's rate as the admin typed it.
+  describe("the Default rate of Product types (#5512)", () => {
+    it("given a Manual program > then it is the top product type's member rate as typed", () => {
+      renderSection(
+        offer({
+          fee_mode: "manual",
+          commission_store: 3,
+          all_product_types: false,
+          product_types: [
+            { name: "Flights", pay_in: "cashback", commission_info: "1" },
+            { name: "Hotels", pay_in: "cashback", commission_info: "3" },
+          ],
+        }),
+        { open: false },
+      );
+
+      // Not 4.29, 3 worked back through the fee.
+      expect(shown("Default rate")).toBe("3%");
+    });
+
+    it("given an Auto program > then it is the partner rate the top product type came from", () => {
+      renderSection(
+        offer({
+          commission_store: 2.94,
+          all_product_types: false,
+          product_types: [
+            { name: "Hotels", pay_in: "cashback", commission_info: "2.94" },
+          ],
+        }),
+        { open: false },
+      );
+
+      expect(shown("Default rate")).toBe("4.2%");
     });
   });
 });

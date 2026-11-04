@@ -34,16 +34,22 @@ export function resolveSystemFeePercent(
  * Platform fee % configured under Fee Structure, shared via react-query so all
  * commission entry surfaces (offer editor, create-brand form) use one cache
  * entry. Returns the 30% fallback (`isFallback: true`) while loading or when
- * the fetch fails.
+ * the fetch fails. `isPending` is true until Fee Structure has answered, so a
+ * screen can wait for the real fee instead of working on the fallback
+ * (#5512: the redesign program page's Cashback Edit).
  */
 export function useSystemFeePercent(): {
   feePercent: number;
   isFallback: boolean;
+  isPending: boolean;
 } {
-  const { data, isError } = useQuery<ResponseFee[]>({
+  const { data, isError, isPending } = useQuery<ResponseFee[]>({
     queryKey: SYSTEM_FEE_PERCENT_QUERY_KEY,
     queryFn: () => apiClient.getFee(),
     staleTime: 60_000,
   });
-  return resolveSystemFeePercent(isError ? undefined : data);
+  return {
+    ...resolveSystemFeePercent(isError ? undefined : data),
+    isPending,
+  };
 }

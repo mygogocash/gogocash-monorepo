@@ -37,7 +37,11 @@ import PartnerLinkSection from "./PartnerLinkSection";
 import { patchOffer } from "./patchOffer";
 import ReviewSection from "./ReviewSection";
 import RulesSection from "./RulesSection";
-import { SECTION_REFRESHING, type SectionEdit } from "./SectionActions";
+import {
+  SECTION_FEE_LOADING,
+  SECTION_REFRESHING,
+  type SectionEdit,
+} from "./SectionActions";
 import TermsSection from "./TermsSection";
 import TrackingPeriodSection from "./TrackingPeriodSection";
 
@@ -65,7 +69,11 @@ export default function ProgramPage({ offerId }: { offerId: string }) {
   const searchParams = useSearchParams();
   const queryClient = useQueryClient();
   const { apiRole, can, countrySet, isHq } = usePermissions();
-  const { feePercent, isFallback: feeIsFallback } = useSystemFeePercent();
+  const {
+    feePercent,
+    isFallback: feeIsFallback,
+    isPending: feePending,
+  } = useSystemFeePercent();
   const [editing, setEditing] = useState<SectionKey | null>(null);
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const [liveError, setLiveError] = useState<string | null>(null);
@@ -138,14 +146,21 @@ export default function ProgramPage({ offerId }: { offerId: string }) {
   // every Edit stays off, so no draft opens on the values the save replaced:
   // a Cashback draft opened on them could write the old fee mode and member
   // rate back.
+  // #5512: Cashback also waits for Fee Structure. Its draft keeps the fee it
+  // opens with (a stored 2.94 shown as 4.2 at the 30% fallback was saved as
+  // 3.99 once a 5% fee landed), so opened while the fee loads it would show
+  // and save every rate with the fallback instead of the real fee.
   const blockedWhen = (
     otherOpen: boolean,
+    needsFee = false,
   ): Pick<SectionEdit, "blocked" | "blockedReason"> =>
     otherOpen
       ? { blocked: true }
       : offerQuery.isFetching
         ? { blocked: true, blockedReason: SECTION_REFRESHING }
-        : { blocked: false };
+        : needsFee && feePending
+          ? { blocked: true, blockedReason: SECTION_FEE_LOADING }
+          : { blocked: false };
   const section = (key: SectionKey): SectionEdit => ({
     canEdit,
     open: editing === key,
@@ -158,6 +173,7 @@ export default function ProgramPage({ offerId }: { offerId: string }) {
     ...section("cashback"),
     ...blockedWhen(
       editing !== null && editing !== "cashback" && editing !== "upsize",
+      true,
     ),
   };
 

@@ -127,6 +127,18 @@ function offer(over: Partial<Offer> = {}): Offer {
   } as Offer;
 }
 
+/**
+ * What a screen reader announces as the element's description: the text its
+ * `aria-describedby` points at. A `title` alone is not counted (#5512).
+ */
+function announcedReason(element: HTMLElement): string {
+  return (element.getAttribute("aria-describedby") ?? "")
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((id) => document.getElementById(id)?.textContent?.trim() ?? "")
+    .join(" ");
+}
+
 function renderPage(client = makeTestQueryClient()) {
   return render(
     createElement(
@@ -314,6 +326,62 @@ describe("ProgramPage", () => {
     expect(second.has("fee_mode")).toBe(false);
     expect(second.get("commission_store")).toBe("6");
     expect(second.get("max_cap")).toBe("250");
+  });
+
+  // #5512, item 4: a disabled Edit said why only in its title, which a
+  // screen reader does not reliably read and a keyboard cannot reach.
+  it("given a save > then each disabled Edit announces why it is off until the program is read again (#5512)", async () => {
+    mocks.apiRole = "superadmin";
+    let landRead: (program: Offer) => void = () => {};
+    mocks.fetcher.mockResolvedValueOnce(offer()).mockImplementationOnce(
+      () =>
+        new Promise<Offer>((resolve) => {
+          landRead = resolve;
+        }),
+    );
+    renderPage();
+
+    fireEvent.click(await screen.findByRole("switch", { name: "Live" }));
+    await waitFor(() => expect(mocks.fetcher).toHaveBeenCalledTimes(2));
+    for (const name of [
+      "Edit partner and tracking link",
+      "Edit cashback",
+      "Plan an upsize event",
+    ]) {
+      const button = screen.getByRole("button", { name });
+      expect(button).toHaveProperty("disabled", true);
+      expect(announcedReason(button)).toBe("Loading the saved program.");
+    }
+
+    landRead(offer({ disabled: true }));
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Edit cashback" }),
+      ).toHaveProperty("disabled", false),
+    );
+    expect(
+      screen
+        .getByRole("button", { name: "Edit cashback" })
+        .hasAttribute("aria-describedby"),
+    ).toBe(false);
+  });
+
+  it("given a section open > then every other Edit announces that the open section is saved or cancelled first (#5512)", async () => {
+    mocks.apiRole = "superadmin";
+    renderPage();
+
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "Edit partner and tracking link",
+      }),
+    );
+    for (const name of ["Edit cashback", "Plan an upsize event"]) {
+      const button = screen.getByRole("button", { name });
+      expect(button).toHaveProperty("disabled", true);
+      expect(announcedReason(button)).toBe(
+        "Save or cancel the open section first.",
+      );
+    }
   });
 
   it("keeps Approve off until Partner allows cashback is Yes, and Reject needs a reason", async () => {

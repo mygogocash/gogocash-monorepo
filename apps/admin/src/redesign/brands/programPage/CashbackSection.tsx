@@ -4,10 +4,14 @@ import {
   adminV2ProgramFeeModeOf,
   type AdminV2ProgramFeeMode,
 } from "@gogocash/contracts";
-import { useState } from "react";
+import { useId, useState } from "react";
 
 import { formatDate } from "@/lib/dateFormat";
-import { formatPercentAmount, reversePlatformFee } from "@/lib/commissionFee";
+import {
+  applyPlatformFee,
+  formatPercentAmount,
+  reversePlatformFee,
+} from "@/lib/commissionFee";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import { memberCashbackRate } from "@/lib/memberCashbackRate";
 import { singlePartnerPercent } from "@/lib/offerDeeplink";
@@ -57,6 +61,17 @@ const PARTNER_RATE_NEEDED = "Type the partner rate. Auto takes the fee off it.";
 type FeeMode = AdminV2ProgramFeeMode;
 
 type CashDraft = {
+  /**
+   * #5512: the GoGoCash fee this draft shows and saves its rates with, the
+   * Fee Structure fee when Edit opened (ProgramPage opens Cashback only once
+   * Fee Structure has answered). Kept for the whole draft, so a rate worked
+   * back through one fee is never worked forward through another: a stored
+   * 2.94 shown as 4.2 at the 30% fallback saved 3.99 at a 5% fee with
+   * nothing typed.
+   */
+  fee: number;
+  /** #5512: `fee` is the 30% fallback; Fee Structure had no usable fee. */
+  feeIsFallback: boolean;
   allTypes: boolean;
   feeMode: FeeMode;
   /**
@@ -72,6 +87,13 @@ type CashDraft = {
   manualText: string;
   maxCap: string;
   lines: OfferProductTypeEntry[];
+  /**
+   * #5512: the product types whose rate is a member rate typed in Manual,
+   * by identity: every stored one of a draft that opened on Manual, and each
+   * one added in Manual. No partner rate stands behind them, so a save in
+   * Auto holds them to the member-rate limit (`autoRateRefusal`).
+   */
+  typedInManual: readonly OfferProductTypeEntry[];
   insert: "type" | "tag";
   newName: string;
   newDesc: string;
@@ -132,16 +154,20 @@ function rateTextFor(
 
 /**
  * `partnerText` is the partner's own percent (or empty), the Auto box of a
- * draft that opens on Manual.
+ * draft that opens on Manual. `fee` is the Fee Structure fee as Edit opens;
+ * the draft keeps it (#5512).
  */
 function cashDraft(
   form: OfferRequestForm,
   feeMode: FeeMode,
-  feePercent: number,
+  fee: { percent: number; isFallback: boolean },
   partnerText: string,
 ): CashDraft {
-  const rateText = rateTextFor(feeMode, form.commission_store, feePercent);
+  const rateText = rateTextFor(feeMode, form.commission_store, fee.percent);
+  const lines = (form.product_types ?? []).map((row) => ({ ...row }));
   return {
+    fee: fee.percent,
+    feeIsFallback: fee.isFallback,
     allTypes: form.all_product_types,
     feeMode,
     openedFeeMode: feeMode,
@@ -150,7 +176,8 @@ function cashDraft(
     manualText: feeMode === "manual" ? rateText : "",
     maxCap:
       form.max_cap != null && form.max_cap > 0 ? String(form.max_cap) : "",
-    lines: (form.product_types ?? []).map((row) => ({ ...row })),
+    lines,
+    typedInManual: feeMode === "manual" ? [...lines] : [],
     insert: "type",
     newName: "",
     newDesc: "",
@@ -169,12 +196,13 @@ function cashDraft(
  * - Manual starts from the member rate the box last held in Manual, unless
  *   the admin typed a partner rate in Auto since: then from what members
  *   get from it, the fee taken off. With neither, the stored member rate.
+ * Every rate is worked out with the draft's own fee (#5512), the one the
+ * box was shown with, so a stored rate comes back as itself.
  */
 function withFeeMode(
   prev: CashDraft,
   feeMode: FeeMode,
   storedNet: number | null | undefined,
-  feePercent: number,
 ): CashDraft {
   if (feeMode === prev.feeMode) return prev;
   if (feeMode === "auto") {
@@ -186,12 +214,53 @@ function withFeeMode(
     };
   }
   const typedPartner = prev.rateText !== prev.autoText;
-  const members = memberNet("auto", prev.rateText, feePercent);
+  const members = memberNet("auto", prev.rateText, prev.fee);
   let rateText: string;
   if (!typedPartner && prev.manualText) rateText = prev.manualText;
   else if (members != null) rateText = formatPercentAmount(members);
-  else rateText = rateTextFor("manual", storedNet, feePercent) || prev.rateText;
+  else rateText = rateTextFor("manual", storedNet, prev.fee) || prev.rateText;
   return { ...prev, feeMode, autoText: prev.rateText, rateText };
+}
+
+/** A product type's percent as a number; NaN when it is not one. */
+function linePercent(row: OfferProductTypeEntry): number {
+  return Number(row.commission_info.replace(/%/g, "").trim());
+}
+
+/**
+ * #5512: why a Product types save in Auto is refused, or null. In Auto a
+ * member rate is partner x (1 - fee). A product type's rate typed in Manual
+ * has no partner rate behind it, so in Auto it is kept only up to the
+ * member-rate limit: the partner's one percent with the draft's fee taken
+ * off, cut, never rounded (#3106, `applyPlatformFee`). One that is not a
+ * number is refused too. With no one partner percent there is no limit to
+ * hold such a rate to, so it is refused as well: the admin adds it again in
+ * Auto from its partner rate, or keeps Manual. A product type added in
+ * Auto came from the partner rate typed for it, as the All product types
+ * box does.
+ */
+function autoRateRefusal(
+  draft: CashDraft,
+  commissions: unknown[],
+): string | null {
+  const typed = draft.lines.filter(
+    (row) =>
+      draft.typedInManual.includes(row) &&
+      !row.is_tagline &&
+      row.pay_in !== "cash" &&
+      row.commission_info.trim() !== "",
+  );
+  if (typed.length === 0) return null;
+  const fix =
+    "Remove each one and add it again with its partner rate, or keep Manual.";
+  const partner = singlePartnerPercent(commissions);
+  if (partner == null) {
+    return `In Auto, members get the partner's rate after the fee, and the partner has no single rate. Typed in Manual: ${typed.map((row) => row.name).join(", ")}. ${fix}`;
+  }
+  const limit = applyPlatformFee(partner, draft.fee);
+  const above = typed.filter((row) => !(linePercent(row) <= limit));
+  if (above.length === 0) return null;
+  return `In Auto, members get at most ${formatPercentAmount(limit)}%: the partner's ${formatPercentAmount(partner)}% after the ${draft.fee}% fee. Above it: ${above.map((row) => row.name).join(", ")}. ${fix}`;
 }
 
 function upsizeDraft(form: OfferRequestForm): UpDraft {
@@ -237,6 +306,10 @@ export default function CashbackSection({
   onEditUpsize,
 }: {
   offer: Offer;
+  /**
+   * Fee Structure's fee. The read view follows it; the Cashback draft takes
+   * it (and `feeIsFallback`) as Edit opens and keeps it (#5512).
+   */
   feePercent: number;
   feeIsFallback: boolean;
   edit: SectionEdit;
@@ -257,10 +330,12 @@ export default function CashbackSection({
     return cashDraft(
       form,
       storedFeeMode,
-      feePercent,
+      { percent: feePercent, isFallback: feeIsFallback },
       partner != null ? formatPercentAmount(partner) : "",
     );
   });
+  // #5512: what a blocked Edit and Plan an upsize event both point at.
+  const blockedReasonId = useId();
   const [up, setUp] = useState(() => upsizeDraft(form));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -295,9 +370,18 @@ export default function CashbackSection({
       setError(PARTNER_RATE_NEEDED);
       return;
     }
+    // #5512: the same in Product types mode, for each rate typed in Manual.
+    const refusal =
+      !cash.allTypes && cash.feeMode === "auto"
+        ? autoRateRefusal(cash, offer.commissions ?? [])
+        : null;
+    if (refusal) {
+      setError(refusal);
+      return;
+    }
     let commission = form.commission_store;
     if (cash.allTypes && cash.rateText.trim()) {
-      const net = memberNet(cash.feeMode, cash.rateText, feePercent);
+      const net = memberNet(cash.feeMode, cash.rateText, cash.fee);
       if (net == null) {
         setError(RATE_HELP);
         return;
@@ -378,7 +462,7 @@ export default function CashbackSection({
       deeplink: "",
     };
     if (cash.newPay === "cashback") {
-      const net = memberNet(cash.feeMode, cash.newVal, feePercent);
+      const net = memberNet(cash.feeMode, cash.newVal, cash.fee);
       if (net == null) {
         setError(RATE_HELP);
         return;
@@ -388,9 +472,12 @@ export default function CashbackSection({
       setError(MONEY_HELP);
       return;
     }
-    const entry = productTypeDraftToEntry(draft, feePercent);
-    if (cash.feeMode === "manual" && cash.newPay === "cashback") {
-      const net = memberNet("manual", cash.newVal, feePercent);
+    const entry = productTypeDraftToEntry(draft, cash.fee);
+    // #5512: a member rate typed in Manual, held to the limit in Auto.
+    const typedInManual =
+      cash.feeMode === "manual" && cash.newPay === "cashback";
+    if (typedInManual) {
+      const net = memberNet("manual", cash.newVal, cash.fee);
       if (net != null) entry.commission_info = String(net);
     }
     setCash((prev) => ({
@@ -399,6 +486,9 @@ export default function CashbackSection({
       newDesc: "",
       newVal: "",
       lines: [...prev.lines, entry],
+      typedInManual: typedInManual
+        ? [...prev.typedInManual, entry]
+        : prev.typedInManual,
     }));
     setError(null);
   };
@@ -535,7 +625,7 @@ export default function CashbackSection({
     (form.upsize_product_types ?? []).map((row) => row.name),
   );
   const previewNet = cash.rateText.trim()
-    ? memberNet(cash.feeMode, cash.rateText, feePercent)
+    ? memberNet(cash.feeMode, cash.rateText, cash.fee)
     : null;
   // #5466: a Manual rate was typed by an admin and is shown as typed; an
   // Auto one is worked back to what the partner pays.
@@ -569,6 +659,7 @@ export default function CashbackSection({
             onEdit={edit.onEdit}
             onCancel={edit.onClose}
             onSave={() => void (upsizeOpen ? saveUpsize() : saveCash())}
+            reasonId={blockedReasonId}
             leading={
               <Button
                 variant="secondary"
@@ -579,6 +670,7 @@ export default function CashbackSection({
                     ? (edit.blockedReason ?? SECTION_BLOCKED)
                     : undefined
                 }
+                aria-describedby={edit.blocked ? blockedReasonId : undefined}
                 onClick={onEditUpsize}
               >
                 {planned ? "Edit upsize event" : "Plan an upsize event"}
@@ -610,7 +702,7 @@ export default function CashbackSection({
             as="select"
             value={cash.feeMode}
             options={[
-              { value: "auto", label: `Auto · ${feePercent}%` },
+              { value: "auto", label: `Auto · ${cash.fee}%` },
               { value: "manual", label: "Manual" },
             ]}
             onChange={(event) => {
@@ -620,14 +712,14 @@ export default function CashbackSection({
               // Manual > Auto shows the partner rate again, and no number is
               // saved under the other mode's meaning.
               setCash((prev) =>
-                withFeeMode(prev, feeMode, form.commission_store, feePercent),
+                withFeeMode(prev, feeMode, form.commission_store),
               );
             }}
             help={
               cash.feeMode === "manual"
                 ? "Members get exactly the number you type."
-                : feeIsFallback
-                  ? "Fee structure has not loaded. 30% is used until it does."
+                : cash.feeIsFallback
+                  ? `Fee structure has not loaded, so ${cash.fee}% is used.`
                   : "From Fee structure. Members get the value after the fee."
             }
           />
@@ -730,7 +822,7 @@ export default function CashbackSection({
                   <FormField
                     label={
                       cash.newPay === "cash"
-                        ? cashMemberAmountLabel(feePercent)
+                        ? cashMemberAmountLabel(cash.fee)
                         : cash.feeMode === "manual"
                           ? "Members get"
                           : "Partner rate"
@@ -745,7 +837,7 @@ export default function CashbackSection({
                     }
                     help={
                       cash.newPay === "cash"
-                        ? `${cashMemberAmountHint(feePercent)} In ${currency}.`
+                        ? `${cashMemberAmountHint(cash.fee)} In ${currency}.`
                         : RATE_HELP
                     }
                   />
