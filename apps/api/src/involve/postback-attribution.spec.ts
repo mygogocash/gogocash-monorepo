@@ -3,9 +3,11 @@ import {
   applyCompensatedOrderHold,
   applyFlaggedProgrammeHold,
   applyPostbackIntegrityQuarantine,
+  applyPostbackTrustQuarantine,
   FORGED_QUEST_REWARD_NAME_REASON,
   OUT_OF_RANGE_AMOUNT_QUARANTINE_REASON,
   ORDER_COMPENSATED_REASON,
+  PREDATES_MINT_REASON,
   PROGRAMME_CASHBACK_NOT_ALLOWED_REASON,
   PROGRAMME_HOLD_FIELD,
   programmeHoldOf,
@@ -13,6 +15,7 @@ import {
   QUARANTINE_STATUS,
   UNATTRIBUTED_GUEST_REASON,
   UNATTRIBUTED_LINK_REASON,
+  UNCONFIRMED_FIRST_APPROVAL_REASON,
   UNMATCHED_ATTRIBUTION_REASON,
 } from './postback-attribution';
 import { RELEASABLE_QUARANTINE_REASONS } from 'src/common/conversion-status';
@@ -386,5 +389,83 @@ describe('programmeNoCashbackHoldEnabled (#3118 item 5, opt-in)', () => {
         PROGRAMME_NO_CASHBACK_HOLD_ENABLED: value,
       }),
     ).toBe(false);
+  });
+});
+
+/**
+ * #5305: every hold these guards set is the system's own flag, so the
+ * Transactions row says so and an admin's Remove flag can be refused for it.
+ */
+describe('postback holds carry the system flag source (#5305)', () => {
+  const approved = {
+    conversion_id: 999,
+    conversion_status: 'approved',
+    payout: 5000,
+    raw: { source: 'involve_postback' },
+  };
+
+  it('an unmatched mint is held as a system flag', () => {
+    expect(applyAttributionQuarantine(approved, false)).toMatchObject({
+      flagged: true,
+      flag_reason: UNMATCHED_ATTRIBUTION_REASON,
+      flag_source: 'system',
+    });
+  });
+
+  it('an integrity hold is a system flag', () => {
+    expect(
+      applyPostbackIntegrityQuarantine({
+        ...approved,
+        offer_name: 'reward_conversion_quest',
+      }),
+    ).toMatchObject({
+      flagged: true,
+      flag_reason: FORGED_QUEST_REWARD_NAME_REASON,
+      flag_source: 'system',
+    });
+  });
+
+  it('a trust hold is a system flag, and so is its new reason on a row another guard held', () => {
+    expect(
+      applyPostbackTrustQuarantine(approved, PREDATES_MINT_REASON),
+    ).toMatchObject({
+      flagged: true,
+      flag_reason: PREDATES_MINT_REASON,
+      flag_source: 'system',
+    });
+    const heldByAnother = applyAttributionQuarantine(approved, false);
+    expect(
+      applyPostbackTrustQuarantine(
+        { ...heldByAnother, flag_source: 'admin' },
+        UNCONFIRMED_FIRST_APPROVAL_REASON,
+      ),
+    ).toMatchObject({
+      flagged: true,
+      flag_reason: UNCONFIRMED_FIRST_APPROVAL_REASON,
+      flag_source: 'system',
+    });
+  });
+
+  it('a compensated order and a flagged programme are held as system flags', () => {
+    expect(
+      applyCompensatedOrderHold(approved, {
+        adjustmentId: 'adj-1',
+        compensatedAt: '2026-10-01T00:00:00.000Z',
+      }),
+    ).toMatchObject({ flagged: true, flag_source: 'system' });
+    expect(applyFlaggedProgrammeHold(approved)).toMatchObject({
+      flagged: true,
+      flag_reason: PROGRAMME_CASHBACK_NOT_ALLOWED_REASON,
+      flag_source: 'system',
+    });
+  });
+
+  it('a matched, clean postback gains no source', () => {
+    expect(applyAttributionQuarantine(approved, true)).not.toHaveProperty(
+      'flag_source',
+    );
+    expect(applyPostbackIntegrityQuarantine(approved)).not.toHaveProperty(
+      'flag_source',
+    );
   });
 });

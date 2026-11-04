@@ -130,7 +130,8 @@ const CONVERSIONS: Doc[] = [
     market: 'TH',
   },
   // Stored as the legacy "paid" and before markets were written: it lists as
-  // approved, and a Thai admin sees it.
+  // approved, and a Thai admin sees it. #5305: held by the system (the mock's
+  // c05), so it keeps the system's reason.
   {
     _id: oid('c05'),
     user_id: oid('007'),
@@ -142,6 +143,7 @@ const CONVERSIONS: Doc[] = [
     datetime_conversion: daysAgo(100),
     createdAt: daysAgo(99),
     flagged: true,
+    flag_reason: 'missing_merchant_id',
   },
 ];
 
@@ -298,6 +300,8 @@ const ROW_C02 = {
   date: iso(daysAgo(3)),
   offer_name: 'Lazada TH',
   flagged: true,
+  // #5305: stored with the system's reason (missing_merchant_id).
+  flag_source: 'system',
 };
 const ROW_D01 = {
   _id: id('d01'),
@@ -329,6 +333,8 @@ const ROW_D02 = {
   status: 'rejected',
   date: iso(daysAgo(20)),
   flagged: true,
+  // #5305: no system reason, so an admin's flag.
+  flag_source: 'admin',
   rejection_code: 'payout_details_expired',
 };
 const ROW_C04 = {
@@ -362,6 +368,8 @@ const ROW_C05 = {
   date: iso(daysAgo(100)),
   offer_name: 'Grab',
   flagged: true,
+  // #5305: stored with the system's reason.
+  flag_source: 'system',
 };
 const ROW_D04 = {
   _id: id('d04'),

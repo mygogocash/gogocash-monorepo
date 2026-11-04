@@ -41,6 +41,45 @@ const NETWORKS_QUERY_KEY = ["commission-management-networks"] as const;
 const FEE_QUERY_KEY = ["admin", "system-fee-percent"] as const;
 
 /**
+ * One partner's programs as the cache keeps them (#5477): the whole
+ * `{ data: rows }` body of `GET /admin/commission-management/brands`. The
+ * classic brand form and the classic Commission page keep that body under the
+ * same key, so this page keeps it too and draws its rows. A rows array under
+ * the key crashed this page after a brand page, and cost the brand page its
+ * saved app link after this page. One shape also means the link saved here is
+ * the one the brand page shows when the admin goes back to it.
+ */
+type ProgramsBody = { data: CommissionProgramRow[] };
+
+async function loadProgramsBody(networkId: string): Promise<ProgramsBody> {
+  return { data: await listCommissionPrograms(networkId) };
+}
+
+/** The rows of a kept body. Module-level, so `select` keeps one reference. */
+function programRows(body: ProgramsBody): CommissionProgramRow[] {
+  return body.data;
+}
+
+/**
+ * The kept body with the saved link on the saved program only, in the same
+ * `{ data: rows }` shape. The App link and the classic brand form then show
+ * the saved link before the reload lands, and also when the reload fails
+ * (#5477). The server keeps the link trimmed, as Save link sends it.
+ */
+function withSavedLink(
+  body: ProgramsBody | undefined,
+  save: LinkSave,
+): ProgramsBody | undefined {
+  if (!body || !Array.isArray(body.data)) return body;
+  return {
+    ...body,
+    data: body.data.map((row) =>
+      row.id === save.offerId ? { ...row, appDeeplink: save.deeplink } : row,
+    ),
+  };
+}
+
+/**
  * One program of one partner. A best-rate answer and an App link draft belong
  * to the program they were made for, and are only drawn or saved while that
  * program is the one picked (#5458).
@@ -148,8 +187,14 @@ export default function CommissionPage() {
       ...COMMISSION_MANAGEMENT_BRANDS_ROOT_QUERY_KEY,
       resolvedNetworkId,
     ],
-    queryFn: () => listCommissionPrograms(resolvedNetworkId),
+    queryFn: () => loadProgramsBody(resolvedNetworkId),
+    select: programRows,
     enabled: Boolean(resolvedNetworkId),
+    // The app client never reads a kept entry again on mount. A brand saved
+    // on its own route only marks this list invalidated while the page is
+    // closed, so the page reads it again on opening when it is invalidated or
+    // older than the stale time, and not when it is fresh (#5477).
+    refetchOnMount: true,
   });
 
   const programs = programsQuery.data ?? [];
@@ -242,6 +287,15 @@ export default function CommissionPage() {
     mutationFn: (save: LinkSave) =>
       saveProgramLink({ offerId: save.offerId, deeplink: save.deeplink }),
     onSuccess: (_data, save) => {
+      // The saved link is drawn at once, never the previous one under "Link
+      // saved"; the reload below then shows what the server kept.
+      queryClient.setQueryData<ProgramsBody>(
+        [
+          ...COMMISSION_MANAGEMENT_BRANDS_ROOT_QUERY_KEY,
+          save.affiliateNetworkId,
+        ],
+        (body) => withSavedLink(body, save),
+      );
       // Only the saved program's refusal, draft and pop-up end here: the
       // admin may have picked another program while it saved.
       setSaveError((shown) =>
@@ -478,7 +532,9 @@ export default function CommissionPage() {
                   : [
                       {
                         value: "",
-                        label: "No programs for this partner",
+                        label: programsQuery.isError
+                          ? "Could not load programs"
+                          : "No programs for this partner",
                         disabled: true,
                       },
                     ]
@@ -494,6 +550,22 @@ export default function CommissionPage() {
             }}
           />
         </div>
+
+        {/* A failed read is not a partner with no programs (#5477). After a
+            failed reload, the programs already listed stay above this. */}
+        {programsQuery.isError ? (
+          <StateBlock
+            variant="error"
+            what="programs"
+            reason={getApiErrorMessage(
+              programsQuery.error,
+              "the server did not answer.",
+            )}
+            onRetry={() => {
+              void programsQuery.refetch();
+            }}
+          />
+        ) : null}
 
         {canManage ? (
           <div>

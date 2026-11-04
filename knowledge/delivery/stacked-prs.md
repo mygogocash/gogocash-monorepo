@@ -51,11 +51,12 @@ blast radius, and independently reviewable without the later layers.
    practical (`node scripts/pr-size.mjs --base <base> --head HEAD`).
 4. Rebase / restack from the bottom when `main` or a lower layer moves.
 
-With `gh`:
+With `gh`. Every PR opens as a Draft, because cursor[bot] merges a green PR
+that is ready (`.claude/skills/gogocash-ship-pr/SKILL.md`):
 
 ```bash
-gh pr create --base main --head <branch-1> --title "…" --body-file …
-gh pr create --base <branch-1> --head <branch-2> --title "…" --body-file …
+gh pr create --draft --base main --head <branch-1> --title "…" --body-file …
+gh pr create --draft --base <branch-1> --head <branch-2> --title "…" --body-file …
 ```
 
 ## Stack order in the PR body

@@ -16,7 +16,7 @@
 // behavior under test IS the git boundary: only tracked files can ship.
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -463,4 +463,28 @@ test("check-hidden-code > given an incident write-up in Markdown that quotes the
   const key = ["33ff3eda", "f55a8e03", "dcbc7cb4", "0d498a49"].join("");
   const result = gateOn("docs/security/incident.md", `# IOCs\n\n- \`${MARKER}\`\n- ${key}\n`);
   assert.equal(result.status, 0, result.stdout + result.stderr);
+});
+
+// The old guard compared import.meta.url (node resolves the real path) with
+// process.argv[1] (the path as typed), so a run through a symlink scanned
+// nothing and exited 0 (#5307 review).
+test("check-hidden-code > given the script called through a symlinked folder > then it still runs the gate", () => {
+  const root = repo();
+  const link = mkdtempSync(join(tmpdir(), "hidden-code-link-"));
+  try {
+    write(root, "apps/admin/postcss.config.js", CONCEALED_PAYLOAD);
+    track(root, "apps/admin/postcss.config.js");
+    symlinkSync(dirname(script), join(link, "scripts"));
+
+    const result = spawnSync(process.execPath, [join(link, "scripts", "check-hidden-code.mjs")], {
+      cwd: root,
+      encoding: "utf8",
+    });
+
+    assert.equal(result.status, 1, result.stdout + result.stderr);
+    assert.match(result.stdout, /apps\/admin\/postcss\.config\.js/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+    rmSync(link, { recursive: true, force: true });
+  }
 });

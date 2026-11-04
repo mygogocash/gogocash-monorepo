@@ -270,6 +270,35 @@ describe('kill-switch inventory', () => {
     expect(row).not.toContain('Not in production before #3504 S2b ships');
   });
 
+  it('registers SYSTEM_FLAG_REMOVAL_REFUSE_ENABLED as fail-closed, what it refuses, and the holds it leaves with no release (#5305)', () => {
+    // An admin's Remove flag is a release into the withdrawable balance
+    // (HELD_ORDERS_NOT_WITHDRAWABLE_ENABLED), so refusing it for the system's
+    // flags is opt-in and only the literal `1` turns it on. The operator must
+    // see what it answers, where the refusal is recorded, and that a system
+    // flag Held conversions does not list then has no release at all.
+    expect(flags).toContain('SYSTEM_FLAG_REMOVAL_REFUSE_ENABLED');
+    const switchSource = readFileSync(
+      path.join(API_SRC, 'admin/transactions/system-flag-removal-switch.ts'),
+      'utf8',
+    );
+    expect(switchSource).toContain(
+      "env[SYSTEM_FLAG_REMOVAL_REFUSE_ENABLED_ENV] === '1'",
+    );
+    const row = runbook
+      .split('\n')
+      .find((line) =>
+        line.startsWith('| `SYSTEM_FLAG_REMOVAL_REFUSE_ENABLED`'),
+      );
+    expect(row).toBeDefined();
+    expect(row).toMatch(/fail-closed/i);
+    expect(row).toMatch(/literal `1`/);
+    expect(row).toContain('409 `TRANSACTION_SYSTEM_HOLD`');
+    expect(row).toContain('transaction.flag_refused');
+    expect(row).toContain('HELD_ORDERS_NOT_WITHDRAWABLE_ENABLED');
+    expect(row).toContain('missing_merchant_id');
+    expect(row).toContain('backfill:transaction-flag-market');
+  });
+
   it('keeps the mock-auth flag documented as never-on-in-production', () => {
     // TELEGRAM_MOCK_AUTH_ENABLED mints a JWT_SECRET-signed token from an
     // unvalidated, attacker-controlled sessionId, accepted platform-wide by

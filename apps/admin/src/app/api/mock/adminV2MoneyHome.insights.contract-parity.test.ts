@@ -449,8 +449,23 @@ describe("Admin v2 dashboard insights: the mock matches the API and the contract
     expect(constText("DASHBOARD_CURRENCY")).toBe(
       "const DASHBOARD_CURRENCY = 'THB' as const;",
     );
-    expect(constText("FINANCIAL_INCLUDED_STATUSES")).toBe(
-      "const FINANCIAL_INCLUDED_STATUSES = ['approved', 'pending', 'paid'] as const;",
+    // #5456: `yet to consume` (a travel booking before its stay) is open money.
+    expect(
+      onlyCapture(
+        /\n(const FINANCIAL_INCLUDED_STATUSES = \[[\s\S]*?\] as const;)\n/,
+        "const FINANCIAL_INCLUDED_STATUSES",
+      ),
+    ).toBe(
+      "const FINANCIAL_INCLUDED_STATUSES = [\n  'approved',\n  'pending',\n  'paid',\n  'yet to consume',\n] as const;",
+    );
+    // The mock counts the same statuses' money as the API.
+    expect(
+      readFileSync(
+        resolve(REPO_ROOT, "apps/admin/src/lib/mockAdminV2MoneyHome.ts"),
+        "utf8",
+      ),
+    ).toContain(
+      'const MONEY_STATUSES: readonly string[] = [\n  "approved",\n  "pending",\n  "paid",\n  "yet to consume",\n];',
     );
     // One line's cut, and the sums of the money the API adds up.
     expect(functionText("moneyLine")).toContain(

@@ -16,6 +16,7 @@ import {
   isRejectedConversionStatus,
   isReleasableQuarantineReason,
 } from 'src/common/conversion-status';
+import { systemFlag } from 'src/common/transaction-flag-source';
 import { REFERRAL_BONUS_OFFER_NAME } from 'src/withdraw/synthetic-payout-conversion';
 
 export const QUARANTINE_STATUS = 'quarantined';
@@ -108,12 +109,15 @@ function quarantineConversion(
   // paths writes `flag_reason`. The machine verdict survives regardless,
   // because the admin path never touches `conversion_status`, which stays
   // 'quarantined' and keeps the row out of every balance query.
+  //
+  // #5305: the hold is the system's own flag (`systemFlag` stamps
+  // `flag_source`), so the Transactions row says so and an admin's Remove flag
+  // can be refused for it.
   const hasOriginalFlagReason = typeof payload.flag_reason === 'string';
   return {
     ...payload,
     conversion_status: QUARANTINE_STATUS,
-    flagged: true,
-    flag_reason: reason,
+    ...systemFlag(reason),
     raw: {
       ...rawBase,
       original_conversion_status: payload.conversion_status,
@@ -148,8 +152,8 @@ export function applyPostbackTrustQuarantine(
       : {};
   return {
     ...payload,
-    flagged: true,
-    flag_reason: reason,
+    // #5305: the system's own flag.
+    ...systemFlag(reason),
     raw: {
       ...rawBase,
       ...(typeof payload.flag_reason === 'string'

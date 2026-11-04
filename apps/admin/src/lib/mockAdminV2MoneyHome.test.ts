@@ -482,6 +482,7 @@ describe("BE-31 transactions", () => {
       status: "rejected",
       date: expect.any(String),
       flagged: true,
+      flag_source: "admin",
       admin_flag_reason: "Bank name does not match the account",
       rejection_code: "payout_details_expired",
     });
@@ -505,6 +506,36 @@ describe("BE-31 transactions", () => {
     expect(c05?.flagged).toBe(true);
     expect(c05).not.toHaveProperty("admin_flag_reason");
     expect(rows[0]).not.toHaveProperty("admin_flag_reason");
+  });
+
+  it("#5305: says who set each flag, as the API reads the same rows, and only on a flagged row", () => {
+    const rows = bodyOf<AdminV2TransactionsResponse>(call(TRANSACTIONS)).data;
+    const sourceOf = (tag: string) =>
+      rows.find((row) => row._id === id(tag))?.flag_source;
+    // c02: the system holds it (missing_merchant_id) and an admin noted it.
+    expect(sourceOf("c02")).toBe("system");
+    // d02: an admin's own flag.
+    expect(sourceOf("d02")).toBe("admin");
+    // c05: the system holds it, with no note.
+    expect(sourceOf("c05")).toBe("system");
+    for (const row of rows) {
+      if (row.flagged) {
+        expect(["admin", "system"]).toContain(row.flag_source);
+      } else {
+        expect(row).not.toHaveProperty("flag_source");
+      }
+    }
+  });
+
+  it("#5305: the flagged-only list keeps each row's source", () => {
+    const rows = bodyOf<AdminV2TransactionsResponse>(
+      call(TRANSACTIONS, { flagged: "true" }),
+    ).data;
+    expect(rows.map((row) => [row._id, row.flag_source])).toEqual([
+      [id("c02"), "system"],
+      [id("d02"), "admin"],
+      [id("c05"), "system"],
+    ]);
   });
 
   it("BE-31b: a whole User ID finds that member's conversions and withdrawals, trimmed and in any case", () => {

@@ -54,9 +54,9 @@
  * Exit 0 clean, 1 findings, 2 usage or git error.
  */
 import { execFileSync } from "node:child_process";
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 
 /** Longest line tolerated in a file node executes as configuration. */
 const MAX_CONFIG_LINE = 500;
@@ -445,6 +445,19 @@ function main() {
   }
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+/**
+ * True when node runs this file, by whatever path. Comparing import.meta.url
+ * (the real path) with process.argv[1] (the path as typed) skipped the scan
+ * and exited 0 when the script was called through a symlink (#5307).
+ */
+function isEntryPoint() {
+  try {
+    return realpathSync(process.argv[1] ?? "") === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return false;
+  }
+}
+
+if (isEntryPoint()) {
   process.exitCode = main();
 }
