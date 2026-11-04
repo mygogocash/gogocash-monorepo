@@ -243,6 +243,38 @@ describe("redesign Dialog", () => {
       expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus();
     });
 
+    it("given initialFocus > then opening moves focus to the part it names instead of the body's first control", async () => {
+      await openPage({
+        initialFocus: () => screen.getByRole("button", { name: "Save tier" }),
+      });
+      expect(screen.getByRole("button", { name: "Save tier" })).toHaveFocus();
+    });
+
+    it.each([
+      ["nothing", (): HTMLElement | null => null],
+      [
+        "a control that is off",
+        (): HTMLElement | null =>
+          screen.getByRole("button", { name: "Delete tier" }),
+      ],
+    ] as const)(
+      "given initialFocus that names %s > then the body's first control takes focus, as with no initialFocus",
+      async (_what, initialFocus) => {
+        await openPage({
+          initialFocus,
+          footer: (
+            <>
+              <button type="button" disabled>
+                Delete tier
+              </button>
+              <button type="button">Save tier</button>
+            </>
+          ),
+        });
+        expect(tierName()).toHaveFocus();
+      },
+    );
+
     it("given every control off > then focus rests on the dialog itself", () => {
       render(
         <Dialog
@@ -549,6 +581,151 @@ describe("redesign Dialog", () => {
       expect(screen.getByRole("radio", { name: "Yearly" })).toHaveFocus();
     });
 
+    // Stops a browser keeps besides form controls and links: the summary that
+    // opens a details, an editing host, an iframe, and a media player with
+    // controls. The dialog's own list had none of them, so at either end Tab
+    // wrapped past them and they could not be reached by keyboard (review Low).
+    it.each([
+      [
+        "a details' summary",
+        (id: string) => (
+          <details>
+            <summary data-testid={id}>How tiers work</summary>
+            <p>Members move up a tier as they earn.</p>
+          </details>
+        ),
+      ],
+      [
+        "an editing host (contenteditable)",
+        (id: string) => (
+          <div
+            data-testid={id}
+            role="textbox"
+            aria-label="Tier notes"
+            contentEditable
+            suppressContentEditableWarning
+          />
+        ),
+      ],
+      [
+        "an iframe",
+        (id: string) => <iframe data-testid={id} title="Tier preview" />,
+      ],
+      [
+        "an audio player with controls",
+        // A browser draws an audio element with controls; happy-dom draws
+        // every audio element as display: none, so it is drawn here.
+        (id: string) => (
+          <audio
+            data-testid={id}
+            controls
+            style={{ display: "inline-block" }}
+          />
+        ),
+      ],
+      [
+        "a video player with controls",
+        (id: string) => <video data-testid={id} controls />,
+      ],
+      [
+        "a scroll box that holds no control (tabindex 0, as SideBySideCompare's)",
+        (id: string) => (
+          <div
+            data-testid={id}
+            tabIndex={0}
+            role="region"
+            aria-label="Tier history"
+          >
+            <table aria-label="Tier history">
+              <tbody>
+                <tr>
+                  <td>GoGoPass Plus since 14/10/2026</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        ),
+      ],
+    ] as const)(
+      "given %s at either end > then focus on open, Shift+Tab and Tab land on it instead of wrapping past it",
+      async (_what, stop) => {
+        const user = userEvent.setup();
+        render(
+          <Dialog
+            title={TITLE}
+            onClose={() => {}}
+            footer={
+              <>
+                <button type="button">Save tier</button>
+                {stop("last")}
+              </>
+            }
+          >
+            {stop("first")}
+            <label>
+              Tier name
+              <input />
+            </label>
+          </Dialog>,
+        );
+        expect(screen.getByTestId("first")).toHaveFocus();
+        await user.tab({ shift: true });
+        expect(screen.getByTestId("last")).toHaveFocus();
+        await user.tab();
+        expect(screen.getByTestId("first")).toHaveFocus();
+      },
+    );
+
+    it.each([
+      [
+        "a summary that does not open its details (the second one)",
+        <details open key="details">
+          <summary tabIndex={-1}>How tiers work</summary>
+          <summary>Read more</summary>
+        </details>,
+      ],
+      [
+        "a summary outside a details",
+        <div key="div">
+          <summary>How tiers work</summary>
+        </div>,
+      ],
+      [
+        "a part set to contenteditable false",
+        <div key="div" contentEditable={false}>
+          Tier notes
+        </div>,
+      ],
+      [
+        "an editable part inside an editing host",
+        <div
+          key="div"
+          contentEditable
+          suppressContentEditableWarning
+          tabIndex={-1}
+        >
+          <p contentEditable suppressContentEditableWarning>
+            Tier notes
+          </p>
+        </div>,
+      ],
+    ] as const)(
+      "given %s last > then it is no stop: Tab from Save tier wraps to the first control",
+      async (_what, tail) => {
+        const { user } = await openPage({
+          footer: (
+            <>
+              <button type="button">Save tier</button>
+              {tail}
+            </>
+          ),
+        });
+        screen.getByRole("button", { name: "Save tier" }).focus();
+        await user.tab();
+        expect(tierName()).toHaveFocus();
+      },
+    );
+
     it("given every control off and focus dropped to the page body > then Tab brings focus to the dialog itself, not to the page behind", async () => {
       const user = userEvent.setup();
       render(
@@ -664,6 +841,65 @@ describe("redesign Dialog", () => {
       expect(fireEvent.keyDown(dialog, { key: "Tab" })).toBe(false);
       searchBox().focus();
       expect(document.activeElement).toBe(dialog);
+    });
+
+    it("given busy with a control the page leaves on (a copy button) > then Tab and Shift+Tab still keep focus on the dialog until the action ends", async () => {
+      const user = userEvent.setup();
+      const copy = <button type="button">Copy user ID</button>;
+      const view = render(
+        <Dialog title={TITLE} busy onClose={() => {}}>
+          {copy}
+        </Dialog>,
+      );
+      const dialog = theDialog();
+      expect(document.activeElement).toBe(dialog);
+      await user.tab();
+      expect(document.activeElement).toBe(dialog);
+      await user.tab({ shift: true });
+      expect(document.activeElement).toBe(dialog);
+      // The action ended: Tab moves on to the control again.
+      view.rerender(
+        <Dialog title={TITLE} onClose={() => {}}>
+          {copy}
+        </Dialog>,
+      );
+      await user.tab();
+      expect(
+        screen.getByRole("button", { name: "Copy user ID" }),
+      ).toHaveFocus();
+    });
+  });
+
+  describe("a closed dialog leaves nothing behind", () => {
+    it("given Cancel > then the two listeners it put on the page come off, so nothing keeps the closed dialog reachable", async () => {
+      const user = userEvent.setup();
+      render(<Page />);
+      const added = vi.spyOn(document, "addEventListener");
+      const removed = vi.spyOn(document, "removeEventListener");
+      try {
+        await user.click(screen.getByRole("button", { name: "Edit tier" }));
+        const ours = added.mock.calls.filter(
+          ([type, , options]) =>
+            (type === "keydown" || type === "focusin") && options === true,
+        );
+        expect(ours.map(([type]) => type).sort()).toEqual([
+          "focusin",
+          "keydown",
+        ]);
+        expect(removed).not.toHaveBeenCalledWith(
+          expect.anything(),
+          ours[0]?.[1],
+          true,
+        );
+        await user.click(screen.getByRole("button", { name: "Cancel" }));
+        expect(queryDialog()).toBeNull();
+        for (const [type, listener] of ours) {
+          expect(removed).toHaveBeenCalledWith(type, listener, true);
+        }
+      } finally {
+        added.mockRestore();
+        removed.mockRestore();
+      }
     });
   });
 

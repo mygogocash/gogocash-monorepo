@@ -345,7 +345,12 @@ const serverSnapshot = () => false;
  * region that is always in the page, so a screen reader hears it, with Cancel
  * for a read that waits for the network. Focus stays on the switch meanwhile,
  * and Escape ends the question there, as it does once the question opens.
- * It is drawn at the body, so a transformed page column cannot move it.
+ * It is drawn at the body, so a transformed page column cannot move it. It is
+ * the one page part outside the kit that does (#5210): a waiting line, not a
+ * dialog, and the kit's Toast closes on its own after 6 seconds and holds no
+ * action, so it cannot carry Cancel. The gate that keeps every other page
+ * pop-up in the kit Dialog lists it, with this reason, in
+ * `src/lib/redesignPortalsGate.test.ts`.
  */
 function QuestionWaiting({
   text,

@@ -1021,6 +1021,13 @@ describe("TermsPage: each round-1 rule has its own test (review round 2, finding
     expect(termsBox(dialog)).toHaveFocus();
   });
 
+  it("#5210 a focus move behind the pop-up (Cmd/Ctrl+K, a script) comes back to the terms box", async () => {
+    const { dialog } = await openEditor("Fashion");
+    expect(termsBox(dialog)).toHaveFocus();
+    screen.getByRole("button", { name: "Edit terms for Travel" }).focus();
+    expect(termsBox(dialog)).toHaveFocus();
+  });
+
   it("R2 Tab and Shift+Tab stay inside the pop-up", async () => {
     const { user, dialog } = await openEditor("Fashion");
     fireEvent.change(termsBox(dialog), { target: { value: "ใหม่" } });
