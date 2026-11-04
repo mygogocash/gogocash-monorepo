@@ -545,11 +545,16 @@ export function isDefiniteRewardGrantRefusal(error: unknown): boolean {
 }
 
 /**
- * Statuses a retry keeps its key on: they can answer before the route reads
- * the key (sign-in, the role and money-approval guards, the actor check,
- * head office), so they say nothing about the send that went first.
+ * Statuses a retry keeps its key on. 401, a 403 without a code, 404 and 409
+ * can answer before the route reads the key (sign-in, the role and
+ * money-approval guards, the actor check, head office), so they say nothing
+ * about the send that went first. A coded 403 (a frozen wallet, a closed
+ * account) depends on the member's state, which can change while an earlier
+ * send of the same key is still running on the server, so it keeps the key
+ * too (#5410). Keeping costs nothing: a key that held nothing pays once on
+ * the next send, and one an earlier send paid replays.
  */
-const RETRY_KEEPS: readonly number[] = [401, 404, 409];
+const RETRY_KEEPS: readonly number[] = [401, 403, 404, 409];
 
 /**
  * Whether a refused send releases its key (#4373 fix round, built on the
@@ -557,10 +562,9 @@ const RETRY_KEEPS: readonly number[] = [401, 404, 409];
  * - a first send, whose key this press staged, follows the classic rule,
  *   plus 409 MEMBER_ACCOUNT_MERGED: the reward record path refuses a merge
  *   before it reads the key, so a key never sent before cannot have paid;
- * - a retry of a key already sent keeps it on 401, a 403 without a code,
- *   404 and every 409. A 400 or a 422 refuses the same body the first send
- *   carried, and a coded 403 (a frozen wallet, a closed account) comes after
- *   the route read the key, so those release it.
+ * - a retry of a key already sent keeps it on 401, every 403, 404 and every
+ *   409 (#5410). Only a 400 or a 422 releases it: they refuse the same body
+ *   the first send carried, whatever the member's state.
  */
 export function rewardKeyReleased(error: unknown, retry: boolean): boolean {
   const failure = (error && typeof error === "object" ? error : {}) as {
@@ -575,5 +579,5 @@ export function rewardKeyReleased(error: unknown, retry: boolean): boolean {
   }
   if (!isDefiniteRewardGrantRefusal(error)) return false;
   if (RETRY_KEEPS.includes(Number(failure.status))) return false;
-  return !(failure.status === 403 && typeof failure.code !== "string");
+  return true;
 }
