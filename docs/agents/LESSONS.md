@@ -53,6 +53,21 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Why: Native ABI mismatch and `MONGO_URI` with `replicaSet=rs0` fail closed without that setup.
 - Source: #4881; see [cursor-cloud](../../knowledge/delivery/cursor-cloud.md)
 
+### 2026-11-04 — Wallet reason English is shared with the API
+- Lesson: To reword a wallet reason or take-back line for members, map the existing English to new words in the app (see `screens/guide/wallet/walletBrandWords.ts`); never change the English in `walletTransactions.ts`.
+- Why: The same English is stored on the API's take-back lines and read by admin, so a reworded key stops translating those lines and breaks API and admin tests.
+- Source: order-status info pages (owner 2026-11-04)
+
+### 2026-11-04 — Catalog English must be unique across keys
+- Lesson: After adding `mobile-overlay.*.json` lines, scan the English file for a value held by more than one key and rename the new English if it clashes.
+- Why: `tc()` looks up by English text, so two keys with one English value show one of the two Thai readings on both screens, with no test failing.
+- Source: order-status info pages ("Taken back" clash)
+
+### 2026-11-04 — No prettier --write in apps/app
+- Lesson: apps/app has no prettier config; never run `prettier --write` there (defaults rewrap to 80), and never with a glob. If it happens, `git merge-file --theirs HEAD-copy prettier(HEAD) prettier(current)` keeps only the real edits.
+- Why: One glob rewrapped five untouched files and grew a 20-line change to 420 lines of churn.
+- Source: order-status info pages
+
 ## money
 
 ### 2026-10-31 — Measure before non-THB referral money moves

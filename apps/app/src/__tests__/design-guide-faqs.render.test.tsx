@@ -81,7 +81,8 @@ describe("FAQs guide · page", () => {
     expect(screen.getByRole("heading", { name: "Earning cashback" })).toBeTruthy();
     expect(screen.getByRole("heading", { name: "Invite friends" })).toBeTruthy();
     expect(screen.getByRole("heading", { name: "GoGoPass membership" })).toBeTruthy();
-    expect(screen.getAllByTestId(/^faqs-guide-question-/)).toHaveLength(10);
+    // +2 cashback answers: who decides and why a brand takes back (owner 2026-11-04).
+    expect(screen.getAllByTestId(/^faqs-guide-question-/)).toHaveLength(12);
     expect(screen.queryByText(/rewards you when you shop/)).toBeNull();
   });
 
@@ -104,7 +105,7 @@ describe("FAQs guide · page", () => {
     expect(screen.queryByRole("heading", { name: "Earning cashback" })).toBeNull();
     expect(screen.getAllByTestId(/^faqs-guide-question-/)).toHaveLength(3);
     fireEvent.click(within(chips).getByRole("button", { name: "All" }));
-    expect(screen.getAllByTestId(/^faqs-guide-question-/)).toHaveLength(10);
+    expect(screen.getAllByTestId(/^faqs-guide-question-/)).toHaveLength(12);
   });
 
   it("topics > given the picked topic on its mint fill > its words are the Home menu icon green #00AA80 (owner, 2026-10-15)", () => {
@@ -150,7 +151,7 @@ describe("FAQs guide · page", () => {
     fireEvent.change(screen.getByLabelText("Search questions"), { target: { value: "coupon" } });
     fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
     expect(screen.getByTestId("faqs-guide-chips")).toBeTruthy();
-    expect(screen.getAllByTestId(/^faqs-guide-question-/)).toHaveLength(10);
+    expect(screen.getAllByTestId(/^faqs-guide-question-/)).toHaveLength(12);
   });
 
   it("chat > in-app chat off > the LINE card, as drawn", () => {

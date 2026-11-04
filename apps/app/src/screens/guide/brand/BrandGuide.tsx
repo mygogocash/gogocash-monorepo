@@ -33,6 +33,7 @@ import { HOW_IT_WORKS_COPY } from "@mobile/howItWorks/howItWorksModel";
 import { useHowItWorksEntry } from "@mobile/howItWorks/useHowItWorksEntry";
 
 import { BrandCashbackSheet } from "./BrandCashbackSheet";
+import { BRAND_DECIDES_COPY, brandTrackingStepLabel } from "./brandGuideModel";
 import { GUIDE_NAV_CLEARANCE } from "../wallet/WalletGuide";
 
 const STEP_ICONS: Record<ShopDetail["trackingPeriod"][number]["icon"], IconComponent> = { bank: SealCheck, check: Clock3, shopping: ShoppingBag };
@@ -156,7 +157,7 @@ function ShopNowBar({ bottom, onShopNow, rate }: { bottom: number; onShopNow: ()
           {rate ? tc("Up to {rate} cashback", { rate }) : tc("Earn cashback on this shop")}
         </GText>
         <GText color={g.ink2} numberOfLines={1} size={12}>
-          {tc("Starts when you shop from here")}
+          {tc("Every order starts from this page")}
         </GText>
       </View>
       <MotionPressable
@@ -184,7 +185,7 @@ function ShopNowBar({ bottom, onShopNow, rate }: { bottom: number; onShopNow: ()
 }
 
 /** Buy → track → confirm, 52 Tint circles in a white 4 ring on a dashed Line. */
-function TrackingSteps({ steps }: { steps: ShopDetail["trackingPeriod"] }) {
+function TrackingSteps({ brand, steps }: { brand: string; steps: ShopDetail["trackingPeriod"] }) {
   const g = useGuide();
   const tc = useCopy();
   return (
@@ -200,7 +201,7 @@ function TrackingSteps({ steps }: { steps: ShopDetail["trackingPeriod"] }) {
               <Icon color={g.green} size={20} />
             </View>
             <GText bold size={14} style={{ marginTop: 4, textAlign: "center" }}>
-              {tc(step.label)}
+              {tc(brandTrackingStepLabel(step.label), { brand })}
             </GText>
             <GText color={g.ink2} size={12} style={{ textAlign: "center" }}>
               {translateTrackingDetail(step.detail, tc)}
@@ -328,7 +329,15 @@ export function BrandGuideBody({ bottomInset, cover, coupons, dock, isAuthed, on
           {shopLinksSlot}
           {shop.trackingPeriod.length > 0 ? (
             <GuideSection title={tc("Cashback Tracking Period")}>
-              <TrackingSteps steps={shop.trackingPeriod} />
+              <TrackingSteps brand={shop.brand} steps={shop.trackingPeriod} />
+              <View style={{ gap: 4 }}>
+                <GText color={g.ink2} size={14}>
+                  {tc(BRAND_DECIDES_COPY.decides, { brand: shop.brand })}
+                </GText>
+                <GText color={g.ink2} size={12}>
+                  {tc(BRAND_DECIDES_COPY.reserve, { brand: shop.brand })}
+                </GText>
+              </View>
               {openHowItWorks ? (
                 <View style={{ alignItems: "flex-start" }}>
                   <GuideTextLink label={tc(HOW_IT_WORKS_COPY.shopLink)} onPress={openHowItWorks} />

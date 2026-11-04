@@ -13,7 +13,6 @@ import { CustomerAccountResourceState } from "@mobile/account/CustomerAccountRes
 import { useCustomerAccountResource } from "@mobile/account/customerAccountResource";
 import {
   formatWalletTxBrand,
-  formatWalletTxFailureReason,
   formatWalletTxInfo,
   formatWalletTxListInfo,
   mapListCheckToWalletTxRows,
@@ -83,12 +82,12 @@ import {
   walletRowKind,
   walletShortDate,
   WALLET_GUIDE_PREVIEW_ROWS,
-  WALLET_STATUS_WORD,
   type WalletGuideFilter,
   type WalletGuideLedgerMoney,
   type WalletGuideTab,
   type WalletRowKind,
 } from "./walletGuideModel";
+import { walletBrandLine, walletListLine, walletSheetNote, walletStatusWords, type WalletSheetNote, type WalletWords } from "./walletBrandWords";
 
 /** Room under the last row for the floating bottom bar (drawing: 112). */
 export const GUIDE_NAV_CLEARANCE = 112;
@@ -381,6 +380,10 @@ function WalletGuideRow({
   const tc = useCopy();
   const locale = useWalletLocale();
   const tone = walletAmountTone(row, g);
+  // The brand decides (owner 2026-11-04): its name leads the status, the reason and a take-back.
+  const brandLine = walletBrandLine(row);
+  const listLine = walletListLine(row);
+  const status = walletStatusWords(row);
   return (
     <MotionPressable
       hoverLift={false}
@@ -402,14 +405,14 @@ function WalletGuideRow({
       <WalletRowMark row={row} size={40} />
       <View style={{ flex: 1, minWidth: 0 }}>
         <GText bold numberOfLines={1} size={14}>
-          {formatWalletTxBrand(row, tc)}
+          {brandLine ? tc(brandLine.text, brandLine.values) : formatWalletTxBrand(row, tc)}
         </GText>
         <GText color={g.ink2} numberOfLines={1} size={12}>
-          {/* A failed order says why here (the short form) instead of the product (#3052). */}
-          {`${walletShortDate(row.ts, locale)} · ${formatWalletTxListInfo(row, tc)}`}
+          {/* A failed order says why here instead of the product (#3052), in the brand's name. */}
+          {`${walletShortDate(row.ts, locale)} · ${listLine ? tc(listLine.text, listLine.values) : formatWalletTxListInfo(row, tc)}`}
         </GText>
         <GText color={walletStatusColor(row.status, g)} size={12}>
-          {tc(WALLET_STATUS_WORD[row.status])}
+          {tc(status.text, status.values)}
         </GText>
       </View>
       <GText
@@ -460,6 +463,8 @@ function WalletDetailSheet({
   else if (kind === "adjustment" && row.info && !row.partnerNotice)
     lines.push([tc("Reason"), formatWalletTxInfo(row, tc)]);
   const id = row.identifiers[0]?.value;
+  const note = walletSheetNote(row);
+  const status = walletStatusWords(row);
   return (
     <GuideSheet onClose={onClose} visible>
       <View style={{ gap: 16 }} testID="guide-wallet-detail">
@@ -483,7 +488,7 @@ function WalletDetailSheet({
             </GText>
           </View>
           <GText color={walletStatusColor(row.status, g)} size={14}>
-            {tc(WALLET_STATUS_WORD[row.status])}
+            {tc(status.text, status.values)}
           </GText>
         </View>
         <View>
@@ -538,39 +543,49 @@ function WalletDetailSheet({
               </View>
             </View>
           ) : null}
-          {/* Failed orders only: the full reason the store did not pay, never
-              the partner's own note (#3052). It wraps, unlike the rows above. */}
-          {row.failureReason ? (
-            <View
-              style={{
-                borderBottomColor: g.line,
-                borderBottomWidth: 1,
-                gap: 4,
-                paddingVertical: 12,
-              }}
-              testID="guide-wallet-failure-reason"
-            >
-              <GText color={g.ink2} size={14}>
-                {tc("Reason")}
-              </GText>
-              <GText size={14}>{formatWalletTxFailureReason(row, tc)}</GText>
-            </View>
-          ) : null}
-          {/* #3107 D3-B: a partner take-back or restore, "<Brand> notice: <reason>". */}
-          {row.partnerNotice ? (
-            <View
-              style={{ borderBottomColor: g.line, borderBottomWidth: 1, gap: 4, paddingVertical: 12 }}
-              testID="guide-wallet-partner-notice"
-            >
-              <GText color={g.ink2} size={14}>
-                {tc("Reason")}
-              </GText>
-              <GText size={14}>{formatWalletTxInfo(row, tc)}</GText>
-            </View>
-          ) : null}
+          {/* Waiting, rejected, on hold or taken back: what happened, in the brand's name (owner 2026-11-04). */}
+          {note ? <WalletNoteBlock note={note} /> : null}
         </View>
       </View>
     </GuideSheet>
+  );
+}
+
+/** A sheet's explanation box: heading, title, lines, then "Chat with us" when the member may want to ask. */
+function WalletNoteBlock({ note }: { note: WalletSheetNote }) {
+  const g = useGuide();
+  const tc = useCopy();
+  const say = (words: WalletWords) => tc(words.text, words.values);
+  return (
+    <View style={{ backgroundColor: g.surface, borderRadius: 12, gap: 4, marginTop: 16, padding: 12 }} testID={note.testID}>
+      {note.heading ? (
+        <GText color={g.ink2} size={12}>
+          {say(note.heading)}
+        </GText>
+      ) : null}
+      {note.title ? (
+        <GText bold size={14}>
+          {say(note.title)}
+        </GText>
+      ) : null}
+      {note.lines.map((line) => (
+        <GText color={g.ink2} key={line.text} size={14}>
+          {say(line)}
+        </GText>
+      ))}
+      {note.chat ? (
+        <MotionPressable
+          accessibilityRole="link"
+          hoverLift={false}
+          onPress={() => openExternalUrl(webLineOfficialFab.href)}
+          style={{ alignSelf: "flex-start", marginTop: 4 }}
+        >
+          <GText bold color={g.greenText} size={14} style={{ textDecorationLine: "underline" }}>
+            {say(note.chat)}
+          </GText>
+        </MotionPressable>
+      ) : null}
+    </View>
   );
 }
 

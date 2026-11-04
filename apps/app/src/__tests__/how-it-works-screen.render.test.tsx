@@ -115,16 +115,24 @@ describe("How GoGoCash works · the page", () => {
     });
   });
 
-  it("stores > given the catalog's top brands for Thailand > then the first four logos open their store and More opens the list", () => {
+  it("stores > given the catalog's top brands for Thailand > then the store window shows the first four logos, each opening its store, and See all stores sits below", () => {
     renderPage();
-    const row = screen.getByTestId("how-it-works-stores");
-    for (const brand of BRANDS.slice(0, 4)) expect(within(row).getByRole("link", { name: brand })).toBeTruthy();
-    expect(within(row).queryByRole("link", { name: "Nike" })).toBeNull();
-    fireEvent.click(within(row).getByRole("link", { name: "Shopee" }));
+    const window = screen.getByTestId("how-it-works-stores");
+    for (const brand of BRANDS.slice(0, 4)) expect(within(window).getByRole("link", { name: brand })).toBeTruthy();
+    expect(within(window).queryByRole("link", { name: "Nike" })).toBeNull();
+    // The caption is the window's search bar; the old More tile is gone.
+    expect(within(window).getByText("Popular in Thailand")).toBeTruthy();
+    expect(screen.queryByText("More")).toBeNull();
+    expect(within(window).queryByRole("link", { name: "See all stores" })).toBeNull();
+    fireEvent.click(within(window).getByRole("link", { name: "Shopee" }));
     expect(state.push).toHaveBeenLastCalledWith("/shop/offer-0");
-    fireEvent.click(within(row).getByRole("link", { name: "See all stores" }));
+    fireEvent.click(screen.getByRole("link", { name: "See all stores" }));
     expect(state.push).toHaveBeenLastCalledWith("/brand");
-    expect(screen.getByText("Popular in Thailand")).toBeTruthy();
+  });
+
+  it("stores > given the shopper drawing > then it is decoration a screen reader skips", () => {
+    renderPage();
+    expect(screen.getByTestId("how-it-works-shopper-art").getAttribute("aria-hidden")).toBe("true");
   });
 
   it("stores > given another market > then the caption names that country", () => {
@@ -165,18 +173,22 @@ describe("How GoGoCash works · the page", () => {
     expect(screen.queryByTestId("how-it-works-stores-loading")).toBeNull();
   });
 
-  it("step two > given the illustration > then it uses the real Shop now words and the Cashback tracked pill, and is not a button", () => {
+  it("step two > given one click per order > then the rule line shows and a cart drawing replaces the old pills", () => {
     renderPage();
-    const art = screen.getByTestId("how-it-works-shop-now-art");
-    expect(within(art).getByText("Shop now")).toBeTruthy();
-    expect(within(art).getByText("Cashback tracked")).toBeTruthy();
-    expect(within(art).queryByRole("button")).toBeNull();
+    const step = screen.getByTestId("how-it-works-step-2");
+    expect(within(step).getByText("One click earns cashback on one order. For your next order, tap Shop now again.")).toBeTruthy();
+    expect(within(step).getByTestId("how-it-works-cart-art").getAttribute("aria-hidden")).toBe("true");
+    expect(within(step).queryByText("Shop now")).toBeNull();
+    expect(within(step).queryByText("Cashback tracked")).toBeNull();
   });
 
-  it("step three > given the statuses > then the pills are the wallet's own words, Pending then Success", () => {
+  it("step three > given the brand decides > then the body names the brand and a wallet drawing replaces the status pills", () => {
     renderPage();
-    const pills = screen.getByTestId("how-it-works-status-pills");
-    expect(pills.textContent).toBe("PendingSuccess");
+    const step = screen.getByTestId("how-it-works-step-3");
+    expect(within(step).getByText("The brand confirms your cashback, and you follow it in GoGoCash.")).toBeTruthy();
+    expect(within(step).getByTestId("how-it-works-wallet-art").getAttribute("aria-hidden")).toBe("true");
+    expect(screen.queryByTestId("how-it-works-status-pills")).toBeNull();
+    expect(within(step).queryByText("Pending")).toBeNull();
   });
 
   it("payouts > given bank and crypto rails > then the line matches the onboarding payouts card", () => {
@@ -191,11 +203,21 @@ describe("How GoGoCash works · the page", () => {
     expect(screen.queryByText(/crypto/i)).toBeNull();
   });
 
-  it("good to know > given any store > then confirming time points to the store page, with no invented number", () => {
+  it("good to know > given the brand's rules > then the seven lines show in order, ending with the brand's right to change them, and no line invents a number", () => {
+    vi.stubEnv("EXPO_PUBLIC_DESIGN_MIX", "none");
+    state.goLinkMode = "hidden";
     renderPage();
     const box = screen.getByTestId("how-it-works-good-to-know");
-    expect(within(box).getByText("How long confirming takes depends on the store. Each store page shows it.")).toBeTruthy();
-    expect(within(box).getByText("Cancelled or returned orders don't earn cashback.")).toBeTruthy();
+    const lines = [
+      "How long confirming takes depends on each brand. Each store page shows it.",
+      "Cancelled or returned orders don't earn cashback. A partial return lowers the amount.",
+      "A brand can take cashback back even after confirming it. If your balance is short, it comes off your next cashback. You never pay it back.",
+      "Don't click another affiliate's link or use a discount code from elsewhere before you pay.",
+      'Some items earn no cashback, such as bill payments. See each store\'s "Rates and terms".',
+      "For stays and tickets, the brand confirms after you stay or travel.",
+      "Each brand reserves the right to change cashback rates, terms and conditions, or suspend promotions without prior notice.",
+    ];
+    expect(box.textContent).toBe(`Good to know${lines.join("")}`);
     expect(box.textContent).not.toMatch(/\d+\s*days?/i);
   });
 

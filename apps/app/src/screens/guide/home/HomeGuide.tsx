@@ -21,6 +21,8 @@ import { GuideSheet } from "@mobile/design/guide/GuideSheet";
 import { GuideHeart, useGuideTopBrands } from "@mobile/design/guide/GuideShops";
 import { GText } from "@mobile/design/guide/GuideText";
 import { GUIDE_ROUND } from "@mobile/design/guide/guideTokens";
+import { HOW_IT_WORKS_COPY } from "@mobile/howItWorks/howItWorksModel";
+import { useHowItWorksEntry } from "@mobile/howItWorks/useHowItWorksEntry";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { resolveHomeCustomerServices } from "@mobile/navigation/customerServiceRegistry";
 import { useHomeServicePreference } from "@mobile/navigation/homeServicePreference";
@@ -31,7 +33,7 @@ import { selectHomePromotions } from "@mobile/screens/home/HomeV2PromotionsGrid"
 import { useServiceNavigation } from "@mobile/screens/home/HomeServiceLauncher";
 import { ADD_FAVORITE_HREF, HOME_FAVORITE_SHOPS_MAX, resolveFavoriteShopChips } from "@mobile/screens/home/homeFavoriteShopsModel";
 import { useBangkokDayClock } from "@mobile/screens/v2/deals/useBangkokDayClock";
-import { CircleUserRound, Gift, Plus, Wallet, type IconComponent } from "@mobile/theme/icons";
+import { ChevronRight, CircleUserRound, Gift, Info, Plus, Wallet, type IconComponent } from "@mobile/theme/icons";
 import { useGuide, useGuideIsDark } from "@mobile/design/guide/useGuide";
 
 import { guideMoneyText, useGuideWalletMetrics } from "../guideWalletMetrics";
@@ -127,6 +129,33 @@ function QuickCards({ onCheckIn }: { onCheckIn: (() => void) | null }) {
       {onCheckIn ? <QuickCard icon={Gift} label={tc("Check in today")} onPress={onCheckIn} testID="guide-home-checkin" value={tc("Get points")} /> : null}
       <QuickCard icon={CircleUserRound} label={tc("Invite friends")} onPress={() => router.push("/referral")} value={bonus ? tc("Get a bonus") : tc("Share now")} />
     </ScrollView>
+  );
+}
+
+/**
+ * "สิ่งที่ควรรู้ก่อนช้อป" under the quick cards (owner pick A, 2026-11-04): members
+ * said the rules felt hidden, so Home opens How GoGoCash works in one tap.
+ * Shows only while `how-it-works-v1` is on.
+ */
+function HowItWorksStrip() {
+  const g = useGuide();
+  const tc = useCopy();
+  const openHowItWorks = useHowItWorksEntry();
+  if (!openHowItWorks) return null;
+  return (
+    <MotionPressable
+      accessibilityRole="link"
+      hoverLift={false}
+      onPress={openHowItWorks}
+      style={{ alignItems: "center", backgroundColor: g.tint, borderRadius: 12, flexDirection: "row", gap: 8, minHeight: 44, paddingHorizontal: 12, paddingVertical: 10 }}
+      testID="guide-home-how-it-works"
+    >
+      <Info color={g.greenText} size={20} />
+      <GText bold size={14} style={{ flex: 1 }}>
+        {tc(HOW_IT_WORKS_COPY.homeStrip)}
+      </GText>
+      <ChevronRight color={g.greenText} size={16} />
+    </MotionPressable>
   );
 }
 
@@ -264,6 +293,7 @@ export const HomeGuideSheet = forwardRef<View, { brandCatalogData: unknown }>(fu
     <>
       <ServiceGrid rates={homeGuideTopRates(brandCatalogData, topBrands.map((brand) => brand.cashback))} />
       <QuickCards onCheckIn={checkInBuilt ? () => setCheckInOpen(true) : null} />
+      <HowItWorksStrip />
       {/* #2586 D18: asks an invited friend to verify their phone; nothing for anyone else. */}
       <InviteePhonePrompt />
       <GuideFlashSaleBar />

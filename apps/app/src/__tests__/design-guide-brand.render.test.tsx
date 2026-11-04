@@ -80,7 +80,7 @@ describe("Brand page from the design guide (owner approved, 2026-10-08)", () => 
     expect(screen.getByRole("button", { name: "2 coupons" })).toBeTruthy();
     const bar = screen.getByTestId("guide-brand-shop-bar");
     expect(within(bar).getByText("Up to 26.5% cashback")).toBeTruthy();
-    expect(within(bar).getByText("Starts when you shop from here")).toBeTruthy();
+    expect(within(bar).getByText("Every order starts from this page")).toBeTruthy();
     fireEvent.click(within(bar).getByRole("button", { name: "Shop now" }));
     expect(onShopNow).toHaveBeenCalledTimes(1);
   });
@@ -97,19 +97,46 @@ describe("Brand page from the design guide (owner approved, 2026-10-08)", () => 
     expect(screen.getByText("Until Oct 12")).toBeTruthy();
   });
 
-  it("tracking > given the brand's windows > then buy, track and confirm are the three steps", () => {
+  it("tracking > given the brand's windows > then buy, track and the brand's own confirm are the steps, and the brand is named as the one who decides", () => {
     renderBrand();
-    for (const step of ["Purchase", "Tracking", "Confirm"]) expect(screen.getAllByText(step).length).toBeGreaterThan(0);
+    for (const step of ["Purchase", "Tracking", "Grocery Galaxy confirms"]) expect(screen.getAllByText(step).length).toBeGreaterThan(0);
+    expect(screen.queryByText("Confirm")).toBeNull();
+    expect(screen.getByText("Grocery Galaxy confirms or rejects your cashback")).toBeTruthy();
   });
 
-  it("cashback info > given a tap > then the sheet opens with the top rate and the three drawn tips", () => {
+  it("legal > given any brand > then the page carries the brand's right to change its rates and terms without notice", () => {
+    renderBrand();
+    expect(
+      screen.getByText("Grocery Galaxy reserves the right to change cashback rates, terms and conditions, or suspend promotions without prior notice."),
+    ).toBeTruthy();
+  });
+
+  it("cashback info > given a tap > then the sheet opens with the top rate, the brand's own waits, and the tips split before you pay and after you order", () => {
     renderBrand();
     fireEvent.click(screen.getByTestId("guide-brand-rates"));
     const panel = screen.getByTestId("guide-sheet-panel");
     expect(within(panel).getByText("Cashback and terms")).toBeTruthy();
     expect(within(panel).getByText("Max cashback")).toBeTruthy();
-    for (const tip of ["Start every shop from GoGoCash so your cashback can be tracked", "No cashback for items added from Live/Videos"]) {
-      expect(within(panel).getByText(tip)).toBeTruthy();
-    }
+    expect(within(panel).getByText("Grocery Galaxy confirms")).toBeTruthy();
+    expect(within(panel).getByText("Grocery Galaxy confirms or rejects your cashback")).toBeTruthy();
+    const tips = within(panel).getByTestId("guide-brand-sheet-tips");
+    expect(tips.textContent?.replace(/•/g, "")).toBe(
+      [
+        "Good to know",
+        "Before you pay",
+        "Always start from GoGoCash. One click earns cashback on one order.",
+        "Don't use ad blockers or click another affiliate's link",
+        "A discount code from elsewhere may mean no cashback",
+        "No cashback: items from Live/Videos, bill and credit card payments",
+        "After you order",
+        "Cancelled or returned orders don't earn cashback. A partial return lowers the amount.",
+        "Grocery Galaxy can take cashback back even after confirming it",
+        "You can withdraw once Grocery Galaxy finishes processing the payment",
+      ].join(""),
+    );
+    expect(
+      within(panel).getByText("Grocery Galaxy reserves the right to change cashback rates, terms and conditions, or suspend promotions without prior notice."),
+    ).toBeTruthy();
+    expect(within(panel).queryByText(/Final approval remains subject/)).toBeNull();
   });
 });
