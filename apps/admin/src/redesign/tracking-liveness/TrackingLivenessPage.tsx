@@ -2,7 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSearchParams } from "next/navigation";
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState, type ChangeEvent } from "react";
 
 import PartnerListGuardPanel from "@/components/offer/PartnerListGuardPanel";
 import { usePermissions } from "@/hooks/usePermissions";
@@ -11,8 +11,10 @@ import {
   getTrackingLivenessRun,
   postTrackingLivenessCatalogProbe,
   postTrackingLivenessCatalogSync,
+  postTrackingLivenessClearOverride,
   postTrackingLivenessProbe,
   postTrackingLivenessRelink,
+  postTrackingLivenessRelinkScan,
   postTrackingLivenessUnhide,
 } from "@/lib/api/adminModulesApi";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
@@ -27,7 +29,9 @@ import Button from "../ui/Button";
 import ConfirmDialog from "../ui/ConfirmDialog";
 import DataTable, { TextCell, type DataTableColumn } from "../ui/DataTable";
 import DateTimeCell from "../ui/DateTimeCell";
+import Dialog from "../ui/Dialog";
 import FilterBar from "../ui/FilterBar";
+import FormField from "../ui/FormField";
 import IdCopy from "../ui/IdCopy";
 import Notice from "../ui/Notice";
 import SideBySideCompare from "../ui/SideBySideCompare";
@@ -80,6 +84,11 @@ export default function TrackingLivenessPage() {
   const [runId, setRunId] = useState<string | null>(null);
   const [syncOpen, setSyncOpen] = useState(false);
   const [relinkRow, setRelinkRow] = useState<TrackingLivenessRow | null>(null);
+  // #5474: the classic page's Override unhide and Clear override (Super Admin).
+  const [overrideRow, setOverrideRow] = useState<TrackingLivenessRow | null>(
+    null,
+  );
+  const [clearRow, setClearRow] = useState<TrackingLivenessRow | null>(null);
   const [showAgainRow, setShowAgainRow] = useState<TrackingLivenessRow | null>(
     null,
   );
@@ -132,6 +141,15 @@ export default function TrackingLivenessPage() {
     },
     onError: (err) => setActionError(getApiErrorMessage(err)),
   });
+  // #5474: the classic page's Scan unique relinks, kept through the switch.
+  const scanRelink = useMutation({
+    mutationFn: postTrackingLivenessRelinkScan,
+    onSuccess: (res) => {
+      setActionError(null);
+      setRunId(res.run_id);
+    },
+    onError: (err) => setActionError(getApiErrorMessage(err)),
+  });
   const syncCatalog = useMutation({
     mutationFn: postTrackingLivenessCatalogSync,
     onSuccess: (res) => {
@@ -157,6 +175,23 @@ export default function TrackingLivenessPage() {
       void queryClient.invalidateQueries({ queryKey: QUERY_KEY });
     },
     onError: (err) => setActionError(getApiErrorMessage(err)),
+  });
+  const overrideOne = useMutation({
+    mutationFn: ({ id, reason }: { id: string; reason: string }) =>
+      postTrackingLivenessUnhide(id, { override: true, reason }),
+    onSuccess: () => {
+      setOverrideRow(null);
+      setActionError(null);
+      void queryClient.invalidateQueries({ queryKey: QUERY_KEY });
+    },
+  });
+  const clearOne = useMutation({
+    mutationFn: (id: string) => postTrackingLivenessClearOverride(id),
+    onSuccess: () => {
+      setClearRow(null);
+      setActionError(null);
+      void queryClient.invalidateQueries({ queryKey: QUERY_KEY });
+    },
   });
   const unhideOne = useMutation({
     mutationFn: (id: string) => postTrackingLivenessUnhide(id),
@@ -203,11 +238,20 @@ export default function TrackingLivenessPage() {
     () =>
       buildColumns({
         canMutate,
+        isSuper,
         onRelink: setRelinkRow,
         onShowAgain: setShowAgainRow,
         onProbe: (id) => probeOne.mutate(id),
+        onOverride: (row) => {
+          overrideOne.reset();
+          setOverrideRow(row);
+        },
+        onClearOverride: (row) => {
+          clearOne.reset();
+          setClearRow(row);
+        },
       }),
-    [canMutate, probeOne],
+    [canMutate, isSuper, probeOne, overrideOne, clearOne],
   );
 
   let body;
@@ -316,6 +360,14 @@ export default function TrackingLivenessPage() {
               >
                 Test every link
               </Button>
+              <Button
+                variant="secondary"
+                size="header"
+                disabled={scanRelink.isPending}
+                onClick={() => scanRelink.mutate()}
+              >
+                Scan unique relinks
+              </Button>
               {isSuper ? (
                 <Button
                   variant="primary"
@@ -406,7 +458,105 @@ export default function TrackingLivenessPage() {
         onConfirm={() => showAgainRow && unhideOne.mutate(showAgainRow._id)}
         onCancel={() => setShowAgainRow(null)}
       />
+
+      {overrideRow ? (
+        <OverrideUnhideDialog
+          row={overrideRow}
+          busy={overrideOne.isPending}
+          error={
+            overrideOne.isError ? getApiErrorMessage(overrideOne.error) : null
+          }
+          onConfirm={(reason) =>
+            overrideOne.mutate({ id: overrideRow._id, reason })
+          }
+          onCancel={() => setOverrideRow(null)}
+        />
+      ) : null}
+
+      <ConfirmDialog
+        open={Boolean(clearRow)}
+        title={
+          clearRow
+            ? `Clear the override on ${brandTitle(clearRow)}?`
+            : "Clear the override?"
+        }
+        consequence="The brand goes back to the automatic rule: if the partner still pauses the link or drops it from the feed, it is hidden from members again."
+        confirmLabel="Clear override"
+        tone="primary"
+        busy={clearOne.isPending}
+        error={clearOne.isError ? getApiErrorMessage(clearOne.error) : null}
+        onConfirm={() => clearRow && clearOne.mutate(clearRow._id)}
+        onCancel={() => setClearRow(null)}
+      />
     </div>
+  );
+}
+
+/** The most an override reason may be short of: the classic page's rule. */
+const OVERRIDE_REASON_MIN = 20;
+
+/**
+ * Override unhide (#5474, from the classic page): keeps serving a brand the
+ * partner still pauses or drops, with a reason of at least 20 characters that
+ * the server saves. Drawn in the kit Dialog; Override unhide stays off until
+ * the trimmed reason is long enough.
+ */
+function OverrideUnhideDialog({
+  row,
+  busy,
+  error,
+  onConfirm,
+  onCancel,
+}: {
+  row: TrackingLivenessRow;
+  busy: boolean;
+  error: string | null;
+  onConfirm: (reason: string) => void;
+  onCancel: () => void;
+}) {
+  const [reason, setReason] = useState("");
+  const trimmed = reason.trim();
+  const short = trimmed.length < OVERRIDE_REASON_MIN;
+  return (
+    <Dialog
+      title={`Keep serving ${brandTitle(row)}?`}
+      subtitle="This keeps the brand visible to members even if the partner still pauses the link or drops it from the feed."
+      busy={busy}
+      onClose={onCancel}
+      footer={
+        <>
+          <Button variant="secondary" disabled={busy} onClick={onCancel}>
+            Cancel
+          </Button>
+          <Button
+            variant="danger"
+            disabled={busy || short}
+            onClick={() => {
+              if (!busy && !short) onConfirm(trimmed);
+            }}
+          >
+            Override unhide
+          </Button>
+        </>
+      }
+    >
+      <FormField
+        as="textarea"
+        label="Reason"
+        help={`At least ${OVERRIDE_REASON_MIN} characters (${Math.min(trimmed.length, OVERRIDE_REASON_MIN)} of ${OVERRIDE_REASON_MIN}). Saved with the override.`}
+        helpTone="faint"
+        value={reason}
+        disabled={busy}
+        onChange={(event: ChangeEvent<HTMLTextAreaElement>) =>
+          setReason(event.target.value)
+        }
+      />
+      {error ? (
+        <p role="alert" className="text-ggc-body text-ggc-danger m-0">
+          {error}
+        </p>
+      ) : null}
+    </Dialog>
   );
 }
 
@@ -463,11 +613,17 @@ function runKindLabel(kind: TrackingLivenessRun["kind"]): string {
 
 function buildColumns({
   canMutate,
+  isSuper,
   onRelink,
   onShowAgain,
   onProbe,
+  onOverride,
+  onClearOverride,
 }: {
   canMutate: boolean;
+  isSuper: boolean;
+  onOverride: (row: TrackingLivenessRow) => void;
+  onClearOverride: (row: TrackingLivenessRow) => void;
   onRelink: (row: TrackingLivenessRow) => void;
   onShowAgain: (row: TrackingLivenessRow) => void;
   onProbe: (id: string) => void;
@@ -557,57 +713,94 @@ function buildColumns({
       key: "action",
       header: "Action",
       hideHeader: true,
-      width: "120px",
+      width: "150px",
       align: "end",
       cell: (row) => {
-        if (!canMutate) {
-          return <span className="text-ggc-ink-muted">View only</span>;
-        }
-        const action = primaryRowAction(row);
-        if (action.kind === "relink") {
-          if (!isInvolveSource(row.source)) {
-            return (
-              <span className="text-ggc-caption text-ggc-ink-faint">
-                Waiting on the server
-              </span>
-            );
-          }
-          return (
-            <Button
-              variant="secondary"
-              size="sm"
-              aria-label={`Re-link ${brandTitle(row)}`}
-              onClick={() => onRelink(row)}
-            >
-              Re-link
-            </Button>
-          );
-        }
-        if (action.kind === "show_again") {
-          return (
-            <Button
-              variant="secondary"
-              size="sm"
-              aria-label={`Show again ${brandTitle(row)}`}
-              onClick={() => onShowAgain(row)}
-            >
-              Show again
-            </Button>
-          );
-        }
+        const primary = primaryActionCell(row);
+        // #5474: the classic page's Super Admin row actions.
+        const override =
+          isSuper &&
+          canMutate &&
+          row.partner_availability === "unavailable" &&
+          row.hop_class === "paused_interstitial";
+        const clear = isSuper && canMutate && row.skip_auto_hide;
+        if (!override && !clear) return primary;
         return (
-          <Button
-            variant="text"
-            size="sm"
-            aria-label={`Test again ${brandTitle(row)}`}
-            onClick={() => onProbe(row._id)}
-          >
-            Test again
-          </Button>
+          <span className="flex flex-col items-end gap-1">
+            {primary}
+            {override ? (
+              <Button
+                variant="text"
+                size="sm"
+                aria-label={`Override unhide ${brandTitle(row)}`}
+                onClick={() => onOverride(row)}
+              >
+                Override unhide
+              </Button>
+            ) : null}
+            {clear ? (
+              <Button
+                variant="text"
+                size="sm"
+                aria-label={`Clear override ${brandTitle(row)}`}
+                onClick={() => onClearOverride(row)}
+              >
+                Clear override
+              </Button>
+            ) : null}
+          </span>
         );
       },
     },
   ];
+
+  function primaryActionCell(row: TrackingLivenessRow) {
+    if (!canMutate) {
+      return <span className="text-ggc-ink-muted">View only</span>;
+    }
+    const action = primaryRowAction(row);
+    if (action.kind === "relink") {
+      if (!isInvolveSource(row.source)) {
+        return (
+          <span className="text-ggc-caption text-ggc-ink-faint">
+            Waiting on the server
+          </span>
+        );
+      }
+      return (
+        <Button
+          variant="secondary"
+          size="sm"
+          aria-label={`Re-link ${brandTitle(row)}`}
+          onClick={() => onRelink(row)}
+        >
+          Re-link
+        </Button>
+      );
+    }
+    if (action.kind === "show_again") {
+      return (
+        <Button
+          variant="secondary"
+          size="sm"
+          aria-label={`Show again ${brandTitle(row)}`}
+          onClick={() => onShowAgain(row)}
+        >
+          Show again
+        </Button>
+      );
+    }
+    return (
+      <Button
+        variant="text"
+        size="sm"
+        aria-label={`Test again ${brandTitle(row)}`}
+        onClick={() => onProbe(row._id)}
+      >
+        Test again
+      </Button>
+    );
+  }
 }
 
 function hopDotClass(hop: InvolveTrackingHopClass): string {
