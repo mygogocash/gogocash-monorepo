@@ -14,6 +14,14 @@ import type { BenefitCardModel } from "./memberBenefits";
 
 type Action = "cancel" | "pause" | "resume" | "extend";
 
+const ACTION_WORDS: Record<Action, string> = {
+  pause: "Pause",
+  resume: "Resume",
+  extend: "Add days",
+  cancel: "Cancel",
+};
+const EVERY_ACTION: readonly Action[] = ["pause", "resume", "extend", "cancel"];
+
 // design-ok: #A3195B, #2457C5 and #5B3FA8 are the board's 2px plan frames
 // (plus, info and violet inks); no border token carries them.
 const FRAME: Record<BenefitCardModel["frame"], string> = {
@@ -68,16 +76,25 @@ export default function MemberBenefitCard({
   act: run,
   refreshKey,
   noun,
+  actions = EVERY_ACTION,
+  cancelReason = false,
 }: {
   card: BenefitCardModel;
   actionId: string | null;
   act: (
     id: string,
     action: Action,
-    body?: { days?: number },
+    body?: { days?: number; reason?: string },
   ) => Promise<unknown>;
   refreshKey: readonly unknown[];
   noun: "Membership" | "Subscription";
+  /**
+   * The actions its API serves, in the board's order (#5469). The membership
+   * routes serve Cancel alone; the subscription route serves all four.
+   */
+  actions?: readonly Action[];
+  /** Cancel asks for a required reason and sends it (the membership DTO's rule). */
+  cancelReason?: boolean;
 }) {
   const queryClient = useQueryClient();
   const [moving, setMoving] = useState<string | null>(null);
@@ -85,8 +102,24 @@ export default function MemberBenefitCard({
   const [refusal, setRefusal] = useState<string | null>(null);
   const plan = noun.toLowerCase();
   const mutation = useMutation({
-    mutationFn: ({ action, days }: { action: Action; days?: number }) =>
-      run(actionId ?? "", action, action === "extend" ? { days } : undefined),
+    mutationFn: ({
+      action,
+      days,
+      reason,
+    }: {
+      action: Action;
+      days?: number;
+      reason?: string;
+    }) =>
+      run(
+        actionId ?? "",
+        action,
+        action === "extend"
+          ? { days }
+          : action === "cancel" && reason
+            ? { reason }
+            : undefined,
+      ),
     onSuccess: () => {
       toast.success(`${noun} updated`);
       void queryClient.invalidateQueries({ queryKey: refreshKey });
@@ -100,7 +133,7 @@ export default function MemberBenefitCard({
   });
 
   const pick = (action: string) => {
-    if (!actionId) return;
+    if (!actionId || !actions.includes(action as Action)) return;
     if (action === "extend") {
       setMoving(card.nextBilling.slice(0, 10));
     } else if (action === "cancel") {
@@ -189,10 +222,11 @@ export default function MemberBenefitCard({
               className={ACTIONS}
             >
               <option value="">Choose…</option>
-              <option value="pause">Pause</option>
-              <option value="resume">Resume</option>
-              <option value="extend">Add days</option>
-              <option value="cancel">Cancel</option>
+              {actions.map((action) => (
+                <option key={action} value={action}>
+                  {ACTION_WORDS[action]}
+                </option>
+              ))}
             </select>
           </label>
         ) : null}
@@ -203,14 +237,15 @@ export default function MemberBenefitCard({
         consequence={`The ${plan} is marked Cancelled now and does not renew.`}
         confirmLabel={`Cancel ${plan}`}
         tone="danger"
+        reason={cancelReason ? { required: true } : undefined}
         busy={mutation.isPending}
         error={refusal}
-        onConfirm={() => {
+        onConfirm={(reason) => {
           setRefusal(null);
           // Closed once the answer is in, when Actions is on again, so focus
           // can go back to it.
           mutation.mutate(
-            { action: "cancel" },
+            { action: "cancel", ...(cancelReason ? { reason } : {}) },
             { onSuccess: () => setAsking(false) },
           );
         }}
