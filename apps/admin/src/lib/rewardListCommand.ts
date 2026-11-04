@@ -98,14 +98,23 @@ const NOT_SAVED =
 const CHANGE_NOT_SAVED = "This browser could not save the change.";
 const UNPROVEN =
   "The server's answer did not prove every reward in the list. Each keeps its key.";
-const MAY_HAVE_PAID =
-  "This reward may have been given by an earlier send, so it cannot be removed. Send it again with the same key, or look for it in Given rewards under More filters, with Status set to All statuses.";
+/**
+ * Where a reward that may have paid shows, and the guard after it (#5421
+ * review round 2, M1): a key that holds nothing shows nothing in Given
+ * rewards, yet pays once sent, so it is never given again by hand.
+ */
+const FIND_IT =
+  "look for it in Given rewards under More filters, with Status set to All statuses";
+const MAY_HAVE_PAID = `This reward may have been given by an earlier send, so it cannot be removed. Send it again with the same key. To see whether it was given, ${FIND_IT}. If it is not there, it has not been given yet, but the key this browser keeps can still pay it. Unless it shows Cancelled, Not given or Failed there, do not give it again by hand.`;
 const GIVEN_STAYS =
   "A given reward stays in the list until you start a new list.";
-const STILL_UNRESOLVED =
-  "Every reward in this list may have been given by an earlier send, so none can be cleared. Send each again with the same key, or look for it in Given rewards under More filters, with Status set to All statuses.";
+const STILL_UNRESOLVED = `Every reward in this list may have been given by an earlier send, so none can be cleared. Send each again with the same key. To see whether one was given, ${FIND_IT}. If one is not there, it has not been given yet, but the key this browser keeps can still pay it. Unless one shows Cancelled, Not given or Failed there, do not give it again by hand.`;
+/**
+ * Held while the server reports paying later off, or while the page cannot
+ * tell whether it is on (#5421 review round 2, L1).
+ */
 const HELD_ONLY =
-  "Paying later is switched off on the server, so no reward in this list can be sent now. Each keeps its key.";
+  "Every reward left in this list pays later and is held back until this page reads that paying later is on, so nothing was sent. Each keeps its key.";
 const NOT_PAYABLE =
   "Pay now instead is only for a later reward sent with no clear answer whose paid time passed more than 5 minutes ago. Nothing was sent.";
 const PAY_NOW_NOT_SAVED =
@@ -663,7 +672,10 @@ export function sendRewardList(
     drafts: readonly RewardListDraft[];
     request: (rows: AdminV2RewardGiveRow[]) => Promise<unknown>;
     createKey?: () => string;
-    /** The server does not report paying later on (#5421 review round 1, L4). */
+    /**
+     * The page does not read paying later as on: the server reports it off,
+     * or the page cannot tell (#5421 review round 1, L4; round 2, L1).
+     */
     scheduleOff?: boolean;
   },
 ): Promise<RewardListSendResult> {

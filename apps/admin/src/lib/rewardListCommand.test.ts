@@ -35,12 +35,18 @@ const MEMBER_B = "665f0c0ffee00000000000a4";
 const MEMBER_C = "665f0c0ffee00000000000a7";
 const CHANGED =
   "This list changed in another tab. Check it below, then press Give again.";
+/**
+ * #5421 review round 2, M1: a reward that may have paid is looked for in
+ * Given rewards, where a key that holds nothing shows nothing, yet that key
+ * still pays once sent: so it is never given again by hand.
+ */
 const MAY_HAVE_PAID =
-  "This reward may have been given by an earlier send, so it cannot be removed. Send it again with the same key, or look for it in Given rewards under More filters, with Status set to All statuses.";
+  "This reward may have been given by an earlier send, so it cannot be removed. Send it again with the same key. To see whether it was given, look for it in Given rewards under More filters, with Status set to All statuses. If it is not there, it has not been given yet, but the key this browser keeps can still pay it. Unless it shows Cancelled, Not given or Failed there, do not give it again by hand.";
 const STILL_UNRESOLVED =
-  "Every reward in this list may have been given by an earlier send, so none can be cleared. Send each again with the same key, or look for it in Given rewards under More filters, with Status set to All statuses.";
+  "Every reward in this list may have been given by an earlier send, so none can be cleared. Send each again with the same key. To see whether one was given, look for it in Given rewards under More filters, with Status set to All statuses. If one is not there, it has not been given yet, but the key this browser keeps can still pay it. Unless one shows Cancelled, Not given or Failed there, do not give it again by hand.";
+/** #5421 review round 2, L1: held while paying later is off, or while this page cannot tell. */
 const HELD_ONLY =
-  "Paying later is switched off on the server, so no reward in this list can be sent now. Each keeps its key.";
+  "Every reward left in this list pays later and is held back until this page reads that paying later is on, so nothing was sent. Each keeps its key.";
 const NOT_PAYABLE =
   "Pay now instead is only for a later reward sent with no clear answer whose paid time passed more than 5 minutes ago. Nothing was sent.";
 const NOT_VERIFIED =

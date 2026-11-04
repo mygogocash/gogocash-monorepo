@@ -43,7 +43,7 @@ import {
   SINGLE_REFUSED,
   giveMode,
   rewardListSwitch,
-  rewardScheduleOn,
+  rewardScheduleSwitch,
 } from "./rewardListModel";
 import { GIVE_RULES, NO_GIVE_WORDS, mayGiveReward } from "./rewardsModel";
 
@@ -150,7 +150,10 @@ export default function RewardsPage() {
     }
   }
   const listSwitch = rewardListSwitch(featureStatus);
-  const scheduleOn = rewardScheduleOn(featureStatus.data);
+  // #5421 review round 2, L1: on, off, or unknown while the read is loading
+  // or failed; a later reward is held back unless it is on.
+  const schedule = rewardScheduleSwitch(featureStatus.data);
+  const scheduleOn = schedule === "on";
   const mode = giveMode({
     ready: clientReady,
     listSwitch,
@@ -278,7 +281,7 @@ export default function RewardsPage() {
               ownerId={ownerId}
               adminName={adminName}
               listOn={listSwitch === "on"}
-              scheduleOn={scheduleOn}
+              schedule={schedule}
               onGiven={onGiven}
               onClosed={onListClosed}
             />

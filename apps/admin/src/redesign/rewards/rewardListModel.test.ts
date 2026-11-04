@@ -6,6 +6,11 @@ import type { AdminFeatureStatus } from "@/types/adminModules";
 import { formatDateTimeLine } from "../format";
 import { GIVEN_REWARDS_STATUS_OPTIONS } from "./givenRewardsModel";
 import {
+  LIST_HELD,
+  LIST_HELD_UNKNOWN,
+  LIST_OFF_UNRESOLVED_WORDS,
+  LIST_PENDING,
+  LIST_PENDING_HELD,
   giveMode,
   listChip,
   listClearedWords,
@@ -16,11 +21,12 @@ import {
   listRowProblem,
   listSummaryWords,
   listTickText,
+  listUnsureWords,
   paidDateText,
   payNowRefusedWords,
   payNowUnsureWords,
   rewardListSwitch,
-  rewardScheduleOn,
+  rewardScheduleSwitch,
   rowOutcomeWords,
   type ListRefusal,
 } from "./rewardListModel";
@@ -31,19 +37,42 @@ const LATER = "2026-11-20T10:00:00+07:00";
 const LATER_MS = Date.parse("2026-11-20T03:00:00.000Z");
 /** 5 minutes and 1 ms after that time: Pay now instead is offered. */
 const PAST_DUE = LATER_MS + 5 * 60_000 + 1;
-const NO_ANSWER =
-  "No clear answer yet, so it may have been given. Give the list again: it is sent with the same key and never pays twice.";
+/**
+ * #5421 review round 2, M1: a way forward for a reward this page may still
+ * send says not to give it by hand, since its key can still pay it.
+ */
+const NOT_BY_HAND = "Do not give it again by hand.";
+const NOT_THEM_BY_HAND = "Do not give them again by hand.";
+const NO_ANSWER = `No clear answer yet, so it may have been given. Give the list again: it is sent with the same key and never pays twice. ${NOT_BY_HAND}`;
 /** #5421 review round 1, L5: where Given rewards shows a reward an earlier send holds. */
 const FIND_IT =
   "look for it in Given rewards under More filters, with Status set to All statuses";
 const DO_NOT_GIVE_AGAIN =
   "Unless it shows Cancelled, Not given or Failed there, do not give it again by hand.";
+/** Round 2, M1: a key that holds nothing shows nothing in Given rewards, yet pays once sent. */
+const MAY_STILL_PAY = `If it is not there, it has not been given yet, but the key this browser keeps can still pay it. ${DO_NOT_GIVE_AGAIN}`;
+const MAY_STILL_PAY_EACH =
+  "If one is not there, it has not been given yet, but the key this browser keeps can still pay it. Unless one shows Cancelled, Not given or Failed there, do not give it again by hand.";
+/** A retried reward not given: it stays, and may still pay (round 1, L5; round 2, M1). */
+const EARLIER_SEND = ` An earlier send had no clear answer, so it stays in the list: give the list again to send it with the same key. To see whether the earlier send gave it, ${FIND_IT}. ${MAY_STILL_PAY}`;
+/** The way forward for a stuck later reward, its paid time shown in the viewer's zone. */
+const payNowWay = (when: string) =>
+  `Its paid time, ${when}, has passed: press Pay now instead to send it with the same key and no paid time. It never pays twice. ${NOT_BY_HAND}`;
+/** A refused list's way forward for somchai.k, whose paid time passed. */
+const STUCK_ONE = `The paid time for somchai.k has passed: press Pay now instead on its card. To see whether an earlier send gave it, ${FIND_IT}. ${MAY_STILL_PAY}`;
 const KEPT_EARLIER = `Kept earlier: an earlier send already holds this reward under its key, so it was not paid now and is never sent again. It may still be scheduled, waiting to pay: ${FIND_IT}. ${DO_NOT_GIVE_AGAIN}`;
 const KEPT_EARLIER_DONE = `1 reward was kept earlier by an earlier send and not paid now. It may still be scheduled, waiting to pay: ${FIND_IT}. ${DO_NOT_GIVE_AGAIN}`;
 /** #5421 review round 1, L4: a later reward held back while paying later is off. */
-const HELD_SENT = `Paying later is switched off on the server, so it is held back with its key and not sent: the other rewards can still be given. Once paying later is back on, give the list again: it is sent with the same key and never pays twice. To see whether the earlier send kept it, ${FIND_IT}. ${DO_NOT_GIVE_AGAIN}`;
+const HELD_SENT = `Paying later is switched off on the server, so it is held back with its key and not sent: the other rewards can still be given. Once paying later is back on, give the list again: it is sent with the same key and never pays twice. To see whether the earlier send kept it, ${FIND_IT}. ${MAY_STILL_PAY}`;
 const HELD_NOT_SENT =
   "Paying later is switched off on the server, so it is held back and not sent. Remove it, or give the list again once paying later is back on.";
+/**
+ * #5421 review round 2, L1: the same hold while this page cannot tell whether
+ * paying later is on (the read is loading, failed, or names no such switch).
+ */
+const HELD_SENT_UNKNOWN = `This page cannot tell whether paying later is on, so it is held back with its key and not sent: the other rewards can still be given. Once this page reads that paying later is on, give the list again: it is sent with the same key and never pays twice. To see whether the earlier send kept it, ${FIND_IT}. ${MAY_STILL_PAY}`;
+const HELD_NOT_SENT_UNKNOWN =
+  "This page cannot tell whether paying later is on, so it is held back and not sent. Remove it, or give the list again once this page reads that paying later is on.";
 const FIX_OR_REMOVE =
   "Every reward keeps its key. Fix the cause or remove rewards, then give the list again.";
 
@@ -206,9 +235,7 @@ describe("rewardListModel (#4373 slice 2a)", () => {
   });
 
   it("words each row's answer from the server's code, and says when an earlier send may have given it", () => {
-    expect(rowOutcomeWords(row(MEMBER_A))).toBe(
-      "No clear answer yet, so it may have been given. Give the list again: it is sent with the same key and never pays twice.",
-    );
+    expect(rowOutcomeWords(row(MEMBER_A))).toBe(NO_ANSWER);
     expect(rowOutcomeWords(row(MEMBER_A, { sent: false }))).toBeNull();
     expect(
       rowOutcomeWords(
@@ -242,11 +269,24 @@ describe("rewardListModel (#4373 slice 2a)", () => {
         }),
       ),
     ).toBe(
-      "Not given: the account is closed (anonymized, being deleted, or merged into another account). An earlier send had no clear answer, so it stays in the list: give the list again to send it with the same key, or look for it in Given rewards under More filters, with Status set to All statuses.",
+      `Not given: the account is closed (anonymized, being deleted, or merged into another account).${EARLIER_SEND}`,
     );
+    // A retry the server could not write: its earlier send may still pay
+    // (#5421 review round 2, M1). A first send it could not write kept
+    // nothing under its key.
     expect(
       rowOutcomeWords(
         row(MEMBER_A, { answer: { outcome: "not_given", code: "failed" } }),
+      ),
+    ).toBe(
+      `Not given: the server could not write it. Give the list again: it is sent with the same key and never pays twice. ${NOT_BY_HAND}`,
+    );
+    expect(
+      rowOutcomeWords(
+        row(MEMBER_A, {
+          sent: false,
+          answer: { outcome: "not_given", code: "failed" },
+        }),
       ),
     ).toBe(
       "Not given: the server could not write it. Give the list again: it is sent with the same key and never pays twice.",
@@ -342,7 +382,7 @@ describe("rewardListModel (#4373 slice 2a)", () => {
     );
   });
 
-  it("reads reward_schedule as on only when the server reports it on, and shows a later payout's time in the viewer's zone", () => {
+  it("reads reward_schedule as on or off only when the server reports it, else unknown, and shows a later payout's time in the viewer's zone", () => {
     const schedule = (enabled: boolean): AdminFeatureStatus[] => [
       {
         key: "reward_schedule" as AdminFeatureStatus["key"],
@@ -351,10 +391,13 @@ describe("rewardListModel (#4373 slice 2a)", () => {
         whenOff: "",
       },
     ];
-    expect(rewardScheduleOn(schedule(true))).toBe(true);
-    expect(rewardScheduleOn(schedule(false))).toBe(false);
-    expect(rewardScheduleOn(listFeature(true))).toBe(false);
-    expect(rewardScheduleOn(undefined)).toBe(false);
+    expect(rewardScheduleSwitch(schedule(true))).toBe("on");
+    expect(rewardScheduleSwitch(schedule(false))).toBe("off");
+    // #5421 review round 2, L1: still loading, a failed read, or a server
+    // that names no such switch is not "off": the page cannot tell.
+    expect(rewardScheduleSwitch(listFeature(true))).toBe("unknown");
+    expect(rewardScheduleSwitch([])).toBe("unknown");
+    expect(rewardScheduleSwitch(undefined)).toBe("unknown");
     expect(paidDateText(intentOf(MEMBER_A))).toBeNull();
     expect(
       paidDateText(intentOf(MEMBER_A, { pay_at: "2026-11-20T12:00:00+00:00" })),
@@ -435,7 +478,7 @@ describe("rewardListModel: Pay now instead and stuck rows (#5421)", () => {
   it("a later reward that can be paid now says so, with its time, once that time is more than 5 minutes past", () => {
     const when = formatDateTimeLine(LATER_MS);
     expect(rowOutcomeWords(laterRow(), PAST_DUE)).toBe(
-      `No clear answer yet, so it may have been given. Its paid time, ${when}, has passed: press Pay now instead to send it with the same key and no paid time. It never pays twice.`,
+      `No clear answer yet, so it may have been given. ${payNowWay(when)}`,
     );
     expect(rowOutcomeWords(laterRow(), LATER_MS + 5 * 60_000)).toBe(NO_ANSWER);
     expect(rowOutcomeWords(laterRow())).toBe(NO_ANSWER);
@@ -450,7 +493,7 @@ describe("rewardListModel: Pay now instead and stuck rows (#5421)", () => {
         PAST_DUE,
       ),
     ).toBe(
-      `Not given: the member's wallet is frozen. Unfreeze it, then give the list again. Its paid time, ${when}, has passed: press Pay now instead to send it with the same key and no paid time. It never pays twice.`,
+      `Not given: the member's wallet is frozen. Unfreeze it, then give the list again. ${payNowWay(when)}`,
     );
   });
 
@@ -458,7 +501,7 @@ describe("rewardListModel: Pay now instead and stuck rows (#5421)", () => {
     [
       "sent with no answer yet",
       { payNow: true },
-      "Sent to pay now with no clear answer yet, so it may have been given. Give the list again or press Pay now instead: it is sent with the same key and no paid time, and never pays twice.",
+      `Sent to pay now with no clear answer yet, so it may have been given. Give the list again or press Pay now instead: it is sent with the same key and no paid time, and never pays twice. ${NOT_BY_HAND}`,
     ],
     [
       "paid now instead",
@@ -482,7 +525,7 @@ describe("rewardListModel: Pay now instead and stuck rows (#5421)", () => {
         payNow: true,
         answer: { outcome: "not_given", code: "wallet_frozen" },
       },
-      "Not given: the member's wallet is frozen. Unfreeze it, then give the list again. An earlier send had no clear answer, so it stays in the list: give the list again to send it with the same key, or look for it in Given rewards under More filters, with Status set to All statuses.",
+      `Not given: the member's wallet is frozen. Unfreeze it, then give the list again.${EARLIER_SEND}`,
     ],
     [
       "already paid by an earlier Pay now",
@@ -495,7 +538,7 @@ describe("rewardListModel: Pay now instead and stuck rows (#5421)", () => {
     [
       "not given, the server could not write it",
       { payNow: true, answer: { outcome: "not_given", code: "failed" } },
-      "Not given: the server could not write it. Give the list again: it is sent with the same key and never pays twice.",
+      `Not given: the server could not write it. Give the list again: it is sent with the same key and never pays twice. ${NOT_BY_HAND}`,
     ],
   ])("words a pay-now reward %s", (_name, overrides, words) => {
     expect(rowOutcomeWords(laterRow(overrides), PAST_DUE)).toBe(words);
@@ -631,18 +674,72 @@ describe("rewardListModel: Pay now instead and stuck rows (#5421)", () => {
     }
   });
 
+  it("every way forward for a reward that may still pay says not to give it again by hand, says a reward Given rewards does not show is not given yet, and never says nothing was paid (#5421 review round 2, M1)", () => {
+    const frozen = { outcome: "not_given", code: "wallet_frozen" } as const;
+    const a = { id: "row-a", name: "somchai.k" };
+    const b = { id: "row-b", name: "twin.a" };
+    const pastTime =
+      "Row 1: pay_at must be now or later. Nothing in the list was given.";
+    // Each sends the admin to Given rewards, where a key that holds nothing
+    // shows nothing, so each says what "not there" means.
+    const pointAtGiven: Array<string | null> = [
+      rowOutcomeWords(laterRow({ answer: frozen })),
+      rowOutcomeWords(laterRow({ payNow: true, answer: frozen })),
+      rowOutcomeWords(laterRow(), LATER_MS - 60_000, "off"),
+      rowOutcomeWords(laterRow({ answer: frozen }), LATER_MS - 60_000, "off"),
+      rowOutcomeWords(laterRow(), LATER_MS - 60_000, "unknown"),
+      payNowRefusedWords("Refused."),
+      listRefusedWords(pastTime, refusal({ sent: [a], stuck: [a] })),
+      listRefusedWords(pastTime, refusal({ sent: [a, b], stuck: [a, b] })),
+      listRefusedWords(
+        "Row 2: A reward is at most 10,000.00 THB or 300.00 USD. Nothing in the list was given.",
+        refusal({ code: "REWARD_OVER_CAP", sent: [a, b], stuck: [a] }),
+      ),
+    ];
+    for (const words of pointAtGiven) {
+      expect(words).toMatch(
+        /If (it|one) is not there, it has not been given yet, but the key this browser keeps can still pay it\. Unless (it|one) shows Cancelled, Not given or Failed there, do not give it again by hand\.$/,
+      );
+    }
+    // The rest point only at sending it again from this page.
+    const sendAgain: Array<string | null> = [
+      rowOutcomeWords(row(MEMBER_A)),
+      rowOutcomeWords(laterRow(), PAST_DUE),
+      rowOutcomeWords(laterRow({ answer: frozen }), PAST_DUE),
+      rowOutcomeWords(laterRow({ answer: frozen }), PAST_DUE, "off"),
+      rowOutcomeWords(laterRow({ payNow: true })),
+      rowOutcomeWords(
+        row(MEMBER_A, { answer: { outcome: "not_given", code: "failed" } }),
+      ),
+      payNowUnsureWords("No answer."),
+      listUnsureWords("No answer."),
+      listClearedWords(1),
+      listClearedWords(2),
+      LIST_PENDING,
+      LIST_PENDING_HELD,
+      LIST_OFF_UNRESOLVED_WORDS,
+    ];
+    for (const words of [...pointAtGiven, ...sendAgain]) {
+      expect(words).toMatch(/do not give (it|them) again by hand/i);
+      expect(words).not.toMatch(/nothing was paid/i);
+    }
+    // A refused Pay now paid nothing by this press alone: an earlier send
+    // of its key may have.
+    expect(payNowRefusedWords("Refused.")).toContain("This press paid nothing");
+  });
+
   it("a refused list names each member whose paid time passed instead of the server's Row N, and points at Pay now instead or Given rewards (the 2b-1 review, LOW-3)", () => {
     const rowWords =
       "Row 1: pay_at must be now or later. Nothing in the list was given.";
     const a = { id: "row-a", name: "somchai.k" };
     const b = { id: "row-b", name: "twin.a" };
     expect(listRefusedWords(rowWords, refusal({ sent: [a], stuck: [a] }))).toBe(
-      `Nothing in the list was given. The paid time for somchai.k has passed: press Pay now instead on its card, or ${FIND_IT}. Every reward keeps its key.`,
+      `Nothing in the list was given. Every reward keeps its key. ${STUCK_ONE}`,
     );
     expect(
       listRefusedWords(rowWords, refusal({ sent: [a, b], stuck: [a, b] })),
     ).toBe(
-      "Nothing in the list was given. The paid times for somchai.k and twin.a have passed: press Pay now instead on each card, or look for them in Given rewards under More filters, with Status set to All statuses. Every reward keeps its key.",
+      `Nothing in the list was given. Every reward keeps its key. The paid times for somchai.k and twin.a have passed: press Pay now instead on each card. To see whether an earlier send gave one, look for it in Given rewards under More filters, with Status set to All statuses. ${MAY_STILL_PAY_EACH}`,
     );
     const off = "Giving a list of rewards is switched off. Nothing was given.";
     expect(listRefusedWords(off)).toBe(`${off} ${FIX_OR_REMOVE}`);
@@ -651,7 +748,6 @@ describe("rewardListModel: Pay now instead and stuck rows (#5421)", () => {
   it("a refusal about something else keeps its way forward, and still names the rewards Pay now instead can send (#5421 review round 1, L2)", () => {
     const a = { id: "row-a", name: "somchai.k" };
     const b = { id: "row-b", name: "twin.a" };
-    const stuckWay = `The paid time for somchai.k has passed: press Pay now instead on its card, or ${FIND_IT}.`;
     // Probe B: the cap on row 2, with a stuck reward kept: the server's
     // "Row 2" is named as the member it counts, and Fix the cause stays.
     expect(
@@ -660,15 +756,17 @@ describe("rewardListModel: Pay now instead and stuck rows (#5421)", () => {
         refusal({ code: "REWARD_OVER_CAP", sent: [a, b], stuck: [a] }),
       ),
     ).toBe(
-      `twin.a: A reward is at most 10,000.00 THB or 300.00 USD. Nothing in the list was given. ${FIX_OR_REMOVE} ${stuckWay}`,
+      `twin.a: A reward is at most 10,000.00 THB or 300.00 USD. Nothing in the list was given. ${FIX_OR_REMOVE} ${STUCK_ONE}`,
     );
-    // A switch, sign-in, role, actor or rate refusal would stop Pay now
-    // instead too, so it is not pointed at.
+    // A switch, sign-in, role, missing route, actor or rate refusal would
+    // stop Pay now instead too, so it is not pointed at (#5421 review round
+    // 2, L3: the 404 case).
     const off = "Giving a list of rewards is switched off. Nothing was given.";
     for (const [status, code] of [
       [503, "REWARD_BATCH_DISABLED"],
       [401, null],
       [403, null],
+      [404, null],
       [409, "ADMIN_ACTOR_PRECONDITION_FAILED"],
       [429, null],
     ] as const) {
@@ -702,7 +800,7 @@ describe("rewardListModel: Pay now instead and stuck rows (#5421)", () => {
       "Row 2: pay_at must be now or later. Nothing in the list was given.";
     // twin.a, never sent, holds row 2; somchai.k can be paid now.
     expect(listRefusedWords(words, refusal({ sent: [a, b], stuck: [a] }))).toBe(
-      `Nothing in the list was given. The paid time for twin.a has passed. ${FIX_OR_REMOVE} The paid time for somchai.k has passed: press Pay now instead on its card, or ${FIND_IT}.`,
+      `Nothing in the list was given. The paid time for twin.a has passed. ${FIX_OR_REMOVE} ${STUCK_ONE}`,
     );
     expect(listRefusedWords(words, refusal({ sent: [a, b] }))).toBe(
       `Nothing in the list was given. The paid time for twin.a has passed. ${FIX_OR_REMOVE}`,
@@ -713,36 +811,36 @@ describe("rewardListModel: Pay now instead and stuck rows (#5421)", () => {
         refusal({ sent: [a, b], stuck: [a] }),
       ),
     ).toBe(
-      `Nothing in the list was given. The paid times for somchai.k and twin.a have passed. ${FIX_OR_REMOVE} The paid time for somchai.k has passed: press Pay now instead on its card, or ${FIND_IT}.`,
+      `Nothing in the list was given. The paid times for somchai.k and twin.a have passed. ${FIX_OR_REMOVE} ${STUCK_ONE}`,
     );
     // A row number past the rows sent proves nothing: the server's words stay.
     expect(listRefusedWords(words, refusal({ sent: [a], stuck: [a] }))).toBe(
-      `${words} ${FIX_OR_REMOVE} The paid time for somchai.k has passed: press Pay now instead on its card, or ${FIND_IT}.`,
+      `${words} ${FIX_OR_REMOVE} ${STUCK_ONE}`,
     );
   });
 
   it("a held reward says why it is not sent, keeps its cause, and Pay now instead is its way once it can send it (#5421 review round 1, L4)", () => {
     const when = formatDateTimeLine(LATER_MS);
     const frozen = { outcome: "not_given", code: "wallet_frozen" } as const;
-    expect(rowOutcomeWords(laterRow(), LATER_MS - 60_000, true)).toBe(
+    expect(rowOutcomeWords(laterRow(), LATER_MS - 60_000, "off")).toBe(
       `No clear answer yet, so it may have been given. ${HELD_SENT}`,
     );
     expect(
-      rowOutcomeWords(laterRow({ answer: frozen }), LATER_MS - 60_000, true),
+      rowOutcomeWords(laterRow({ answer: frozen }), LATER_MS - 60_000, "off"),
     ).toBe(
       `Not given: the member's wallet is frozen. An earlier send had no clear answer, so it may have been given. ${HELD_SENT}`,
     );
-    expect(rowOutcomeWords(laterRow({ answer: frozen }), PAST_DUE, true)).toBe(
-      `Not given: the member's wallet is frozen. An earlier send had no clear answer, so it may have been given. Its paid time, ${when}, has passed: press Pay now instead to send it with the same key and no paid time. It never pays twice.`,
+    expect(rowOutcomeWords(laterRow({ answer: frozen }), PAST_DUE, "off")).toBe(
+      `Not given: the member's wallet is frozen. An earlier send had no clear answer, so it may have been given. ${payNowWay(when)}`,
     );
-    expect(rowOutcomeWords(laterRow({ sent: false }), undefined, true)).toBe(
+    expect(rowOutcomeWords(laterRow({ sent: false }), undefined, "off")).toBe(
       HELD_NOT_SENT,
     );
     expect(
       rowOutcomeWords(
         laterRow({ key: null, sent: false, answer: frozen }),
         undefined,
-        true,
+        "off",
       ),
     ).toBe(`Not given: the member's wallet is frozen. ${HELD_NOT_SENT}`);
     // A done reward is never held: its own words stay.
@@ -752,9 +850,52 @@ describe("rewardListModel: Pay now instead and stuck rows (#5421)", () => {
           answer: { outcome: "paid", record_id: "rec-1", replayed: false },
         }),
         undefined,
-        true,
+        "off",
       ),
     ).toBe("Given. In the member's wallet now.");
+    // With paying later on, the same reward is not held.
+    expect(rowOutcomeWords(laterRow(), LATER_MS - 60_000, "on")).toBe(
+      NO_ANSWER,
+    );
+  });
+
+  it("while this page cannot tell whether paying later is on, a held reward is held the same way, and its words never say the server switched it off (#5421 review round 2, L1)", () => {
+    const frozen = { outcome: "not_given", code: "wallet_frozen" } as const;
+    expect(rowOutcomeWords(laterRow(), LATER_MS - 60_000, "unknown")).toBe(
+      `No clear answer yet, so it may have been given. ${HELD_SENT_UNKNOWN}`,
+    );
+    expect(
+      rowOutcomeWords(
+        laterRow({ answer: frozen }),
+        LATER_MS - 60_000,
+        "unknown",
+      ),
+    ).toBe(
+      `Not given: the member's wallet is frozen. An earlier send had no clear answer, so it may have been given. ${HELD_SENT_UNKNOWN}`,
+    );
+    expect(
+      rowOutcomeWords(laterRow({ sent: false }), undefined, "unknown"),
+    ).toBe(HELD_NOT_SENT_UNKNOWN);
+    expect(LIST_HELD).toBe(
+      "Paying later is switched off on the server, so a reward in this list that pays later is held back: it keeps its key and is not sent, and the other rewards can still be given. It is sent with the same key once paying later is back on.",
+    );
+    expect(LIST_HELD_UNKNOWN).toBe(
+      "This page cannot tell whether paying later is on, so a reward in this list that pays later is held back: it keeps its key and is not sent, and the other rewards can still be given. It is sent with the same key once this page reads that paying later is on.",
+    );
+    const paid = row(MEMBER_B, {
+      answer: { outcome: "paid", record_id: "rec-1", replayed: false },
+    });
+    expect(listSummaryWords([paid, laterRow()], "unknown")).toBe(
+      "1 given now, 1 held back while this page cannot tell whether paying later is on. Each reward's answer is on its card below.",
+    );
+    for (const words of [
+      rowOutcomeWords(laterRow(), LATER_MS - 60_000, "unknown"),
+      rowOutcomeWords(laterRow({ sent: false }), undefined, "unknown"),
+      LIST_HELD_UNKNOWN,
+      listSummaryWords([paid, laterRow()], "unknown"),
+    ]) {
+      expect(words).not.toMatch(/switched off/);
+    }
   });
 
   it("the summary counts a reward held back while paying later is off apart, and nowhere else (#5421 review round 1, L4)", () => {
@@ -764,37 +905,72 @@ describe("rewardListModel: Pay now instead and stuck rows (#5421)", () => {
     const held = laterRow({
       answer: { outcome: "not_given", code: "wallet_frozen" },
     });
-    expect(listSummaryWords([paid, held], true)).toBe(
+    expect(listSummaryWords([paid, held], "off")).toBe(
       "1 given now, 1 held back while paying later is off. Each reward's answer is on its card below.",
     );
     expect(listSummaryWords([paid, held])).toBe(
       "1 given now, 1 not given. Each reward's answer is on its card below.",
     );
-    expect(listSummaryWords([paid, laterRow()], true)).toBe(
+    expect(listSummaryWords([paid, laterRow()], "off")).toBe(
       "1 given now, 1 held back while paying later is off. Each reward's answer is on its card below.",
     );
     // A reward marked Pay now instead sends no pay_at, so it is never held.
-    expect(listSummaryWords([paid, laterRow({ payNow: true })], true)).toBe(
+    expect(listSummaryWords([paid, laterRow({ payNow: true })], "off")).toBe(
       "1 given now, 1 with no clear answer yet. Each reward's answer is on its card below.",
     );
+    // #5421 review round 2, L3: a later reward already scheduled is done,
+    // never held, and a held reward never sent is counted once, as held.
+    const scheduled = laterRow({
+      id: "row-scheduled",
+      answer: {
+        outcome: "scheduled",
+        scheduled_id: "sch-1",
+        pay_at: "2026-11-20T03:00:00.000Z",
+        replayed: false,
+      },
+    });
+    const heldNeverSent = row(MEMBER_B, {
+      id: "row-held",
+      intent: intentOf(MEMBER_B, { pay_at: LATER }),
+      key: null,
+      sent: false,
+    });
+    expect(listSummaryWords([scheduled, heldNeverSent], "off")).toBe(
+      "1 scheduled, 1 held back while paying later is off. Each reward's answer is on its card below.",
+    );
   });
 
-  it("Clear list says how many rewards that may have been given stay (#5421 review round 1, L4)", () => {
+  it("Clear list says how many rewards that may have been given stay, and not to give them again by hand (#5421 review round 1, L4; round 2, M1)", () => {
     expect(listClearedWords(1)).toBe(
-      "The other rewards were cleared. 1 reward that may have been given by an earlier send stays in the list with its key.",
+      `The other rewards were cleared. 1 reward that may have been given by an earlier send stays in the list with its key. ${NOT_BY_HAND}`,
     );
     expect(listClearedWords(2)).toBe(
-      "The other rewards were cleared. 2 rewards that may have been given by an earlier send stay in the list with their keys.",
+      `The other rewards were cleared. 2 rewards that may have been given by an earlier send stay in the list with their keys. ${NOT_THEM_BY_HAND}`,
     );
   });
 
-  it("words a refused or unclear Pay now: the reward keeps its key, and pressing it again never pays twice", () => {
+  it("words a refused or unclear Pay now: the reward keeps its key, pressing it again never pays twice, and it is never given by hand (#5421 review round 2, M1)", () => {
     const off = "Giving a list of rewards is switched off. Nothing was given.";
     expect(payNowRefusedWords(off)).toBe(
-      `${off} Nothing was paid, and the reward keeps its key. Press Pay now instead again once the cause is fixed, or ${FIND_IT}.`,
+      `${off} This press paid nothing, and the reward keeps its key. Press Pay now instead again once the cause is fixed. To see whether an earlier send gave it, ${FIND_IT}. ${MAY_STILL_PAY}`,
     );
     expect(payNowUnsureWords("Couldn't reach the server.")).toBe(
-      "Couldn't reach the server. It may have been paid. Press Pay now instead again: it is sent with the same key and no paid time, and never pays twice.",
+      `Couldn't reach the server. It may have been paid. Press Pay now instead again: it is sent with the same key and no paid time, and never pays twice. ${NOT_BY_HAND}`,
+    );
+  });
+
+  it("the list's own lines for rewards that may have been given say not to give them again by hand (#5421 review round 2, M1)", () => {
+    expect(LIST_PENDING).toBe(
+      `Rewards in this list were sent from this browser with no clear answer, so they may have been given. Tick the box and press Give again: each is sent with the same key and never pays twice. ${NOT_THEM_BY_HAND} Each stays in the list until its answer is clear: Clear list keeps it and clears the rest.`,
+    );
+    expect(LIST_PENDING_HELD).toBe(
+      `Rewards in this list were sent from this browser with no clear answer, so they may have been given. ${NOT_THEM_BY_HAND} Each stays in the list until its answer is clear: Clear list keeps it and clears the rest.`,
+    );
+    expect(LIST_OFF_UNRESOLVED_WORDS).toBe(
+      `Giving a list is switched off on the server. These rewards may have been given, and can be sent again only once it is back on. Until then this browser cannot give rewards. ${NOT_THEM_BY_HAND}`,
+    );
+    expect(listUnsureWords("Couldn't reach the server.")).toBe(
+      `Couldn't reach the server. Some rewards may have been given. Tick the box and press Give again: each is sent with the same key and never pays twice. ${NOT_THEM_BY_HAND}`,
     );
   });
 });

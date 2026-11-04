@@ -27,7 +27,11 @@
  *   round 1, L4).
  * - While the server does not report `reward_schedule` on, a saved reward
  *   that would send its `pay_at` is held back: Give sends the others, so it
- *   never stops this browser giving rewards (#5421 review round 1, L4).
+ *   never stops this browser giving rewards (#5421 review round 1, L4). The
+ *   words say whether the server switched it off or this page cannot tell
+ *   (round 2, L1).
+ * - The tick confirms the rewards Give sends: it clears whenever they
+ *   change, a switch read that holds or releases one included (round 2, L2).
  */
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -70,6 +74,7 @@ import TickConfirm from "../ui/TickConfirm";
 import {
   LIST_FULL,
   LIST_HELD,
+  LIST_HELD_UNKNOWN,
   LIST_OFF_UNRESOLVED_WORDS,
   LIST_OFF_WORDS,
   LIST_PENDING,
@@ -95,6 +100,7 @@ import {
   payNowUnsureWords,
   rowOutcomeWords,
   takenWords,
+  type ScheduleSwitch,
 } from "./rewardListModel";
 import {
   AMOUNT_RULE,
@@ -222,8 +228,11 @@ type Props = {
   adminName: string;
   /** `reward_list` is reported on; off, a kept list can still be sent or cleared. */
   listOn: boolean;
-  /** `reward_schedule` is reported on: a card can pay later. */
-  scheduleOn: boolean;
+  /**
+   * `reward_schedule` as reported: "on", a card can pay later; "off" or
+   * "unknown" (loading, failed, or not named), a later reward is held back.
+   */
+  schedule: ScheduleSwitch;
   /** Reads Given rewards and the totals again; resolves once they are read. */
   onGiven: (recordId: string | null) => Promise<void>;
   /** The kept list closed: the page reads again what this browser holds. */
@@ -234,7 +243,7 @@ export default function GiveList({
   ownerId,
   adminName,
   listOn,
-  scheduleOn,
+  schedule,
   onGiven,
   onClosed,
 }: Props) {
@@ -289,7 +298,9 @@ export default function GiveList({
   const cards = [...savedCards, ...drafts];
   // #5421 review round 1, L4: while the server does not report paying later
   // on, a reward that would send its pay_at is held back, so Give sends the
-  // others and a reward that may have paid never stops this browser.
+  // others and a reward that may have paid never stops this browser. Round
+  // 2, L1: a read still loading or failed holds it too.
+  const scheduleOn = schedule === "on";
   const scheduleOff = !scheduleOn;
   const isHeld = (card: Card) => isRewardListRowHeld(rowOf(card), scheduleOff);
   const sendable = cards.filter(
@@ -521,7 +532,7 @@ export default function GiveList({
     if (command.rows.every(isRewardListRowDone)) {
       setDoneShown((count) => count + 1);
     } else {
-      setSummary(listSummaryWords(command.rows, scheduleOff));
+      setSummary(listSummaryWords(command.rows, schedule));
     }
   }
 
@@ -890,12 +901,14 @@ export default function GiveList({
             </p>
           ) : null}
           {anyHeld ? (
-            <p className="text-ggc-body text-ggc-ink-muted m-0">{LIST_HELD}</p>
+            <p className="text-ggc-body text-ggc-ink-muted m-0">
+              {schedule === "off" ? LIST_HELD : LIST_HELD_UNKNOWN}
+            </p>
           ) : null}
           {cards.map((card) => {
             const name = names.get(card.id) ?? null;
             // A draft has no answer; a held one says why it is not sent.
-            const words = rowOutcomeWords(rowOf(card), nowMs, isHeld(card));
+            const words = rowOutcomeWords(rowOf(card), nowMs, schedule);
             const removable =
               card.saved === null ||
               (!isRewardListRowDone(card.saved) &&
@@ -978,7 +991,9 @@ export default function GiveList({
               )}
               actionLabel={listGiveLabel(sendable.length)}
               onAction={() => give(Date.now())}
-              resetKey={`${shown}|${drafts.map((card) => card.id).join(",")}|${attempt}`}
+              // The rewards Give sends are in the key, so a switch read that
+              // holds or releases one clears the tick (round 2, L2).
+              resetKey={`${shown}|${drafts.map((card) => card.id).join(",")}|${sendable.map((card) => card.id).join(",")}|${attempt}`}
               onClear={() => void onClearList()}
               disabled={busy}
             />
