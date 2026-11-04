@@ -52,10 +52,11 @@ Not for:
 
 - Do name the result on the button, with the object: "Switch off Shopee TH".
 - Do say the consequence once, in the body.
+- Don't ask with the browser's own `confirm()`: it has none of these rules, and `apps/admin/src/lib/redesignPortalsGate.test.ts` fails on it under `src/redesign` (#5457).
 - Don't add a close icon; Cancel and Escape close it.
 - Don't reword the server's refusal.
 - Don't use this dialog to gate a money step; use the inline tick.
-- Don't open it, or a Toast, from inside the legacy `Modal` (`components/ui/modal`, a native `<dialog>` that `MemberReferralsPage` still uses). `showModal()` makes everything outside that dialog inert and draws it on top, so a dialog drawn at the body would sit under it and ignore clicks.
+- Don't open it, or a Toast, from inside the legacy `Modal` (`components/ui/modal`, a native `<dialog>`; no redesign page uses it since #5457). `showModal()` makes everything outside that dialog inert and draws it on top, so a dialog drawn at the body would sit under it and ignore clicks.
 
 ## Source
 

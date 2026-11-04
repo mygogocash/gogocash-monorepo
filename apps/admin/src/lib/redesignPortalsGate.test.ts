@@ -1,7 +1,8 @@
-import { readdirSync, readFileSync } from "node:fs";
-import { join, relative, resolve, sep } from "node:path";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { dirname, join, relative, resolve, sep } from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { parseForESLint } from "@typescript-eslint/parser";
+import { beforeAll, describe, expect, it } from "vitest";
 
 /**
  * Only the kit draws at the body (#5210). A page pop-up puts its form inside
@@ -9,9 +10,16 @@ import { describe, expect, it } from "vitest";
  * Tab trap or Escape listener again: six pages did, and each copy drifted
  * (focus dropped to the page while saving, Cmd/Ctrl+K left the pop-up). This
  * is the card's gate, `rg -l createPortal apps/admin/src/redesign`, as a test.
- * It lives outside `src/redesign` so the gate does not list it.
+ *
+ * It also refuses the other ways round the kit, which the createPortal check
+ * cannot see (#5457): a native dialog or the legacy Modal, under
+ * `src/redesign` or in any file a redesign page imports from the rest of
+ * `src`; and, in a page or kit file under `src/redesign`, the browser's own
+ * confirm(), alert() or prompt(), or a modal written by hand. It lives outside
+ * `src/redesign` so the gate does not list it.
  */
-const REDESIGN = resolve(__dirname, "../redesign");
+const SRC = resolve(__dirname, "..");
+const REDESIGN = join(SRC, "redesign");
 
 /** Each file under `src/redesign` that may draw at the body, and why. */
 const DRAWS_AT_THE_BODY: Readonly<Record<string, string>> = {
@@ -23,6 +31,215 @@ const DRAWS_AT_THE_BODY: Readonly<Record<string, string>> = {
     "its waiting line is no dialog: a polite live region with Cancel at the foot of the window while a question's read is out, with focus left on the switch. Toast is a short message that closes on its own after 6 seconds and holds no action, so it cannot carry the line",
 };
 
+/**
+ * Each page or kit file under `src/redesign` that writes `aria-modal` itself,
+ * and why. Any other modal is the kit Dialog, or ConfirmDialog in it.
+ */
+const OWN_MODAL: Readonly<Record<string, string>> = {
+  "ui/Dialog.tsx": "the kit's modal shell itself",
+  "ui/ProofPhoto.tsx":
+    "its photo viewer is drawn in place to the ProofPhoto board's own head, body and foot, with no Tab trap; #5467 moves it into the kit Dialog",
+  "frame/AdminFrame.tsx":
+    "the narrow window's menu drawer is the frame's navigation at the window's edge, not a pop-up over the page",
+};
+
+/**
+ * The legacy Modal (#5457): a native `<dialog>` opened with `showModal()`,
+ * which makes the page inert and draws the dialog over everything, so a kit
+ * Dialog or Toast opened from inside it sits under it, and none of the kit's
+ * focus rules apply. The member Referrals receipt was the last page pop-up
+ * drawn in it.
+ */
+const LEGACY_MODAL = join(SRC, "components/ui/modal/index.tsx");
+
+/** The browser's own pop-ups, and the names a page reaches them through. */
+const BROWSER_QUESTIONS = new Set(["confirm", "alert", "prompt"]);
+const BROWSER_GLOBALS = new Set(["window", "globalThis", "self"]);
+
+type Node = { type: string; [key: string]: unknown };
+
+/** A way round the kit, found in the syntax tree, so never in a comment or a string. */
+type PopUp = {
+  /**
+   * `native`: a native dialog or the legacy Modal. `asks`: the browser's
+   * confirm(), alert() or prompt(). `modal`: `aria-modal` written by hand.
+   */
+  kind: "native" | "asks" | "modal";
+  line: number;
+  what: string;
+};
+
+function isNode(value: unknown): value is Node {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    typeof (value as Node).type === "string"
+  );
+}
+
+/** A string the code spells out: 'x', "x", or `x` with nothing put in it. */
+function spelled(node: unknown): string | null {
+  if (!isNode(node)) return null;
+  if (node.type === "Literal" && typeof node.value === "string") {
+    return node.value;
+  }
+  if (
+    node.type === "TemplateLiteral" &&
+    (node.expressions as unknown[]).length === 0
+  ) {
+    const [quasi] = node.quasis as { value: { cooked: string | null } }[];
+    return quasi?.value.cooked ?? null;
+  }
+  return null;
+}
+
+/** The name a member read takes: `a.b` and `a["b"]` both read "b". */
+function memberName(node: Node): string | null {
+  if (!node.computed && isNode(node.property)) {
+    return node.property.type === "Identifier"
+      ? (node.property.name as string)
+      : null;
+  }
+  return node.computed ? spelled(node.property) : null;
+}
+
+/** `aria-modal="false"` or `aria-modal={false}`: not a modal. */
+function saysFalse(value: unknown): boolean {
+  if (!isNode(value)) return false;
+  const said =
+    value.type === "JSXExpressionContainer" ? value.expression : value;
+  return (
+    isNode(said) &&
+    said.type === "Literal" &&
+    (said.value === false || said.value === "false")
+  );
+}
+
+/** The source file a module path names under `src`; null for a package or an asset. */
+function sourceOf(from: string, spec: string): string | null {
+  let base: string;
+  if (spec.startsWith("@/")) base = join(SRC, spec.slice(2));
+  else if (spec.startsWith(".")) base = resolve(dirname(from), spec);
+  else return null;
+  for (const candidate of [
+    base,
+    `${base}.ts`,
+    `${base}.tsx`,
+    join(base, "index.ts"),
+    join(base, "index.tsx"),
+  ]) {
+    if (
+      /\.tsx?$/.test(candidate) &&
+      existsSync(candidate) &&
+      statSync(candidate).isFile()
+    ) {
+      return candidate;
+    }
+  }
+  return null;
+}
+
+/**
+ * The ways round the kit in one file, and the source files it imports. A mock
+ * of the legacy Modal counts as the import it stands for.
+ */
+function scan(
+  source: string,
+  file: string,
+): { popUps: PopUp[]; imports: string[] } {
+  const { ast, scopeManager, visitorKeys } = parseForESLint(source, {
+    ecmaFeatures: { jsx: file.endsWith(".tsx") },
+    sourceType: "module",
+  });
+  // A bare confirm() is the browser's only when nothing in the file names it.
+  const browserNames = new Set<unknown>(
+    (scopeManager.globalScope?.through ?? []).map((ref) => ref.identifier),
+  );
+  const popUps: PopUp[] = [];
+  const imports: string[] = [];
+  const found = (kind: PopUp["kind"], node: Node, what: string) => {
+    const { start } = node.loc as { start: { line: number } };
+    popUps.push({ kind, line: start.line, what });
+  };
+  const names = (node: Node, spec: string | null, follow: boolean) => {
+    const target = spec === null ? null : sourceOf(file, spec);
+    if (target === LEGACY_MODAL) found("native", node, "the legacy Modal");
+    if (target !== null && follow) imports.push(target);
+  };
+
+  const stack: Node[] = [ast as unknown as Node];
+  while (stack.length > 0) {
+    const node = stack.pop() as Node;
+    if (
+      node.type === "ImportDeclaration" ||
+      node.type === "ExportAllDeclaration" ||
+      node.type === "ExportNamedDeclaration" ||
+      node.type === "ImportExpression"
+    ) {
+      names(node, spelled(node.source), true);
+    } else if (node.type === "JSXOpeningElement") {
+      const tag = node.name as Node;
+      if (tag.type === "JSXIdentifier" && tag.name === "dialog") {
+        found("native", node, "<dialog>");
+      }
+    } else if (node.type === "JSXAttribute") {
+      const attribute = node.name as Node;
+      if (
+        attribute.type === "JSXIdentifier" &&
+        attribute.name === "aria-modal" &&
+        !saysFalse(node.value)
+      ) {
+        found("modal", node, "aria-modal");
+      }
+    } else if (node.type === "MemberExpression") {
+      const name = memberName(node);
+      const object = node.object as Node;
+      if (name === "showModal") found("native", node, "showModal()");
+      if (
+        name !== null &&
+        BROWSER_QUESTIONS.has(name) &&
+        object.type === "Identifier" &&
+        BROWSER_GLOBALS.has(object.name as string)
+      ) {
+        found("asks", node, `${object.name as string}.${name}()`);
+      }
+    } else if (node.type === "Identifier") {
+      if (
+        BROWSER_QUESTIONS.has(node.name as string) &&
+        browserNames.has(node)
+      ) {
+        found("asks", node, `${node.name as string}()`);
+      }
+    } else if (node.type === "CallExpression") {
+      const callee = node.callee as Node;
+      const [first] = node.arguments as unknown[];
+      const name =
+        callee.type === "Identifier"
+          ? (callee.name as string)
+          : callee.type === "MemberExpression"
+            ? memberName(callee)
+            : null;
+      if (
+        name === "createElement" &&
+        spelled(first)?.toLowerCase() === "dialog"
+      ) {
+        found("native", node, 'createElement("dialog")');
+      }
+      if (name === "require") names(node, spelled(first), true);
+      if (name === "mock" || name === "doMock") {
+        names(node, spelled(first), false);
+      }
+    }
+    for (const key of visitorKeys[node.type] ?? []) {
+      const child = node[key];
+      for (const each of Array.isArray(child) ? child : [child]) {
+        if (isNode(each)) stack.push(each);
+      }
+    }
+  }
+  return { popUps: popUps.sort((a, b) => a.line - b.line), imports };
+}
+
 function sourceFiles(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
     const path = join(dir, entry.name);
@@ -31,18 +248,149 @@ function sourceFiles(dir: string): string[] {
   });
 }
 
+const isTest = (file: string) => /\.test\.tsx?$/.test(file);
+const shown = (from: string, file: string) =>
+  relative(from, file).split(sep).join("/");
+
+function redesignFiles(where: (source: string) => boolean): string[] {
+  return sourceFiles(REDESIGN)
+    .filter((file) => where(readFileSync(file, "utf8")))
+    .map((file) => shown(REDESIGN, file))
+    .sort();
+}
+
 describe("only the kit draws at the body (#5210)", () => {
   it("given every file under src/redesign > then only the listed ones call createPortal", () => {
-    const drawing = sourceFiles(REDESIGN)
-      .filter((file) => readFileSync(file, "utf8").includes("createPortal"))
-      .map((file) => relative(REDESIGN, file).split(sep).join("/"))
-      .sort();
+    const drawing = redesignFiles((source) => source.includes("createPortal"));
     expect(drawing).toEqual(Object.keys(DRAWS_AT_THE_BODY).sort());
   });
 
   it("given the list > then each entry says why it draws at the body", () => {
     for (const reason of Object.values(DRAWS_AT_THE_BODY)) {
       expect(reason.split(" ").length).toBeGreaterThanOrEqual(3);
+    }
+  });
+});
+
+type Found = { file: string; popUp: PopUp };
+
+describe("no pop-up round the kit (#5457)", () => {
+  /** Ways round the kit in every file under `src/redesign`, tests too. */
+  const inRedesign: Found[] = [];
+  /** Ways round the kit in the files a redesign page imports from the rest of `src`. */
+  const inImported: Found[] = [];
+  const imported = new Set<string>();
+
+  beforeAll(() => {
+    const queue = sourceFiles(REDESIGN);
+    const seen = new Set<string>();
+    for (let file = queue.shift(); file; file = queue.shift()) {
+      if (seen.has(file)) continue;
+      seen.add(file);
+      const inside = file.startsWith(REDESIGN + sep);
+      if (!inside) imported.add(file);
+      const { popUps, imports } = scan(readFileSync(file, "utf8"), file);
+      for (const popUp of popUps) {
+        (inside ? inRedesign : inImported).push({ file, popUp });
+      }
+      // A test draws nothing for an admin: follow what the pages import.
+      if (!isTest(file)) queue.push(...imports);
+    }
+  }, 120_000);
+
+  const at = ({ file, popUp }: Found) =>
+    `${shown(SRC, file)}:${popUp.line} ${popUp.what}`;
+
+  it("given every file under src/redesign > then none draws a native dialog or the legacy Modal", () => {
+    expect(
+      inRedesign.filter(({ popUp }) => popUp.kind === "native").map(at),
+    ).toEqual([]);
+  });
+
+  it("given every file a redesign page imports from the rest of src > then none draws a native dialog or the legacy Modal", () => {
+    // The walk follows `@/` and relative paths into classic code.
+    expect(imported).toContain(join(SRC, "lib/getApiErrorMessage.ts"));
+    expect(
+      inImported.filter(({ popUp }) => popUp.kind === "native").map(at),
+    ).toEqual([]);
+  });
+
+  it("given every page and kit file under src/redesign > then none asks with the browser's confirm(), alert() or prompt()", () => {
+    expect(
+      inRedesign
+        .filter(({ file, popUp }) => popUp.kind === "asks" && !isTest(file))
+        .map(at),
+    ).toEqual([]);
+  });
+
+  it("given every page and kit file under src/redesign > then only the listed ones write aria-modal", () => {
+    const own = inRedesign
+      .filter(({ file, popUp }) => popUp.kind === "modal" && !isTest(file))
+      .map(({ file }) => shown(REDESIGN, file));
+    expect([...new Set(own)].sort()).toEqual(Object.keys(OWN_MODAL).sort());
+  });
+
+  it("given the list > then each entry says why it writes its own modal", () => {
+    for (const reason of Object.values(OWN_MODAL)) {
+      expect(reason.split(" ").length).toBeGreaterThanOrEqual(3);
+    }
+  });
+
+  /** What the gate finds in a page written at `src/redesign/probe/Page.tsx`. */
+  const kinds = (source: string) =>
+    scan(source, join(REDESIGN, "probe/Page.tsx")).popUps.map(
+      ({ kind }) => kind,
+    );
+
+  it("given each way a page draws a pop-up round the kit > then the gate sees it", () => {
+    const seen: Record<string, PopUp["kind"]> = {
+      "export const A = () => <dialog ref={ref} closedby='any' />;": "native",
+      "ref.current?.showModal();": "native",
+      'ref.current?.["showModal"]();': "native",
+      'React.createElement("dialog", { ref });': "native",
+      "document.createElement(`DIALOG`);": "native",
+      'import { Modal } from "@/components/ui/modal";': "native",
+      "import { Modal } from '../../components/ui/modal/index';": "native",
+      'export { Modal } from "@/components/ui/modal/index.tsx";': "native",
+      "const { Modal } = await import(`@/components/ui/modal`);": "native",
+      'const Modal = dynamic(() => import("@/components/ui/modal"));': "native",
+      'vi.mock("@/components/ui/modal", () => ({ Modal: () => null }));':
+        "native",
+      'if (window.confirm("Cancel membership?")) cancel();': "asks",
+      'if (confirm("Cancel subscription?")) cancel();': "asks",
+      'globalThis.alert("Saved");': "asks",
+      'const why = window.prompt("Why?");': "asks",
+      'window["confirm"]("Sure?");': "asks",
+      "const ask = self.confirm;": "asks",
+      'export const A = () => <div role="dialog" aria-modal="true" />;':
+        "modal",
+      "export const A = () => <div role='dialog' aria-modal />;": "modal",
+      "export const A = (open: boolean) => <div aria-modal={open} />;": "modal",
+    };
+    for (const [source, kind] of Object.entries(seen)) {
+      expect(kinds(source), source).toEqual([kind]);
+    }
+  });
+
+  it("given look-alikes > then the gate leaves them alone: comments, strings, the kit's own parts, a name the page declares", () => {
+    for (const source of [
+      "// never a native <dialog>, showModal() or window.confirm() here\nexport {};",
+      "/* <dialog> */ export const A = () => <Dialog title='Receipt' onClose={close} />;",
+      'it("asks in the kit, not a native <dialog> or window.confirm()", () => {});',
+      'export const A = () => <p>Press confirm() to go on, not "showModal"</p>;',
+      'import Dialog from "../ui/Dialog";',
+      'import ConfirmDialog from "../ui/ConfirmDialog";',
+      'import { modalTitle } from "@/components/ui/modalTitle";',
+      'export const A = () => <div role="dialog" aria-labelledby="t" />;',
+      'export const A = () => <div role="dialog" aria-modal="false" />;',
+      "export const A = () => <div aria-modal={false} />;",
+      'function confirm(reason: string) { return reason; }\nconfirm("x");',
+      'const alert = (words: string) => words;\nalert("Saved");',
+      "export function B(prompt: () => void) { prompt(); }",
+      "user.confirm(); panel.alert();",
+      'document.createElement("div");',
+    ]) {
+      expect(kinds(source), source).toEqual([]);
     }
   });
 });
