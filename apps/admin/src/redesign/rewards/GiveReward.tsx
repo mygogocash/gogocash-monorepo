@@ -99,6 +99,9 @@ const PENDING_ELSEWHERE =
 /** #5377 item 5: said when a waiting reward was answered elsewhere before this send. */
 const ANSWERED_ELSEWHERE =
   "This reward was answered in another tab. Check Given rewards: if it was not paid, review it and give it again.";
+/** The same for a compensation, which this page cannot give, only replay. */
+const ANSWERED_ELSEWHERE_COMPENSATION =
+  "This reward was answered in another tab. Check Given rewards to see whether it was paid.";
 /** #5377 item 2: the card's own same-reference read is running. */
 const CHECKING_WORDS = "Checking earlier rewards with this reference…";
 const COULD_NOT_CHECK = "Could not check earlier rewards with this reference.";
@@ -585,7 +588,9 @@ export default function GiveReward({ ownerId, adminName, onGiven }: Props) {
       );
     } catch (error) {
       const words = answered
-        ? ANSWERED_ELSEWHERE
+        ? sent.kind === "compensation"
+          ? ANSWERED_ELSEWHERE_COMPENSATION
+          : ANSWERED_ELSEWHERE
         : getApiErrorMessage(error, "Could not give the reward.");
       if (released || answered) {
         // The server refused before writing, or nothing was sent because

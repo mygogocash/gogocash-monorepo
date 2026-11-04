@@ -67,6 +67,8 @@ const EMPTY_LIST = {
 };
 const ANSWERED_ELSEWHERE =
   "This reward was answered in another tab. Check Given rewards: if it was not paid, review it and give it again.";
+const ANSWERED_ELSEWHERE_COMPENSATION =
+  "This reward was answered in another tab. Check Given rewards to see whether it was paid.";
 const DONE_GIVEAWAY =
   "Given. 1 reward (30.00 THB) is in the member's wallet now. Logged as given by admin.ad.";
 const OLD_ELSEWHERE_WORDS = /page where it was started/;
@@ -331,10 +333,12 @@ describe("GiveReward: a classic-form compensation waiting for an answer (#5377 i
     window.localStorage.removeItem(REWARD_GRANT_COMMAND_STORAGE_KEY);
     await tickAndGive(user);
 
-    expect(await screen.findByText(ANSWERED_ELSEWHERE)).toHaveAttribute(
-      "role",
-      "alert",
-    );
+    // Its own words: this page cannot give a compensation, so they never say
+    // to give it again here.
+    expect(
+      await screen.findByText(ANSWERED_ELSEWHERE_COMPENSATION),
+    ).toHaveAttribute("role", "alert");
+    expect(screen.queryByText(ANSWERED_ELSEWHERE)).toBeNull();
     expect(mocks.createConversionReward).not.toHaveBeenCalled();
     expect(stored()).toBeNull();
     expect(queryCard()).toBeNull();

@@ -600,7 +600,7 @@ describe("GivenRewards: later payouts by status, and cancel (#4373 slice 2b)", (
     },
   );
 
-  it("a session that changes to another admin while the dialog is open closes it, and nothing is sent (2b-2 review, LOW-3)", async () => {
+  it("a session that changes to another admin while the dialog is open closes it, so its send button is gone, and says why (2b-2 review, LOW-3)", async () => {
     api.getRewardHistory.mockImplementation(async () => listOf([PAYOUT]));
     const client = makeTestQueryClient();
     const view = render(
@@ -623,12 +623,15 @@ describe("GivenRewards: later payouts by status, and cancel (#4373 slice 2b)", (
       </QueryClientProvider>,
     );
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    // #5377 (INFO 2, money review): the button that would send is gone for
+    // the new admin; it is not pressed, since a closed ConfirmDialog renders
+    // nothing and a press on it could never fail.
+    expect(confirm).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Cancel the payout" }),
+    ).toBeNull();
     // #5377 (INFO 1): the page says why the dialog went away.
     expect(screen.getByRole("alert")).toHaveTextContent(SESSION_CHANGED);
-    // #5377 (INFO 2): the button that would send is pressed, so a dialog
-    // that stayed open for the new admin would send, and this would fail.
-    fireEvent.click(confirm);
-    await new Promise((resolve) => setTimeout(resolve, 50));
     expect(writes.cancelScheduledReward).not.toHaveBeenCalled();
   });
 
