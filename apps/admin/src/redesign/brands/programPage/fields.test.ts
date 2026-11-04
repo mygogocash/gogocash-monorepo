@@ -6,6 +6,7 @@ import {
   parseMoney,
   parseRate,
   trackingPeriodBody,
+  upsizeBody,
 } from "./fields";
 
 function entries(body: FormData): Record<string, string> {
@@ -70,4 +71,37 @@ describe("program field parsers", () => {
     });
     expect("error" in bad).toBe(true);
   });
+});
+
+// #4365, review round 3, finding M2: the upsize Max cap goes with the currency
+// the admin was shown, so the API checks it against the payout's rule.
+describe("upsizeBody", () => {
+  const event = {
+    upsize_start_date: "2026-11-10",
+    upsize_end_date: "2026-11-20",
+    upsize_start_time: "00:00",
+    upsize_end_time: "23:59",
+    upsize_all_product_types: true,
+    upsize_special_commission: 10,
+    upsize_product_types: [],
+  };
+
+  it("sends the cap's currency once with a positive cap", () => {
+    const body = upsizeBody({ ...event, upsize_max_cap: 0.01 }, "USD");
+    expect(body.get("upsize_max_cap")).toBe("0.01");
+    expect(body.getAll("upsize_max_cap_currency")).toEqual(["USD"]);
+    expect(
+      upsizeBody({ ...event, upsize_max_cap: 500 }, "THB").getAll(
+        "upsize_max_cap_currency",
+      ),
+    ).toEqual(["THB"]);
+  });
+
+  it.each([[null], [0]])(
+    "sends no currency with a cap of %j, so a cleared cap needs none",
+    (cap) => {
+      const body = upsizeBody({ ...event, upsize_max_cap: cap }, "USD");
+      expect(body.has("upsize_max_cap_currency")).toBe(false);
+    },
+  );
 });

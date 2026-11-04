@@ -140,6 +140,7 @@ import {
 } from 'src/admin/scope/admin-geo-scope';
 import { pickPublicOfferDetail } from 'src/offer/public-offer-fields';
 import { toPublicBrand, type PublicBrand } from './public-brand';
+import { BrandCategoryResolver } from './brand-category-resolver';
 import {
   ADMIN_V2_BRAND_SWITCH_REASON_MAX_LENGTH,
   ADMIN_V2_BRAND_SWITCH_REASON_REQUIRED_MESSAGE,
@@ -493,6 +494,10 @@ export class BrandService {
     @Optional()
     @InjectModel(BrandTermsVersion.name)
     private readonly brandTermsVersionModel?: Model<BrandTermsVersion>,
+    // #4365: brand writes take categories from the category list. Without a
+    // provider (specs), a write that needs the list fails closed (503).
+    @Optional()
+    private readonly categoryResolver: BrandCategoryResolver = new BrandCategoryResolver(),
   ) {}
 
   /** Fee Structure `system` % with the same 30% fallback as admin offer forms. */
@@ -677,10 +682,14 @@ export class BrandService {
         'Global brands must specify a `default_country` so customers without a dedicated variant can be routed to it.',
       );
     }
+    const categories = await this.categoryResolver.resolveForWrite(
+      dto.categories,
+    );
     const createPayload = {
       ...dto,
       brand_slug: slug,
       ...(shopSlug !== undefined ? { shop_slug: shopSlug } : {}),
+      ...(categories !== undefined ? { categories } : {}),
     };
     const created = await this.categoryIntegrity.withNormalWrite({
       legacy: async () => {
@@ -745,6 +754,9 @@ export class BrandService {
         'Global brands must specify a `default_country` so customers without a dedicated variant can be routed to it.',
       );
     }
+    const categories = await this.categoryResolver.resolveForWrite(
+      dto.categories,
+    );
     const ownerId = new Types.ObjectId();
     const requestKey = `brand-create:${ownerId.toHexString()}:${randomUUID()}`;
     const uploads = [
@@ -777,7 +789,7 @@ export class BrandService {
         brand_name: dto.brand_name,
         brand_slug: slug,
         default_country: dto.default_country ?? null,
-        categories: dto.categories ?? [],
+        categories: categories ?? [],
         uploads: {
           logo: uploadedFileIdentity(logoFile),
           logo_circle: uploadedFileIdentity(logoCircleFile),
@@ -797,6 +809,7 @@ export class BrandService {
               _id: ownerId,
               brand_slug: slug,
               ...(shopSlug !== undefined ? { shop_slug: shopSlug } : {}),
+              ...(categories !== undefined ? { categories } : {}),
               ...(assets.logo
                 ? { logo: assets.logo.url, logo_asset: assets.logo }
                 : {}),
@@ -3367,7 +3380,10 @@ export class BrandService {
     const brandId = requireObjectId(id, 'brand id');
     assertNoDirectBrandMedia(dto);
     const needsExistingForSlug =
-      dto.brand_slug !== undefined || dto.shop_slug !== undefined;
+      dto.brand_slug !== undefined ||
+      dto.shop_slug !== undefined ||
+      // #4365: categories the brand already has are kept as stored.
+      (dto.categories?.length ?? 0) > 0;
     const needsExistingForScope =
       !isHqCountrySet(access.countrySet) &&
       (dto.is_global !== undefined || dto.default_country !== undefined);
@@ -3424,7 +3440,14 @@ export class BrandService {
     if (dto.logo_circle !== undefined) patch.logo_circle = dto.logo_circle;
     if (dto.banner !== undefined) patch.banner = dto.banner;
     if (dto.description !== undefined) patch.description = dto.description;
-    if (dto.categories !== undefined) patch.categories = dto.categories;
+    if (dto.categories !== undefined) {
+      patch.categories = await this.categoryResolver.resolveForWrite(
+        dto.categories,
+        (existing?.categories ?? []).filter(
+          (value): value is string => typeof value === 'string',
+        ),
+      );
+    }
     if (dto.shop_slug !== undefined) {
       const raw = dto.shop_slug.trim();
       const current = (existing?.shop_slug ?? '').trim();

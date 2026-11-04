@@ -117,4 +117,27 @@ describe('the runbook row for INVOLVE_RECONCILIATION_ENABLED (#5211)', () => {
     expect(switchWords).toBeGreaterThan(optIn);
     expect(row.slice(at, optIn)).toContain('checks its own opt-in first');
   });
+
+  // #5211 (founder, 4 Nov 2026): the single-ID re-read checks the admin's own
+  // markets before the switch, so the row gives that refusal first.
+  it('gives the single-ID re-read its market refusal first, then the switch words (#5211, 4 Nov 2026)', () => {
+    const at = row.indexOf(
+      'the single-ID re-read (`PATCH /admin/update-conversion/:id`',
+    );
+    const markets = row.indexOf(
+      '"This record is outside your assigned markets."',
+      at,
+    );
+    const switchWords = row.indexOf(
+      '"Involve reconciliation is switched off on this server (INVOLVE_RECONCILIATION_ENABLED=false)."',
+      at,
+    );
+    expect(at).toBeGreaterThan(-1);
+    expect(markets).toBeGreaterThan(at);
+    expect(switchWords).toBeGreaterThan(markets);
+    expect(row.slice(at, markets)).toContain(
+      "it checks the admin's own markets first",
+    );
+    expect(row.slice(at, markets)).toContain('an ID not stored yet');
+  });
 });

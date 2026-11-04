@@ -45,6 +45,7 @@ Not for:
 
 - A modal dialog named by its question and described by the consequence.
 - Tab and Shift+Tab stay inside, also while busy. Escape cancels, and it is handled before the page sees it, so a side panel behind the dialog stays open. Closing returns focus to the control that opened it.
+- Cmd+K or Ctrl+K, which moves focus to the top bar's search box, cannot take focus out of the dialog: it comes back to the control that had it, so a typed reason goes on in the dialog (#5309).
 - Clicking the dimmed page does nothing: the dialog stays open and focus stays where it was, so a typed reason is never lost by a stray click and Tab cannot reach the page behind.
 
 ## Do / Don't
@@ -58,5 +59,5 @@ Not for:
 
 ## Source
 
-- `apps/admin/src/redesign/ui/ConfirmDialog.tsx` and its test.
+- `apps/admin/src/redesign/ui/ConfirmDialog.tsx` and its test. It is drawn in the kit Dialog (`Dialog/README.md`), which holds the portal, the scrim and the focus and key rules.
 - The modal look follows `apps/admin/src/redesign/ui/ProofPhoto.tsx` (scrim and dialog) and Brands' dialog in `apps/admin/src/redesign/brands/parts.tsx` (520px).

@@ -5,6 +5,8 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  ADMIN_V2_BRAND_COUNTRIES_BAD_CODE_MESSAGE,
+  ADMIN_V2_BRAND_COUNTRIES_CHANGED_MESSAGE,
   ADMIN_V2_BRAND_LIST_BAD_COUNTRY_MESSAGE,
   ADMIN_V2_BRAND_SWITCH_REASON_MAX_LENGTH,
   ADMIN_V2_BRAND_SWITCH_REASON_REQUIRED_MESSAGE,
@@ -13,9 +15,12 @@ import {
   ADMIN_V2_INVITE_CODE_JOURNEYS_READ_MAX,
   ADMIN_V2_INVITE_CODE_JOURNEYS_WINDOW_DAYS,
   ADMIN_V2_INVITE_CODE_MAX_LENGTH,
+  ADMIN_V2_OTHER_COUNTRIES_REGION,
   ADMIN_V2_OUT_OF_SCOPE_MESSAGE,
   ADMIN_V2_PROGRAM_STATES,
   ADMIN_V2_REFERRAL_JOURNEY_STEPS,
+  SEEDED_COUNTRY_CODES,
+  type AdminV2CountriesWithRegionsResponse,
 } from "@gogocash/contracts";
 import { handleMockApiRequest } from "@/lib/mockApiCore";
 import { __resetMockAdminV2BrandsMarketingForTest } from "@/lib/mockAdminV2BrandsMarketing";
@@ -388,6 +393,129 @@ describe("Admin v2 Brands and Marketing mock matches the contract (#4377)", () =
       fields("AdminV2CountryWithRegionItem"),
       "country",
     );
+  });
+
+  // #4365, review round 3, finding L2: the API lists the registry countries no
+  // admin region names last, under Other countries, by name, so the picker can
+  // show every code a brand can hold. The mock applies the same rule to its
+  // registry, the seeded countries the mock's Markets list starts with.
+  it("countries with regions: the registry countries no region names are last, under Other countries, by name", async () => {
+    const { status, body } = await call("GET", "admin/countries-with-regions");
+    expect(status).toBe(200);
+    const regions = (body as AdminV2CountriesWithRegionsResponse).regions;
+    expect(regions.map((region) => [region.slug, region.label])).toEqual([
+      ["sea", "Southeast Asia"],
+      [
+        ADMIN_V2_OTHER_COUNTRIES_REGION.slug,
+        ADMIN_V2_OTHER_COUNTRIES_REGION.label,
+      ],
+    ]);
+    expect(regions[0]?.countries.map((country) => country.iso2)).toEqual([
+      "TH",
+      "VN",
+      "PH",
+      "LA",
+    ]);
+    // By name, which is not the code order here (MY Malaysia before MM Myanmar).
+    expect(regions[1]?.countries).toEqual([
+      { iso2: "ID", name: "Indonesia" },
+      { iso2: "MY", name: "Malaysia" },
+      { iso2: "MM", name: "Myanmar" },
+      { iso2: "SG", name: "Singapore" },
+    ]);
+    for (const region of regions) {
+      for (const country of region.countries) {
+        expectShape(
+          country,
+          fields("AdminV2CountryWithRegionItem"),
+          country.iso2,
+        );
+      }
+    }
+  });
+
+  // #4365, review round 3, finding L2: the API takes only registry codes.
+  it("brand countries: takes every code the picker shows and refuses a code the registry does not hold", async () => {
+    const picker = await call("GET", "admin/countries-with-regions");
+    const shown = (
+      picker.body as AdminV2CountriesWithRegionsResponse
+    ).regions.flatMap((region) =>
+      region.countries.map((country) => country.iso2),
+    );
+    expect(shown).toHaveLength(SEEDED_COUNTRY_CODES.length);
+
+    const saved = await call("PUT", `brand/${SHOPEE}/countries`, {
+      countries: shown,
+    });
+    expect(saved.status).toBe(200);
+    expect(saved.body).toEqual({
+      id: SHOPEE,
+      countries: shown,
+      worldwide: false,
+    });
+
+    for (const code of ["XX", "zz"]) {
+      const refused = await call("PUT", `brand/${SHOPEE}/countries`, {
+        countries: ["TH", code],
+      });
+      expect(refused.status, code).toBe(400);
+      expect(refused.body, code).toMatchObject({
+        statusCode: 400,
+        message: ADMIN_V2_BRAND_COUNTRIES_BAD_CODE_MESSAGE,
+        path: `/brand/${SHOPEE}/countries`,
+      });
+    }
+  });
+
+  // #4365, review round 3, finding L2: the API answers 409 when the stored
+  // list changed between its read and its write. The mock cannot race, so
+  // the fixture switch draws it ("brand-countries:conflict"), after the
+  // checks the API runs first and never for a save that changes nothing.
+  it("brand countries: the conflict fixture answers the API's 409 after the code check, and only for a change", async () => {
+    const first = await call("PUT", `brand/${SHOPEE}/countries`, {
+      countries: ["TH"],
+    });
+    expect(first.status).toBe(200);
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_V2_MOCK", "brand-countries:conflict");
+
+    const raced = await call("PUT", `brand/${SHOPEE}/countries`, {
+      countries: ["TH", "VN"],
+    });
+    expect(raced.status).toBe(409);
+    expect(raced.body).toEqual({
+      statusCode: 409,
+      message: ADMIN_V2_BRAND_COUNTRIES_CHANGED_MESSAGE,
+      timestamp: expect.any(String),
+      path: `/brand/${SHOPEE}/countries`,
+    });
+
+    const badCode = await call("PUT", `brand/${SHOPEE}/countries`, {
+      countries: ["XX"],
+    });
+    expect(badCode.status).toBe(400);
+
+    const unchanged = await call("PUT", `brand/${SHOPEE}/countries`, {
+      countries: [" th "],
+    });
+    expect(unchanged.status).toBe(200);
+    expect(unchanged.body).toEqual({
+      id: SHOPEE,
+      countries: ["TH"],
+      worldwide: false,
+    });
+
+    // Every other route ignores the state.
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_V2_MOCK", "*:conflict");
+    expect((await call("GET", "admin/countries-with-regions")).status).toBe(
+      200,
+    );
+    expect(
+      (
+        await call("PUT", `brand/${SHOPEE}/countries`, {
+          countries: ["VN"],
+        })
+      ).status,
+    ).toBe(409);
   });
 
   it("brand countries: empty list is worldwide; codes are kept unique", async () => {

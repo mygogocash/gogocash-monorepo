@@ -763,6 +763,52 @@ describe("1B One opened", () => {
     ).toBe(false);
   });
 
+  // #5211 (founder decision, 4 Nov 2026): Read again is limited to the
+  // admin's own markets. A Thailand approver's list shows a conversion with no
+  // market (the list reads a missing market as Thailand), and the server keeps
+  // that one for head office. Asking again cannot change a refusal.
+  it("a conversion the server keeps for head office: Read again shows its words, with no Try again, and reads nothing back", async () => {
+    const user = userEvent.setup();
+    const words = "This record is outside your assigned markets.";
+    perms.role = "admin";
+    perms.apiRole = "approver";
+    perms.countrySet = ["TH"];
+    const noMarket: Partial<ConversionRow> = {
+      ...asTheApiSendsIt(ROW_A),
+      conversion_id: 600102,
+    };
+    delete noMarket.market;
+    api.getConversion.mockResolvedValue(listOf([noMarket as ConversionRow]));
+    http.patch.mockRejectedValue(apiError(403, words));
+    renderPage();
+    await table();
+    await user.click(
+      screen.getByRole("button", { name: "View conversion 600102" }),
+    );
+    const panel = await screen.findByRole("dialog");
+    await user.click(
+      within(panel).getByRole("button", {
+        name: "Read again from the partner",
+      }),
+    );
+
+    const alert = await within(panel).findByRole("alert");
+    expect(alert.textContent).toBe(`Could not read it again. ${words}`);
+    expect(await screen.findByText(`Conversion 600102: ${words}`)).toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: /try again|retry/i }),
+    ).toBeNull();
+    expect(http.patch.mock.calls).toEqual([
+      ["/admin/update-conversion/600102"],
+    ]);
+    // Refused, so nothing is read back.
+    expect(
+      api.getConversion.mock.calls.some(
+        ([query]) => (query as { limit?: number }).limit === 1,
+      ),
+    ).toBe(false);
+  });
+
   it("after Read again, the panel shows what the partner sends now, even when the row leaves a filtered list", async () => {
     const user = userEvent.setup();
     const approvedNow: ConversionRow = {

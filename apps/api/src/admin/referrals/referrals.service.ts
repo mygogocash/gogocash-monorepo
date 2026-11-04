@@ -1367,6 +1367,9 @@ export class ReferralsService {
    * Scoped like the receipt it sits beside: the friend has to be inside this
    * operator's markets before anything is read about them.
    *
+   * A visit without the friend's consent answers no landing time and no step
+   * time (#5392): `serializeReferralJourney` holds that line for every visit.
+   *
    * Answers an empty list rather than a 404 when nothing was recorded. A member
    * who joined before tracking existed, signed up on a different install from
    * the one that opened the invite, or stayed away ninety days before signing
@@ -1378,7 +1381,9 @@ export class ReferralsService {
 
     const friend = await this.userModel
       .findById(friendObjectId)
-      .select('username')
+      // `market` is what the scope check reads. Without it every country
+      // admin was refused every friend, their own country's too (#5392).
+      .select('username market')
       .lean()
       .exec();
     if (!friend) {

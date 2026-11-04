@@ -2878,6 +2878,62 @@ describe("MarketsPage review round 5 cases", () => {
     expect(redrawn.contains(document.activeElement)).toBe(true);
   });
 
+  it.each(["Cancel", "Escape"] as const)(
+    "a question drawn anew by new counts, then closed with %s > focus goes back to the switch, not the page body (#5210)",
+    async (how) => {
+      const user = userEvent.setup();
+      renderPage();
+      const toggle = await screen.findByRole("switch", {
+        name: "Withdrawals in Thailand",
+      });
+      await user.click(toggle);
+      const dialog = await screen.findByRole("dialog", {
+        name: "Pause withdrawals in Thailand?",
+      });
+      const later = deferred<typeof SUMMARY>();
+      api.loadMarketsSummary.mockReturnValueOnce(later.promise);
+      await act(async () => {
+        void client.refetchQueries({
+          queryKey: ["admin", "markets", "summary"],
+        });
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+      await act(async () => {
+        later.resolve({
+          summary: {
+            ...SUMMARY.summary,
+            items: {
+              ...SUMMARY.summary.items,
+              TH: {
+                counts: {
+                  members: 15890,
+                  signups_7d: 214,
+                  withdrawals_in_review: 12,
+                },
+              },
+            },
+          },
+        });
+      });
+      await waitFor(() => expect(dialog.isConnected).toBe(false));
+      const redrawn = screen.getByRole("dialog", {
+        name: "Pause withdrawals in Thailand?",
+      });
+      expect(redrawn.contains(document.activeElement)).toBe(true);
+      if (how === "Cancel") {
+        await user.click(
+          within(redrawn).getByRole("button", { name: "Cancel" }),
+        );
+      } else {
+        await user.keyboard("{Escape}");
+      }
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(
+        screen.getByRole("switch", { name: "Withdrawals in Thailand" }),
+      ).toHaveFocus();
+    },
+  );
+
   it("the read-again note goes while the question is read again, and when it is pressed", async () => {
     const user = userEvent.setup();
     renderPage();
