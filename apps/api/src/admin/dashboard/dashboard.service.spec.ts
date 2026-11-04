@@ -1122,6 +1122,58 @@ describe('DashboardService response contract', () => {
     );
   });
 
+  // #5456 (founder, 4 Nov 2026: option A): Involve stores a travel booking
+  // whose stay has not happened yet as `yet to consume`. It is a normal open
+  // status, counted with pending, never an unrecognised one.
+  it('counts yet to consume with pending and raises no unknown-status alert for it', async () => {
+    userModel.countDocuments.mockResolvedValue(0);
+    myCashbackModel.countDocuments.mockResolvedValue(0);
+    conversionModel.aggregate.mockResolvedValueOnce([
+      {
+        currentTotals: [{ count: 10 }],
+        byStatus: [
+          { _id: 'approved', count: 5 },
+          { _id: 'pending', count: 1 },
+          { _id: 'yet to consume', count: 4 },
+        ],
+      },
+    ]);
+    withdrawModel.aggregate.mockResolvedValueOnce([
+      { _id: 'pending', count: 1, totalAmount: 25 },
+    ]);
+    withdrawModel.countDocuments.mockResolvedValueOnce(0);
+
+    const result = await service.getInsights('30d');
+
+    expect(result.alerts).not.toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: 'conversion-status-unknown' }),
+      ]),
+    );
+    // 1 pending + 4 waiting for the stay, of 10.
+    expect(result.conversionHealth.pendingRatePct).toBe(50);
+  });
+
+  it('includes yet to consume money wherever pending money is counted', async () => {
+    userModel.countDocuments.mockResolvedValue(0);
+    myCashbackModel.countDocuments.mockResolvedValue(0);
+    conversionModel.aggregate.mockResolvedValueOnce([
+      { byStatus: [{ _id: 'approved', count: 1 }] },
+    ]);
+    withdrawModel.aggregate.mockResolvedValueOnce([
+      { _id: 'pending', count: 1, totalAmount: 25 },
+    ]);
+    withdrawModel.countDocuments.mockResolvedValueOnce(0);
+
+    await service.getInsights('30d');
+
+    const pipelines = JSON.stringify(conversionModel.aggregate.mock.calls);
+    expect(pipelines).toContain(
+      '["approved","pending","paid","yet to consume"]',
+    );
+    expect(pipelines).not.toContain('["approved","pending","paid"]');
+  });
+
   it('still raises the unknown-status alert for a genuinely unrecognised vendor status', async () => {
     userModel.countDocuments.mockResolvedValue(0);
     myCashbackModel.countDocuments.mockResolvedValue(0);

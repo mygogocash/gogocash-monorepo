@@ -105,7 +105,15 @@ type DashboardAlertRow = {
 };
 
 const DASHBOARD_CURRENCY = 'THB' as const;
-const FINANCIAL_INCLUDED_STATUSES = ['approved', 'pending', 'paid'] as const;
+// `yet to consume` (#5456, founder 4 Nov 2026): Involve's word for a travel
+// booking whose stay has not happened yet. It is open money, like pending, so
+// it counts in every total pending counts in and is never an unknown status.
+const FINANCIAL_INCLUDED_STATUSES = [
+  'approved',
+  'pending',
+  'paid',
+  'yet to consume',
+] as const;
 const KNOWN_CONVERSION_STATUSES = new Set([
   ...FINANCIAL_INCLUDED_STATUSES,
   'rejected',
@@ -2250,7 +2258,9 @@ export class DashboardService {
     const approvedConversionCount =
       finiteNumber(conversionsByStatus.approved) +
       finiteNumber(conversionsByStatus.paid);
-    const pendingConversionCount = finiteNumber(conversionsByStatus.pending);
+    const pendingConversionCount =
+      finiteNumber(conversionsByStatus.pending) +
+      finiteNumber(conversionsByStatus['yet to consume']);
     const rejectedConversionCount = [
       'rejected',
       'declined',

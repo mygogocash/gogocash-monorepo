@@ -58,7 +58,8 @@ export const STATUS_FILTER_OPTIONS: readonly {
   { value: "pending", label: "Pending" },
   { value: "approved", label: "Approved" },
   { value: "rejected", label: "Rejected" },
-  { value: "yet to consume", label: "Yet to consume" },
+  // #5456: a travel booking whose stay has not happened yet.
+  { value: "yet to consume", label: "Waiting for the stay" },
   { value: "invalid", label: "Invalid" },
 ];
 
@@ -321,6 +322,10 @@ export function storedStatusPill(stored: unknown): ConversionStatusPill {
       return { kind: "named", status: "Rejected" };
     case "quarantined":
       return { kind: "free", label: "Held", tone: "review" };
+    // #5456: Involve's word for a travel booking whose stay has not happened
+    // yet. Open money, counted with pending on the dashboard.
+    case "yet to consume":
+      return { kind: "free", label: "Waiting for the stay", tone: "neutral" };
     case "":
       return { kind: "free", label: EMPTY_VALUE, tone: "neutral" };
     default: {

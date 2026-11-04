@@ -80,7 +80,7 @@ export default function ConversionTable() {
     { value: "approved", label: "Approved" },
     { value: "rejected", label: "Rejected" },
     { value: "paid", label: "Paid" },
-    { value: "yet to consume", label: "Yet to consumed" },
+    { value: "yet to consume", label: "Waiting for the stay" },
     { value: "invalid", label: "Invalid" },
   ];
 
@@ -724,7 +724,7 @@ export default function ConversionTable() {
                   <option value="pending">Pending</option>
                   <option value="rejected">Rejected</option>
                   <option value="paid">Paid</option>
-                  <option value="yet to consume">Yet to consumed</option>
+                  <option value="yet to consume">Waiting for the stay</option>
                   <option value="invalid">Invalid</option>
                 </select>
               </div>
