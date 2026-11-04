@@ -155,6 +155,7 @@ describe('#3113 accountant-only money approval', () => {
       RewardGiveController,
       'cancel',
     ],
+    ['POST /admin/rewards/key-release', RewardGiveController, 'releaseKey'],
   ];
 
   /** Routes where only some bodies move money; the handler makes the call. */
@@ -2483,5 +2484,60 @@ describe('BE-12 cancel of a later payout is Super Admin with money approval, not
     expect(() =>
       run({ sub: 'custom-1', role: 'ops_custom', permissions: ['users:view'] }),
     ).toThrow(ForbiddenException);
+  });
+});
+
+/**
+ * #5484: releasing a reward key the server refused. The give's guard: Super
+ * Admin with money approval (the Accountant only while
+ * WITHDRAW_APPROVAL_ACCOUNTANT_ONLY=1); the actor header, head office and
+ * "never the admin who asked" are checked in the handler and the service.
+ * Not MCP-readable or writable.
+ */
+describe('#5484 reward key release is Super Admin with money approval, not MCP', () => {
+  const handler = (
+    RewardGiveController.prototype as unknown as Record<string, object>
+  ).releaseKey;
+  const guard = new RolesGuard(new Reflector());
+  const run = (user: Record<string, unknown>) =>
+    guard.canActivate({
+      switchToHttp: () => ({ getRequest: () => ({ user }) }),
+      getHandler: () => handler,
+      getClass: () => RewardGiveController,
+    } as unknown as ExecutionContext);
+  const FLAG = 'WITHDRAW_APPROVAL_ACCOUNTANT_ONLY';
+  const savedFlag = process.env[FLAG];
+  afterEach(() => {
+    if (savedFlag === undefined) delete process.env[FLAG];
+    else process.env[FLAG] = savedFlag;
+  });
+
+  it('declares superadmin and money approval on the handler, and no permission or MCP key', () => {
+    expect(handler).toBeDefined();
+    expect(Reflect.getMetadata(ROLES_KEY, handler)).toEqual(['superadmin']);
+    expect(Reflect.getMetadata(MONEY_APPROVAL_KEY, handler)).toBe('route');
+    expect(Reflect.getMetadata(PERMISSIONS_KEY, handler)).toBeUndefined();
+    expect(Reflect.getMetadata(ADMIN_MCP_READ_KEY, handler)).toBeUndefined();
+    expect(Reflect.getMetadata(ADMIN_MCP_WRITE_KEY, handler)).toBeUndefined();
+  });
+
+  it('with the accountant-only flag unset, lets a Super Admin and the Accountant through and refuses every other role', () => {
+    delete process.env[FLAG];
+    expect(run({ sub: 'owner-1', role: 'superadmin' })).toBe(true);
+    expect(run({ sub: 'acct-1', role: 'accountant' })).toBe(true);
+    for (const role of ['viewer', 'support', 'approver']) {
+      expect(() => run({ sub: `${role}-1`, role })).toThrow(ForbiddenException);
+    }
+    expect(() =>
+      run({ sub: 'custom-1', role: 'ops_custom', permissions: ['users:view'] }),
+    ).toThrow(ForbiddenException);
+  });
+
+  it('with the accountant-only flag on, only the Accountant passes', () => {
+    process.env[FLAG] = '1';
+    expect(run({ sub: 'acct-1', role: 'accountant' })).toBe(true);
+    expect(() => run({ sub: 'owner-1', role: 'superadmin' })).toThrow(
+      ForbiddenException,
+    );
   });
 });

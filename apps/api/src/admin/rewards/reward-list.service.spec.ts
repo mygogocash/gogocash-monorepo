@@ -11,6 +11,7 @@ import {
   ADMIN_V2_REWARD_SCHEDULE_SWITCH,
 } from '@gogocash/contracts';
 
+import { fakeRewardKeyStore } from 'src/test-support/reward-key-store';
 import { HQ_ACCESS, type AdminGeoAccess } from '../scope/admin-geo-scope';
 import { REWARD_BATCH_ENABLED_ENV } from './reward-list-switch';
 import { REWARD_SCHEDULE_ENABLED_ENV } from './reward-schedule-switch';
@@ -79,6 +80,7 @@ function harness() {
   const scheduled: Row[] = [];
   const lateScheduled: Row[] = [];
   const activity: Array<{ row: Row; inTransaction: boolean }> = [];
+  const keys = fakeRewardKeyStore();
   const failures: {
     nextWrite: unknown;
     commitUnknown: boolean;
@@ -231,6 +233,8 @@ function harness() {
     connection as never,
     adminActivity as never,
     scheduledRewardModel as never,
+    keys.refusalModel as never,
+    keys.releaseModel as never,
   );
   const member = (fields: Row = {}): string => {
     const id = new Types.ObjectId().toHexString();
@@ -253,6 +257,7 @@ function harness() {
     scheduled,
     lateScheduled,
     scheduledRewardModel,
+    keys,
   };
 }
 
@@ -1660,5 +1665,192 @@ describe('POST /admin/rewards/give: the S2a review carryover (#3504 S2b C0)', ()
       replayed: false,
     });
     expect(h.adjustments).toHaveLength(1);
+  });
+});
+
+/**
+ * #5484 (founder answer 4 Nov 2026, option B): a list row refused for a
+ * reason that is final for its key is recorded after its own transaction
+ * aborted (the key, the member, the admin from the session, the row code),
+ * the first refusal only, so a money approver can later release the key. A
+ * released key never pays or schedules again: the row answers key_conflict.
+ */
+describe('POST /admin/rewards/give: refused keys are recorded, released keys never pay (#5484)', () => {
+  const at = (offsetMs: number) =>
+    new Date(NOW.getTime() + offsetMs).toISOString();
+  const OTHER_ACTOR = { id: 'admin-9', label: 'Admin B', role: 'superadmin' };
+
+  it('records each row refused for a closed account, a frozen wallet or a missing member, and nothing for the rest', async () => {
+    const h = harness();
+    const a = h.member();
+    const frozen = h.member({ wallet_frozen: true });
+    const closed = h.member({
+      anonymized_at: new Date('2026-10-30T00:00:00.000Z'),
+    });
+    const merged = h.member({ merged_into_user_id: new Types.ObjectId() });
+    const unknown = new Types.ObjectId().toHexString();
+    const rows = [row(a), row(frozen), row(unknown), row(closed), row(merged)];
+
+    const answer = await give(h, rows);
+
+    expect(answer.results.map((r) => r.code ?? r.outcome)).toEqual([
+      'paid',
+      'wallet_frozen',
+      'member_not_found',
+      'account_closed',
+      'account_closed',
+    ]);
+    const recorded = (key: unknown, user: string, code: string) => ({
+      _id: expect.any(Types.ObjectId),
+      idempotency_key: key,
+      user_id: new Types.ObjectId(user),
+      actor_id: ACTOR.id,
+      actor_label: ACTOR.label,
+      code,
+      source: 'list',
+      createdAt: expect.any(Date),
+    });
+    expect(h.keys.refusals).toEqual([
+      recorded(rows[1].key, frozen, 'wallet_frozen'),
+      recorded(rows[2].key, unknown, 'member_not_found'),
+      recorded(rows[3].key, closed, 'account_closed'),
+      recorded(rows[4].key, merged, 'account_closed'),
+    ]);
+    // Upserts with no session: never part of a row's transaction.
+    expect(h.keys.refusalWrites.map((write) => write.options)).toEqual(
+      Array.from({ length: 4 }, () => ({ upsert: true })),
+    );
+  });
+
+  it('records a later row refused when it is kept (closed, frozen, missing member)', async () => {
+    process.env.REWARD_SCHEDULE_ENABLED = '1';
+    const h = harness();
+    const closed = h.member({
+      deletion_scheduled_for: new Date('2026-11-30T00:00:00.000Z'),
+    });
+    const frozen = h.member({ wallet_frozen: true });
+    const unknown = new Types.ObjectId().toHexString();
+    const rows = [closed, frozen, unknown].map((user) =>
+      row(user, { pay_at: at(10 * MINUTE) }),
+    );
+
+    const answer = await give(h, rows);
+
+    expect(answer.results.map((r) => r.code)).toEqual([
+      'account_closed',
+      'wallet_frozen',
+      'member_not_found',
+    ]);
+    expect(h.keys.refusals.map((r) => [r.idempotency_key, r.code])).toEqual([
+      [rows[0].key, 'account_closed'],
+      [rows[1].key, 'wallet_frozen'],
+      [rows[2].key, 'member_not_found'],
+    ]);
+  });
+
+  it('never records a paid row, a replayed row, a key_conflict or a failed row', async () => {
+    const h = harness();
+    const a = h.member();
+    const paid = row(a);
+    await give(h, [paid]);
+    h.conversions.push({
+      _id: new Types.ObjectId(),
+      reward_idempotency_key: 'key-held-by-conversion',
+    });
+    h.failures.nextWrite = new Error('lock timed out');
+
+    const answer = await give(h, [
+      row(h.member()),
+      paid,
+      row(a, { key: 'key-held-by-conversion' }),
+    ]);
+
+    expect(answer.results.map((r) => r.code ?? r.outcome)).toEqual([
+      'failed',
+      'paid',
+      'key_conflict',
+    ]);
+    expect(h.keys.refusals).toEqual([]);
+    expect(h.keys.refusalWrites).toEqual([]);
+  });
+
+  it('when a record cannot be written, every row is answered exactly as without it', async () => {
+    const h = harness();
+    const reference = harness();
+    h.keys.failures.refusalWrite = new Error('connection reset');
+    const frozenA = h.member({ wallet_frozen: true });
+    const frozenB = reference.member({ wallet_frozen: true });
+
+    const answer = await give(h, [row(frozenA), row(h.member())]);
+    const plain = await give(reference, [
+      row(frozenB),
+      row(reference.member()),
+    ]);
+
+    const shape = (results: typeof answer.results) =>
+      results.map(({ outcome, code, replayed }) => ({
+        outcome,
+        code,
+        replayed,
+      }));
+    expect(shape(answer.results)).toEqual(shape(plain.results));
+    expect(answer.counts).toEqual(plain.counts);
+    expect(h.keys.refusals).toEqual([]);
+    expect(reference.keys.refusals).toHaveLength(1);
+  });
+
+  it('a later refusal of the same key by another admin never overwrites the first record', async () => {
+    const h = harness();
+    const frozen = h.member({ wallet_frozen: true });
+    const first = row(frozen);
+
+    await give(h, [first]);
+    await h.service.give([first], OTHER_ACTOR, HQ_ACCESS, NOW);
+
+    expect(h.keys.refusals).toHaveLength(1);
+    expect(h.keys.refusals[0]).toMatchObject({
+      idempotency_key: first.key,
+      actor_id: ACTOR.id,
+      user_id: new Types.ObjectId(frozen),
+    });
+  });
+
+  it('a released key paying now > key_conflict, read under the member lock, nothing paid and nothing recorded', async () => {
+    const h = harness();
+    const a = h.member();
+    const released = row(a);
+    h.keys.seedRelease(String(released.key), a);
+
+    const answer = await give(h, [released, row(a)]);
+
+    expect(answer.results.map((r) => r.code ?? r.outcome)).toEqual([
+      'key_conflict',
+      'paid',
+    ]);
+    expect(h.adjustments).toHaveLength(1);
+    expect(h.keys.refusals).toEqual([]);
+    expect(h.keys.releaseReads).toEqual(
+      expect.arrayContaining([{ key: released.key, inSession: true }]),
+    );
+  });
+
+  it('a released key paying later > key_conflict, nothing kept', async () => {
+    process.env.REWARD_SCHEDULE_ENABLED = '1';
+    const h = harness();
+    const a = h.member();
+    const released = row(a, { pay_at: at(10 * MINUTE) });
+    h.keys.seedRelease(String(released.key), a);
+
+    const answer = await give(h, [released]);
+
+    expect(answer.results[0]).toMatchObject({
+      outcome: 'not_given',
+      code: 'key_conflict',
+      replayed: false,
+    });
+    expect(h.scheduled).toEqual([]);
+    expect(h.keys.releaseReads).toEqual([
+      { key: released.key, inSession: true },
+    ]);
   });
 });

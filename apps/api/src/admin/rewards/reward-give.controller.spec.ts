@@ -8,6 +8,7 @@ import { GLOBAL_VALIDATION_PIPE_OPTIONS } from 'src/common/validation-pipe.optio
 import { HQ_ACCESS } from '../scope/admin-geo-scope';
 import { RewardCancelDto } from './dto/reward-cancel.dto';
 import { RewardGiveDto } from './dto/reward-give.dto';
+import { RewardKeyReleaseDto } from './dto/reward-key-release.dto';
 import { RewardGiveController } from './reward-give.controller';
 
 function setup() {
@@ -23,15 +24,26 @@ function setup() {
   const rewardCancel = {
     cancel: jest.fn().mockResolvedValue({ status: 'cancelled' }),
   };
+  const rewardKeyRelease = {
+    release: jest.fn().mockResolvedValue({ key: 'admin-reward:k' }),
+  };
   const controller = new RewardGiveController(
     rewardList as never,
     adminScope as never,
     rewardCancel as never,
+    rewardKeyRelease as never,
   );
   const req = {
     user: { sub: 'admin-7', username: 'Admin A', role: 'superadmin' },
   };
-  return { rewardList, adminScope, rewardCancel, controller, req };
+  return {
+    rewardList,
+    adminScope,
+    rewardCancel,
+    rewardKeyRelease,
+    controller,
+    req,
+  };
 }
 
 describe('POST /admin/rewards/give controller (#3504 S1)', () => {
@@ -241,5 +253,102 @@ describe('RewardCancelDto through the global pipe (#3504 S2b)', () => {
     const body = (await transform({})) as RewardCancelDto;
 
     expect(body.reason).toBeUndefined();
+  });
+});
+
+/**
+ * #5484: POST /admin/rewards/key-release. The give's order: the actor header
+ * (409, before anything is read), then the resolved access, then the service
+ * with the key, the reason and the signed-in admin. 200.
+ */
+describe('POST /admin/rewards/key-release controller (#5484)', () => {
+  it.each([undefined, '', 'admin-8', 'x'.repeat(129)])(
+    'X-Expected-Admin-Id %p > 409 ADMIN_ACTOR_PRECONDITION_FAILED before the service',
+    async (header) => {
+      const { controller, req, rewardKeyRelease, adminScope } = setup();
+      const body = Object.assign(new RewardKeyReleaseDto(), {
+        key: 'admin-reward:k',
+        reason: 'Closed account',
+      });
+
+      await expect(
+        controller.releaseKey(req as never, body, header),
+      ).rejects.toMatchObject({
+        status: 409,
+        response: {
+          code: 'ADMIN_ACTOR_PRECONDITION_FAILED',
+          message: ADMIN_V2_REWARD_ACTOR_MESSAGE,
+        },
+      });
+      expect(rewardKeyRelease.release).not.toHaveBeenCalled();
+      expect(adminScope.resolveFromRequest).not.toHaveBeenCalled();
+    },
+  );
+
+  it('passes the key, the reason, the signed-in admin and the resolved access to the service', async () => {
+    const { controller, req, rewardKeyRelease, adminScope } = setup();
+
+    const answer = await controller.releaseKey(
+      req as never,
+      Object.assign(new RewardKeyReleaseDto(), {
+        key: 'admin-reward:k',
+        reason: 'Closed account',
+      }),
+      'admin-7',
+    );
+
+    expect(answer).toEqual({ key: 'admin-reward:k' });
+    expect(adminScope.resolveFromRequest).toHaveBeenCalledWith(req);
+    expect(rewardKeyRelease.release).toHaveBeenCalledWith(
+      'admin-reward:k',
+      'Closed account',
+      { id: 'admin-7', label: 'Admin A', role: 'superadmin' },
+      HQ_ACCESS,
+    );
+  });
+
+  it('answers 200, not 201', () => {
+    expect(
+      Reflect.getMetadata(
+        HTTP_CODE_METADATA,
+        RewardGiveController.prototype.releaseKey,
+      ),
+    ).toBe(200);
+  });
+});
+
+/**
+ * #5484: the global pipe over RewardKeyReleaseDto. A body key other than
+ * `key` and `reason` is refused; any key and reason pass unchanged, so the
+ * service answers the contract's own words.
+ */
+describe('RewardKeyReleaseDto through the global pipe (#5484)', () => {
+  const pipe = new ValidationPipe(GLOBAL_VALIDATION_PIPE_OPTIONS);
+  const transform = (body: unknown) =>
+    pipe.transform(body, {
+      type: 'body',
+      metatype: RewardKeyReleaseDto,
+      data: '',
+    });
+
+  it('a body key other than key and reason > 400 "property user should not exist"', async () => {
+    await expect(
+      transform({ key: 'k', reason: 'r', user: 'someone-else' }),
+    ).rejects.toMatchObject({
+      status: 400,
+      response: { message: ['property user should not exist'] },
+    });
+  });
+
+  it.each<[string, unknown, unknown]>([
+    ['a blank reason', 'admin-reward:k', '   '],
+    ['a reason that is a number', 'admin-reward:k', 42],
+    ['a key that is a number', 7, 'Closed account'],
+    ['a key with a space', 'admin reward', 'Closed account'],
+  ])('%s passes the pipe unchanged', async (_label, key, reason) => {
+    const body = (await transform({ key, reason })) as RewardKeyReleaseDto;
+
+    expect(body.key).toBe(key);
+    expect(body.reason).toBe(reason);
   });
 });

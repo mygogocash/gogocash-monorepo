@@ -6,8 +6,11 @@ import {
 import { createHash } from 'node:crypto';
 import { Types } from 'mongoose';
 
+import { ADMIN_V2_REWARD_KEY_RELEASED_MESSAGE } from '@gogocash/contracts';
+
 import { REWARD_GRANT_WALLET_ADJUSTMENT_ENABLED_ENV } from 'src/admin/rewards/reward-record';
 import { MERGED_ACCOUNT_REFUSED_MESSAGE } from 'src/user/merged-account-lock';
+import { fakeRewardKeyStore } from 'src/test-support/reward-key-store';
 import { WithdrawService } from './withdraw.service';
 
 /**
@@ -36,6 +39,8 @@ function buildHarness(
     storedUser?: Record<string, unknown>;
     /** Extra fields on the member row the in-transaction lock returns. */
     lockedUser?: Record<string, unknown>;
+    /** #5484: no member has the id, at the lookup or (lock) under the lock. */
+    memberGone?: 'lookup' | 'lock';
   } = {},
 ) {
   const userId = new Types.ObjectId();
@@ -44,6 +49,7 @@ function buildHarness(
   const conversions: Record<string, unknown>[] = [];
   const adjustments: Record<string, unknown>[] = [];
   const activityRows: Record<string, unknown>[] = [];
+  const keys = fakeRewardKeyStore();
 
   const sessionQuery = <T>(resolve: () => T) => ({
     session: () => ({ exec: async () => resolve() }),
@@ -51,14 +57,15 @@ function buildHarness(
   });
 
   const userModel = {
-    findById: jest.fn(async () => ({
-      _id: userId,
-      market: 'TH',
-      ...storedUser,
-    })),
+    findById: jest.fn(async () =>
+      options.memberGone === 'lookup'
+        ? null
+        : { _id: userId, market: 'TH', ...storedUser },
+    ),
     findOneAndUpdate: jest.fn((filter: Record<string, unknown>) => ({
       lean: () => ({
         exec: async () => {
+          if (options.memberGone === 'lock') return null;
           const row: Record<string, unknown> = {
             _id: userId,
             market: 'TH',
@@ -78,7 +85,9 @@ function buildHarness(
       }),
     })),
     // The read after a lock that matched nothing (`refuseIfMerged`).
-    findOne: jest.fn(async () => ({ _id: userId, ...lockedUser })),
+    findOne: jest.fn(async () =>
+      options.memberGone === 'lock' ? null : { _id: userId, ...lockedUser },
+    ),
   };
   const conversionModel = {
     findOne: jest.fn((filter: Record<string, unknown>) =>
@@ -152,6 +161,11 @@ function buildHarness(
     unused as never, // revenueCatOptions
     unused as never, // gogopassIndexReadiness
     unused as never, // marketAvailability
+    undefined, // analytics
+    undefined, // countries
+    undefined, // reauthProofs
+    keys.refusalModel as never,
+    keys.releaseModel as never,
   );
   return {
     service,
@@ -161,8 +175,10 @@ function buildHarness(
     activityRows,
     userModel,
     conversionModel,
+    walletAdjustmentModel,
     lockedUser,
     storedUser,
+    keys,
   };
 }
 
@@ -1280,6 +1296,397 @@ describe('Create Reward refuses a closed account (#3504 S0)', () => {
       );
 
       expect(h.conversions.length + h.adjustments.length).toBe(1);
+    },
+  );
+});
+
+/**
+ * #5484 (founder answer 4 Nov 2026, option B). A send refused for a reason
+ * that is final for its key is recorded after its transaction aborted: the
+ * key, the member, the admin from the session and the refusal, the first one
+ * only. That record is the server's own proof of who asked for a reward that
+ * never paid, so a money approver can later release the key. Recording never
+ * changes the refusal. A released key never pays again, on either path.
+ */
+describe('#5484 Create Reward records a refused key, and a released key never pays', () => {
+  const saved = {
+    flag: process.env[FLAG_ENV],
+    ready: process.env[READY_ENV],
+  };
+  beforeEach(() => {
+    process.env[READY_ENV] = 'true';
+    delete process.env[FLAG_ENV];
+  });
+  afterAll(() => {
+    for (const [name, value] of [
+      [FLAG_ENV, saved.flag],
+      [READY_ENV, saved.ready],
+    ] as const) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  });
+
+  const ANONYMIZED = { anonymized_at: new Date('2026-10-30T00:00:00.000Z') };
+  const OTHER_ACTOR = { id: 'admin-9', label: 'Admin B', role: 'superadmin' };
+  type HarnessOptions = Parameters<typeof buildHarness>[0];
+  type RefusalCase = [
+    string,
+    HarnessOptions,
+    Record<string, unknown>,
+    number,
+    string,
+  ];
+  const REFUSALS: RefusalCase[] = [
+    [
+      'a closed account',
+      { storedUser: ANONYMIZED, lockedUser: ANONYMIZED },
+      {},
+      403,
+      'account_closed',
+    ],
+    [
+      'a frozen wallet',
+      { lockedUser: { wallet_frozen: true } },
+      {},
+      403,
+      'wallet_frozen',
+    ],
+    [
+      'a merged account',
+      { lockedUser: { merged_into_user_id: new Types.ObjectId() } },
+      {},
+      409,
+      'account_merged',
+    ],
+    [
+      'no member at the lookup',
+      { memberGone: 'lookup' },
+      {},
+      400,
+      'member_not_found',
+    ],
+    ['over the cap', {}, { reward_amount: 10_000.01 }, 400, 'over_cap'],
+    [
+      'a new compensation',
+      {},
+      { reward_kind: 'compensation' },
+      400,
+      'compensation',
+    ],
+  ];
+  const BOTH_SWITCHES = (['0', '1'] as const).flatMap((flag) =>
+    REFUSALS.map(
+      ([label, options, patch, status, code]) =>
+        [flag, label, options, patch, status, code] as const,
+    ),
+  );
+
+  it.each(BOTH_SWITCHES)(
+    'switch %s, %s > the same refusal, nothing written, and one record of the key, the member and the session admin, outside the transaction',
+    async (flag, _label, options, patch, status, code) => {
+      process.env[FLAG_ENV] = flag;
+      const h = buildHarness(options);
+      const key = `admin-reward:refused-${flag}-${code}`;
+
+      const refusal = await refusalOf(
+        h.service.createConversionReward(grant(h.userId, patch), key, ACTOR),
+      );
+
+      expect(refusal.getStatus()).toBe(status);
+      expect(h.conversions.length + h.adjustments.length).toBe(0);
+      expect(h.activityRows).toHaveLength(0);
+      expect(h.keys.refusals).toEqual([
+        {
+          _id: expect.any(Types.ObjectId),
+          idempotency_key: key,
+          user_id: new Types.ObjectId(h.userId),
+          actor_id: ACTOR.id,
+          actor_label: ACTOR.label,
+          code,
+          source: 'single',
+          createdAt: expect.any(Date),
+        },
+      ]);
+      // An upsert with no session: never part of the aborted transaction.
+      expect(h.keys.refusalWrites).toHaveLength(1);
+      expect(h.keys.refusalWrites[0].options).toEqual({ upsert: true });
+      expect(h.keys.refusalWrites[0].update).toEqual({
+        $setOnInsert: expect.any(Object),
+      });
+    },
+  );
+
+  it.each(['0', '1'])(
+    'switch %s: no member under the lock > refused, and recorded as member_not_found',
+    async (flag) => {
+      process.env[FLAG_ENV] = flag;
+      const h = buildHarness({ memberGone: 'lock' });
+
+      const refusal = await refusalOf(
+        h.service.createConversionReward(
+          grant(h.userId),
+          `admin-reward:gone-${flag}`,
+          ACTOR,
+        ),
+      );
+
+      expect(refusal.getStatus()).toBe(flag === '0' ? 400 : 404);
+      expect(h.keys.refusals).toEqual([
+        expect.objectContaining({
+          idempotency_key: `admin-reward:gone-${flag}`,
+          code: 'member_not_found',
+        }),
+      ]);
+    },
+  );
+
+  it.each(['0', '1'])(
+    'switch %s: a grant that pays writes no refusal record',
+    async (flag) => {
+      process.env[FLAG_ENV] = flag;
+      const h = buildHarness();
+
+      await h.service.createConversionReward(
+        grant(h.userId),
+        `admin-reward:paid-${flag}`,
+        ACTOR,
+      );
+
+      expect(h.conversions.length + h.adjustments.length).toBe(1);
+      expect(h.keys.refusals).toHaveLength(0);
+      expect(h.keys.refusalWrites).toHaveLength(0);
+    },
+  );
+
+  it.each(['0', '1'])(
+    'switch %s: a key conflict (the key holds another reward) is never recorded',
+    async (flag) => {
+      process.env[FLAG_ENV] = flag;
+      const h = buildHarness();
+      seedConversionGrant(h, 'admin-reward:conflict', 75);
+
+      const refusal = await refusalOf(
+        h.service.createConversionReward(
+          grant(h.userId),
+          'admin-reward:conflict',
+          ACTOR,
+        ),
+      );
+
+      expect(refusal.getStatus()).toBe(409);
+      expect(h.keys.refusals).toHaveLength(0);
+    },
+  );
+
+  it.each(['0', '1'])(
+    'switch %s: a failure that may not be final (a write conflict) is rethrown as it is and never recorded',
+    async (flag) => {
+      process.env[FLAG_ENV] = flag;
+      const h = buildHarness();
+      const writeConflict = Object.assign(new Error('WriteConflict'), {
+        code: 112,
+        errorLabels: ['TransientTransactionError'],
+      });
+      // Switch 1 writes the reward record through commitWalletAdjustment.
+      const model = flag === '0' ? h.conversionModel : h.walletAdjustmentModel;
+      model.create.mockRejectedValueOnce(writeConflict);
+
+      const outcome = await h.service
+        .createConversionReward(
+          grant(h.userId),
+          `admin-reward:transient-${flag}`,
+          ACTOR,
+        )
+        .catch((error: unknown) => error);
+
+      expect(outcome).toBe(writeConflict);
+      expect(h.keys.refusals).toHaveLength(0);
+      expect(h.keys.refusalWrites).toHaveLength(0);
+    },
+  );
+
+  it.each(['0', '1'])(
+    'switch %s: when the record cannot be written, the caller still gets the original refusal',
+    async (flag) => {
+      process.env[FLAG_ENV] = flag;
+      const h = buildHarness({ lockedUser: ANONYMIZED });
+      h.keys.failures.refusalWrite = new Error('connection reset');
+      const reference = buildHarness({ lockedUser: ANONYMIZED });
+
+      const refusal = await refusalOf(
+        h.service.createConversionReward(
+          grant(h.userId),
+          `admin-reward:record-fails-${flag}`,
+          ACTOR,
+        ),
+      );
+      const unrecorded = await refusalOf(
+        reference.service.createConversionReward(
+          grant(reference.userId),
+          `admin-reward:record-works-${flag}`,
+          ACTOR,
+        ),
+      );
+
+      expectRefusal(refusal, 403, 'MEMBER_ACCOUNT_CLOSED');
+      expect(refusal.getResponse()).toEqual(unrecorded.getResponse());
+      expect(h.keys.refusals).toHaveLength(0);
+      expect(reference.keys.refusals).toHaveLength(1);
+    },
+  );
+
+  it('when the unique index cannot be built, nothing is recorded and the refusal is unchanged', async () => {
+    const h = buildHarness({ lockedUser: ANONYMIZED });
+    h.keys.failures.refusalIndexes = new Error('index build failed');
+
+    const refusal = await refusalOf(
+      h.service.createConversionReward(
+        grant(h.userId),
+        'admin-reward:no-index',
+        ACTOR,
+      ),
+    );
+
+    expectRefusal(refusal, 403, 'MEMBER_ACCOUNT_CLOSED');
+    expect(h.keys.refusalWrites).toHaveLength(0);
+    expect(h.keys.refusals).toHaveLength(0);
+  });
+
+  it('a later refusal of the same key, by another admin or for another member, never overwrites the first record', async () => {
+    const h = buildHarness({ lockedUser: ANONYMIZED });
+    const key = 'admin-reward:first-wins';
+    const otherMember = new Types.ObjectId().toHexString();
+
+    await refusalOf(
+      h.service.createConversionReward(grant(h.userId), key, ACTOR),
+    );
+    await refusalOf(
+      h.service.createConversionReward(grant(h.userId), key, OTHER_ACTOR),
+    );
+    await refusalOf(
+      h.service.createConversionReward(grant(otherMember), key, OTHER_ACTOR),
+    );
+
+    expect(h.keys.refusals).toHaveLength(1);
+    expect(h.keys.refusals[0]).toMatchObject({
+      idempotency_key: key,
+      user_id: new Types.ObjectId(h.userId),
+      actor_id: ACTOR.id,
+      actor_label: ACTOR.label,
+    });
+  });
+
+  it('a quest rank prize refusal is not recorded (the release covers Create Reward only)', async () => {
+    const h = buildHarness({
+      lockedUser: { merged_into_user_id: new Types.ObjectId() },
+    });
+
+    const refusal = await refusalOf(
+      h.service.createConversionReward(
+        {
+          reward_type: 'GoGoQuest rank 3',
+          reward_amount: 300,
+          reward_currency: 'THB',
+          user: h.userId,
+        } as never,
+        'quest-key-merged',
+        ACTOR,
+        undefined,
+        {
+          questId: new Types.ObjectId().toHexString(),
+          rank: 3,
+          payoutKey: 'quest:payout:merged',
+          reason: 'Rank 3 prize',
+        },
+      ),
+    );
+
+    expect(refusal.getStatus()).toBe(409);
+    expect(h.keys.refusals).toHaveLength(0);
+  });
+
+  it.each([
+    ['0', 'an open account', {}],
+    ['1', 'an open account', {}],
+    ['0', 'a closed account', ANONYMIZED],
+    ['1', 'a closed account', ANONYMIZED],
+  ])(
+    'switch %s, %s: a released key > 409 REWARD_KEY_RELEASED, read under the member lock, and nothing written or recorded',
+    async (flag, _label, member) => {
+      process.env[FLAG_ENV] = flag;
+      const h = buildHarness({ storedUser: member, lockedUser: member });
+      const key = `admin-reward:released-${flag}`;
+      h.keys.seedRelease(key, h.userId);
+      const read = jest.spyOn(h.keys.releaseModel, 'findOne');
+
+      const refusal = await refusalOf(
+        h.service.createConversionReward(grant(h.userId), key, ACTOR),
+      );
+
+      expectRefusal(refusal, 409, 'REWARD_KEY_RELEASED');
+      expect(refusal.getResponse()).toMatchObject({
+        message: ADMIN_V2_REWARD_KEY_RELEASED_MESSAGE,
+      });
+      expect(h.conversions.length + h.adjustments.length).toBe(0);
+      expect(h.activityRows).toHaveLength(0);
+      expect(h.keys.refusals).toHaveLength(0);
+      expect(h.keys.releaseReads).toEqual([{ key, inSession: true }]);
+      expect(read.mock.invocationCallOrder[0]).toBeGreaterThan(
+        h.userModel.findOneAndUpdate.mock.invocationCallOrder[0],
+      );
+    },
+  );
+
+  it.each(['0', '1'])(
+    'switch %s: a quest rank prize under a released key is refused too',
+    async (flag) => {
+      process.env[FLAG_ENV] = flag;
+      const h = buildHarness();
+      h.keys.seedRelease('quest-key-released', h.userId);
+
+      const refusal = await refusalOf(
+        h.service.createConversionReward(
+          {
+            reward_type: 'GoGoQuest rank 2',
+            reward_amount: 500,
+            reward_currency: 'THB',
+            user: h.userId,
+          } as never,
+          'quest-key-released',
+          ACTOR,
+          undefined,
+          {
+            questId: new Types.ObjectId().toHexString(),
+            rank: 2,
+            payoutKey: 'quest:payout:released',
+            reason: 'Rank 2 prize',
+          },
+        ),
+      );
+
+      expectRefusal(refusal, 409, 'REWARD_KEY_RELEASED');
+      expect(h.conversions).toHaveLength(0);
+    },
+  );
+
+  it.each(['0', '1'])(
+    'switch %s: a key that is not released pays as before, after one in-session read of the release',
+    async (flag) => {
+      process.env[FLAG_ENV] = flag;
+      const h = buildHarness();
+      h.keys.seedRelease('admin-reward:another-key', h.userId);
+
+      await h.service.createConversionReward(
+        grant(h.userId),
+        `admin-reward:open-${flag}`,
+        ACTOR,
+      );
+
+      expect(h.conversions.length + h.adjustments.length).toBe(1);
+      expect(h.keys.releaseReads).toEqual([
+        { key: `admin-reward:open-${flag}`, inSession: true },
+      ]);
     },
   );
 });

@@ -70,6 +70,17 @@ export const FEATURE_ERROR_CODES = [
   // src/admin/rewards/scheduled-reward-cancel.service.ts).
   'REWARD_ALREADY_PAID',
   'REWARD_NOT_SCHEDULED',
+  // Releasing a refused reward key (#5484,
+  // src/admin/rewards/reward-key-release.service.ts): a blank reason, a key
+  // the server never refused, a key already released, the admin who asked
+  // for the reward, and a key that holds a reward (paid or a later payout);
+  // and a grant of a released key (src/admin/rewards/reward-key-release.ts).
+  'REWARD_KEY_RELEASE_REASON_REQUIRED',
+  'REWARD_KEY_NEVER_REFUSED',
+  'REWARD_KEY_ALREADY_RELEASED',
+  'REWARD_KEY_RELEASE_BY_ASKER',
+  'REWARD_KEY_PAID',
+  'REWARD_KEY_RELEASED',
   // Anyone but head office (a region lead or a country team) saving a setting
   // that applies to every country (#5301, #5326,
   // src/admin/scope/global-setting-write.ts): the referral offer card, a paid

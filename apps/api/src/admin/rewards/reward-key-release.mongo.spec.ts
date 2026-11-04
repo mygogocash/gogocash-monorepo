@@ -1,0 +1,414 @@
+import { HttpException } from '@nestjs/common';
+import mongoose, { type Connection, type Model, Types } from 'mongoose';
+
+import { REWARD_GRANT_WALLET_ADJUSTMENT_ENABLED_ENV } from 'src/admin/rewards/reward-record';
+import {
+  localMongoDatabaseUri,
+  optionalLocalMongoUri,
+} from 'src/test-support/local-mongo-uri';
+import { User, UserSchema } from 'src/user/schemas/user.schema';
+import {
+  Conversion,
+  ConversionSchema,
+} from 'src/withdraw/schemas/conversion.schema';
+import { WithdrawService } from 'src/withdraw/withdraw.service';
+import { AdminActivityService } from '../activity/admin-activity.service';
+import {
+  AdminActivityEvent,
+  AdminActivityEventSchema,
+} from '../activity/schemas/admin-activity-event.schema';
+import { HQ_ACCESS } from '../scope/admin-geo-scope';
+import {
+  WalletAdjustment,
+  WalletAdjustmentSchema,
+} from '../wallets/schemas/wallet-adjustment.schema';
+import { RewardKeyReleaseService } from './reward-key-release.service';
+import {
+  RewardKeyRefusal,
+  RewardKeyRefusalSchema,
+  RewardKeyRelease,
+  RewardKeyReleaseSchema,
+} from './schemas/reward-key.schema';
+import {
+  ScheduledReward,
+  ScheduledRewardSchema,
+} from './schemas/scheduled-reward.schema';
+
+/**
+ * #5484 on a REAL replica set: real transactions, the real member lock and
+ * the real unique indexes. A refused Create Reward is recorded; a money
+ * approver releases its key; and every race ends with exactly one outcome:
+ * two releases of one key (one release), and a release against a retry of
+ * the same reward once the member can be paid again (either the release or
+ * the payment, never both, on the conversion path and the reward record
+ * path).
+ *
+ * Skipped unless QA_LOCAL_MONGO_URI is a loopback replica set URI, for example
+ * mongodb://127.0.0.1:27027/?replicaSet=rs0&directConnection=true. Runs in its
+ * own database, dropped in afterAll. `npm run test:mongo -w gogocash-api --
+ * src/admin/rewards/reward-key-release.mongo.spec.ts` starts one.
+ */
+const baseMongoUri = optionalLocalMongoUri(process.env.QA_LOCAL_MONGO_URI);
+const describeLocalMongo = baseMongoUri ? describe : describe.skip;
+
+const ASKER = { id: 'admin-asker', label: 'Admin Asker', role: 'superadmin' };
+const APPROVER = { id: 'acct-1', label: 'Accountant', role: 'accountant' };
+const APPROVER_2 = { id: 'acct-2', label: 'Accountant 2', role: 'accountant' };
+const REASON = 'Refused for a frozen wallet, dropped on request';
+const ENV_NAMES = [
+  REWARD_GRANT_WALLET_ADJUSTMENT_ENABLED_ENV,
+  'REWARD_CONVERSION_IDEMPOTENCY_INDEX_READY',
+  'PAYOUT_RECORD_DUAL_WRITE_ENABLED',
+] as const;
+
+/** Untyped on purpose: tsc stays fast and the cases assert plain values. */
+type AnyModel = Model<any>;
+
+describeLocalMongo(
+  'Releasing a refused reward key on a real replica set (#5484)',
+  () => {
+    jest.setTimeout(60_000);
+    const database = `reward_key_release_${process.pid}_${Date.now()}`;
+    const saved: Record<string, string | undefined> = {};
+    let connection: Connection;
+    let grants: WithdrawService;
+    let releases: RewardKeyReleaseService;
+
+    beforeAll(async () => {
+      for (const name of ENV_NAMES) saved[name] = process.env[name];
+      connection = await mongoose
+        .createConnection(localMongoDatabaseUri(baseMongoUri!, database), {
+          autoIndex: false,
+          autoCreate: false,
+        })
+        .asPromise();
+      const hello = await connection.db.admin().command({ hello: 1 });
+      if (connection.db.databaseName !== database || !hello.setName) {
+        throw new Error(
+          'This suite needs a loopback replica set and its own database; set QA_LOCAL_MONGO_URI to e.g. mongodb://127.0.0.1:27027/?replicaSet=rs0&directConnection=true',
+        );
+      }
+      const userModel = connection.model(User.name, UserSchema) as AnyModel;
+      const conversionModel = connection.model(
+        Conversion.name,
+        ConversionSchema,
+      ) as AnyModel;
+      const adjustmentModel = connection.model(
+        WalletAdjustment.name,
+        WalletAdjustmentSchema,
+      ) as AnyModel;
+      const activityModel = connection.model(
+        AdminActivityEvent.name,
+        AdminActivityEventSchema,
+      ) as AnyModel;
+      const scheduledModel = connection.model(
+        ScheduledReward.name,
+        ScheduledRewardSchema,
+      ) as AnyModel;
+      const refusalModel = connection.model(
+        RewardKeyRefusal.name,
+        RewardKeyRefusalSchema,
+      ) as AnyModel;
+      const releaseModel = connection.model(
+        RewardKeyRelease.name,
+        RewardKeyReleaseSchema,
+      ) as AnyModel;
+      // #4805: let every model's init settle first, so no index build
+      // outlives dropDatabase.
+      await Promise.allSettled(
+        Object.values(connection.models).map((model) => model.init()),
+      );
+      for (const name of [
+        'users',
+        'conversions',
+        'walletadjustments',
+        'admin_activity_events',
+        'scheduled_rewards',
+        'reward_key_refusals',
+        'reward_key_releases',
+      ]) {
+        await connection.createCollection(name);
+      }
+      await adjustmentModel.createIndexes();
+      await scheduledModel.createIndexes();
+      await refusalModel.createIndexes();
+      await releaseModel.createIndexes();
+      await connection.collection('conversions').createIndex(
+        { reward_idempotency_key: 1 },
+        {
+          name: 'uniq_conversion_reward_idempotency_key',
+          unique: true,
+          partialFilterExpression: {
+            reward_idempotency_key: { $type: 'string', $gt: '' },
+          },
+        },
+      );
+      const activity = new AdminActivityService(activityModel as never);
+      const unused = {};
+      grants = new WithdrawService(
+        userModel as never,
+        unused as never, // withdraw
+        unused as never, // feeRate
+        unused as never, // offer
+        conversionModel as never,
+        unused as never, // rewardList
+        unused as never, // quest
+        unused as never, // withdrawMethod
+        unused as never, // userMyCashback
+        unused as never, // withdrawFeeCoupon
+        unused as never, // withdrawFeeCouponRedemption
+        unused as never, // gogopassBenefitRedemption
+        unused as never, // membership
+        adjustmentModel as never,
+        unused as never, // involveService
+        unused as never, // pointService
+        connection as never,
+        activity,
+        unused as never, // notifications
+        unused as never, // opsAlerts
+        unused as never, // revenueCatOptions
+        unused as never, // gogopassIndexReadiness
+        unused as never, // marketAvailability
+        undefined, // analytics
+        undefined, // countries
+        undefined, // reauthProofs
+        refusalModel as never,
+        releaseModel as never,
+      );
+      releases = new RewardKeyReleaseService(
+        refusalModel as never,
+        releaseModel as never,
+        userModel as never,
+        conversionModel as never,
+        adjustmentModel as never,
+        scheduledModel as never,
+        connection as never,
+        activity,
+      );
+    });
+
+    beforeEach(() => {
+      process.env.REWARD_CONVERSION_IDEMPOTENCY_INDEX_READY = 'true';
+      delete process.env.PAYOUT_RECORD_DUAL_WRITE_ENABLED;
+      delete process.env[REWARD_GRANT_WALLET_ADJUSTMENT_ENABLED_ENV];
+    });
+
+    afterAll(async () => {
+      for (const name of ENV_NAMES) {
+        if (saved[name] === undefined) delete process.env[name];
+        else process.env[name] = saved[name];
+      }
+      if (connection) {
+        await Promise.allSettled(
+          Object.values(connection.models).map((model) => model.init()),
+        );
+        await connection.dropDatabase();
+        await connection.close();
+      }
+    });
+
+    async function member(
+      fields: Record<string, unknown> = {},
+    ): Promise<Types.ObjectId> {
+      const _id = new Types.ObjectId();
+      await connection
+        .collection('users')
+        .insertOne({ _id, market: 'TH', withdraw_lock_seq: 0, ...fields });
+      return _id;
+    }
+
+    const grant = (userId: Types.ObjectId) =>
+      ({
+        reward_type: 'Order not tracked',
+        reward_amount: 50,
+        reward_currency: 'THB',
+        user: userId.toHexString(),
+        reward_kind: 'prize',
+        reason: 'Order not tracked',
+        reference: 'Shopee #EXAMPLE123',
+      }) as never;
+
+    async function refusalOf(run: Promise<unknown>): Promise<HttpException> {
+      const outcome = await run.then(
+        () => null,
+        (error: unknown) => error,
+      );
+      if (!(outcome instanceof HttpException)) {
+        throw new Error(
+          outcome === null
+            ? 'expected a refusal, but it was written'
+            : `expected an HTTP refusal, got ${String(outcome)}`,
+        );
+      }
+      return outcome;
+    }
+
+    const codeOf = (refusal: HttpException) =>
+      (refusal.getResponse() as { code?: unknown }).code;
+
+    async function paid(key: string) {
+      return (
+        (await connection
+          .collection('conversions')
+          .countDocuments({ reward_idempotency_key: key })) +
+        (await connection
+          .collection('walletadjustments')
+          .countDocuments({ idempotency_key: key }))
+      );
+    }
+
+    const released = (key: string) =>
+      connection
+        .collection('reward_key_releases')
+        .countDocuments({ idempotency_key: key });
+
+    /** Create Reward refused for a frozen wallet, recorded for ASKER. */
+    async function refusedFrozen(key: string): Promise<Types.ObjectId> {
+      const userId = await member({ wallet_frozen: true });
+      const refusal = await refusalOf(
+        grants.createConversionReward(grant(userId), key, ASKER),
+      );
+      expect(codeOf(refusal)).toBe('MEMBER_WALLET_FROZEN');
+      const record = await connection
+        .collection('reward_key_refusals')
+        .findOne({ idempotency_key: key });
+      expect(record).toMatchObject({
+        user_id: userId,
+        actor_id: ASKER.id,
+        code: 'wallet_frozen',
+        source: 'single',
+      });
+      return userId;
+    }
+
+    it.each(['0', '1'])(
+      'switch %s: two releases of one key at once > exactly one release and one activity row',
+      async (flag) => {
+        process.env[REWARD_GRANT_WALLET_ADJUSTMENT_ENABLED_ENV] = flag;
+        const key = `admin-reward:race-release-${flag}`;
+        await refusedFrozen(key);
+
+        const outcomes = await Promise.allSettled([
+          releases.release(key, REASON, APPROVER, HQ_ACCESS),
+          releases.release(key, REASON, APPROVER_2, HQ_ACCESS),
+        ]);
+
+        const lost = outcomes.filter(
+          (o): o is PromiseRejectedResult => o.status === 'rejected',
+        );
+        expect(outcomes.filter((o) => o.status === 'fulfilled')).toHaveLength(
+          1,
+        );
+        expect(lost).toHaveLength(1);
+        expect(codeOf(lost[0].reason as HttpException)).toBe(
+          'REWARD_KEY_ALREADY_RELEASED',
+        );
+        expect(await released(key)).toBe(1);
+        expect(
+          await connection.collection('admin_activity_events').countDocuments({
+            action: 'reward.key_released',
+            'metadata.idempotency_key': key,
+          }),
+        ).toBe(1);
+      },
+    );
+
+    it.each(['0', '1'])(
+      'switch %s: a release racing a retry of the same reward once the wallet is unfrozen > the key is released or paid, never both',
+      async (flag) => {
+        process.env[REWARD_GRANT_WALLET_ADJUSTMENT_ENABLED_ENV] = flag;
+        for (let round = 0; round < 5; round += 1) {
+          const key = `admin-reward:race-grant-${flag}-${round}`;
+          const userId = await refusedFrozen(key);
+          await connection
+            .collection('users')
+            .updateOne({ _id: userId }, { $set: { wallet_frozen: false } });
+
+          const [release, retry] = await Promise.allSettled([
+            releases.release(key, REASON, APPROVER, HQ_ACCESS),
+            grants.createConversionReward(grant(userId), key, ASKER),
+          ]);
+
+          const nowReleased = await released(key);
+          const nowPaid = await paid(key);
+          expect(nowReleased + nowPaid).toBe(1);
+          if (nowReleased === 1) {
+            expect(release.status).toBe('fulfilled');
+            expect(retry.status).toBe('rejected');
+            expect(
+              codeOf((retry as PromiseRejectedResult).reason as HttpException),
+            ).toBe('REWARD_KEY_RELEASED');
+          } else {
+            expect(retry.status).toBe('fulfilled');
+            expect(release.status).toBe('rejected');
+            expect(
+              codeOf(
+                (release as PromiseRejectedResult).reason as HttpException,
+              ),
+            ).toBe('REWARD_KEY_PAID');
+          }
+        }
+      },
+    );
+
+    it.each(['0', '1'])(
+      'switch %s: a grant after a release is refused for good, nothing written',
+      async (flag) => {
+        process.env[REWARD_GRANT_WALLET_ADJUSTMENT_ENABLED_ENV] = flag;
+        const key = `admin-reward:after-release-${flag}`;
+        const userId = await refusedFrozen(key);
+        await releases.release(key, REASON, APPROVER, HQ_ACCESS);
+        await connection
+          .collection('users')
+          .updateOne({ _id: userId }, { $set: { wallet_frozen: false } });
+
+        const refusal = await refusalOf(
+          grants.createConversionReward(grant(userId), key, ASKER),
+        );
+
+        expect(refusal.getStatus()).toBe(409);
+        expect(codeOf(refusal)).toBe('REWARD_KEY_RELEASED');
+        expect(await paid(key)).toBe(0);
+      },
+    );
+
+    it.each(['0', '1'])(
+      'switch %s: a release after the retry paid is refused, nothing released',
+      async (flag) => {
+        process.env[REWARD_GRANT_WALLET_ADJUSTMENT_ENABLED_ENV] = flag;
+        const key = `admin-reward:after-grant-${flag}`;
+        const userId = await refusedFrozen(key);
+        await connection
+          .collection('users')
+          .updateOne({ _id: userId }, { $set: { wallet_frozen: false } });
+        await grants.createConversionReward(grant(userId), key, ASKER);
+
+        const refusal = await refusalOf(
+          releases.release(key, REASON, APPROVER, HQ_ACCESS),
+        );
+
+        expect(refusal.getStatus()).toBe(409);
+        expect(codeOf(refusal)).toBe('REWARD_KEY_PAID');
+        expect(await released(key)).toBe(0);
+        expect(await paid(key)).toBe(1);
+      },
+    );
+
+    it('the asker cannot release the key, even holding the Accountant role', async () => {
+      const key = 'admin-reward:asker';
+      await refusedFrozen(key);
+
+      const refusal = await refusalOf(
+        releases.release(
+          key,
+          REASON,
+          { ...ASKER, role: 'accountant' },
+          HQ_ACCESS,
+        ),
+      );
+
+      expect(codeOf(refusal)).toBe('REWARD_KEY_RELEASE_BY_ASKER');
+      expect(await released(key)).toBe(0);
+    });
+  },
+);
