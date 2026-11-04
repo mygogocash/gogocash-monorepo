@@ -145,7 +145,11 @@ export default function PendingReviewPage({ offerId }: { offerId: string }) {
     },
     { label: "Category", value: offer.categories || "Not given" },
     { label: "Country", value: offer.countries || "Not given" },
-    { label: "Tracking model", value: offer.tracking_type || "Not given" },
+    // commission_tracking, as on the classic pages (#5522).
+    {
+      label: "Tracking model",
+      value: offer.commission_tracking?.trim() || "Not given",
+    },
     { label: "Partner rate", value: rate ?? "Not given" },
     {
       label: "Approval days",
