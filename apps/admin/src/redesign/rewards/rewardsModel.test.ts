@@ -217,7 +217,7 @@ describe("rewardsModel (#4373)", () => {
     expect(november.totals[0]?.label).toBe("Given in November 2026");
   });
 
-  it("releases a first send's key on the classic sure refusals and a merge, and keeps a retry's key on any refusal that can come before the route reads it", () => {
+  it("releases a first send's key on the classic sure refusals and a merge, and keeps a retry's key on every refusal but a 400 or a 422 (#5410)", () => {
     const first = (error: unknown) => rewardKeyReleased(error, false);
     const retry = (error: unknown) => rewardKeyReleased(error, true);
     for (const status of [400, 401, 403, 404, 422]) {
@@ -233,7 +233,8 @@ describe("rewardsModel (#4373)", () => {
     expect(first(new Error("lost"))).toBe(false);
     expect(retry({ status: 400 })).toBe(true);
     expect(retry({ status: 422 })).toBe(true);
-    expect(retry({ status: 403, code: "MEMBER_WALLET_FROZEN" })).toBe(true);
+    expect(retry({ status: 403, code: "MEMBER_WALLET_FROZEN" })).toBe(false);
+    expect(retry({ status: 403, code: "MEMBER_ACCOUNT_CLOSED" })).toBe(false);
     expect(retry({ status: 403 })).toBe(false);
     expect(retry({ status: 401 })).toBe(false);
     expect(retry({ status: 404 })).toBe(false);

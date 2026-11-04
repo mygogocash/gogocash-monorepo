@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 
 import { usePermissions } from "@/hooks/usePermissions";
 import { getAffiliateCatalogCoverage } from "@/lib/api/adminModulesApi";
@@ -141,6 +141,9 @@ export default function CommissionPage() {
 
   const [best, setBest] = useState<BestRateResponse | null>(null);
   const [bestOpen, setBestOpen] = useState(false);
+  // Get best rate opens the pop-up, and is off while the rate loads, so a
+  // browser drops focus from it first: the pop-up hands focus back here.
+  const getBestRef = useRef<HTMLButtonElement>(null);
   const [fetchError, setFetchError] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [toast, setToast] = useState<ToastMessage | null>(null);
@@ -354,6 +357,7 @@ export default function CommissionPage() {
         {canManage ? (
           <div>
             <Button
+              ref={getBestRef}
               size="sm"
               disabled={
                 !resolvedProgramId ||
@@ -447,6 +451,7 @@ export default function CommissionPage() {
             setBestOpen(false);
             setSaveError(null);
           }}
+          returnFocus={() => getBestRef.current}
         />
       ) : null}
 

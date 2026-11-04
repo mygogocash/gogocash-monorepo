@@ -763,6 +763,23 @@ describe("1B A tier on edit mode", () => {
     expect(h.put).not.toHaveBeenCalled();
   });
 
+  it("brings a focus move behind the pop-up (Cmd/Ctrl+K, a script) back to the field that had it (#5210)", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const tiers = await tiersTable();
+    const edit = within(tiers).getByRole("button", {
+      name: "Edit GoGoPass Plus",
+    });
+    await user.click(edit);
+    const dialog = screen.getByRole("dialog", {
+      name: "Edit tier: GoGoPass Plus",
+    });
+    const name = within(dialog).getByRole("textbox", { name: "Tier name" });
+    expect(name).toHaveFocus();
+    edit.focus();
+    expect(name).toHaveFocus();
+  });
+
   it("keeps Tab inside the pop-up", async () => {
     const user = userEvent.setup();
     renderPage();
@@ -916,6 +933,38 @@ describe("1D Delete blocked", () => {
     expect(
       screen.queryByRole("dialog", { name: /cannot be deleted/ }),
     ).toBeNull();
+  });
+
+  it("holds focus on the pop-up and stays open on Escape while Turn tier off runs (#5210)", async () => {
+    h.delete.mockRejectedValueOnce({
+      status: 409,
+      data: { statusCode: 409, message: IN_USE },
+    });
+    h.put.mockReturnValueOnce(new Promise(() => {}));
+    const user = userEvent.setup();
+    renderPage();
+    const tiers = await tiersTable();
+    await user.click(
+      within(tiers).getByRole("button", { name: "Delete GoGoPass Plus" }),
+    );
+    await user.click(
+      within(
+        screen.getByRole("dialog", { name: "Delete GoGoPass Plus?" }),
+      ).getByRole("button", { name: "Delete tier" }),
+    );
+    const blocked = await screen.findByRole("dialog", {
+      name: "GoGoPass Plus cannot be deleted",
+    });
+    await user.click(
+      within(blocked).getByRole("button", { name: "Turn tier off" }),
+    );
+    await waitFor(() => expect(h.put).toHaveBeenCalledTimes(1));
+    expect(blocked).toHaveAttribute("aria-busy", "true");
+    expect(document.activeElement).toBe(blocked);
+    await user.keyboard("{Escape}");
+    expect(
+      screen.getByRole("dialog", { name: "GoGoPass Plus cannot be deleted" }),
+    ).toBe(blocked);
   });
 
   it("gives the pop-up the API's reason as its description, for a screen reader", async () => {

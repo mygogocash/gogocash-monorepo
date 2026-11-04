@@ -405,6 +405,11 @@ jobs, zero unexplained quarantine, and no active reconciliation cursor or
 high-water. Do not attempt to manufacture a provider reconciliation cycle
 after grace.
 
+Keep `INVOLVE_RECONCILIATION_ENABLED` from being `false` on every service
+whose quest switches are on until both receipts are applied: while it is
+`false` the scheduler completes no cycle, and once grace ends the month
+cannot be frozen (#5211, `knowledge/delivery/kill-switches.md`).
+
 Immediately after grace ends, require a fresh, idle, error-free, fully caught-up
 Point recovery scan, then run and apply the final gap scan. Freeze must be
 attempted within ten minutes of that successful gap scan. The

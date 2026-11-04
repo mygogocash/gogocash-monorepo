@@ -4,7 +4,8 @@ description: >
   Run the apps/api Jest test suite correctly. Use whenever running, debugging, or
   reporting on apps/api tests — especially if suites "fail locally but pass in
   CI", or a CLI-guard / dotenv spec behaves differently on your machine than in
-  CI.
+  CI, or a real-Mongo spec (*.mongo.spec.ts, *.mongo.integration.spec.ts, or
+  an apps/api/test/*.e2e-spec.ts) reports "skipped".
 ---
 
 # Run the apps/api tests the canonical way
@@ -49,3 +50,33 @@ it, a populated `apps/api/.env` re-supplied the deleted vars through the scripts
 
 Verified clean state: full `apps/api` suite under `npm test` with a deliberately
 populated `.env` → 516 suites / 6632 tests, 0 failures.
+
+## Real-MongoDB specs skip unless you start one
+
+Three families skip unless their variable names a server, and CI sets none
+of them:
+- under `src` (`npm test`): `*.mongo.spec.ts` read `QA_LOCAL_MONGO_URI`
+  (loopback only, `src/test-support/local-mongo-uri.ts`), and
+  `*.mongo.integration.spec.ts` read `MONGO_TEST_URI`;
+- under `test` (`npm run test:e2e`, `test/jest-e2e.json`): the real-Mongo
+  `*.e2e-spec.ts` read `MONGO_URI` or `QA_LOCAL_MONGO_URI`. Among them are
+  the withdraw balance with its race, the payout parity check and the
+  referral cap audit.
+
+A green `npm test` says nothing about them, and it never runs a `test/` spec.
+The e2e set-up does not load the setup file that neutralizes `.env` above.
+
+From the repo root, `npm run test:mongo -w gogocash-api [-- <spec paths>]`
+starts a throwaway local replica set and sets the three variables (and
+`MONGO_REPLICA_SET=1`), plus `MISSING_ORDERS_NATIVE_MONGO_URI` to a database
+of its own, since the missing-orders specs drop the database it names. It
+runs the specs by path, those under `src` with `npm test` and those under
+`test` with `npm run test:e2e`, then removes the server. Paths are relative
+to apps/api, and a path that is not an existing spec file is refused before
+anything starts. With no paths it runs every spec of the three families
+that reads one of the variables. It exits 1 when a spec it was given did
+not run or a spec file ran no test, and names the variable that spec reads
+but the runner does not set. It reads jest's report after a failed run too,
+so a skipped spec is named even when another spec fails, and the run keeps
+jest's exit code. A test skipped inside a spec that ran is named too: it
+needs such a variable (`gogocash-money-write`, section 10).

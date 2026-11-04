@@ -307,6 +307,22 @@ const RETRY_KEEPS_CASES: ReadonlyArray<[string, Error]> = [
   ["401", refused(SIGNED_OUT, 401)],
   ["403 with no code", refused(HQ_ONLY, 403)],
   [
+    "403 MEMBER_WALLET_FROZEN (#5410)",
+    refused(
+      "This member's wallet is frozen. Unfreeze it before giving a reward. Nothing was credited.",
+      403,
+      "MEMBER_WALLET_FROZEN",
+    ),
+  ],
+  [
+    "403 MEMBER_ACCOUNT_CLOSED (#5410)",
+    refused(
+      "This member's account is closed or is being deleted. Nothing was credited.",
+      403,
+      "MEMBER_ACCOUNT_CLOSED",
+    ),
+  ],
+  [
     "409 ADMIN_ACTOR_PRECONDITION_FAILED",
     refused(ACTOR, 409, "ADMIN_ACTOR_PRECONDITION_FAILED"),
   ],

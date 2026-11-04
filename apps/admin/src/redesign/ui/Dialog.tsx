@@ -27,12 +27,14 @@ export type DialogProps = {
   width?: DialogWidth;
   /** Draws a close icon in the head with this name and tooltip ("Close"). Leave it out when a footer button closes the dialog. */
   closeLabel?: string;
-  /** An action is running: Escape and the close icon do nothing, and focus rests on the dialog while its controls are off. */
+  /** An action is running: Escape and the close icon do nothing, and focus rests on the dialog. Tab keeps it there, even past a control the page leaves on (a copy button). */
   busy?: boolean;
   /** Escape and the close icon, never while busy. The page closes the dialog by unmounting it. */
   onClose: () => void;
   /** Where focus goes on close when the opener has left the page or cannot take focus, or nothing had focus as the dialog opened. */
   returnFocus?: () => HTMLElement | null;
+  /** The part that takes focus on open instead of the body's first control: Terms' text box under its language switch. With none, or one that cannot take focus, the first control does. */
+  initialFocus?: () => HTMLElement | null;
   /** The body, its parts 12px apart. */
   children: ReactNode;
   /** The buttons, right-aligned under a hairline. */
@@ -47,8 +49,18 @@ const WIDTH: Record<DialogWidth, string> = {
   760: "max-w-[760px]",
 };
 
-/** What can take focus inside the dialog, before the ones Tab skips are dropped. */
-const CONTROLS = "a[href], button, input, select, textarea, [tabindex]";
+/**
+ * What can take focus inside the dialog, before the ones Tab skips are
+ * dropped: form controls and links, the summary that opens a details, an
+ * editing host, an iframe, a media player with controls, and any part with a
+ * tabindex (a scroll box that holds no control, as SideBySideCompare's).
+ */
+const CONTROLS =
+  "a[href], button, input, select, textarea, summary, [contenteditable], iframe, audio[controls], video[controls], [tabindex]";
+
+/** The kinds CONTROLS takes in by element alone; any of them is a stop. */
+const NATIVE_CONTROLS =
+  "a[href], button, input, select, textarea, iframe, audio[controls], video[controls]";
 
 // Client-only, as the legacy modal is: the server draws nothing here, and the
 // first client render draws the dialog.
@@ -99,6 +111,26 @@ function isDrawn(node: HTMLElement): boolean {
   );
 }
 
+/**
+ * A stop of its own, as the browser sees it. A summary is one only as the
+ * first in its details, the one that opens it; a contenteditable part only as
+ * an editing host, not set to "false" and not inside another one. A tabindex
+ * makes either a stop all the same (its value is judged with the rest).
+ */
+function isStop(node: HTMLElement): boolean {
+  if (node.matches(NATIVE_CONTROLS) || node.hasAttribute("tabindex")) {
+    return true;
+  }
+  if (node.localName === "summary") {
+    const details = node.parentElement;
+    return (
+      details?.localName === "details" &&
+      details.querySelector(":scope > summary") === node
+    );
+  }
+  return node.isContentEditable && !node.parentElement?.isContentEditable;
+}
+
 /** The radio group a control is in, by its name; null for any other control. */
 function radioGroup(node: Element): string | null {
   return node instanceof HTMLInputElement &&
@@ -118,6 +150,7 @@ function controlsIn(dialog: HTMLElement): HTMLElement[] {
     dialog.querySelectorAll<HTMLElement>(CONTROLS),
   ).filter(
     (node) =>
+      isStop(node) &&
       !isOff(node) &&
       node.closest("[inert]") === null &&
       !(node instanceof HTMLInputElement && node.type === "hidden") &&
@@ -138,15 +171,18 @@ function controlsIn(dialog: HTMLElement): HTMLElement[] {
 }
 
 /**
- * The Dialog card: the kit's one modal shell, over a dimmed page. ConfirmDialog
- * and KeyShownOnce are drawn in it, and a page puts its form inside. Focus moves
- * to the first control of the body (else the footer, else the dialog itself) on
- * open. Tab and Shift+Tab wrap inside, past controls that are off (in a
- * `<fieldset disabled>` too), hidden or inert, and a radio group is one stop.
- * Escape closes before the page sees it, so a side panel behind stays open, but
- * never while busy. While busy, focus rests on the dialog. A focus move behind
- * it (Cmd/Ctrl+K to the search box, a script) comes back to the control that
- * had it (#5309). On close, focus goes back to the opener, or to `returnFocus`
+ * The Dialog card: the kit's one modal shell, over a dimmed page. ConfirmDialog,
+ * KeyShownOnce and the page pop-ups (Best rate, Terms, a tier, a plan, live
+ * shop addresses, who owns an account) are drawn in it. Focus moves to the part
+ * `initialFocus` names, else the first control of the body (else the footer,
+ * else the dialog itself) on open. Tab and Shift+Tab wrap inside onto every
+ * stop the browser keeps (a details' summary, an editing host, an iframe or a
+ * media player too), past controls that are off (in a `<fieldset disabled>`
+ * too), hidden or inert, and a radio group is one stop. Escape closes before
+ * the page sees it, so a side panel behind stays open, but never while busy.
+ * While busy, focus rests on the dialog and Tab keeps it there. A focus move
+ * behind it (Cmd/Ctrl+K to the search box, a script) comes back to the control
+ * that had it (#5309). On close, focus goes back to the opener, or to `returnFocus`
  * when the opener has gone. A dialog drawn anew while open (a new key) keeps
  * the opener of the one it replaces. With a dialog open over another, only the
  * top one does these things. It is drawn at the body, so a transformed page
@@ -172,6 +208,7 @@ function OpenDialog({
   busy = false,
   onClose,
   returnFocus,
+  initialFocus,
   children,
   footer,
 }: DialogProps) {
@@ -180,9 +217,9 @@ function OpenDialog({
   const dialogRef = useRef<HTMLDivElement>(null);
   const headRef = useRef<HTMLDivElement>(null);
   // The latest props, for the listeners that are set up once on open.
-  const latest = useRef({ busy, onClose, returnFocus });
+  const latest = useRef({ busy, onClose, returnFocus, initialFocus });
   useLayoutEffect(() => {
-    latest.current = { busy, onClose, returnFocus };
+    latest.current = { busy, onClose, returnFocus, initialFocus };
   });
   // What had focus when the dialog opened, read on its first render: by the
   // time the effect below runs, a field with autoFocus, or a part that
@@ -271,6 +308,13 @@ function OpenDialog({
     function onKeyDown(event: KeyboardEvent) {
       if (!dialog || !isTop(dialog)) return;
       if (event.key === "Tab") {
+        // While busy, focus rests on the dialog: nothing in it can be pressed
+        // by keyboard until the action ends, not even a control left on.
+        if (latest.current.busy) {
+          event.preventDefault();
+          dialog.focus();
+          return;
+        }
         onTab(event, dialog);
         return;
       }
@@ -281,11 +325,16 @@ function OpenDialog({
 
     document.addEventListener("focusin", onFocusIn, true);
     document.addEventListener("keydown", onKeyDown, true);
-    // The body's first control, else the footer's; the head's close icon is
-    // reached by Tab. With none on, or one that cannot take focus, the dialog.
-    controlsIn(dialog)
-      .find((node) => !headRef.current?.contains(node))
-      ?.focus();
+    // The part the page names, else the body's first control, else the
+    // footer's; the head's close icon is reached by Tab. With none on, or one
+    // that cannot take focus, the dialog itself.
+    const chosen = latest.current.initialFocus?.();
+    chosen?.focus();
+    if (!chosen || document.activeElement !== chosen) {
+      controlsIn(dialog)
+        .find((node) => !headRef.current?.contains(node))
+        ?.focus();
+    }
     if (!dialog.contains(document.activeElement)) dialog.focus();
 
     return () => {
