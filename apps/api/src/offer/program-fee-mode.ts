@@ -255,6 +255,34 @@ function flagMarketMetadata(
  */
 type ManualFeeFlagTrigger = 'partner_sync' | 'impact_bulk_csv';
 
+/** What `flagManualMemberRateAfterPartnerSync` checks after one partner write. */
+export type ManualFeeFlagInput = {
+  actor: { type: 'admin' | 'system'; id: string; label: string };
+  before: Record<string, unknown> | null | undefined;
+  afterPatch: Record<string, unknown>;
+  /** Fee Structure's `system` percent; undefined reads nothing. */
+  feePercent: number | undefined;
+  now: Date;
+  /** Defaults to `partner_sync`. */
+  trigger?: ManualFeeFlagTrigger;
+};
+
+/**
+ * #5466: whether `flagManualMemberRateAfterPartnerSync` can flag after this
+ * write at all: the switch is on, the run read a fee, and the program was
+ * Manual before the write. A writer inside a transaction keeps only these
+ * until its commit, so a run over the whole catalogue holds a handful.
+ */
+export function mayFlagManualMemberRate(
+  input: Pick<ManualFeeFlagInput, 'before' | 'feePercent'>,
+): boolean {
+  return (
+    input.feePercent !== undefined &&
+    isProgramManualFeeEnabled() &&
+    isManualFeeProgram(input.before)
+  );
+}
+
 /**
  * Flags a Manual program in the activity log after a partner write whose new
  * partner rate puts a typed rate above the limit: one
@@ -268,16 +296,7 @@ type ManualFeeFlagTrigger = 'partner_sync' | 'impact_bulk_csv';
  */
 export async function flagManualMemberRateAfterPartnerSync(
   activity: ManualFeeFlagWriter | undefined,
-  input: {
-    actor: { type: 'admin' | 'system'; id: string; label: string };
-    before: Record<string, unknown> | null | undefined;
-    afterPatch: Record<string, unknown>;
-    /** Fee Structure's `system` percent; undefined reads nothing. */
-    feePercent: number | undefined;
-    now: Date;
-    /** Defaults to `partner_sync`. */
-    trigger?: ManualFeeFlagTrigger;
-  },
+  input: ManualFeeFlagInput,
 ): Promise<void> {
   if (!activity || !input.before || input.feePercent === undefined) return;
   if (!isProgramManualFeeEnabled()) return;

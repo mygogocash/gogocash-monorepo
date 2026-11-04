@@ -22,6 +22,9 @@ ROOT=$(git rev-parse --show-toplevel)
 # for payloads concealed behind whitespace or invisible Unicode. Read-only and
 # dependency-free (node + git), so it runs before anything else.
 node "$ROOT/scripts/check-hidden-code.mjs" --staged >&2
+# Merge conflict markers (#5307): `git add` marks a conflicted file resolved
+# even with its markers still in it. Only the lines this commit adds are read.
+node "$ROOT/scripts/check-conflict-markers.mjs" >&2
 # Thai-legal drafting markers — must not reach apps/ or packages/ (docs drafts exempt).
 # See docs/legal/thai-alignment/EPIC.md and scripts/check-legal-placeholders.sh.
 sh "$ROOT/scripts/check-legal-placeholders.sh"

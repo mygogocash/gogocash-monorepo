@@ -4,6 +4,7 @@ import {
   formatOfferCashbackLabel,
   formatPartnerRatesMinMax,
   resolveTopBrandCashbackLabel,
+  singlePartnerPercent,
 } from "./offerDeeplink";
 
 /**
@@ -95,6 +96,31 @@ describe("formatPartnerRatesMinMax", () => {
         commissions: [{ Commission: "2.80%" }, { Commission: "6.50%" }],
       }),
     ).toBe("Min 2.8% · Max 6.5%");
+  });
+});
+
+/*
+ * #5466 (review round 1, L2): a program switched from Manual to Auto starts
+ * its Partner rate box from the partner's own percent, only when the terms
+ * name exactly one. Tiers, a range or no percent leave the box empty.
+ */
+describe("singlePartnerPercent", () => {
+  it("given one percent, repeated or beside an amount > returns it", () => {
+    expect(singlePartnerPercent([{ Commission: "4%" }])).toBe(4);
+    expect(
+      singlePartnerPercent([{ Commission: "4.2%" }, { Commission: "4.20%" }]),
+    ).toBe(4.2);
+    expect(singlePartnerPercent(["THB 50", "3.5%"])).toBe(3.5);
+  });
+
+  it("given tiers, a range or no percent > returns null", () => {
+    expect(
+      singlePartnerPercent([{ Commission: "2%" }, { Commission: "8%" }]),
+    ).toBeNull();
+    expect(singlePartnerPercent(["2% - 8%"])).toBeNull();
+    expect(singlePartnerPercent(["THB 50"])).toBeNull();
+    expect(singlePartnerPercent([])).toBeNull();
+    expect(singlePartnerPercent([{ Commission: "0%" }])).toBeNull();
   });
 });
 

@@ -15,8 +15,8 @@ Merge and promote rules: `gogocash-promote`. Red CI: `gogocash-depot-ci`.
 
 | Founder says | Do | Do not |
 | --- | --- | --- |
-| `commit+pr` | Commit, push, and open a **ready** PR (not a draft). Money, security or privacy PR: open it as a **Draft** (see below) | Merge |
-| `… if ci pass merge it` | Also merge once `CI / CI gate` succeeds. **Do not ask again.** Money, security or privacy PR: only after its fresh review passes too | Merge while the gate is red, queued, or missing |
+| `commit+pr` | Commit, push, and open a **Draft** PR, every PR. cursor[bot] merges a green PR that is ready (#5138), so mark it ready only right before the merge (section 4) | Merge, or mark it ready |
+| `… if ci pass merge it` | Also merge once `CI / CI gate` succeeds on a head that contains `origin/main` (section 4). **Do not ask again.** Money, security or privacy PR: only after its fresh review passes too | Merge while the gate is red, queued, or missing, or the branch is behind `main` |
 | `… cleanup worktree and branch` | Also delete the remote and local branch, the worktree, and this session's leftovers | Leave "that one too" for them to point out |
 | a bare "yes" to a multi-option question | Only the reversible option | Push, merge, or restart anything |
 
@@ -58,6 +58,13 @@ gh api repos/mygogocash/gogocash-monorepo --jq .permissions.push   # true
   5. `JS-only, OTA` or `needs a native build`;
   6. the flag posture;
   7. `Part of #N`.
+- **`node_modules`:** run `npm ci` in each worktree. Retry it once after a
+  network or timeout error. A lockfile that does not match `package.json` is a
+  bug to fix, not a retry. Never symlink `node_modules` to another worktree:
+  its workspace links (`@gogocash/contracts -> ../../packages/contracts`) then
+  resolve to that worktree's source, so the gate tests code that is not yours.
+- **Stale base first:** run the section 4 check before the push that starts the
+  gate. A branch that is behind spends a whole gate cycle for nothing.
 - **Push:** `git push -u origin <branch>` in the background. The pre-push gate
   takes 7-13 minutes for `apps/app` and tests the *working tree*, so do not edit
   while it runs. Do not wait for the load to drop: many agents share this
@@ -75,7 +82,7 @@ gh api repos/mygogocash/gogocash-monorepo --jq .permissions.push   # true
 ## 3. Open the PR
 
 ```bash
-gh pr create --repo mygogocash/gogocash-monorepo --base main --head <branch> \
+gh pr create --draft --repo mygogocash/gogocash-monorepo --base main --head <branch> \
   --title "<commit subject>" --body-file /tmp/pr-<branch>.md
 ```
 
@@ -108,9 +115,44 @@ gh api "repos/mygogocash/gogocash-monorepo/commits/<head-sha>/check-runs?filter=
 ```
 
 Keep polling until it prints `completed success`. No output means the gate has
-not started. If it fails, fix it, push, and poll again. Then merge, bound to the
-SHA you checked:
-`gh pr merge <n> --squash --match-head-commit <head-sha>`.
+not started. If it fails, fix it, push, and poll again.
+
+**Stale base.** A PR green on its own head can still break `main` after `main`
+moves (#5318 review, H1: a test that landed 32 s after the gate passed turned
+the merged tree red). The founder agreed on 2 Nov to require up-to-date
+branches (R139), but the org is on GitHub Free: branch protection and rulesets
+return 403 "Upgrade to GitHub Pro", so that setting needs a paid plan, and
+`mergeStateStatus` never says `BEHIND` (#5284 read `CLEAN` 17 commits behind
+on 2 Nov). This git check is the only guard:
+
+```bash
+git fetch origin main && git merge-base --is-ancestor origin/main <head-sha>
+```
+
+Run it with `HEAD` before the push that starts the gate (section 2), and again
+in the merge command below. If it fails, merge `origin/main` into the branch, push,
+poll the gate on the **new** head, and run it again. `main` can move while that
+gate runs, so repeat until the check passes with no new merge.
+
+After resolving a conflict, check no markers remain before `git add`, chained
+with `&&`: `! grep -nE '^(<{7}|\|{7}|>{7})( |$)' <files> && git add <files>`.
+The pre-commit hook refuses staged markers, and CI refuses markers in the lines
+a PR adds, which also catches a rebase or a `--no-verify` commit
+(`scripts/check-conflict-markers.mjs`).
+
+Then check the base once more, mark it ready and merge, bound to the full SHA
+whose gate you polled:
+
+```bash
+git fetch origin main && git merge-base --is-ancestor origin/main <head-sha> \
+  && gh pr ready <n> && gh pr merge <n> --squash --match-head-commit <head-sha>
+```
+
+If the check fails here, nothing was marked ready: merge `origin/main` and go
+round again.
+
+If the merge does not land (`gh pr view <n> --json state` is not `MERGED`), put
+it back to Draft at once: `gh pr ready <n> --undo`.
 
 ### Several PRs in one go
 
@@ -139,15 +181,16 @@ Founder rule (26 Oct 2026): CI turns green long before a review round finishes,
 and a green ready PR gets merged from the GitHub page. #4085 merged with a known
 HIGH bug that way.
 
-1. Open as a Draft: `gh pr create --draft …` (or `gh pr ready <n> --undo`).
-   GitHub disables Merge on drafts; CI still runs.
+1. It opens as a Draft, like every PR (`gh pr ready <n> --undo` if it was
+   not). GitHub disables Merge on drafts; CI still runs.
 2. Run a fresh-context review (a separate agent that has not seen your
    reasoning). Give it the diff, the facts, and what to attack. It writes its
    report to a file and returns a short verdict.
 3. Fix its findings, then run round 2 on the fix commit. Fixes can break things
    too.
-4. Mark ready (`gh pr ready <n>`) only when the review passes **and** the gate is
-   green; update the PR body with both. Then the founder's merge words apply.
+4. When the review passes **and** the gate is green, update the PR body with
+   both. Then the founder's merge words apply, and section 4 marks it ready
+   right before the merge.
 
 Prove the tests are not confirming their own premise: break each piece of the
 fix on purpose and check that a test goes red. Restore from a backup copy, not

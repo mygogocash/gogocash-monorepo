@@ -1,4 +1,8 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { AdminActivityService } from '../activity/admin-activity.service';
 import { subjectIdsFrom } from '../activity/admin-activity-read';
 import type { AdminActor } from '../activity/admin-activity.actor';
@@ -6,9 +10,20 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import {
   ADMIN_V2_TRANSACTION_RANGES,
+  ADMIN_V2_TRANSACTION_SYSTEM_HOLD_CODE,
+  ADMIN_V2_TRANSACTION_SYSTEM_HOLD_MESSAGES,
+  type AdminV2TransactionFlagSource,
   type AdminV2TransactionRow,
   type AdminV2TransactionsResponse,
 } from '@gogocash/contracts';
+import {
+  ADMIN_FLAG_SOURCE,
+  SYSTEM_FLAG_SOURCE,
+  adminNoteIsCurrent,
+  flagSourceOf,
+  systemFlagMongoMatch,
+} from 'src/common/transaction-flag-source';
+import { systemFlagRemovalRefuseEnabled } from './system-flag-removal-switch';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { Withdraw } from 'src/withdraw/schemas/withdraw.schema';
 import { UserMyCashback } from 'src/user/schemas/user-my-cashback.schema';
@@ -31,6 +46,7 @@ import {
 } from 'src/common/mongo-query';
 import {
   HQ_ACCESS,
+  activityGeoMetadata,
   assertInScope,
   isEmptyCountryAssignment,
   marketCodesOf,
@@ -49,28 +65,69 @@ export interface UnifiedTransaction {
   date: string;
   offer_name?: string;
   flagged: boolean;
+  /** #5305: who set the flag, on a flagged row only (`flagSourceOf`). */
+  flag_source?: AdminV2TransactionFlagSource;
   /**
    * #4195 BE-31b: the note the admin sent with the last Flag or Remove flag,
-   * as stored. Absent when none is stored.
+   * as stored. Absent when none is stored, and (#5305) when the flag has
+   * since moved past it.
    */
   admin_flag_reason?: string;
   /** Why the system ended a withdrawal, when it did (#3473). */
   rejection_code?: WithdrawRejectionCode;
 }
 
+/** A stored row's flag fields, as the row mapping reads them. */
+type StoredFlag = Parameters<typeof adminNoteIsCurrent>[0] & {
+  readonly admin_flag_reason?: unknown;
+};
+
 /**
  * #4195 BE-31b: the admin's flag note as a row field, only when one is
  * stored. It is `admin_flag_reason`, written by `flagTransaction` on Flag
  * and on Remove flag, and never the system's own `flag_reason`.
+ *
+ * #5305 item 4: only while it still describes the row's flag
+ * (`adminNoteIsCurrent`). A Remove flag note on a row the system flagged
+ * again is not sent as the row's note; the record and Platform activity keep
+ * it.
  */
-function adminFlagNoteOf(doc: { admin_flag_reason?: unknown }): {
+function adminFlagNoteOf(doc: StoredFlag): {
   admin_flag_reason?: string;
 } {
   const note = doc.admin_flag_reason;
-  return typeof note === 'string' && note.trim() !== ''
+  return typeof note === 'string' &&
+    note.trim() !== '' &&
+    adminNoteIsCurrent(doc)
     ? { admin_flag_reason: note }
     : {};
 }
+
+/** #5305: who set the row's flag, as a row field on a flagged row only. */
+function flagSourceFieldOf(doc: StoredFlag): {
+  flag_source?: AdminV2TransactionFlagSource;
+} {
+  const source = flagSourceOf(doc);
+  return source ? { flag_source: source } : {};
+}
+
+/** A stored conversion or withdrawal, as `flagTransaction` reads it. */
+type FlaggableRow = Record<string, unknown>;
+
+/**
+ * The reads and writes `flagTransaction` makes, which both lists share. A
+ * structural type, so one path serves the conversion and withdrawal models.
+ */
+type FlaggableModel = {
+  findById(id: Types.ObjectId): {
+    lean(): { exec(): Promise<FlaggableRow | null> };
+  };
+  findOneAndUpdate(
+    filter: Record<string, unknown>,
+    update: Record<string, unknown>,
+    options: { returnDocument: 'after' },
+  ): { lean(): { exec(): Promise<FlaggableRow | null> } };
+};
 
 /**
  * A whole User ID, once trimmed and lower-cased: 24 hex characters, bare or
@@ -734,6 +791,30 @@ export class TransactionsService {
     return people;
   }
 
+  /**
+   * `PUT /admin/transactions/:id/flag`: an admin's Flag or Remove flag, with
+   * a note.
+   *
+   * #5305:
+   * - Flag on a row that is not flagged is the admin's own flag
+   *   (`flag_source: 'admin'`). On a row that is already flagged it only adds
+   *   the note and the flag keeps its source, so a system hold never becomes
+   *   an admin's flag that an admin may remove. The stamp is written only
+   *   while the row is still not flagged, so a system flag that lands between
+   *   the read and the write is never relabelled.
+   * - Remove flag clears the source with the flag. With
+   *   `SYSTEM_FLAG_REMOVAL_REFUSE_ENABLED=1`, Remove flag on a flag the
+   *   system set is refused (`refuseSystemFlagRemoval`): the row is not
+   *   written, and the write is guarded on the flag not being the system's,
+   *   so one that lands after the read is refused, not removed. Off, any
+   *   flag is removed, as before.
+   * - Each write keeps the `flagged` value the note was sent with
+   *   (`admin_flag_reason_flagged`), so a note the flag moves past later is
+   *   not sent as the row's note (`adminNoteIsCurrent`).
+   * - Every event names the row's market and the admin's scope
+   *   (`activityGeoMetadata`), so a country admin sees it in Platform
+   *   activity, and whose flag it set or removed (`flag_source`).
+   */
   async flagTransaction(
     id: string,
     type: string,
@@ -759,70 +840,142 @@ export class TransactionsService {
     // forensic record and changed source_payload_hash on a routine note. This
     // path must never carry a flag_reason key in any form.
     const adminFlagReason = requireTrimmedString(reason, 500, 'flag reason');
-    const update = mongoSetUpdate({
+
+    const model = (txType === 'conversion'
+      ? this.conversionModel
+      : this.withdrawModel) as unknown as FlaggableModel;
+    const notFound = () =>
+      new NotFoundException(
+        `${txType === 'conversion' ? 'Conversion' : 'Withdrawal'} ${id} not found`,
+      );
+
+    const existing = await model.findById(objectId).lean().exec();
+    if (!existing) throw notFound();
+    assertInScope(marketCodesOf(existing), access.countrySet);
+
+    const refuseSystemFlag = !flagged && systemFlagRemovalRefuseEnabled();
+    const refuse = (row: FlaggableRow) =>
+      this.refuseSystemFlagRemoval({
+        txType,
+        id,
+        row,
+        adminFlagReason,
+        actor,
+        access,
+      });
+    if (refuseSystemFlag && flagSourceOf(existing) === SYSTEM_FLAG_SOURCE) {
+      return refuse(existing);
+    }
+
+    const note = {
       flagged,
       admin_flag_reason: adminFlagReason,
-    });
+      admin_flag_reason_flagged: flagged,
+    };
+    const after = { returnDocument: 'after' } as const;
+    let result: FlaggableRow | null;
+    if (flagged) {
+      result =
+        (await model
+          .findOneAndUpdate(
+            { _id: objectId, flagged: { $ne: true } },
+            mongoSetUpdate({ ...note, flag_source: ADMIN_FLAG_SOURCE }),
+            after,
+          )
+          .lean()
+          .exec()) ??
+        (await model
+          .findOneAndUpdate({ _id: objectId }, mongoSetUpdate(note), after)
+          .lean()
+          .exec());
+    } else {
+      result = await model
+        .findOneAndUpdate(
+          refuseSystemFlag
+            ? { _id: objectId, $nor: [systemFlagMongoMatch()] }
+            : { _id: objectId },
+          { ...mongoSetUpdate(note), $unset: { flag_source: 1 } },
+          after,
+        )
+        .lean()
+        .exec();
+      if (!result && refuseSystemFlag) {
+        // Matched nothing: the row is gone, or the system flagged it after
+        // the read.
+        const current = await model.findById(objectId).lean().exec();
+        if (current) return refuse(current);
+      }
+    }
+    if (!result) throw notFound();
 
     // Durable forensic record BEFORE the mutation returns: actor, entity and
     // note. append propagates failure by contract, so a privileged flag can
     // never report success after silently losing its audit trail.
-    const audit = async () => {
-      await this.adminActivity.append({
-        actor_type: 'admin',
-        actor_id: actor.id,
-        actor_label: actor.label,
-        action: 'transaction.flag',
-        entity_type: txType,
-        entity_id: id,
-        summary: flagged
-          ? `Flagged ${txType} with an admin note`
-          : `Unflagged ${txType} with an admin note`,
-        metadata: { flagged, admin_flag_reason: adminFlagReason },
-      });
-    };
+    await this.adminActivity.append({
+      actor_type: 'admin',
+      actor_id: actor.id,
+      actor_label: actor.label,
+      action: 'transaction.flag',
+      entity_type: txType,
+      entity_id: id,
+      summary: flagged
+        ? `Flagged ${txType} with an admin note`
+        : `Unflagged ${txType} with an admin note`,
+      metadata: {
+        flagged,
+        admin_flag_reason: adminFlagReason,
+        // On a Flag, who holds the flag now; on a Remove flag, whose flag it
+        // removed.
+        flag_source: flagSourceOf(flagged ? result : existing),
+        ...activityGeoMetadata(marketCodesOf(existing), access),
+      },
+    });
+    return txType === 'conversion'
+      ? this.mapConversion(result)
+      : this.mapWithdrawal(result);
+  }
 
-    if (txType === 'conversion') {
-      const existing = await this.conversionModel
-        .findById(objectId)
-        .lean()
-        .exec();
-      if (!existing) {
-        throw new NotFoundException(`Conversion ${id} not found`);
-      }
-      assertInScope(marketCodesOf(existing), access.countrySet);
-      const result = await this.conversionModel
-        .findByIdAndUpdate(objectId, update, { returnDocument: 'after' })
-        .lean()
-        .exec();
-      if (!result) {
-        throw new NotFoundException(`Conversion ${id} not found`);
-      }
-      await audit();
-      return this.mapConversion(result);
-    }
-
-    if (txType === 'withdrawal') {
-      const existing = await this.withdrawModel
-        .findById(objectId)
-        .lean()
-        .exec();
-      if (!existing) {
-        throw new NotFoundException(`Withdrawal ${id} not found`);
-      }
-      assertInScope(marketCodesOf(existing), access.countrySet);
-      const result = await this.withdrawModel
-        .findByIdAndUpdate(objectId, update, { returnDocument: 'after' })
-        .lean()
-        .exec();
-      if (!result) {
-        throw new NotFoundException(`Withdrawal ${id} not found`);
-      }
-      await audit();
-      return this.mapWithdrawal(result);
-    }
-
-    throw new NotFoundException(`Unknown transaction type: ${type}`);
+  /**
+   * #5305: refuses an admin's Remove flag on a flag the system set. Platform
+   * activity records the refusal first, with the row's market so a country
+   * admin sees it, and a refusal that cannot be recorded fails as it is. Then
+   * the route answers 409 with the code the admin branches on and words for
+   * the row's type. Nothing on the row is written.
+   */
+  private async refuseSystemFlagRemoval(input: {
+    txType: 'conversion' | 'withdrawal';
+    id: string;
+    row: FlaggableRow;
+    adminFlagReason: string;
+    actor: AdminActor;
+    access: AdminGeoAccess;
+  }): Promise<never> {
+    const { txType, id, row, adminFlagReason, actor, access } = input;
+    const systemReason =
+      typeof row.flag_reason === 'string' && row.flag_reason.trim() !== ''
+        ? { flag_reason: row.flag_reason }
+        : {};
+    await this.adminActivity.append({
+      actor_type: 'admin',
+      actor_id: actor.id,
+      actor_label: actor.label,
+      action: 'transaction.flag_refused',
+      entity_type: txType,
+      entity_id: id,
+      summary: `Refused to remove the system's flag on a ${txType}`,
+      metadata: {
+        flagged: false,
+        admin_flag_reason: adminFlagReason,
+        flag_source: SYSTEM_FLAG_SOURCE,
+        ...systemReason,
+        refusal: ADMIN_V2_TRANSACTION_SYSTEM_HOLD_CODE,
+        ...activityGeoMetadata(marketCodesOf(row), access),
+      },
+    });
+    throw new ConflictException({
+      code: ADMIN_V2_TRANSACTION_SYSTEM_HOLD_CODE,
+      message: ADMIN_V2_TRANSACTION_SYSTEM_HOLD_MESSAGES[txType],
+    });
   }
 
   /**
@@ -932,6 +1085,7 @@ export class TransactionsService {
         String(c.datetime_conversion ?? ''),
       offer_name: c.offer_name,
       flagged: c.flagged ?? false,
+      ...flagSourceFieldOf(c),
       ...adminFlagNoteOf(c),
     };
   }
@@ -946,6 +1100,7 @@ export class TransactionsService {
       status: w.status ?? '',
       date: w.createdAt?.toISOString?.() ?? String(w.createdAt ?? ''),
       flagged: w.flagged ?? false,
+      ...flagSourceFieldOf(w),
       ...adminFlagNoteOf(w),
       rejection_code: w.rejection_code,
     };

@@ -1,6 +1,6 @@
 # Dialog
 
-The kit's modal shell: a dialog over a dimmed page with a title, an optional subtitle and close icon, the body, and the footer's buttons. ConfirmDialog, KeyShownOnce and every page pop-up are drawn in it: a page puts its own form inside it instead of writing the shell again, and asks its questions in ConfirmDialog, never with the browser's own `confirm()`, `alert()` or `prompt()`. One kit part still draws its own modal: ProofPhoto's photo viewer, drawn in place to its board's own head and foot, with no Tab trap. #5467 moves it into this shell.
+The kit's modal shell: a dialog over a dimmed page with a title, an optional subtitle and close icon, the body, and the footer's buttons. ConfirmDialog, KeyShownOnce and every page pop-up are drawn in it: a page puts its own form inside it instead of writing the shell again, and asks its questions in ConfirmDialog, never with the browser's own `confirm()`, `alert()` or `prompt()`. ProofPhoto's photo viewer is drawn in it too (#5467).
 
 ## When to use
 
@@ -69,4 +69,4 @@ Not for:
 - No pop-up round the kit (#5457). The same test reads each file's syntax tree, so a comment or a string never counts, and fails when:
   - a file under `src/redesign`, or any file a redesign page imports from the rest of `src`, draws a native `<dialog>` (the element, `createElement("dialog")` or `showModal()`) or imports the legacy `Modal` (a static or dynamic import, a re-export, or a mock of it). The createPortal check cannot see these.
   - a page or kit file under `src/redesign` calls the browser's `confirm()`, `alert()` or `prompt()`, bare or through `window`, `globalThis` or `self`. A function the file declares under one of those names is its own. The member Benefits page's Cancel moved off `window.confirm` onto ConfirmDialog in #5457.
-  - a page or kit file under `src/redesign` writes `aria-modal` and is not in its list. The list holds this shell, ProofPhoto's viewer (#5467) and the frame's menu drawer on a narrow window, which is navigation at the window's edge, not a pop-up over the page.
+  - a page or kit file under `src/redesign` writes `aria-modal` and is not in its list. The list holds this shell and the frame's menu drawer on a narrow window, which is navigation at the window's edge, not a pop-up over the page.

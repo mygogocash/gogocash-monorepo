@@ -14,6 +14,8 @@
  *   payout ledger (page 13).
  * - BE-31b (#4195): the admin's flag note on each Transactions row, and the
  *   Transactions search by a whole User ID (page 16).
+ * - #5305: who set each Transactions flag, and the flag route's refusal to
+ *   remove the system's flag behind a switch (page 16).
  * - BE-28 (#3679) and BE-27 (#4366): money per currency and the country
  *   filter on the dashboard insights (pages 7 and 10), typed as the API
  *   answers today (#4416, #3678), and GoGoCash's share of partner
@@ -362,6 +364,18 @@ export interface AdminV2TransactionsQuery {
   flagged?: "true";
 }
 
+/**
+ * NEW (#5305): who set a row's flag.
+ * - `system`: a hold the API set itself (a postback attribution or integrity
+ *   hold, an ingest hold, an on-chain withdrawal record). Only the system's
+ *   own release lifts it; Held conversions reviews a held conversion.
+ * - `admin`: an admin's Flag (`PUT /admin/transactions/:id/flag`) on a row
+ *   that was not flagged. An admin may remove it.
+ */
+export const ADMIN_V2_TRANSACTION_FLAG_SOURCES = ["admin", "system"] as const;
+export type AdminV2TransactionFlagSource =
+  (typeof ADMIN_V2_TRANSACTION_FLAG_SOURCES)[number];
+
 /** One conversion or withdrawal: the API's `UnifiedTransaction`. */
 export interface AdminV2TransactionRow {
   /** The conversion or withdrawal id (24 hex). */
@@ -389,11 +403,22 @@ export interface AdminV2TransactionRow {
   offer_name?: string;
   flagged: boolean;
   /**
+   * NEW (#5305): who set the flag, on a flagged row only (absent when
+   * `flagged` is false). A flag stored before the API recorded its source
+   * reads `system` when the row keeps a system flag reason, else `admin`.
+   * An admin's Flag on a row the system already holds adds the note and
+   * leaves the flag `system`.
+   */
+  flag_source?: AdminV2TransactionFlagSource;
+  /**
    * NEW (BE-31b): the note the admin sent with the last Flag or Remove flag
    * (`PUT /admin/transactions/:id/flag`, trimmed, at most 500 characters),
-   * as stored. Read it with `flagged`: on a row that is not flagged it is
-   * why the flag was removed. Absent when none is stored. Never the
-   * system's own quarantine reason.
+   * as stored. Read it with `flagged`: on a flagged row it is the note sent
+   * with Flag, on a row that is not flagged why the flag was removed.
+   * Absent when none is stored. Never the system's own quarantine reason.
+   * #5305: a note the flag has since moved past is not sent: a Remove flag
+   * note once the system flags the row again, a Flag note once the system
+   * lifts the flag. The record and Platform activity keep it.
    */
   admin_flag_reason?: string;
   /** Withdrawals only: why the system ended it, when it did (#3473). */
@@ -413,6 +438,26 @@ export interface AdminV2TransactionsResponse {
   data: AdminV2TransactionRow[];
   meta: AdminV2TransactionsMeta;
 }
+
+/**
+ * NEW (#5305): `PUT /admin/transactions/:id/flag` (`approver` with
+ * conversion:manage; the admin's countries apply) with `flagged: false` on a
+ * row whose `flag_source` is `system`, while the API's
+ * `SYSTEM_FLAG_REMOVAL_REFUSE_ENABLED` switch is on, answers 409: the error
+ * envelope plus this `code`, with the words below for the row's type.
+ * Nothing on the row changes, and Platform activity records the refusal
+ * (`transaction.flag_refused`). An admin's own flag is removed as before.
+ * The switch is off by default; off, the route removes any flag, as today.
+ */
+export const ADMIN_V2_TRANSACTION_SYSTEM_HOLD_CODE = "TRANSACTION_SYSTEM_HOLD";
+export const ADMIN_V2_TRANSACTION_SYSTEM_HOLD_MESSAGES: Readonly<
+  Record<AdminV2TransactionType, string>
+> = {
+  conversion:
+    "The system flagged this conversion, so the flag cannot be removed here. Held conversions reviews and releases the system's holds.",
+  withdrawal:
+    "The system flagged this withdrawal, so the flag cannot be removed here.",
+};
 
 /* ---------- BE-28 (#3679) and BE-27 (#4366): dashboard insights (pages 7 and 10) ---------- */
 

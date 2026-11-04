@@ -2369,6 +2369,8 @@ describe('ConversionIngestService', () => {
       // Distinct flag reason so ops can triage a replay/forgery apart from
       // ordinary unattributed traffic.
       expect(captured[0].flag_reason).toBe('activation_user_mismatch');
+      // #5305: the system's own flag says so.
+      expect(captured[0].flag_source).toBe('system');
       // The mismatched activation id survives in raw so ops can reconstruct
       // which record was replayed against which user.
       expect((captured[0].raw as Record<string, unknown>).aff_sub2).toBe(
@@ -3100,6 +3102,8 @@ describe('ConversionIngestService', () => {
           conversion_status: 'pending',
           flagged: true,
           flag_reason: 'ingest_fx_pending',
+          // #5305: the system's own flag says so.
+          flag_source: 'system',
         }),
       );
       // Never a guessed rate, never a USD zero.
@@ -3870,6 +3874,92 @@ describe('ConversionIngestService', () => {
       });
 
       expect(persisted[0].market).toBe('VN');
+    });
+  });
+
+  /**
+   * #5305: the Transactions row says who set a flag, and an admin's Remove
+   * flag can be refused for the system's. The system's flags reach the stored
+   * row with their source; a feed can never say a flag is an admin's.
+   */
+  describe('the system flag source through the ingest (#5305)', () => {
+    const unknownOfferPostback = {
+      conversion_id: '9301',
+      offer_id: '100',
+      offer_name: 'Unknown Shop',
+      datetime_conversion: '2026-06-01 10:00:00',
+      payout_local: '3',
+      sale_amount_local: '50',
+      conversion_currency: 'THB',
+      aff_sub: `user_id:${HEX24}`,
+      status: 'pending',
+    };
+    const pullRow = (fields: Record<string, unknown>) => ({
+      conversion_id: 9302,
+      offer_id: 100,
+      merchant_id: 77,
+      conversion_status: 'pending',
+      payout: 3,
+      sale_amount: 50,
+      currency: 'THB',
+      datetime_conversion: '2026-06-01 10:00:00',
+      aff_sub1: `user_id:${HEX24}`,
+      ...fields,
+    });
+    const written = () =>
+      conversionModel.findOneAndUpdate.mock.calls[0][1] as Record<
+        string,
+        unknown
+      >;
+
+    it("a postback for an offer with no merchant id is stored as the system's flag, whichever guard holds it last", async () => {
+      offerModel.findOne.mockImplementation(() => ({
+        select: jest.fn().mockReturnValue({
+          lean: jest.fn().mockResolvedValue(null),
+        }),
+      }));
+
+      await service.upsertFromPostback(unknownOfferPostback);
+
+      // The mapper flags it missing_merchant_id; with no merchant id no mint
+      // can match, so the attribution guard holds it too and keeps the
+      // mapper's reason as the original.
+      expect(written()).toMatchObject({
+        conversion_status: 'quarantined',
+        flagged: true,
+        flag_reason: 'unmatched_attribution',
+        flag_source: 'system',
+        raw: expect.objectContaining({
+          original_flag_reason: 'missing_merchant_id',
+        }),
+      });
+    });
+
+    it("a partner row that says its flag is an admin's is stored without that source", async () => {
+      await service.upsertFromAuthoritativePull(
+        pullRow({
+          flagged: true,
+          flag_reason: 'whatever',
+          flag_source: 'admin',
+          admin_flag_reason_flagged: true,
+        }),
+        'involve',
+      );
+
+      expect(written()).not.toHaveProperty('flag_source');
+      expect(written()).not.toHaveProperty('admin_flag_reason_flagged');
+    });
+
+    it("a payload that carries the system's own stamp keeps it", async () => {
+      await service.upsertConversion(
+        pullRow({
+          flagged: true,
+          flag_reason: 'missing_merchant_id',
+          flag_source: 'system',
+        }),
+      );
+
+      expect(written()).toMatchObject({ flag_source: 'system' });
     });
   });
 });

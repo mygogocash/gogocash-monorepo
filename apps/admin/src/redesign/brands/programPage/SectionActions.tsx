@@ -4,14 +4,21 @@ import type { ReactNode } from "react";
 
 import Button from "../../ui/Button";
 
-const BLOCKED = "Save or cancel the open section first.";
+export const SECTION_BLOCKED = "Save or cancel the open section first.";
+/** #5466: why every Edit is off while the program is read again after a save. */
+export const SECTION_REFRESHING = "Loading the saved program.";
 
 export type SectionEdit = {
   canEdit: boolean;
   /** This section is the one open for editing. */
   open: boolean;
-  /** Another section is open, so Edit stays off. */
+  /**
+   * Edit stays off: another section is open, or (#5466) the program is
+   * being read again after a save.
+   */
   blocked: boolean;
+  /** Why Edit is off, for its title. Unset: another section is open. */
+  blockedReason?: string;
   onEdit: () => void;
   onClose: () => void;
   onSaved: (message: string) => void;
@@ -23,6 +30,7 @@ export default function SectionActions({
   editing,
   canEdit,
   blocked,
+  blockedReason = SECTION_BLOCKED,
   saving,
   saveLabel = "Save changes",
   onEdit,
@@ -34,6 +42,8 @@ export default function SectionActions({
   editing: boolean;
   canEdit: boolean;
   blocked: boolean;
+  /** Why Edit is off; another section is open when unset. */
+  blockedReason?: string;
   saving: boolean;
   saveLabel?: string;
   onEdit: () => void;
@@ -67,7 +77,7 @@ export default function SectionActions({
         variant="secondary"
         size="header"
         disabled={blocked}
-        title={blocked ? BLOCKED : undefined}
+        title={blocked ? blockedReason : undefined}
         aria-label={`Edit ${title.toLowerCase()}`}
         onClick={onEdit}
       >

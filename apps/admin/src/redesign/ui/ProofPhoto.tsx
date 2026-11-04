@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useRef, useState } from "react";
 
 import type { DateInput } from "@/lib/dateFormat";
 
 import { FrameIcon } from "../frame/frameIcons";
 import { formatDateTimeLine } from "../format";
-import Button, { buttonClasses, IconButton } from "./Button";
+import Button, { buttonClasses } from "./Button";
+import Dialog from "./Dialog";
 
 export type Proof = {
   key: string;
@@ -86,30 +87,20 @@ function SaveIcon({
 
 /**
  * The ProofPhoto card: a 100 x 76 thumbnail per proof photo with its label and
- * a 24px save button; a thumbnail opens a viewer dialog with the title, who
- * uploaded it, when, and the file name. No photos reads "No proof attached".
+ * a 24px save button; a thumbnail opens a viewer with the title, who uploaded
+ * it, when, and the file name. No photos reads "No proof attached".
+ *
+ * The viewer is drawn in the kit Dialog (#5467, founder 4 Nov: the standard
+ * look), so it takes the shell's rules: drawn at the body, Tab wraps, a press
+ * on the dimmed page is held, focus goes in on its first control and back to
+ * the thumbnail, and Escape is heard before a claim panel behind it.
  */
 export default function ProofPhoto({ photos, brand, onSave }: Props) {
   const [openKey, setOpenKey] = useState<string | null>(null);
   const open = photos.find((photo) => photo.key === openKey) ?? null;
-  const titleId = useId();
-  const metaId = useId();
-  const closeRef = useRef<HTMLButtonElement>(null);
+  // The thumbnail that opened the viewer: the Dialog's return focus when
+  // nothing had focus as it opened (Safari does not focus a clicked button).
   const returnRef = useRef<HTMLButtonElement | null>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    closeRef.current?.focus();
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setOpenKey(null);
-    };
-    document.addEventListener("keydown", onKeyDown);
-    return () => document.removeEventListener("keydown", onKeyDown);
-  }, [open]);
-
-  useEffect(() => {
-    if (open === null) returnRef.current?.focus();
-  }, [open]);
 
   if (photos.length === 0) {
     return (
@@ -153,50 +144,15 @@ export default function ProofPhoto({ photos, brand, onSave }: Props) {
         ))}
       </span>
       {open ? (
-        <div
-          className="bg-ggc-ink/55 fixed inset-0 z-50 flex items-center justify-center p-4"
-          onClick={(event) => {
-            if (event.target === event.currentTarget) close();
-          }}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby={titleId}
-            aria-describedby={metaId}
-            className="rounded-ggc-2xl bg-ggc-surface shadow-ggc-dialog font-ggc flex w-full max-w-[560px] flex-col overflow-hidden"
-          >
-            <div className="border-ggc-line flex items-start gap-3 border-b px-4 py-3.5">
-              <div className="flex min-w-0 flex-auto flex-col gap-0.5">
-                <h2
-                  id={titleId}
-                  className="text-ggc-card-title text-ggc-ink m-0 font-bold"
-                >
-                  {brand ? `${open.label} · ${brand}` : open.label}
-                </h2>
-                <p
-                  id={metaId}
-                  className="text-ggc-caption text-ggc-ink-faint m-0 tabular-nums"
-                >
-                  {metaLine(open)}
-                </p>
-              </div>
-              <IconButton
-                ref={closeRef}
-                label="Close photo"
-                icon="close"
-                onClick={close}
-              />
-            </div>
-            <div className="bg-ggc-subtle flex justify-center p-5">
-              {/* eslint-disable-next-line @next/next/no-img-element -- proof photos are signed upload URLs, not optimisable assets */}
-              <img
-                src={open.src}
-                alt={`${open.label} photo`}
-                className="rounded-ggc-lg border-ggc-line block w-[300px] max-w-full border"
-              />
-            </div>
-            <div className="border-ggc-line flex justify-end gap-2 border-t px-4 py-3">
+        <Dialog
+          title={brand ? `${open.label} · ${brand}` : open.label}
+          subtitle={metaLine(open) || undefined}
+          width={560}
+          closeLabel="Close photo"
+          onClose={close}
+          returnFocus={() => returnRef.current}
+          footer={
+            <>
               <Button variant="secondary" onClick={close}>
                 Close
               </Button>
@@ -214,9 +170,18 @@ export default function ProofPhoto({ photos, brand, onSave }: Props) {
                   Save photo
                 </a>
               )}
-            </div>
+            </>
+          }
+        >
+          <div className="rounded-ggc-lg bg-ggc-subtle flex justify-center p-5">
+            {/* eslint-disable-next-line @next/next/no-img-element -- proof photos are signed upload URLs, not optimisable assets */}
+            <img
+              src={open.src}
+              alt={`${open.label} photo`}
+              className="rounded-ggc-lg border-ggc-line block w-[300px] max-w-full border"
+            />
           </div>
-        </div>
+        </Dialog>
       ) : null}
     </>
   );

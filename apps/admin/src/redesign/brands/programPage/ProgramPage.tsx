@@ -37,7 +37,7 @@ import PartnerLinkSection from "./PartnerLinkSection";
 import { patchOffer } from "./patchOffer";
 import ReviewSection from "./ReviewSection";
 import RulesSection from "./RulesSection";
-import type { SectionEdit } from "./SectionActions";
+import { SECTION_REFRESHING, type SectionEdit } from "./SectionActions";
 import TermsSection from "./TermsSection";
 import TrackingPeriodSection from "./TrackingPeriodSection";
 
@@ -134,17 +134,32 @@ export default function ProgramPage({ offerId }: { offerId: string }) {
   const canReview = meetsApiRoleFloor(apiRole, "approver", () =>
     can("brands:manage"),
   );
+  // #5466: after a save the program is read again. Until that read lands
+  // every Edit stays off, so no draft opens on the values the save replaced:
+  // a Cashback draft opened on them could write the old fee mode and member
+  // rate back.
+  const blockedWhen = (
+    otherOpen: boolean,
+  ): Pick<SectionEdit, "blocked" | "blockedReason"> =>
+    otherOpen
+      ? { blocked: true }
+      : offerQuery.isFetching
+        ? { blocked: true, blockedReason: SECTION_REFRESHING }
+        : { blocked: false };
   const section = (key: SectionKey): SectionEdit => ({
     canEdit,
     open: editing === key,
-    blocked: editing !== null && editing !== key,
+    ...blockedWhen(editing !== null && editing !== key),
     onEdit: () => setEditing(key),
     onClose: () => setEditing(null),
     onSaved: saved,
   });
-  const cashbackEdit = section("cashback");
-  cashbackEdit.blocked =
-    editing !== null && editing !== "cashback" && editing !== "upsize";
+  const cashbackEdit: SectionEdit = {
+    ...section("cashback"),
+    ...blockedWhen(
+      editing !== null && editing !== "cashback" && editing !== "upsize",
+    ),
+  };
 
   const name = getOfferDisplayName(offer, "Program");
   const brand = brandQuery.data;

@@ -8,7 +8,10 @@
  * to draw every board: exact brand_name match, Impact click-path check,
  * already-linked by link or campaign, commission-only rate updates, address
  * clashes, and live shop addresses held back until
- * `confirm_visible_slug_overwrite` is true.
+ * `confirm_visible_slug_overwrite` is true. #5466: the fixture's Lush TH link
+ * is a Manual program, answered as the server answers with
+ * PROGRAM_MANUAL_FEE_ENABLED=1: a percent rate keeps its typed member rate
+ * (`member_rate_kept`, no member rate).
  *
  * The shapes below copy the client's `BulkAttachTracking*` types in
  * `@/lib/api`. They cannot be imported (lib/api imports mockApiCore, which
@@ -72,6 +75,8 @@ type BulkAttachTrackingPreviewRow = {
   proposed_max_rate?: number;
   commission_note?: "flat – manual";
   fee_percent?: number;
+  /** #4969, #5466: a Manual program keeps its typed member rate. */
+  member_rate_kept?: true;
 };
 
 /** `BulkAttachTrackingPreviewResponse` in `@/lib/api`: the dry run's answer. */
@@ -122,6 +127,8 @@ export type MockBulkAttachCommit = {
     commission_store?: number;
     commissions: Array<{ Commission: string }>;
     note?: "flat – manual";
+    /** #4969, #5466: a Manual program kept its typed member rate. */
+    member_rate_kept?: true;
   }>;
   skipped: BulkAttachTrackingPreviewRow[];
   errors: Array<{
@@ -187,6 +194,8 @@ type MockBrand = {
     integration_id: string;
     campaign_id: number;
     tracking_link: string;
+    /** #5466: the program's GoGoCash fee mode; absent is Auto. */
+    fee_mode?: "manual";
   }[];
 };
 
@@ -245,6 +254,21 @@ function seedBrands(): MockBrand[] {
       impact: [],
     },
     { id: "mb-puma", brand_name: "Puma TH", shop_visible: false, impact: [] },
+    // #5466: a Manual program, so a percent rate keeps its typed member rate.
+    {
+      id: "mb-lush",
+      brand_name: "Lush TH",
+      shop_slug: "lush",
+      shop_visible: true,
+      impact: [
+        {
+          integration_id: "mi-lush",
+          campaign_id: 7003,
+          tracking_link: impactLink(7003),
+          fee_mode: "manual",
+        },
+      ],
+    },
   ];
 }
 
@@ -333,6 +357,27 @@ function commissionFields(
     fee_percent: FIXTURE_FEE_PERCENT,
     commission_note: "flat – manual",
   };
+}
+
+/**
+ * #5466: the server with PROGRAM_MANUAL_FEE_ENABLED=1 keeps a Manual
+ * program's typed member rate: a percent rate row writes the partner rate
+ * only and says `member_rate_kept` (`classifyBulkImpactRows`). A flat row has
+ * no member rate to keep, and an Auto program is unchanged.
+ */
+function keptOnManual(
+  commission: Partial<BulkAttachTrackingPreviewRow>,
+  link: MockBrand["impact"][number] | undefined,
+): Partial<BulkAttachTrackingPreviewRow> {
+  if (
+    link?.fee_mode !== "manual" ||
+    commission.proposed_commission_store === undefined
+  ) {
+    return commission;
+  }
+  const { proposed_commission_store: _typedRateKept, ...partnerOnly } =
+    commission;
+  return { ...partnerOnly, member_rate_kept: true };
 }
 
 function clickProgramId(link: string): number | null | "untrusted" {
@@ -447,21 +492,22 @@ function classify(
     const found = { brand_id: brand.id, current_shop_slug: current };
 
     let willAttach = false;
-    let existing: string | undefined;
+    let existingLink: MockBrand["impact"][number] | undefined;
     if (trackingLink) {
-      const hit = brand.impact.find(
+      existingLink = brand.impact.find(
         (link) =>
           link.tracking_link === trackingLink ||
           link.campaign_id === campaignId,
       );
-      if (hit) existing = hit.integration_id;
-      else willAttach = true;
+      if (!existingLink) willAttach = true;
     } else if (intent && campaignId > 0) {
-      existing = brand.impact.find(
+      existingLink = brand.impact.find(
         (link) => link.campaign_id === campaignId,
-      )?.integration_id;
+      );
     }
+    const existing = existingLink?.integration_id;
     const alreadyLinked = existing !== undefined;
+    const rate = keptOnManual(commission, existingLink);
 
     let willUpdateSlug = false;
     if (slug && slug !== current) {
@@ -501,7 +547,7 @@ function classify(
             shop_visible: true,
             will_attach_tracking: true,
             reason: "slug_blocked_visible_tracking_still_attachable",
-            ...commission,
+            ...rate,
           });
         } else if (alreadyLinked) {
           const list = intent
@@ -514,7 +560,7 @@ function classify(
             existing_integration_id: existing,
             proposed_shop_slug: slug,
             shop_visible: true,
-            ...(intent ? commission : {}),
+            ...(intent ? rate : {}),
           });
         }
         return;
@@ -532,7 +578,7 @@ function classify(
           status: intent ? "commission-update" : "already-has-link",
           existing_integration_id: existing,
           shop_visible: brand.shop_visible,
-          ...(intent ? commission : {}),
+          ...(intent ? rate : {}),
         });
       } else if (!trackingLink && slug && slug === current) {
         lists.already_has_link.push({
@@ -562,7 +608,7 @@ function classify(
       will_attach_tracking: willAttach,
       will_update_slug: willUpdateSlug,
       ...(existing ? { existing_integration_id: existing } : {}),
-      ...commission,
+      ...rate,
     });
   });
 
@@ -635,6 +681,7 @@ function commit(
           : {}),
         commissions: row.proposed_commissions,
         ...(row.commission_note ? { note: row.commission_note } : {}),
+        ...(row.member_rate_kept ? { member_rate_kept: true as const } : {}),
       });
       written.add(row.row_index);
     }

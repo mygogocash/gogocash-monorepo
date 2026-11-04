@@ -460,6 +460,62 @@ describe("Cancel asks in the kit ConfirmDialog, never the browser's own confirm 
     expect(api.putSubscriptionAction).toHaveBeenCalledTimes(1);
     expect(toast.error).not.toHaveBeenCalled();
   });
+
+  // #5478 (review of PR #5460, round 2): both setRefusal(null) calls are pinned.
+  it("a refusal never carries into a fresh question: Cancel, then ask again, shows no alert", async () => {
+    api.putSubscriptionAction.mockRejectedValue({
+      data: { message: "Subscription is already cancelled" },
+    });
+    renderPage();
+    const card = await benefitCard("Monthly");
+    const actions = within(card).getByLabelText("Actions");
+    fireEvent.change(actions, { target: { value: "cancel" } });
+    const dialog = screen.getByRole("dialog", {
+      name: "Cancel this subscription?",
+    });
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Cancel subscription" }),
+    );
+    await within(dialog).findByRole("alert");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+    fireEvent.change(actions, { target: { value: "cancel" } });
+    const again = screen.getByRole("dialog", {
+      name: "Cancel this subscription?",
+    });
+    expect(within(again).queryByRole("alert")).toBeNull();
+  });
+
+  it("the same refusal twice is a new alert each time, so a screen reader hears it again", async () => {
+    api.putSubscriptionAction.mockRejectedValue({
+      data: { message: "Subscription is already cancelled" },
+    });
+    renderPage();
+    const card = await benefitCard("Monthly");
+    fireEvent.change(within(card).getByLabelText("Actions"), {
+      target: { value: "cancel" },
+    });
+    const dialog = screen.getByRole("dialog", {
+      name: "Cancel this subscription?",
+    });
+    const send = () =>
+      fireEvent.click(
+        within(dialog).getByRole("button", { name: "Cancel subscription" }),
+      );
+    send();
+    const first = await within(dialog).findByRole("alert");
+    send();
+    await waitFor(() =>
+      expect(api.putSubscriptionAction).toHaveBeenCalledTimes(2),
+    );
+    await waitFor(() =>
+      expect(within(dialog).getByRole("alert")).not.toBe(first),
+    );
+    expect(within(dialog).getByRole("alert")).toHaveTextContent(
+      "Subscription is already cancelled",
+    );
+  });
 });
 
 describe("GoGoPass billing history (#4069)", () => {

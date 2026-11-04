@@ -215,6 +215,107 @@ describe("ProgramPage", () => {
     );
   });
 
+  // #5466: only the Cashback save sends the GoGoCash fee mode, and only when
+  // the admin changed it. Any other save of a Manual program sends no
+  // fee_mode key, so the stored mode and the brand history stay as they are.
+  it("given a Manual program > then the Live toggle and a partner link save send no fee_mode (#5466)", async () => {
+    mocks.apiRole = "superadmin";
+    mocks.fetcher.mockResolvedValue(
+      offer({ fee_mode: "manual", commission_store: 3 }),
+    );
+    renderPage();
+
+    fireEvent.click(await screen.findByRole("switch", { name: "Live" }));
+    await waitFor(() => expect(mocks.patch).toHaveBeenCalledTimes(1));
+    const live = mocks.patch.mock.calls[0]?.[1] as FormData;
+    expect(live.get("disabled")).toBe("true");
+    expect(live.has("fee_mode")).toBe(false);
+
+    // Edit opens once the program is read again after the Live save.
+    const editLink = await screen.findByRole("button", {
+      name: "Edit partner and tracking link",
+    });
+    await waitFor(() => expect(editLink).toHaveProperty("disabled", false));
+    fireEvent.click(editLink);
+    fireEvent.change(screen.getByLabelText("Tracking link"), {
+      target: { value: "https://invl.me/cl000099" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(mocks.patch).toHaveBeenCalledTimes(2));
+    const link = mocks.patch.mock.calls[1]?.[1] as FormData;
+    expect(link.get("tracking_link")).toBe("https://invl.me/cl000099");
+    expect(link.has("fee_mode")).toBe(false);
+  });
+
+  // Review round 1, M1: after a save the page reads the program again. A
+  // draft opened before that read lands starts from the values the save
+  // replaced, so a later save could write them back (a Manual program
+  // saved as Auto at the old rate). Every Edit stays off until it lands.
+  it("given a Cashback save > then Edit stays off until the program is read again, and the draft opens on the saved values (#5466)", async () => {
+    mocks.apiRole = "superadmin";
+    let landRead: (program: Offer) => void = () => {};
+    mocks.fetcher.mockResolvedValueOnce(offer()).mockImplementationOnce(
+      () =>
+        new Promise<Offer>((resolve) => {
+          landRead = resolve;
+        }),
+    );
+    renderPage();
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Edit cashback" }),
+    );
+    fireEvent.change(screen.getByLabelText("GoGoCash fee"), {
+      target: { value: "manual" },
+    });
+    fireEvent.change(screen.getByLabelText("Members get"), {
+      target: { value: "6" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(mocks.patch).toHaveBeenCalledTimes(1));
+    const first = mocks.patch.mock.calls[0]?.[1] as FormData;
+    expect(first.get("fee_mode")).toBe("manual");
+    expect(first.get("commission_store")).toBe("6");
+
+    // The read after the save is still on its way.
+    await waitFor(() => expect(mocks.fetcher).toHaveBeenCalledTimes(2));
+    const editCashback = screen.getByRole("button", { name: "Edit cashback" });
+    expect(editCashback).toHaveProperty("disabled", true);
+    expect(editCashback.getAttribute("title")).toBe(
+      "Loading the saved program.",
+    );
+    expect(
+      screen.getByRole("button", { name: "Edit partner and tracking link" }),
+    ).toHaveProperty("disabled", true);
+    expect(
+      screen.getByRole("button", { name: "Plan an upsize event" }),
+    ).toHaveProperty("disabled", true);
+    fireEvent.click(editCashback);
+    expect(screen.queryByLabelText("GoGoCash fee")).toBeNull();
+
+    landRead(offer({ fee_mode: "manual", commission_store: 6 }));
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Edit cashback" }),
+      ).toHaveProperty("disabled", false),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Edit cashback" }));
+    expect(screen.getByLabelText("GoGoCash fee")).toHaveProperty(
+      "value",
+      "manual",
+    );
+    expect(screen.getByLabelText("Members get")).toHaveProperty("value", "6");
+    fireEvent.change(screen.getByLabelText("Max cap"), {
+      target: { value: "250" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(mocks.patch).toHaveBeenCalledTimes(2));
+    const second = mocks.patch.mock.calls[1]?.[1] as FormData;
+    expect(second.has("fee_mode")).toBe(false);
+    expect(second.get("commission_store")).toBe("6");
+    expect(second.get("max_cap")).toBe("250");
+  });
+
   it("keeps Approve off until Partner allows cashback is Yes, and Reject needs a reason", async () => {
     mocks.apiRole = "approver";
     mocks.perms = new Set(["brands:manage"]);

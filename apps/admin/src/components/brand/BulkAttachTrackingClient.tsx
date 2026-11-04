@@ -342,7 +342,14 @@ export default function BulkAttachTrackingClient() {
                                         ? ` · max ${row.proposed_max_rate}`
                                         : ""
                                     }`
-                                  : `percent → store ${row.proposed_commission_store}% (−${row.fee_percent ?? "?"}%)${
+                                  : `${
+                                      // #5466: a Manual program keeps the
+                                      // member rate its admin typed; the row
+                                      // carries no member rate to show.
+                                      row.member_rate_kept
+                                        ? "percent → member rate kept (Manual)"
+                                        : `percent → store ${row.proposed_commission_store}% (−${row.fee_percent ?? "?"}%)`
+                                    }${
                                       row.proposed_max_rate != null
                                         ? ` · max ${row.proposed_max_rate}% (note)`
                                         : ""

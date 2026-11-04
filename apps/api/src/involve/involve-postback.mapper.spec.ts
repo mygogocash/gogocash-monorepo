@@ -88,6 +88,8 @@ describe('mapPostbackQueryToConversion', () => {
       merchant_id: 0,
       flagged: true,
       flag_reason: 'missing_merchant_id',
+      // #5305: the system's own flag says so.
+      flag_source: 'system',
     });
   });
 
@@ -146,6 +148,7 @@ describe('mapPostbackQueryToConversion', () => {
       );
       expect(result?.payout).toBe(250.5);
       expect(result?.flagged).toBeUndefined();
+      expect(result?.flag_source).toBeUndefined();
     });
 
     it('given a payout above the ceiling > flags the row', () => {
@@ -155,6 +158,8 @@ describe('mapPostbackQueryToConversion', () => {
       );
       expect(result?.flagged).toBe(true);
       expect(result?.flag_reason).toBe('amount_out_of_range');
+      // #5305: the system's own flag says so.
+      expect(result?.flag_source).toBe('system');
     });
 
     it('given a sale_amount above the ceiling > flags the row', () => {

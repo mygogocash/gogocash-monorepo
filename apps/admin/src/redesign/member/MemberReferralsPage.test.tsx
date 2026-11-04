@@ -1,4 +1,8 @@
 // @vitest-environment happy-dom
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
   cleanup,
@@ -681,7 +685,7 @@ describe("MemberReferralsPage: the referral receipt is drawn in the kit Dialog (
     expect(view).toHaveFocus();
   });
 
-  it("when View has left the page by the time the pop-up closes (a search typed just before it), focus goes to the friends search box, never the page body", async () => {
+  it("when View has left the page by the time the pop-up closes (a search typed just before it), focus goes to the Invited friends heading, never the search box or the page body (#5478)", async () => {
     const user = userEvent.setup();
     let answer: (summary: typeof SUMMARY) => void = () => {};
     h.getUserReferralSummary.mockImplementation(
@@ -708,7 +712,10 @@ describe("MemberReferralsPage: the referral receipt is drawn in the kit Dialog (
     });
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(search).toHaveFocus();
+    expect(
+      screen.getByRole("heading", { level: 2, name: "Invited friends" }),
+    ).toHaveFocus();
+    expect(search).not.toHaveFocus();
     answer(SUMMARY);
   });
 
@@ -750,5 +757,110 @@ describe("MemberReferralsPage: the referral receipt is drawn in the kit Dialog (
     copy.focus();
     screen.getByRole("searchbox", { name: "Search the admin" }).focus();
     expect(copy).toHaveFocus();
+  });
+});
+
+describe("MemberReferralsPage: the referral receipt is drawn with kit parts (#5468)", () => {
+  it("money matches the friend's Earn column: two decimals, cut, never rounded up, nor in the viewer's locale", async () => {
+    const user = userEvent.setup();
+    h.getUserReferralSummary.mockResolvedValue({
+      ...SUMMARY,
+      data: [{ ...SUMMARY.data[0], earned: 107.2449 }],
+    });
+    h.getReferralReceipt.mockResolvedValue({
+      ...RECEIPT,
+      lines: [{ ...RECEIPT.lines[0], bonus: 107.2449 }],
+      totals: { ...RECEIPT.totals, earned: 107.2449 },
+    });
+    renderPage();
+    const table = await screen.findByRole("table", { name: "Invited friends" });
+    expect(await within(table).findByText("107.24")).toBeTruthy();
+    const { dialog } = await openReceipt(user);
+    await receiptShown(dialog);
+    // The line, the Inviter earned card and the foot: always "107.24", never
+    // "107.245" (toLocaleString's 3 places) or "107,245" (de-DE).
+    expect(within(dialog).getAllByText("107.24").length).toBeGreaterThanOrEqual(
+      2,
+    );
+    expect(within(dialog).getByText("Inviter earned 107.24 THB")).toBeTruthy();
+    expect(within(dialog).queryByText(/107[.,]245/)).toBeNull();
+    // A whole amount prints its two decimals, as the Earn column does.
+    expect(within(dialog).getByText("Friend received 267.00 THB")).toBeTruthy();
+  });
+
+  it("headings run h2 (the pop-up's title) then h3 (inviter and friend), with no level skipped", async () => {
+    const user = userEvent.setup();
+    h.getReferralReceipt.mockResolvedValue(RECEIPT);
+    renderPage();
+    const { dialog } = await openReceipt(user);
+    await receiptShown(dialog);
+    expect(
+      within(dialog).getByRole("heading", {
+        level: 2,
+        name: "Referral receipt",
+      }),
+    ).toBeTruthy();
+    const names = within(dialog).getByRole("heading", { level: 3 });
+    expect(names).toHaveTextContent("somchai.p");
+    expect(names).toHaveTextContent("Nicha Wongsa");
+    expect(within(dialog).queryByRole("heading", { level: 4 })).toBeNull();
+  });
+
+  it("copy buttons are the kit's: each announces Copied itself, and no classic toast is used", async () => {
+    const user = userEvent.setup();
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText },
+      configurable: true,
+    });
+    h.getReferralReceipt.mockResolvedValue({
+      ...RECEIPT,
+      lines: [{ ...RECEIPT.lines[0], takenBack: "open" }, RECEIPT.lines[1]],
+    });
+    renderPage();
+    const { dialog } = await openReceipt(user);
+    await receiptShown(dialog);
+    await user.click(
+      within(dialog).getByRole("button", { name: "Copy friend user ID" }),
+    );
+    expect(writeText).toHaveBeenCalledWith("670a8b13c2d94e5f6a7b8c90");
+    expect(await within(dialog).findByText("Copied")).toBeTruthy();
+    // 18B (#4812, R119): a paid bonus taken back keeps its approved words.
+    expect(within(dialog).getByText("Paid, taken back")).toBeTruthy();
+  });
+
+  it("the page no longer imports the classic ReferralReceiptPanel; its classic users keep it", () => {
+    const source = readFileSync(
+      resolve(
+        dirname(fileURLToPath(import.meta.url)),
+        "MemberReferralsPage.tsx",
+      ),
+      "utf8",
+    );
+    expect(source).not.toContain("ReferralReceiptPanel");
+    expect(source).toContain("MemberReferralReceipt");
+  });
+});
+
+describe("MemberReferralsPage: where focus goes when the receipt closes (#5478)", () => {
+  it("opened with nothing focused (Safari does not focus a clicked button), a mouse close gives focus to the friend's View, never the search box", async () => {
+    h.getReferralReceipt.mockResolvedValue(RECEIPT);
+    renderPage();
+    const table = await screen.findByRole("table", { name: "Invited friends" });
+    const view = within(table).getByRole("button", { name: "View" });
+    (document.activeElement as HTMLElement | null)?.blur();
+    fireEvent.click(view);
+    const dialog = await screen.findByRole("dialog", {
+      name: "Referral receipt",
+    });
+    await receiptShown(dialog);
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Close referral receipt" }),
+    );
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(view).toHaveFocus();
+    expect(
+      screen.getByRole("searchbox", { name: "Search invited friends" }),
+    ).not.toHaveFocus();
   });
 });
