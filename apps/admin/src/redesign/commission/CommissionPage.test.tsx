@@ -205,8 +205,8 @@ const SHOPEE_RATE_DROPPED =
 const SHOPEE_RATE_DROPPED_FOR_AGODA =
   "The program changed while the best rate for Shopee TH was loading, so that rate was not used. Get the best rate for Agoda to turn Save link on.";
 
-function renderPage() {
-  const client = makeTestQueryClient();
+/** The page on the app's query client: a new one, or one from an earlier visit. */
+function renderPage(client: QueryClient = makeTestQueryClient()) {
   const view = render(
     <QueryClientProvider client={client}>
       <CommissionPage />
@@ -1102,12 +1102,14 @@ describe("a save reloads the program list (#5477)", () => {
     expect(screen.getByRole("button", { name: "Save link" })).toBeDisabled();
   });
 
-  it("a brand or a link saved on another screen reloads the program list", async () => {
+  it("keeps the program list under the brands root, so a root invalidation while the page is open reloads it", async () => {
     const { client } = renderPage();
     await screen.findByRole("option", { name: "Shopee TH" });
     api.listCommissionPrograms.mockResolvedValue([PROGRAM, PROGRAM_B]);
-    // Create brand, the brand-first create form and the classic Commission
-    // page send this call when they save.
+    // Save link here, Create brand, the brand-first create form and the
+    // classic Commission page invalidate this root. Only Save link runs while
+    // this page is open: the others live on their own routes or in the classic
+    // bundle, so their call lands while the page is closed (the next test).
     await act(async () => {
       await client.invalidateQueries({
         queryKey: COMMISSION_MANAGEMENT_BRANDS_ROOT_QUERY_KEY,
@@ -1118,5 +1120,146 @@ describe("a save reloads the program list (#5477)", () => {
       await screen.findByRole("option", { name: "Lazada TH" }),
     ).toBeTruthy();
     expect(api.listCommissionPrograms).toHaveBeenCalledTimes(2);
+  });
+
+  it("lists a brand saved on another screen while the page was closed, once the admin comes back", async () => {
+    const first = renderPage();
+    await screen.findByRole("option", { name: "Shopee TH" });
+    first.unmount();
+
+    // The admin creates Lazada TH on /brands/create-brand. The brand-first
+    // create form invalidates the brands root while this page is closed.
+    api.listCommissionPrograms.mockResolvedValue([PROGRAM, PROGRAM_B]);
+    await first.client.invalidateQueries({
+      queryKey: COMMISSION_MANAGEMENT_BRANDS_ROOT_QUERY_KEY,
+    });
+    expect(api.listCommissionPrograms).toHaveBeenCalledTimes(1);
+
+    // Back on Commission without a reload. The partner list is kept, so the
+    // program list opens straight on its invalidated entry: it is drawn from
+    // the cache at once, then read again.
+    renderPage(first.client);
+    expect(screen.getByRole("option", { name: "Shopee TH" })).toBeTruthy();
+    expect(
+      await screen.findByRole("option", { name: "Lazada TH" }),
+    ).toBeTruthy();
+    expect(api.listCommissionPrograms).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not read the program list again when the admin comes back within two minutes and nothing was saved", async () => {
+    const first = renderPage();
+    await screen.findByRole("option", { name: "Shopee TH" });
+    first.unmount();
+
+    renderPage(first.client);
+    expect(screen.getByRole("option", { name: "Shopee TH" })).toBeTruthy();
+    // Give a read on mount every chance to start.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(api.listCommissionPrograms).toHaveBeenCalledTimes(1);
+  });
+
+  it("draws the saved link right after Save link, before the reload lands, and only on the saved program", async () => {
+    const user = userEvent.setup();
+    const typed = "https://gogocash.app/go/shopee-typed";
+    api.listCommissionPrograms.mockResolvedValue([PROGRAM, PROGRAM_B]);
+    renderPage();
+    const appLink = await screen.findByLabelText("App link");
+    await waitFor(() => expect(appLink).toHaveValue(PROGRAM.appDeeplink));
+    await user.clear(appLink);
+    await user.type(appLink, typed);
+    const reload = deferred<(typeof PROGRAM)[]>();
+    api.listCommissionPrograms.mockReturnValueOnce(reload.promise);
+    await user.click(screen.getByRole("button", { name: "Save link" }));
+
+    // The reload is still out: the App link already shows the saved link,
+    // not the previous one, and there is nothing left to save.
+    expect(await screen.findByText("Link saved")).toBeTruthy();
+    expect(api.listCommissionPrograms).toHaveBeenCalledTimes(2);
+    expect(screen.getByLabelText("App link")).toHaveValue(typed);
+    expect(screen.getByRole("button", { name: "Save link" })).toBeDisabled();
+    // Lazada TH keeps its own link.
+    await user.selectOptions(screen.getByLabelText("Program"), "o2");
+    expect(screen.getByLabelText("App link")).toHaveValue(
+      PROGRAM_B.appDeeplink,
+    );
+
+    await act(async () => {
+      reload.resolve([{ ...PROGRAM, appDeeplink: typed }, PROGRAM_B]);
+    });
+    await user.selectOptions(screen.getByLabelText("Program"), "o1");
+    expect(screen.getByLabelText("App link")).toHaveValue(typed);
+  });
+
+  it("keeps the saved link when the reload after Save link fails, and says the list could not be reloaded", async () => {
+    const user = userEvent.setup();
+    const typed = "https://gogocash.app/go/shopee-typed";
+    renderPage();
+    const appLink = await screen.findByLabelText("App link");
+    await waitFor(() => expect(appLink).toHaveValue(PROGRAM.appDeeplink));
+    await user.clear(appLink);
+    await user.type(appLink, typed);
+    api.listCommissionPrograms.mockRejectedValueOnce(
+      new Error("The brands list timed out"),
+    );
+    await user.click(screen.getByRole("button", { name: "Save link" }));
+
+    expect(await screen.findByText("Link saved")).toBeTruthy();
+    const alert = await screen.findByRole("alert");
+    expect(within(alert).getByText("Could not load programs")).toBeTruthy();
+    expect(within(alert).getByText("The brands list timed out")).toBeTruthy();
+    expect(screen.getByLabelText("App link")).toHaveValue(typed);
+    expect(screen.getByRole("button", { name: "Save link" })).toBeDisabled();
+
+    api.listCommissionPrograms.mockResolvedValue([
+      { ...PROGRAM, appDeeplink: typed },
+    ]);
+    await user.click(within(alert).getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+    expect(api.listCommissionPrograms).toHaveBeenCalledTimes(3);
+    expect(screen.getByLabelText("App link")).toHaveValue(typed);
+  });
+});
+
+describe("a program list that cannot be read (#5477)", () => {
+  it("says the programs could not be loaded, with the reason and Try again, instead of a partner with no programs", async () => {
+    const user = userEvent.setup();
+    api.listCommissionPrograms.mockRejectedValueOnce(
+      new Error("The brands list timed out"),
+    );
+    renderPage();
+
+    const alert = await screen.findByRole("alert");
+    expect(within(alert).getByText("Could not load programs")).toBeTruthy();
+    expect(within(alert).getByText("The brands list timed out")).toBeTruthy();
+    const program = screen.getByLabelText("Program");
+    expect(program).toHaveDisplayValue("Could not load programs");
+    expect(program).toBeDisabled();
+    expect(screen.queryByText("No programs for this partner")).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Get best rate" }),
+    ).toBeDisabled();
+
+    await user.click(within(alert).getByRole("button", { name: "Try again" }));
+    expect(
+      await screen.findByRole("option", { name: "Shopee TH" }),
+    ).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(api.listCommissionPrograms).toHaveBeenCalledTimes(2);
+    expect(screen.getByLabelText("App link")).toHaveValue(PROGRAM.appDeeplink);
+  });
+
+  it("still says a partner that sends no programs has none, with no error", async () => {
+    api.listCommissionPrograms.mockResolvedValue([]);
+    renderPage();
+
+    await waitFor(() =>
+      expect(screen.getByLabelText("Program")).toHaveDisplayValue(
+        "No programs for this partner",
+      ),
+    );
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByText("Could not load programs")).toBeNull();
   });
 });

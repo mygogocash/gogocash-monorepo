@@ -294,4 +294,36 @@ describe("the classic brand form and the redesign Commission page share one cach
     renderOn(client, <ClassicBrandForm />);
     expect(await within(trackingSection()).findByText(NEW_LINK)).toBeTruthy();
   });
+
+  it("a link saved on the redesign page shows on the classic brand form also when the reload after the save failed", async () => {
+    const user = userEvent.setup();
+    const client = makeTestQueryClient();
+    // The save goes through; every brands read after it fails.
+    let saved = false;
+    http.get.mockImplementation((path: string, config) =>
+      path === BRANDS_PATH && saved
+        ? Promise.reject(new Error("The brands list timed out"))
+        : answer(path, config),
+    );
+    http.patch.mockImplementation(() => {
+      saved = true;
+      return Promise.resolve({ data: { success: true } });
+    });
+
+    const page = renderOn(client, <CommissionPage />);
+    const appLink = await screen.findByLabelText("App link");
+    await waitFor(() => expect(appLink).toHaveValue(SAVED_LINK));
+    await user.clear(appLink);
+    await user.type(appLink, NEW_LINK);
+    await user.click(screen.getByRole("button", { name: "Save link" }));
+    expect(await screen.findByText("Link saved")).toBeTruthy();
+    const alert = await screen.findByRole("alert");
+    expect(within(alert).getByText("Could not load programs")).toBeTruthy();
+    expect(screen.getByLabelText("App link")).toHaveValue(NEW_LINK);
+    page.unmount();
+
+    // The cache keeps the saved link in the shape the brand form reads.
+    renderOn(client, <ClassicBrandForm />);
+    expect(await within(trackingSection()).findByText(NEW_LINK)).toBeTruthy();
+  });
 });
