@@ -1,5 +1,6 @@
 "use client";
 
+import { conversionStatusWords } from "@/lib/conversionStatusWords";
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
@@ -247,7 +248,7 @@ export function DashboardInsightDetails({
               <RankedList
                 rows={statusRows.map(([status, count]) => ({
                   key: status,
-                  label: status,
+                  label: conversionStatusWords(status),
                   value: count.toLocaleString(),
                 }))}
               />
