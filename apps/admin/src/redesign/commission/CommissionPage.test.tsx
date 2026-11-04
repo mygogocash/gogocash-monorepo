@@ -156,6 +156,35 @@ const BEST_B = {
   adminMaxCap: 300,
 };
 
+/** A program of the second partner, for a Partner change mid-request (#5458). */
+const PROGRAM_C = {
+  id: "o3",
+  name: "Agoda",
+  merchantId: 103,
+  currency: "THB",
+  partnerRates: ["6%"],
+  adminCommission: 4,
+  maxCap: 400,
+  partnerMaxCap: 800,
+  trackingLink: "https://partner.example/track-agoda",
+  appDeeplink: "https://gogocash.app/go/agoda",
+  affiliateNetworkId: "impact",
+  affiliateNetworkName: "Impact",
+};
+
+const BEST_C = {
+  bestRatePercent: 6.5,
+  currency: "THB",
+  suggestedDeeplink: "https://gogocash.app/go/agoda-best",
+  trackingModel: "CPS",
+  partnerRates: ["6.5%"],
+  offerName: "Agoda",
+  affiliateNetworkId: "impact",
+  affiliateNetworkName: "Impact",
+  partnerMaxCap: 800,
+  adminMaxCap: 400,
+};
+
 /** An answer the test lands by hand, after the admin has moved on. */
 function deferred<T>() {
   let resolve: (value: T) => void = () => {};
@@ -173,6 +202,8 @@ const WAITING_FOR_LAZADA =
   "Save link is off until the best rate for Lazada TH is shown.";
 const SHOPEE_RATE_DROPPED =
   "The program changed while the best rate for Shopee TH was loading, so that rate was not used. Get the best rate for Lazada TH to turn Save link on.";
+const SHOPEE_RATE_DROPPED_FOR_AGODA =
+  "The program changed while the best rate for Shopee TH was loading, so that rate was not used. Get the best rate for Agoda to turn Save link on.";
 
 function renderPage() {
   const client = makeTestQueryClient();
@@ -400,7 +431,10 @@ describe("CommissionPage (#4224)", () => {
 
 describe("a program change while Get best rate waits (#5458)", () => {
   beforeEach(() => {
-    api.listCommissionPrograms.mockResolvedValue([PROGRAM, PROGRAM_B]);
+    // Each partner lists its own programs: Involve Asia two, Impact one.
+    api.listCommissionPrograms.mockImplementation(async (networkId: string) =>
+      networkId === "impact" ? [PROGRAM_C] : [PROGRAM, PROGRAM_B],
+    );
   });
 
   /** Both programs listed and Get best rate on, with Shopee TH picked first. */
@@ -734,5 +768,312 @@ describe("a program change while Get best rate waits (#5458)", () => {
     expect(await screen.findByText("Link saved")).toBeTruthy();
     expect(screen.getByText("Shopee TH · Involve Asia")).toBeTruthy();
     expect(screen.queryByText("Lazada TH · Involve Asia")).toBeNull();
+  });
+
+  it("drops the answer that lands after the Partner changed: it is never drawn on the new partner's program, nor once the admin goes back", async () => {
+    const user = userEvent.setup();
+    const shopee = deferred<typeof BEST>();
+    api.fetchBestRate.mockReturnValueOnce(shopee.promise);
+    await renderTwoPrograms();
+    await user.click(screen.getByRole("button", { name: "Get best rate" }));
+    expect(api.fetchBestRate).toHaveBeenCalledWith({
+      offerId: "o1",
+      affiliateNetworkId: "involve_asia",
+    });
+
+    // The Partner changes: Shopee's rate will not be used, and Get best rate
+    // is on again, for Impact's Agoda.
+    await user.selectOptions(screen.getByLabelText("Partner"), "impact");
+    await screen.findByRole("option", { name: "Agoda" });
+    expect(screen.getByRole("button", { name: "Get best rate" })).toBeEnabled();
+    expect(screen.getByText(SHOPEE_RATE_DROPPED_FOR_AGODA)).toBeTruthy();
+
+    await act(async () => {
+      shopee.resolve(BEST);
+    });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByText("5.05%")).toBeNull();
+    expect(screen.getByText("6%")).toBeTruthy();
+    expect(screen.getByLabelText("App link")).toHaveValue(
+      PROGRAM_C.appDeeplink,
+    );
+    expect(screen.getByText(SHOPEE_RATE_DROPPED_FOR_AGODA)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Save link" })).toBeDisabled();
+
+    // Back on Involve Asia, with Shopee TH first again: the dropped answer
+    // does not come back as a pop-up or as the App link.
+    await user.selectOptions(screen.getByLabelText("Partner"), "involve_asia");
+    await screen.findByRole("option", { name: "Lazada TH" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByText("5.05%")).toBeNull();
+    expect(screen.getByLabelText("App link")).toHaveValue(PROGRAM.appDeeplink);
+  });
+
+  it("does not show a refusal for the previous partner's program on the new partner's program", async () => {
+    const user = userEvent.setup();
+    const shopee = deferred<typeof BEST>();
+    api.fetchBestRate.mockReturnValueOnce(shopee.promise);
+    await renderTwoPrograms();
+    await user.click(screen.getByRole("button", { name: "Get best rate" }));
+    await user.selectOptions(screen.getByLabelText("Partner"), "impact");
+    await screen.findByRole("option", { name: "Agoda" });
+    await act(async () => {
+      shopee.reject(new Error("Shopee keys are missing on this process"));
+    });
+
+    expect(screen.queryByText(/Could not load the partner rate/i)).toBeNull();
+    expect(screen.queryByText(/Shopee keys are missing/)).toBeNull();
+    expect(screen.getByText(SHOPEE_RATE_DROPPED_FOR_AGODA)).toBeTruthy();
+  });
+
+  it("never saves the previous partner's program link to the new partner's program", async () => {
+    const user = userEvent.setup();
+    const shopee = deferred<typeof BEST>();
+    api.fetchBestRate.mockReturnValueOnce(shopee.promise);
+    await renderTwoPrograms();
+    await user.click(screen.getByRole("button", { name: "Get best rate" }));
+    await user.selectOptions(screen.getByLabelText("Partner"), "impact");
+    await screen.findByRole("option", { name: "Agoda" });
+    await act(async () => {
+      shopee.resolve(BEST);
+    });
+
+    // The admin presses every Save link on the page. None of them writes
+    // Shopee's link to Agoda, and nothing is saved before Agoda's answer.
+    for (const button of screen.getAllByRole("button", {
+      name: "Save link",
+    })) {
+      await user.click(button);
+    }
+    expect(api.saveProgramLink).not.toHaveBeenCalledWith({
+      offerId: "o3",
+      deeplink: BEST.suggestedDeeplink,
+    });
+    expect(api.saveProgramLink).not.toHaveBeenCalled();
+
+    // A fresh answer for Agoda: Save link sends Agoda's own link.
+    api.fetchBestRate.mockResolvedValueOnce(BEST_C);
+    await user.click(screen.getByRole("button", { name: "Get best rate" }));
+    expect(api.fetchBestRate).toHaveBeenLastCalledWith({
+      offerId: "o3",
+      affiliateNetworkId: "impact",
+    });
+    const dialog = await screen.findByRole("dialog", {
+      name: "Best rate from Impact",
+    });
+    expect(within(dialog).getByLabelText("App link")).toHaveValue(
+      BEST_C.suggestedDeeplink,
+    );
+    await user.click(within(dialog).getByRole("button", { name: "Save link" }));
+    expect(await screen.findByText("Link saved")).toBeTruthy();
+    expect(screen.getByText("Agoda · Impact")).toBeTruthy();
+    expect(api.saveProgramLink).toHaveBeenCalledTimes(1);
+    expect(api.saveProgramLink).toHaveBeenCalledWith({
+      offerId: "o3",
+      deeplink: BEST_C.suggestedDeeplink,
+    });
+  });
+
+  it("ends the wait on a refusal for the program on screen: no reason line, and a typed link can be saved", async () => {
+    const user = userEvent.setup();
+    api.fetchBestRate.mockRejectedValueOnce(
+      new Error("Partner keys are missing on this process"),
+    );
+    await renderTwoPrograms();
+    await user.click(screen.getByRole("button", { name: "Get best rate" }));
+    expect(
+      await screen.findByText(/Could not load the partner rate/i),
+    ).toBeTruthy();
+    expect(screen.queryByText(WAITING_FOR_SHOPEE)).toBeNull();
+    expect(screen.queryByText(/The program changed while/)).toBeNull();
+
+    const appLink = screen.getByLabelText("App link");
+    await user.clear(appLink);
+    await user.type(appLink, "https://gogocash.app/go/shopee-typed");
+    const saveButton = screen.getByRole("button", { name: "Save link" });
+    expect(saveButton).toBeEnabled();
+    await user.click(saveButton);
+    expect(await screen.findByText("Link saved")).toBeTruthy();
+    expect(api.saveProgramLink).toHaveBeenCalledTimes(1);
+    expect(api.saveProgramLink).toHaveBeenCalledWith({
+      offerId: "o1",
+      deeplink: "https://gogocash.app/go/shopee-typed",
+    });
+  });
+
+  it("ties the reason to Save link and announces it from one region that stays mounted", async () => {
+    const user = userEvent.setup();
+    const shopee = deferred<typeof BEST>();
+    api.fetchBestRate
+      .mockReturnValueOnce(shopee.promise)
+      .mockResolvedValueOnce(BEST_B);
+    await renderTwoPrograms();
+    await user.click(screen.getByRole("button", { name: "Get best rate" }));
+
+    // Save link is off, and names why.
+    expect(
+      screen.getByRole("button", { name: "Save link" }),
+    ).toHaveAccessibleDescription(WAITING_FOR_SHOPEE);
+    const region = screen
+      .getByText(WAITING_FOR_SHOPEE)
+      .closest('[role="status"]');
+    expect(region).not.toBeNull();
+
+    // The admin changes the Program: the new reason is in the same region,
+    // so a screen reader on the select hears it.
+    await user.selectOptions(screen.getByLabelText("Program"), "o2");
+    expect(
+      screen.getByRole("button", { name: "Save link" }),
+    ).toHaveAccessibleDescription(SHOPEE_RATE_DROPPED);
+    expect(
+      screen.getByText(SHOPEE_RATE_DROPPED).closest('[role="status"]'),
+    ).toBe(region);
+
+    // Once Lazada's answer is shown there is no reason, and the region stays,
+    // empty, for the next one.
+    await user.click(screen.getByRole("button", { name: "Get best rate" }));
+    const dialog = await screen.findByRole("dialog", {
+      name: "Best rate from Involve Asia",
+    });
+    await user.click(within(dialog).getByRole("button", { name: "Close" }));
+    expect(region).toBeInTheDocument();
+    expect(region).toBeEmptyDOMElement();
+    expect(
+      screen.getByRole("button", { name: "Save link" }),
+    ).not.toHaveAccessibleDescription();
+  });
+
+  it("says so when a reload no longer lists the program the page works on, and asks for or saves nothing on it", async () => {
+    const user = userEvent.setup();
+    api.fetchBestRate.mockRejectedValueOnce(
+      new Error("Partner keys are missing on this process"),
+    );
+    const client = await renderTwoPrograms();
+    // Get best rate and typing pin Shopee TH, first in the list and never
+    // picked by hand. The partner refuses the rate.
+    await user.click(screen.getByRole("button", { name: "Get best rate" }));
+    expect(
+      await screen.findByText(/Could not load the partner rate/i),
+    ).toBeTruthy();
+    const appLink = screen.getByLabelText("App link");
+    await user.clear(appLink);
+    await user.type(appLink, "https://gogocash.app/go/shopee-typed");
+
+    // The list loads again without Shopee TH (another admin turned it off).
+    api.listCommissionPrograms.mockResolvedValue([PROGRAM_B]);
+    await act(async () => {
+      await client.invalidateQueries({
+        queryKey: COMMISSION_MANAGEMENT_BRANDS_ROOT_QUERY_KEY,
+      });
+    });
+    await waitFor(() =>
+      expect(screen.queryByRole("option", { name: "Shopee TH" })).toBeNull(),
+    );
+
+    // The select does not claim Lazada TH, and nothing can ask for Shopee TH
+    // again or save to it: no Get best rate, no Try again, no Save link.
+    const select = screen.getByLabelText("Program");
+    expect(select).toHaveDisplayValue("Program no longer listed");
+    expect(
+      screen.getByRole("button", { name: "Get best rate" }),
+    ).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    expect(screen.queryByText(/Could not load the partner rate/i)).toBeNull();
+    expect(screen.getByRole("button", { name: "Save link" })).toBeDisabled();
+    expect(api.fetchBestRate).toHaveBeenCalledTimes(1);
+
+    // Lazada TH can be picked, and Get best rate then asks for it.
+    await user.selectOptions(select, "o2");
+    expect(select).toHaveDisplayValue("Lazada TH");
+    expect(screen.getByLabelText("App link")).toHaveValue(
+      PROGRAM_B.appDeeplink,
+    );
+    api.fetchBestRate.mockResolvedValueOnce(BEST_B);
+    await user.click(screen.getByRole("button", { name: "Get best rate" }));
+    expect(api.fetchBestRate).toHaveBeenCalledTimes(2);
+    expect(api.fetchBestRate).toHaveBeenLastCalledWith({
+      offerId: "o2",
+      affiliateNetworkId: "involve_asia",
+    });
+    expect(api.saveProgramLink).not.toHaveBeenCalled();
+  });
+
+  it("ends only the saved program's draft and pop-up when its save lands after the program changed", async () => {
+    const user = userEvent.setup();
+    const save = deferred<undefined>();
+    api.saveProgramLink.mockReturnValueOnce(save.promise);
+    api.fetchBestRate.mockResolvedValueOnce(BEST_B);
+    await renderTwoPrograms();
+    const appLink = screen.getByLabelText("App link");
+    await user.clear(appLink);
+    await user.type(appLink, "https://gogocash.app/go/shopee-typed");
+    await user.click(screen.getByRole("button", { name: "Save link" }));
+
+    // While Shopee's save runs, the admin opens Lazada's best rate.
+    await user.selectOptions(screen.getByLabelText("Program"), "o2");
+    await user.click(screen.getByRole("button", { name: "Get best rate" }));
+    const dialog = await screen.findByRole("dialog", {
+      name: "Best rate from Involve Asia",
+    });
+
+    await act(async () => {
+      save.resolve(undefined);
+    });
+    expect(await screen.findByText("Link saved")).toBeTruthy();
+    expect(screen.getByText("Shopee TH · Involve Asia")).toBeTruthy();
+    // Lazada's pop-up and its suggested link stay.
+    expect(screen.getByRole("dialog")).toBe(dialog);
+    expect(within(dialog).getByLabelText("App link")).toHaveValue(
+      BEST_B.suggestedDeeplink,
+    );
+    await user.click(within(dialog).getByRole("button", { name: "Save link" }));
+    await waitFor(() => expect(api.saveProgramLink).toHaveBeenCalledTimes(2));
+    expect(api.saveProgramLink).toHaveBeenLastCalledWith({
+      offerId: "o2",
+      deeplink: BEST_B.suggestedDeeplink,
+    });
+  });
+
+  it("draws a refused save only on the program it was for, also when it lands after the program changed", async () => {
+    const user = userEvent.setup();
+    const save = deferred<undefined>();
+    api.saveProgramLink.mockReturnValueOnce(save.promise);
+    api.fetchBestRate.mockResolvedValueOnce(BEST_B);
+    await renderTwoPrograms();
+    const appLink = screen.getByLabelText("App link");
+    await user.clear(appLink);
+    await user.type(appLink, "https://gogocash.app/go/shopee-typed");
+    await user.click(screen.getByRole("button", { name: "Save link" }));
+    await user.selectOptions(screen.getByLabelText("Program"), "o2");
+    await user.click(screen.getByRole("button", { name: "Get best rate" }));
+    const dialog = await screen.findByRole("dialog", {
+      name: "Best rate from Involve Asia",
+    });
+
+    // Shopee's save is refused while Lazada's pop-up is open: the refusal is
+    // not drawn there, as if Lazada's save had failed.
+    await act(async () => {
+      save.reject(new Error("Shopee deeplink refused"));
+    });
+    expect(within(dialog).queryByRole("alert")).toBeNull();
+    expect(screen.queryByText("Shopee deeplink refused")).toBeNull();
+
+    // Closing Lazada's pop-up and saving Lazada's link keep Shopee's refusal.
+    await user.click(within(dialog).getByRole("button", { name: "Close" }));
+    expect(screen.queryByText("Shopee deeplink refused")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Save link" }));
+    expect(await screen.findByText("Lazada TH · Involve Asia")).toBeTruthy();
+    expect(api.saveProgramLink).toHaveBeenLastCalledWith({
+      offerId: "o2",
+      deeplink: BEST_B.suggestedDeeplink,
+    });
+    expect(screen.queryByText("Shopee deeplink refused")).toBeNull();
+
+    // Back on Shopee TH, its refusal is drawn under its Save link.
+    await user.selectOptions(screen.getByLabelText("Program"), "o1");
+    expect(screen.getByText("Shopee deeplink refused")).toHaveAttribute(
+      "role",
+      "alert",
+    );
   });
 });

@@ -156,6 +156,10 @@ export default function CommissionPage() {
   const [programId, setProgramId] = useState("");
   const resolvedProgramId = programId || programs[0]?.id || "";
   const selected = programs.find((row) => row.id === resolvedProgramId) ?? null;
+  // The pinned program left the list on a reload (another admin turned it
+  // off, or the list moved). The select says so, not the first program left,
+  // and nothing is asked for it or saved to it until a listed one is picked.
+  const pinnedGone = Boolean(programId) && !selected;
   const here: ProgramKey = {
     offerId: resolvedProgramId,
     affiliateNetworkId: resolvedNetworkId,
@@ -184,7 +188,16 @@ export default function CommissionPage() {
   // browser drops focus from it first: the pop-up hands focus back here.
   const getBestRef = useRef<HTMLButtonElement>(null);
   const [fetchError, setFetchError] = useState<string | null>(null);
-  const [saveError, setSaveError] = useState<string | null>(null);
+  // A refused save, with the program it was for: drawn only on that program,
+  // never in another program's pop-up or under its Save link.
+  const [saveError, setSaveError] = useState<{
+    program: ProgramKey;
+    message: string;
+  } | null>(null);
+  const saveErrorHere =
+    saveError && isSameProgram(saveError.program, here)
+      ? saveError.message
+      : null;
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const saveWaitId = useId();
 
@@ -229,9 +242,11 @@ export default function CommissionPage() {
     mutationFn: (save: LinkSave) =>
       saveProgramLink({ offerId: save.offerId, deeplink: save.deeplink }),
     onSuccess: (_data, save) => {
-      setSaveError(null);
-      // Only the saved program's draft and pop-up end here: the admin may
-      // have picked another program while it saved.
+      // Only the saved program's refusal, draft and pop-up end here: the
+      // admin may have picked another program while it saved.
+      setSaveError((shown) =>
+        shown && isSameProgram(shown.program, save) ? null : shown,
+      );
       setLinkOverride((draft) =>
         draft && isSameProgram(draft.program, save) ? null : draft,
       );
@@ -245,10 +260,14 @@ export default function CommissionPage() {
         queryKey: COMMISSION_MANAGEMENT_BRANDS_ROOT_QUERY_KEY,
       });
     },
-    onError: (error) => {
-      setSaveError(
-        getApiErrorMessage(error, "The app link could not be saved."),
-      );
+    onError: (error, save) => {
+      setSaveError({
+        program: {
+          offerId: save.offerId,
+          affiliateNetworkId: save.affiliateNetworkId,
+        },
+        message: getApiErrorMessage(error, "The app link could not be saved."),
+      });
     },
   });
 
@@ -273,11 +292,11 @@ export default function CommissionPage() {
   }
 
   function askBestRate() {
-    if (!canManage || !resolvedProgramId || !resolvedNetworkId) return;
+    if (!canManage || !selected || !resolvedNetworkId) return;
     pinProgram();
     const ask: BestRateAsk = {
       ...here,
-      name: selected?.name ?? resolvedProgramId,
+      name: selected.name,
       changeCount: changeCount.current,
     };
     setAwaited(ask);
@@ -325,10 +344,21 @@ export default function CommissionPage() {
     value: network.id,
     label: network.name,
   }));
-  const programOptions = programs.map((program) => ({
-    value: program.id,
-    label: program.name,
-  }));
+  const programOptions = [
+    ...(pinnedGone
+      ? [
+          {
+            value: programId,
+            label: "Program no longer listed",
+            disabled: true,
+          },
+        ]
+      : []),
+    ...programs.map((program) => ({
+      value: program.id,
+      label: program.name,
+    })),
+  ];
 
   const partnersLoading = coverageQuery.isPending || networksQuery.isPending;
   const partnersError = coverageQuery.isError || networksQuery.isError;
@@ -471,7 +501,7 @@ export default function CommissionPage() {
               ref={getBestRef}
               size="sm"
               disabled={
-                !resolvedProgramId ||
+                !selected ||
                 !resolvedNetworkId ||
                 asking ||
                 programsQuery.isPending
@@ -483,7 +513,8 @@ export default function CommissionPage() {
           </div>
         ) : null}
 
-        {fetchError ? (
+        {/* Not for a program no longer listed: its Try again would ask nothing. */}
+        {fetchError && !pinnedGone ? (
           <StateBlock
             variant="error"
             what="the partner rate"
@@ -534,16 +565,22 @@ export default function CommissionPage() {
               >
                 {saveLink.isPending ? "Saving…" : "Save link"}
               </Button>
+              {/* Always mounted, so a screen reader hears the reason when it
+                  shows or changes, e.g. right after a Program change. */}
+              <div role="status">
+                {saveWait ? (
+                  <div className="pt-2">
+                    <Notice tone="rule" id={saveWaitId}>
+                      {saveWait}
+                    </Notice>
+                  </div>
+                ) : null}
+              </div>
             </div>
           ) : null}
-          {saveWait ? (
-            <Notice tone="rule" id={saveWaitId}>
-              {saveWait}
-            </Notice>
-          ) : null}
-          {saveError && !bestOpen ? (
+          {saveErrorHere && !bestOpen ? (
             <p role="alert" className="text-ggc-body text-ggc-danger m-0">
-              {saveError}
+              {saveErrorHere}
             </p>
           ) : null}
         </div>
@@ -557,14 +594,17 @@ export default function CommissionPage() {
           feePercent={feeQuery.data ?? null}
           linkDraft={linkDraft}
           busy={saveLink.isPending}
-          error={saveError}
+          error={saveErrorHere}
           canSave={canManage}
           onLinkChange={editLink}
           onSave={saveLinkHere}
           onClose={() => {
             if (saveLink.isPending) return;
             setBest((shown) => (shown ? { ...shown, open: false } : shown));
-            setSaveError(null);
+            // Another program's refusal stays for when it is picked again.
+            setSaveError((shown) =>
+              shown && isSameProgram(shown.program, here) ? null : shown,
+            );
           }}
           returnFocus={() => getBestRef.current}
         />
