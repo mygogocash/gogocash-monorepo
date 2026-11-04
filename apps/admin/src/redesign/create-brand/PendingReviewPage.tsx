@@ -176,7 +176,7 @@ export default function PendingReviewPage({ offerId }: { offerId: string }) {
       value: fee.isPending
         ? `The partner rate after GoGoCash's fee. ${FEE_STRUCTURE_LOADING}`
         : fee.isFallback
-          ? "The partner rate after GoGoCash's fee. The fee could not be read here; the configured fee applies."
+          ? "The partner rate after GoGoCash's fee. The fee could not be read here."
           : `The partner rate after GoGoCash's ${fee.feePercent}% fee`,
     },
     { label: "Main link", value: "Auto-pick decides" },

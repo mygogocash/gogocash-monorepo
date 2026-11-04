@@ -257,13 +257,13 @@ describe("PendingReviewPage > Members' rate follows Fee Structure (#5538)", () =
     );
   });
 
-  it("given Fee Structure failed > then it names no fee, and says the configured fee applies", async () => {
+  it("given Fee Structure failed > then it names no fee, and says it could not be read", async () => {
     h.fee = { feePercent: 30, isFallback: true, isPending: false };
     renderPage();
     await screen.findByText("Members' rate", { selector: "dt" });
 
     expect(membersRate()).toBe(
-      "The partner rate after GoGoCash's fee. The fee could not be read here; the configured fee applies.",
+      "The partner rate after GoGoCash's fee. The fee could not be read here.",
     );
   });
 
