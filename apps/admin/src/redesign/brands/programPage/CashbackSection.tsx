@@ -238,10 +238,17 @@ function linePercent(row: OfferProductTypeEntry): number {
  * Auto from its partner rate, or keeps Manual. A product type added in
  * Auto came from the partner rate typed for it, as the All product types
  * box does.
+ *
+ * #5512 review round 1: the GoGoCash rate too. With no cashback % product
+ * type, the save keeps the stored member rate (`storedRate`, `saveCash`),
+ * and members are shown it (`memberCashbackRate`). A draft that opened on
+ * Manual stored it as typed, so it is held like a product type typed in
+ * Manual. A draft that opened on Auto stored it from a partner rate.
  */
 function autoRateRefusal(
   draft: CashDraft,
   commissions: unknown[],
+  storedRate: number | null | undefined,
 ): string | null {
   const typed = draft.lines.filter(
     (row) =>
@@ -250,17 +257,39 @@ function autoRateRefusal(
       row.pay_in !== "cash" &&
       row.commission_info.trim() !== "",
   );
-  if (typed.length === 0) return null;
+  const keptRate =
+    draft.openedFeeMode === "manual" &&
+    highestCashbackPercent(draft.lines) == null &&
+    storedRate != null &&
+    storedRate > 0
+      ? storedRate
+      : null;
+  if (typed.length === 0 && keptRate == null) return null;
   const fix =
     "Remove each one and add it again with its partner rate, or keep Manual.";
+  const keptFix = "Add a product type with its partner rate, or keep Manual.";
+  const kept =
+    keptRate == null
+      ? ""
+      : `the GoGoCash rate, ${formatPercentAmount(keptRate)}%`;
   const partner = singlePartnerPercent(commissions);
   if (partner == null) {
-    return `In Auto, members get the partner's rate after the fee, and the partner has no single rate. Typed in Manual: ${typed.map((row) => row.name).join(", ")}. ${fix}`;
+    const lead =
+      "In Auto, members get the partner's rate after the fee, and the partner has no single rate.";
+    return typed.length > 0
+      ? `${lead} Typed in Manual: ${typed.map((row) => row.name).join(", ")}. ${fix}`
+      : `${lead} Typed in Manual: ${kept}. ${keptFix}`;
   }
   const limit = applyPlatformFee(partner, draft.fee);
+  const lead = `In Auto, members get at most ${formatPercentAmount(limit)}%: the partner's ${formatPercentAmount(partner)}% after the ${draft.fee}% fee.`;
   const above = typed.filter((row) => !(linePercent(row) <= limit));
-  if (above.length === 0) return null;
-  return `In Auto, members get at most ${formatPercentAmount(limit)}%: the partner's ${formatPercentAmount(partner)}% after the ${draft.fee}% fee. Above it: ${above.map((row) => row.name).join(", ")}. ${fix}`;
+  if (above.length > 0) {
+    return `${lead} Above it: ${above.map((row) => row.name).join(", ")}. ${fix}`;
+  }
+  if (keptRate != null && !(keptRate <= limit)) {
+    return `${lead} Above it: ${kept}, typed in Manual. ${keptFix}`;
+  }
+  return null;
 }
 
 function upsizeDraft(form: OfferRequestForm): UpDraft {
@@ -370,10 +399,12 @@ export default function CashbackSection({
       setError(PARTNER_RATE_NEEDED);
       return;
     }
-    // #5512: the same in Product types mode, for each rate typed in Manual.
+    // #5512: the same in Product types mode, for each rate typed in Manual,
+    // and for the stored member rate the save below keeps when no cashback %
+    // product type sets it.
     const refusal =
       !cash.allTypes && cash.feeMode === "auto"
-        ? autoRateRefusal(cash, offer.commissions ?? [])
+        ? autoRateRefusal(cash, offer.commissions ?? [], form.commission_store)
         : null;
     if (refusal) {
       setError(refusal);

@@ -119,6 +119,16 @@ async function savedBody(): Promise<FormData> {
   return mocks.patch.mock.calls[0]?.[1] as FormData;
 }
 
+/** The saved product types as [name, member rate] pairs. */
+function savedLines(body: FormData) {
+  return (
+    JSON.parse(String(body.get("product_types"))) as Array<{
+      name: string;
+      commission_info: string;
+    }>
+  ).map(({ name, commission_info }) => [name, commission_info]);
+}
+
 async function save() {
   await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
 }
@@ -527,6 +537,59 @@ describe("CashbackSection > the GoGoCash fee mode (#5466)", () => {
       const body = await savedBody();
       expect(body.get("commission_store")).toBe("3.5");
     });
+
+    // #5512 review round 1, L1: a product type added in Auto takes the
+    // draft's fee off its partner rate as well. 5 at the 5% that landed
+    // would be 4.75. The cash field names the draft's fee too.
+    it("given a product type added in Auto after the fee landed > then its member rate takes the draft's fee off", async () => {
+      const { feeStructureLands } = renderSection(
+        offer({
+          all_product_types: false,
+          product_types: [
+            {
+              name: "Flights",
+              pay_in: "cashback",
+              commission_info: "2.94",
+              description: "",
+            },
+          ],
+        }),
+        { feeIsFallback: true },
+      );
+
+      feeStructureLands(5);
+      await userEvent.type(
+        screen.getByLabelText("Product type name"),
+        "Hotels",
+      );
+      await userEvent.type(screen.getByLabelText("Partner rate"), "5");
+      await userEvent.click(screen.getByRole("button", { name: "Add" }));
+      await save();
+
+      const body = await savedBody();
+      // 5 x 0.7.
+      expect(savedLines(body)).toEqual([
+        ["Flights", "2.94"],
+        ["Hotels", "3.5"],
+      ]);
+      expect(body.get("commission_store")).toBe("3.5");
+    });
+
+    it("given a cash product type after the fee landed > then the member amount field names the draft's fee", async () => {
+      const { feeStructureLands } = renderSection(
+        offer({ all_product_types: false, product_types: [] }),
+        { feeIsFallback: true },
+      );
+
+      feeStructureLands(5);
+      await userEvent.selectOptions(screen.getByLabelText("Pays in"), "cash");
+
+      expect(
+        screen.getByLabelText("Member amount (after 30% fee)"),
+      ).toHaveAccessibleDescription(
+        "Members see this amount exactly as typed. Enter what the member receives after the 30% fee, cut to 2 decimals (partner USD 9.10 → USD 6.37). In THB.",
+      );
+    });
   });
 
   // #5512, item 2: Auto is partner x (1 - fee). A product type's rate typed
@@ -549,15 +612,6 @@ describe("CashbackSection > the GoGoCash fee mode (#5466)", () => {
           description: "",
         })),
       };
-    }
-
-    function savedLines(body: FormData) {
-      return (
-        JSON.parse(String(body.get("product_types"))) as Array<{
-          name: string;
-          commission_info: string;
-        }>
-      ).map(({ name, commission_info }) => [name, commission_info]);
     }
 
     it("given a Manual program with a product type above the limit switched to Auto > then the save is refused and nothing is sent", async () => {
@@ -741,6 +795,267 @@ describe("CashbackSection > the GoGoCash fee mode (#5466)", () => {
       const body = await savedBody();
       expect(body.get("max_cap")).toBe("250");
       expect(savedLines(body)).toEqual([["Hotels", "3"]]);
+    });
+
+    // #5512 review round 1, L1: the limit takes off the fee the draft shows,
+    // not a fee that landed after Edit opened. At 5% the limit would be 3.8.
+    it("given Fee Structure landing after the draft opened on the fallback > then the limit takes the draft's fee off", async () => {
+      const { feeStructureLands } = renderSection(
+        offer({
+          fee_mode: "manual",
+          commission_store: 3,
+          commissions: [{ Commission: "4%" }],
+          ...productTypes(["Hotels", "3"]),
+        }),
+        { feeIsFallback: true },
+      );
+
+      feeStructureLands(5);
+      await userEvent.selectOptions(
+        screen.getByLabelText("GoGoCash fee"),
+        "auto",
+      );
+      await save();
+
+      expect(await screen.findByText(LIMIT_REFUSAL)).toBeInTheDocument();
+      expect(mocks.patch).not.toHaveBeenCalled();
+    });
+
+    // The limit is cut, never rounded (#3106): 1.05 x 0.7 is 0.735, so 0.73.
+    it("given a limit with a third decimal > then it is cut, not rounded up", async () => {
+      renderSection(
+        offer({
+          fee_mode: "manual",
+          commission_store: 0.74,
+          commissions: [{ Commission: "1.05%" }],
+          ...productTypes(["Hotels", "0.74"]),
+        }),
+      );
+
+      await userEvent.selectOptions(
+        screen.getByLabelText("GoGoCash fee"),
+        "auto",
+      );
+      await save();
+
+      expect(
+        await screen.findByText(
+          "In Auto, members get at most 0.73%: the partner's 1.05% after the 30% fee. Above it: Hotels. Remove each one and add it again with its partner rate, or keep Manual.",
+        ),
+      ).toBeInTheDocument();
+      expect(mocks.patch).not.toHaveBeenCalled();
+    });
+
+    // All product types shows members one rate, the one the box saves, and
+    // hides the product types (#465). So the stored ones are not held here.
+    it("given All product types with a stored product type above the limit > then the switch to Auto is saved from the partner rate", async () => {
+      renderSection(
+        offer({
+          fee_mode: "manual",
+          commission_store: 2.8,
+          commissions: [{ Commission: "4%" }],
+          ...productTypes(["Hotels", "3"]),
+          all_product_types: true,
+        }),
+      );
+
+      await userEvent.selectOptions(
+        screen.getByLabelText("GoGoCash fee"),
+        "auto",
+      );
+      await save();
+
+      const body = await savedBody();
+      expect(body.get("fee_mode")).toBe("auto");
+      expect(body.get("all_product_types")).toBe("true");
+      // 4 x 0.7.
+      expect(body.get("commission_store")).toBe("2.8");
+      expect(savedLines(body)).toEqual([["Hotels", "3"]]);
+    });
+
+    // #5512 review round 1, M1: with no cashback % product type left, the
+    // save keeps the program's stored member rate (`commission_store`), and
+    // members are shown it. A draft that opened on Manual stored it as typed,
+    // with no partner rate behind it, so in Auto it is held to the limit as
+    // well. The first three cases saved fee_mode=auto with 3 above the 2.8
+    // limit.
+    describe("the GoGoCash rate with no cashback % product type", () => {
+      const KEPT_REFUSAL =
+        "In Auto, members get at most 2.8%: the partner's 4% after the 30% fee. Above it: the GoGoCash rate, 3%, typed in Manual. Add a product type with its partner rate, or keep Manual.";
+
+      const VOUCHER = {
+        name: "Voucher",
+        pay_in: "cash" as const,
+        commission_info: "",
+        amount: 100,
+        currency: "THB",
+        description: "",
+      };
+
+      it("given the only product type removed, as the limit refusal says > then the save in Auto is still refused", async () => {
+        renderSection(
+          offer({
+            fee_mode: "manual",
+            commission_store: 3,
+            commissions: [{ Commission: "4%" }],
+            ...productTypes(["Hotels", "3"]),
+          }),
+        );
+
+        await userEvent.selectOptions(
+          screen.getByLabelText("GoGoCash fee"),
+          "auto",
+        );
+        await save();
+        expect(await screen.findByText(LIMIT_REFUSAL)).toBeInTheDocument();
+        await userEvent.click(screen.getByRole("button", { name: "Remove" }));
+        await save();
+
+        expect(await screen.findByText(KEPT_REFUSAL)).toBeInTheDocument();
+        expect(mocks.patch).not.toHaveBeenCalled();
+      });
+
+      it("given only a cash product type > then the switch to Auto is refused", async () => {
+        renderSection(
+          offer({
+            fee_mode: "manual",
+            commission_store: 3,
+            commissions: [{ Commission: "4%" }],
+            all_product_types: false,
+            product_types: [VOUCHER],
+          }),
+        );
+
+        await userEvent.selectOptions(
+          screen.getByLabelText("GoGoCash fee"),
+          "auto",
+        );
+        await save();
+
+        expect(await screen.findByText(KEPT_REFUSAL)).toBeInTheDocument();
+        expect(mocks.patch).not.toHaveBeenCalled();
+      });
+
+      it("given All product types set to Product types with none added > then the switch to Auto is refused", async () => {
+        renderSection(
+          offer({
+            fee_mode: "manual",
+            commission_store: 3,
+            commissions: [{ Commission: "4%" }],
+          }),
+        );
+
+        await userEvent.selectOptions(screen.getByLabelText("Rates"), "types");
+        await userEvent.selectOptions(
+          screen.getByLabelText("GoGoCash fee"),
+          "auto",
+        );
+        await save();
+
+        expect(await screen.findByText(KEPT_REFUSAL)).toBeInTheDocument();
+        expect(mocks.patch).not.toHaveBeenCalled();
+      });
+
+      it("given a partner with no single rate > then a GoGoCash rate typed in Manual cannot be kept in Auto", async () => {
+        renderSection(
+          offer({
+            fee_mode: "manual",
+            commission_store: 1,
+            commissions: [{ Commission: "2%" }, { Commission: "8%" }],
+            all_product_types: false,
+            product_types: [
+              {
+                name: "Travel",
+                pay_in: "cashback",
+                commission_info: "",
+                is_tagline: true,
+                description: "",
+              },
+              VOUCHER,
+            ],
+          }),
+        );
+
+        await userEvent.selectOptions(
+          screen.getByLabelText("GoGoCash fee"),
+          "auto",
+        );
+        await save();
+
+        expect(
+          await screen.findByText(
+            "In Auto, members get the partner's rate after the fee, and the partner has no single rate. Typed in Manual: the GoGoCash rate, 1%. Add a product type with its partner rate, or keep Manual.",
+          ),
+        ).toBeInTheDocument();
+        expect(mocks.patch).not.toHaveBeenCalled();
+      });
+
+      it("given a GoGoCash rate at the limit > then the switch to Auto is saved with it", async () => {
+        renderSection(
+          offer({
+            fee_mode: "manual",
+            commission_store: 2.8,
+            commissions: [{ Commission: "4%" }],
+            all_product_types: false,
+            product_types: [VOUCHER],
+          }),
+        );
+
+        await userEvent.selectOptions(
+          screen.getByLabelText("GoGoCash fee"),
+          "auto",
+        );
+        await save();
+
+        const body = await savedBody();
+        expect(body.get("fee_mode")).toBe("auto");
+        expect(body.get("commission_store")).toBe("2.8");
+      });
+
+      // No member rate is stored, so there is none to hold, even with no
+      // partner limit to hold one to. Members are shown the cash amount.
+      it("given no GoGoCash rate stored > then the switch to Auto is saved", async () => {
+        renderSection(
+          offer({
+            fee_mode: "manual",
+            commission_store: 0,
+            commissions: [{ Commission: "2%" }, { Commission: "8%" }],
+            all_product_types: false,
+            product_types: [VOUCHER],
+          }),
+        );
+
+        await userEvent.selectOptions(
+          screen.getByLabelText("GoGoCash fee"),
+          "auto",
+        );
+        await save();
+
+        const body = await savedBody();
+        expect(body.get("fee_mode")).toBe("auto");
+        expect(body.get("commission_store")).toBe("0");
+      });
+
+      // The stored rate of an Auto program came from a partner rate typed in
+      // Auto, like its stored product types.
+      it("given an Auto program with only a cash product type and a GoGoCash rate above the limit > then a save that changes another field is not refused", async () => {
+        renderSection(
+          offer({
+            commission_store: 3,
+            commissions: [{ Commission: "4%" }],
+            all_product_types: false,
+            product_types: [VOUCHER],
+          }),
+        );
+
+        await userEvent.type(screen.getByLabelText("Max cap"), "250");
+        await save();
+
+        const body = await savedBody();
+        expect(body.has("fee_mode")).toBe(false);
+        expect(body.get("commission_store")).toBe("3");
+        expect(body.get("max_cap")).toBe("250");
+      });
     });
   });
 
