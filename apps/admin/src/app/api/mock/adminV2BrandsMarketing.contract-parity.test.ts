@@ -615,6 +615,111 @@ describe("Admin v2 Brands and Marketing mock matches the contract (#4377)", () =
 });
 
 /**
+ * #5486 slice A: Find's answer gained the partner's tracking model, max cap,
+ * currency and category, and `owner` (board 4D). The field lists are pinned
+ * as literals, so a contract change fails here until the mock follows, and
+ * every fixture answer is checked against the parsed contract: no field
+ * outside it, and a partner field the partner did not give is left out,
+ * never sent empty.
+ */
+describe("Find campaign mock matches the contract (#5486)", () => {
+  const FIND = "admin/find-campaign";
+  // Every fixture link the mock knows: free, held in the admin's markets,
+  // held outside them.
+  const FIXTURES: Array<{ partner: string; link: string }> = [
+    { partner: "involve", link: "https://invl.me/aff_c?offer_id=4242" },
+    { partner: "involve", link: "https://invl.me/aff_c?offer_id=5031" },
+    { partner: "involve", link: "https://invl.me/aff_c?offer_id=6060" },
+    { partner: "accesstrade", link: "https://atth.me/x?mcn=9001" },
+    { partner: "optimise", link: "https://omgt1.com/c/1001" },
+  ];
+
+  it("pins the found answer's fields and the owner's two shapes", () => {
+    expect(fields("AdminV2FindCampaignFound")).toEqual({
+      required: [
+        "approved",
+        "campaign_id",
+        "cashback_rule",
+        "cashback_rule_note",
+        "confirm_days",
+        "countries",
+        "name",
+        "rate",
+        "status",
+        "tracking_days",
+      ],
+      optional: ["category", "currency", "max_cap", "owner", "tracking_model"],
+    });
+    expect(fields("AdminV2FindCampaignOwnerInYourMarkets")).toEqual({
+      required: [
+        "brand",
+        "countries",
+        "in_your_markets",
+        "is_worldwide",
+        "program_id",
+        "program_name",
+      ],
+      optional: [],
+    });
+    expect(fields("AdminV2FindCampaignOwnerOutsideYourMarkets")).toEqual({
+      required: ["in_your_markets"],
+      optional: [],
+    });
+    expect(fields("AdminV2FindCampaignOwnerBrand")).toEqual({
+      required: ["id", "name"],
+      optional: [],
+    });
+  });
+
+  it("every fixture answer has the contract's fields, and partner fields are present with a value or left out", async () => {
+    const owners: boolean[] = [];
+    for (const { partner, link } of FIXTURES) {
+      const { status, body } = await call("POST", FIND, { partner, link });
+      expect(status, link).toBe(200);
+      const found = body as Record<string, unknown>;
+      expect(found.status, link).toBe("found");
+      expectShape(found, fields("AdminV2FindCampaignFound"), link);
+      for (const key of ["tracking_model", "currency", "category"]) {
+        if (key in found) {
+          expect(typeof found[key], `${link} ${key}`).toBe("string");
+          expect((found[key] as string).trim(), `${link} ${key}`).not.toBe("");
+        }
+      }
+      if ("max_cap" in found) {
+        expect(typeof found.max_cap, `${link} max_cap`).toBe("number");
+        expect(found.max_cap as number, `${link} max_cap`).toBeGreaterThan(0);
+      }
+      if (!("owner" in found)) continue;
+      const owner = found.owner as Record<string, unknown>;
+      owners.push(owner.in_your_markets as boolean);
+      if (owner.in_your_markets === true) {
+        expectShape(
+          owner,
+          fields("AdminV2FindCampaignOwnerInYourMarkets"),
+          `${link} owner`,
+        );
+        if (owner.brand !== null) {
+          expectShape(
+            owner.brand,
+            fields("AdminV2FindCampaignOwnerBrand"),
+            `${link} owner brand`,
+          );
+        }
+      } else {
+        expectShape(
+          owner,
+          fields("AdminV2FindCampaignOwnerOutsideYourMarkets"),
+          `${link} owner`,
+        );
+        expect(owner.in_your_markets, `${link} owner`).toBe(false);
+      }
+    }
+    // Both owner shapes are drawn, and at least one link is free.
+    expect(owners.sort()).toEqual([false, true]);
+  });
+});
+
+/**
  * #4971 (BE-19, page 46 board 1B): one invite code's journeys, joined
  * friends only. The step list is read from the API's own source, so a step
  * the API adds, drops or moves fails here before the page draws it wrong.

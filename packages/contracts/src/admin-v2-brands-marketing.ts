@@ -14,7 +14,9 @@
  *   category refusal, shop slug check while typing, upsize Max cap currency.
  *   Add program is #3983.
  * - BE-26 fee (#4969): a program's GoGoCash fee mode, Auto or Manual.
- * - #3890: Find campaign from a pasted tracking link.
+ * - #3890: Find campaign from a pasted tracking link. #5486 slice A: Find
+ *   also says which program already holds the link, and returns the
+ *   partner's tracking model, max cap, currency and category.
  * - BE-18 (#4232): Send back with a note on notification campaigns. The BE-07
  *   remainder report is covered by `GET /admin/referral-unpaid?reason=rounded_away`
  *   (D7, satang cut already live).
@@ -379,6 +381,13 @@ export interface AdminV2BrandSwitchState {
  * empty (`""`, `[]`, or `null`), never guessed. Optimise's cashback rule is
  * filled from one live `findOfferByOfferId` call; when that call fails the
  * rule is null and `cashback_rule_note` says so.
+ *
+ * #5486 slice A (additive): the answer also carries the partner's tracking
+ * model, max cap, currency and category when the synced row holds them (each
+ * key is left out when it does not; never 0, "" or a default currency), and,
+ * when a program in one of our brands already carries this exact link,
+ * `owner` (board 4D). Followed markets: a program outside the admin's markets
+ * is told as taken, with no program or brand named.
  */
 export const ADMIN_V2_FIND_CAMPAIGN_PATH = "/admin/find-campaign";
 
@@ -439,6 +448,63 @@ export interface AdminV2FindCampaignFound {
    * shows this next to the empty cashback rule.
    */
   cashback_rule_note: string | null;
+  /**
+   * #5486: the partner's tracking model as its feed spells it (for example
+   * "CPS", "CPA_SALES"), from the synced row's `commission_tracking`. Left
+   * out when the partner gave none.
+   */
+  tracking_model?: string;
+  /** #5486: the partner's max cap, a number above 0. Left out when none. */
+  max_cap?: number;
+  /** #5486: the partner's currency as stored (for example "THB"). Left out when none. */
+  currency?: string;
+  /** #5486: the category stored on the synced row. Left out when none. */
+  category?: string;
+  /**
+   * #5486: a program in one of our brands already carries this exact link
+   * (board 4D, "This exact link was added before"). Left out when the link
+   * is free.
+   */
+  owner?: AdminV2FindCampaignOwner;
+}
+
+/**
+ * #5486: who already holds the pasted link. A link is held when a program
+ * that belongs to a brand (`brand_id` set, the rule Attach and brand grouping
+ * use) stores a tracking link the paste matches by Find's own rule: the
+ * partner's synced row Find matched, or a manual program made from the
+ * pasted link.
+ */
+export type AdminV2FindCampaignOwner =
+  | AdminV2FindCampaignOwnerInYourMarkets
+  | AdminV2FindCampaignOwnerOutsideYourMarkets;
+
+/** The holding program is in one of the admin's markets: it is named. */
+export interface AdminV2FindCampaignOwnerInYourMarkets {
+  in_your_markets: true;
+  /** Our program's id (the offer `_id`), for View. */
+  program_id: string;
+  /** The program's name as the program page shows it. */
+  program_name: string;
+  /** The program's brand; null when that brand record no longer exists. */
+  brand: AdminV2FindCampaignOwnerBrand | null;
+  /** The program's countries as ISO-2 codes, sorted; [] when worldwide or none stored. */
+  countries: string[];
+  /** True when the program is used in every country. */
+  is_worldwide: boolean;
+}
+
+/**
+ * The holding program is outside the admin's markets: the link is taken, and
+ * neither the program nor its brand is named.
+ */
+export interface AdminV2FindCampaignOwnerOutsideYourMarkets {
+  in_your_markets: false;
+}
+
+export interface AdminV2FindCampaignOwnerBrand {
+  id: string;
+  name: string;
 }
 
 export interface AdminV2FindCampaignNotFound {

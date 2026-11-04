@@ -1021,4 +1021,86 @@ describe("Find campaign (#3890)", () => {
       message: ADMIN_V2_FIND_CAMPAIGN_NOT_FOUND_MESSAGE,
     });
   });
+
+  it("names the program, brand and country that already hold a link (#5486, board 4D), as the brand list fixtures do", () => {
+    const answer = find({
+      partner: "involve",
+      link: "https://invl.me/aff_c?offer_id=5031&aff_sub=1",
+    }).body as Record<string, unknown>;
+    expect(answer).toMatchObject({
+      status: "found",
+      name: "Shopee TH - CPS",
+      campaign_id: "5031",
+      tracking_model: "CPS",
+      currency: "THB",
+      category: "Marketplace",
+    });
+    expect(answer).not.toHaveProperty("max_cap");
+    expect(answer.owner).toEqual({
+      in_your_markets: true,
+      program_id: id("0001"),
+      program_name: "Shopee TH - CPS",
+      brand: { id: id("1001"), name: "Shopee" },
+      countries: ["TH"],
+      is_worldwide: false,
+    });
+    // View opens the same program the Brands list shows under Shopee.
+    const shopee = rowNamed("TH", "Shopee");
+    expect(shopee, "Shopee is on the Thailand list").toBeDefined();
+    expect(shopee!.brand_id).toBe(id("1001"));
+    const programmes = shopee!.programmes as Array<{
+      offer_id: string;
+      name: string;
+    }>;
+    expect(
+      programmes.find((programme) => programme.offer_id === id("0001"))?.name,
+    ).toBe("Shopee TH - CPS");
+  });
+
+  it("says a link is taken, naming no program or brand, when its program is outside the admin's markets (#5486)", () => {
+    const answer = find({
+      partner: "involve",
+      link: "https://invl.me/aff_c?offer_id=6060",
+    }).body as Record<string, unknown>;
+    expect(answer).toMatchObject({
+      status: "found",
+      campaign_id: "6060",
+      max_cap: 500,
+      currency: "SGD",
+    });
+    expect(answer.owner).toEqual({ in_your_markets: false });
+  });
+
+  it("gives a free link no owner, and leaves out each partner field the partner did not give (#5486)", () => {
+    const involve = find({ partner: "involve", link: involveLink })
+      .body as Record<string, unknown>;
+    expect(involve).toMatchObject({
+      tracking_model: "CPS",
+      currency: "THB",
+      category: "Marketplace",
+    });
+    expect(involve).not.toHaveProperty("owner");
+    expect(involve).not.toHaveProperty("max_cap");
+
+    const accesstrade = find({
+      partner: "accesstrade",
+      link: "https://atth.me/x?mcn=9001",
+    }).body as Record<string, unknown>;
+    expect(accesstrade).toMatchObject({
+      tracking_model: "CPA_SALES",
+      currency: "THB",
+    });
+    for (const key of ["owner", "max_cap", "category"]) {
+      expect(accesstrade).not.toHaveProperty(key);
+    }
+
+    const optimise = find({
+      partner: "optimise",
+      link: "https://omgt1.com/c/1001",
+    }).body as Record<string, unknown>;
+    expect(optimise).toMatchObject({ tracking_model: "percentage" });
+    for (const key of ["owner", "max_cap", "currency", "category"]) {
+      expect(optimise).not.toHaveProperty(key);
+    }
+  });
 });

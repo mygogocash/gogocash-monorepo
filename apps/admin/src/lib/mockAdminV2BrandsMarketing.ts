@@ -130,6 +130,7 @@ import {
   type AdminV2CategoryOrderResponse,
   type AdminV2CountriesWithRegionsResponse,
   type AdminV2FindCampaignFound,
+  type AdminV2FindCampaignOwner,
   type AdminV2FindCampaignPartner,
   type AdminV2FindCampaignResponse,
   type AdminV2InviteCodeJourney,
@@ -206,11 +207,21 @@ const REFUSED_MESSAGES: Record<RouteKey, string> = {
   "invite-code-journeys": OUT_OF_MARKETS_MESSAGE,
 };
 
-/** Fixture campaigns Find matches by partner + stored tracking link (#3890). */
+/**
+ * Fixture campaigns Find matches by partner + stored tracking link (#3890).
+ * #5486: `held_by` says who already holds the link: `{ link }`, a fixture
+ * link id of the Brands list (so the owner's name, brand and country come
+ * from the same seed), or "outside_your_markets" (a program the signed-in
+ * admin's markets leave out). Absent: the link is free. Partner fields the
+ * partner did not give are left out of `found`. Links: 4242 (Involve, free),
+ * 5031 (Involve, Shopee TH - CPS holds it), 6060 (Involve, held outside the
+ * admin's markets), AccessTrade 9001 and Optimise 1001 (free).
+ */
 const FIND_CAMPAIGNS: ReadonlyArray<{
   partner: AdminV2FindCampaignPartner;
   tracking_link: string;
-  found: AdminV2FindCampaignFound;
+  found: Omit<AdminV2FindCampaignFound, "owner">;
+  held_by?: { link: string } | "outside_your_markets";
 }> = [
   {
     partner: "involve",
@@ -226,7 +237,54 @@ const FIND_CAMPAIGNS: ReadonlyArray<{
       confirm_days: 45,
       cashback_rule: "allowed",
       cashback_rule_note: null,
+      tracking_model: "CPS",
+      currency: "THB",
+      category: "Marketplace",
     },
+  },
+  {
+    // Board 4D: Shopee TH - CPS is already a program of Shopee in Thailand.
+    partner: "involve",
+    tracking_link: "https://invl.me/aff_c?offer_id=5031",
+    found: {
+      status: "found",
+      name: "Shopee TH - CPS",
+      campaign_id: "5031",
+      rate: "Up to 21.43%",
+      countries: ["TH"],
+      approved: true,
+      tracking_days: 7,
+      confirm_days: 45,
+      cashback_rule: "allowed",
+      cashback_rule_note: null,
+      tracking_model: "CPS",
+      currency: "THB",
+      category: "Marketplace",
+    },
+    // Fixture link 0001 below (`ID_PREFIX` is declared after this list).
+    held_by: { link: "665f0c0ffee00000000b0001" },
+  },
+  {
+    // Held by a program in Singapore, outside a Thailand team's markets.
+    partner: "involve",
+    tracking_link: "https://invl.me/aff_c?offer_id=6060",
+    found: {
+      status: "found",
+      name: "Shopee SG - CPS",
+      campaign_id: "6060",
+      rate: "Up to 9%",
+      countries: ["SG"],
+      approved: true,
+      tracking_days: 7,
+      confirm_days: 45,
+      cashback_rule: "allowed",
+      cashback_rule_note: null,
+      tracking_model: "CPS",
+      max_cap: 500,
+      currency: "SGD",
+      category: "Marketplace",
+    },
+    held_by: "outside_your_markets",
   },
   {
     partner: "accesstrade",
@@ -242,6 +300,8 @@ const FIND_CAMPAIGNS: ReadonlyArray<{
       confirm_days: null,
       cashback_rule: null,
       cashback_rule_note: null,
+      tracking_model: "CPA_SALES",
+      currency: "THB",
     },
   },
   {
@@ -258,6 +318,7 @@ const FIND_CAMPAIGNS: ReadonlyArray<{
       confirm_days: null,
       cashback_rule: "allowed",
       cashback_rule_note: null,
+      tracking_model: "percentage",
     },
   },
 ];
@@ -1940,6 +2001,10 @@ function findCampaign(body: unknown, path: string): MockApiResult {
     };
     return ok(answer);
   }
+  const owner = findCampaignOwner(match.held_by);
+  const found: AdminV2FindCampaignFound = owner
+    ? { ...match.found, owner }
+    : { ...match.found };
   // Fixture switch `find-campaign:empty` already returned not_found above via
   // state; the Optimise cashback-unavailable fixture is a query key on link.
   if (
@@ -1947,13 +2012,37 @@ function findCampaign(body: unknown, path: string): MockApiResult {
     String(link).includes("cashback_unavailable=1")
   ) {
     const answer: AdminV2FindCampaignFound = {
-      ...match.found,
+      ...found,
       cashback_rule: null,
       cashback_rule_note: ADMIN_V2_FIND_CAMPAIGN_CASHBACK_UNAVAILABLE_MESSAGE,
     };
     return ok(answer);
   }
-  return ok(match.found);
+  return ok(found);
+}
+
+/**
+ * #5486: the API's owner answer for a fixture's `held_by`. A link id names
+ * that Brands list program as the API does (`programmeView`: name, then
+ * display name, then id), with its brand and countries; outside the admin's
+ * markets nothing is named.
+ */
+function findCampaignOwner(
+  heldBy: (typeof FIND_CAMPAIGNS)[number]["held_by"],
+): AdminV2FindCampaignOwner | undefined {
+  if (!heldBy) return undefined;
+  if (heldBy === "outside_your_markets") return { in_your_markets: false };
+  const program = LINKS.find((link) => link.id === heldBy.link);
+  if (!program || !program.brand) return undefined;
+  const brand = BRAND_BY_ID.get(program.brand);
+  return {
+    in_your_markets: true,
+    program_id: program.id,
+    program_name: program.name || program.display || program.id,
+    brand: brand ? { id: brand.id, name: brand.name } : null,
+    countries: program.worldwide ? [] : [...program.countries].sort(),
+    is_worldwide: program.worldwide,
+  };
 }
 
 /** The mock key of a route this module owns, or null for every other route. */
