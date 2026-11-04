@@ -308,6 +308,148 @@ describe("CommissionPage (#4224)", () => {
     ).toBeTruthy();
   });
 
+  // #5491: Get best rate answers the partner rate exactly as the member-rate
+  // limit reads it. The pop-up shows that rate and takes the fee off it once:
+  // 1.4286 x 0.7 = 1.00002 is 1%, the limit. A rate cut to 1.42% first would
+  // say 0.99%.
+  it("1B Best rate fetched: shows the partner's exact rate, and members get the fee taken off it once", async () => {
+    const user = userEvent.setup();
+    api.fetchBestRate.mockResolvedValue({
+      ...BEST,
+      bestRatePercent: 1.4286,
+      partnerRates: ["1.4286%", "Up to 12%"],
+    });
+    renderPage();
+    await screen.findByRole("button", { name: "Get best rate" });
+    await user.click(screen.getByRole("button", { name: "Get best rate" }));
+
+    const dialog = await screen.findByRole("dialog");
+    const compare = within(dialog).getByRole("table", {
+      name: "Now against what the partner says",
+    });
+    expect(within(compare).getByText("1.4286%")).toBeTruthy();
+    expect(within(compare).queryByText("1.42%")).toBeNull();
+    expect(
+      within(dialog).getByText("Members get 1% after the fee"),
+    ).toBeTruthy();
+    // The facts row under the program shows the same rate.
+    const partnerRateFact = screen.getByText("Partner rate").parentElement!;
+    expect(within(partnerRateFact).getByText("1.4286%")).toBeTruthy();
+  });
+
+  // #5491 review: more than 4 decimals stays whole as well. Rounded to 2%,
+  // the partner rate would sit beside "Members get 1.39%", which no 2% gives.
+  it("1B Best rate fetched: a partner rate with more than 4 decimals is shown whole, beside what members get", async () => {
+    const user = userEvent.setup();
+    api.fetchBestRate.mockResolvedValue({
+      ...BEST,
+      bestRatePercent: 1.99995,
+      partnerRates: ["1.99995%"],
+    });
+    renderPage();
+    await screen.findByRole("button", { name: "Get best rate" });
+    await user.click(screen.getByRole("button", { name: "Get best rate" }));
+
+    const dialog = await screen.findByRole("dialog");
+    const compare = within(dialog).getByRole("table", {
+      name: "Now against what the partner says",
+    });
+    expect(within(compare).getByText("1.99995%")).toBeTruthy();
+    expect(within(compare).queryByText("2%")).toBeNull();
+    expect(
+      within(dialog).getByText("Members get 1.39% after the fee"),
+    ).toBeTruthy();
+  });
+
+  // #5491 review: Get best rate answers 0 when no partner rate is a plain
+  // percent (#5125), for rows such as "Up to 12%" too. That is not "the
+  // partner pays 0%": the pop-up shows no partner rate, not marked as a
+  // change, and asks for a check by hand; the facts row keeps the partner's
+  // own words.
+  it("1B Best rate fetched: when no partner rate is a plain percent, nothing says 0% and the admin is told to check by hand", async () => {
+    const user = userEvent.setup();
+    api.listCommissionPrograms.mockResolvedValue([
+      { ...PROGRAM, partnerRates: ["Up to 12%"] },
+    ]);
+    api.fetchBestRate.mockResolvedValue({
+      ...BEST,
+      bestRatePercent: 0,
+      partnerRates: ["Up to 12%"],
+    });
+    renderPage();
+    await screen.findByRole("button", { name: "Get best rate" });
+    await user.click(screen.getByRole("button", { name: "Get best rate" }));
+
+    const dialog = await screen.findByRole("dialog");
+    const compare = within(dialog).getByRole("table", {
+      name: "Now against what the partner says",
+    });
+    const rateRow = within(compare)
+      .getByRole("rowheader", { name: "Rate" })
+      .closest("tr")!;
+    const [, between, partnerSays] = Array.from(rateRow.querySelectorAll("td"));
+    expect(partnerSays.textContent).toBe("—");
+    expect(partnerSays.querySelector(".font-bold")).toBeNull();
+    expect(within(between).queryByText("Not the same")).toBeNull();
+    expect(within(between).queryByText("Same on both")).toBeNull();
+    expect(within(dialog).queryByText("0%")).toBeNull();
+    expect(within(dialog).queryByText(/Members get/)).toBeNull();
+    expect(
+      within(dialog).getByText(
+        "No partner rate is a plain percent. Check the partner terms by hand.",
+      ),
+    ).toBeTruthy();
+    const partnerRateFact = screen.getByText("Partner rate").parentElement!;
+    expect(within(partnerRateFact).getByText("Up to 12%")).toBeTruthy();
+    expect(within(partnerRateFact).queryByText("0%")).toBeNull();
+  });
+
+  // #5491 review round 2 (L5): Get best rate refreshes the partner's words.
+  // With a 0 answer, the facts row shows the words it answered with, not the
+  // older words the program list loaded.
+  it("1B Best rate fetched: with a 0 answer the facts row shows the partner's words from the answer, not the older ones on the list", async () => {
+    const user = userEvent.setup();
+    api.listCommissionPrograms.mockResolvedValue([
+      { ...PROGRAM, partnerRates: ["Up to 10%"] },
+    ]);
+    api.fetchBestRate.mockResolvedValue({
+      ...BEST,
+      bestRatePercent: 0,
+      partnerRates: ["Up to 12%"],
+    });
+    renderPage();
+    await screen.findByRole("button", { name: "Get best rate" });
+    await user.click(screen.getByRole("button", { name: "Get best rate" }));
+    await screen.findByRole("dialog");
+
+    const partnerRateFact = screen.getByText("Partner rate").parentElement!;
+    expect(within(partnerRateFact).getByText("Up to 12%")).toBeTruthy();
+    expect(within(partnerRateFact).queryByText("Up to 10%")).toBeNull();
+  });
+
+  // #5491 review round 2 (L5): a 0 answer with no partner words at all shows
+  // no partner rate. The member rate (Cashback 3.5%) is never shown as the
+  // partner's rate.
+  it("1B Best rate fetched: with a 0 answer and no partner words the facts row shows no partner rate, never the member rate", async () => {
+    const user = userEvent.setup();
+    api.listCommissionPrograms.mockResolvedValue([
+      { ...PROGRAM, partnerRates: [], adminCommission: 3.5 },
+    ]);
+    api.fetchBestRate.mockResolvedValue({
+      ...BEST,
+      bestRatePercent: 0,
+      partnerRates: [],
+    });
+    renderPage();
+    await screen.findByRole("button", { name: "Get best rate" });
+    await user.click(screen.getByRole("button", { name: "Get best rate" }));
+    await screen.findByRole("dialog");
+
+    const partnerRateFact = screen.getByText("Partner rate").parentElement!;
+    expect(within(partnerRateFact).getByText("—")).toBeTruthy();
+    expect(within(partnerRateFact).queryByText("3.5%")).toBeNull();
+  });
+
   it("1C Link saved: toast after Save link", async () => {
     const user = userEvent.setup();
     api.fetchBestRate.mockResolvedValue(BEST);

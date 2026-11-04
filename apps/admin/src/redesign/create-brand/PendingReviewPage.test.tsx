@@ -45,7 +45,9 @@ const WAITING = {
   source: "involve",
   categories: "Office supplies",
   countries: "Thailand",
-  tracking_type: "CPS",
+  // #5522: the tracking model is commission_tracking; tracking_type is "link".
+  commission_tracking: "CPS",
+  tracking_type: "link",
   commissions: [{ Commission: "4.20%" }],
   confirm_days: 45,
   tracking_link: "https://invl.me/clm1234",
@@ -134,6 +136,11 @@ describe("PendingReviewPage, board 2C (#3513)", () => {
     ).toBeTruthy();
     expect(screen.getByText("4.20%")).toBeTruthy();
     expect(screen.getByText("45 days")).toBeTruthy();
+    // #5522: the tracking model comes from commission_tracking.
+    expect(
+      screen.getByText("Tracking model", { selector: "dt" }).nextElementSibling
+        ?.textContent,
+    ).toBe("CPS");
     expect(
       screen.getByRole("button", { name: "Copy campaign ID" }),
     ).toBeTruthy();

@@ -50,3 +50,34 @@ export function trackingLinkMatches(stored: unknown, pasted: unknown): boolean {
   }
   return true;
 }
+
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/**
+ * #5486: a pattern that keeps only stored links on the pasted link's host,
+ * so a read can narrow by it in the database before `trackingLinkMatches`
+ * decides. Anchored at the start (optional spaces, http or https and `//`,
+ * optional user info, an optional `www.`, then the host, then a port, path,
+ * query, fragment, backslash or the end), any case. It never drops a stored
+ * link the full rule would match, as long as the stored link is written in
+ * the usual `http(s)://host` form with an ASCII host (the URL parser also
+ * accepts `https:host` or `https:/host`; those would be missed). Null when
+ * the paste is not an http(s) link, which the full rule matches with nothing.
+ */
+export function trackingLinkHostPattern(pasted: unknown): RegExp | null {
+  if (typeof pasted !== 'string' || !pasted.trim()) return null;
+  let url: URL;
+  try {
+    url = new URL(pasted.trim());
+  } catch {
+    return null;
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
+  const host = escapeRegExp(hostKey(url.hostname));
+  return new RegExp(
+    `^\\s*https?://(?:[^/?#@\\s\\\\]*@)?(?:www\\.)?${host}(?=[:/?#\\\\]|\\s*$)`,
+    'i',
+  );
+}

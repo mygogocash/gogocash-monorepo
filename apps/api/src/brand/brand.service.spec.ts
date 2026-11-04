@@ -3871,7 +3871,8 @@ describe('BrandService', () => {
     });
 
     // #5176: a flat amount with no currency used to be stored as a bare "5",
-    // which the member-rate rule reads as a 5% partner rate.
+    // which the member-rate rule read as a 5% partner rate (#5491 review
+    // round 2: on an Impact row it is no percent now).
     it('previewBulkImpactAttach > given a flat 5 with no currency > then the row is invalid and nothing is proposed for it', async () => {
       const brandId = new Types.ObjectId();
       brandModel.find.mockReturnValue(

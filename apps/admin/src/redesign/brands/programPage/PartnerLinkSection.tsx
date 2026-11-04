@@ -45,8 +45,13 @@ function availabilityLabel(value: Offer["partner_availability"]): string {
   }
 }
 
+/**
+ * The GoGoCash app link: the stored `app_deeplink` (written on save and by
+ * the Commission page), else the link the classic page suggests. Never
+ * `commission_tracking`, which holds the tracking model (#5522).
+ */
 function appLink(offer: Offer, networkId: string, storeId: string): string {
-  const stored = offer.commission_tracking?.trim();
+  const stored = offer.app_deeplink?.trim();
   if (stored) return stored;
   return buildSuggestedAppDeeplink(
     offer,
@@ -142,7 +147,9 @@ export default function PartnerLinkSection({
     },
     {
       label: "Tracking model",
-      value: offer.tracking_type || "—",
+      // commission_tracking, as on the classic pages; tracking_type is only
+      // ever "link" (#5522).
+      value: offer.commission_tracking?.trim() || "—",
     },
     { label: "Partner rate", value: formatPartnerRatesMinMax(offer) },
     { label: "Currency", value: offer.currency || "—" },

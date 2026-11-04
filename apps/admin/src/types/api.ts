@@ -925,7 +925,14 @@ export interface Offer {
   mintability?: Mintability;
   __v: number;
   categories: string;
+  /** The tracking model (CPS, CPA...), as the partner feed gives it. */
   commission_tracking: string;
+  /**
+   * The stored GoGoCash app link: written on save and by the Commission page
+   * (PATCH /admin/commission-management/deeplink). Absent on a program never
+   * saved since the field was added (#5522).
+   */
+  app_deeplink?: string;
   // Involve-style partner rows ({ Commission: "2.80%" }) or legacy plain strings —
   // collectPercentsFromPartnerRates handles both shapes.
   commissions: Array<string | Record<string, string>>;

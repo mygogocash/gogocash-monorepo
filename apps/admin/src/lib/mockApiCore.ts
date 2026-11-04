@@ -35,8 +35,8 @@ import {
   affiliateNetworkName,
   resolveAffiliateNetworkIdForOffer,
 } from "@/data/affiliateNetworks";
+import { bestPartnerRawFromCommissions } from "@/lib/autoCommissionFromPartner";
 import {
-  bestPercentFromPartnerRates,
   buildSuggestedAppDeeplink,
   resolveTopBrandCashbackLabel,
 } from "@/lib/offerDeeplink";
@@ -120,7 +120,6 @@ import { tryMockContestedRequest } from "@/lib/mockContested";
 import { deriveQuestStatus } from "@/lib/questStatus";
 import {
   APP_OPEN_POPUP_DURATIONS,
-  cutMoney2,
   HOME_MARKET,
   HOME_MARKET_ALWAYS_LAUNCHED_MESSAGE,
   MARKET_FEE_RULE_REQUIRED_TO_UNPAUSE_MESSAGE,
@@ -4302,21 +4301,18 @@ async function handleMockPOST(
     const affiliateNetworkId = requestedNw || expectedNw;
     // #5125: as the API, the partner rate only, 0 when none is on file. Never
     // `commission_store` (the member rate): Auto takes the fee off this number.
-    const fromPartner = bestPercentFromPartnerRates(offer.commissions ?? []);
-    /** Mock: slight variance by network feed (replace with real API merge). */
-    const networkBonus: Record<string, number> = {
-      involve_asia: 0.05,
-      optimise: 0.02,
-      accesstrade: 0.03,
-    };
-    const base =
-      fromPartner > 0
-        ? fromPartner + (networkBonus[affiliateNetworkId] ?? 0)
-        : 0;
-    // #5465: as the API, cut to 2 decimals, never rounded: Auto takes the fee
-    // off this number, and a rounded one could land above the member-rate
-    // limit (4.2857% rounded to 4.29 gave 3.00 against 2.99 at a 30% fee).
-    const bestRatePercent = cutMoney2(base);
+    // #5491: as the API, the rows on file read as the member-rate limit reads
+    // them, and the rate exactly as read, never cut or rounded: Auto takes the
+    // fee off it once and lands on the limit. No made-up feed variance on top:
+    // a number above the rows on file is one no limit check would agree with.
+    // #5491 review: with the program's network, as the API reads the row's
+    // `source`. Mock offers carry no `source`, so their network stands in:
+    // AccessTrade and Impact, the networks that write a percent with its
+    // sign, have one name for both.
+    const bestRatePercent = bestPartnerRawFromCommissions(
+      offer.commissions ?? [],
+      affiliateNetworkId,
+    );
     const suggestedDeeplink = buildSuggestedAppDeeplink(
       offer,
       affiliateNetworkId,

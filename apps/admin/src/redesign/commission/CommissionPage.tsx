@@ -30,7 +30,9 @@ import {
 } from "./commissionApi";
 import {
   formatCap,
+  formatPartnerRatePercent,
   formatRatePercent,
+  hasPartnerPercent,
   partnerNetworkRows,
   partnerRatesLine,
   type PartnerNetworkRow,
@@ -695,11 +697,20 @@ function FactsRow({
   best: BestRateResponse | null;
 }) {
   const currency = best?.currency || program.currency;
-  const rate = best
-    ? formatRatePercent(best.bestRatePercent)
-    : partnerRatesLine(program.partnerRates) !== "—"
-      ? partnerRatesLine(program.partnerRates)
-      : formatRatePercent(program.adminCommission);
+  // #5491 review: a 0 answer means no partner rate is a plain percent, not
+  // that the partner pays 0%, so the partner's own words stay.
+  const partnerWords =
+    partnerRatesLine(best?.partnerRates) !== "—"
+      ? partnerRatesLine(best?.partnerRates)
+      : partnerRatesLine(program.partnerRates);
+  const rate =
+    best && hasPartnerPercent(best.bestRatePercent)
+      ? formatPartnerRatePercent(best.bestRatePercent)
+      : partnerWords !== "—"
+        ? partnerWords
+        : best
+          ? "—"
+          : formatRatePercent(program.adminCommission);
   const partnerCap = formatCap(
     best ? (best.partnerMaxCap ?? null) : (program.partnerMaxCap ?? null),
     currency,
