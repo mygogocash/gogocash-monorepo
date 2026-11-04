@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { createElement } from "react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import {
   act,
   cleanup,
@@ -12,6 +12,7 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
 import type { BrandPageView, BrandProgramme } from "@/types/brandPages";
 
 const mocks = vi.hoisted(() => ({
@@ -196,9 +197,7 @@ function view(over: Partial<BrandPageView> = {}): BrandPageView {
 }
 
 function renderPage(country = "TH") {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
+  const client = makeTestQueryClient();
   return render(
     createElement(
       QueryClientProvider,
@@ -352,7 +351,52 @@ describe("redesign brand page", () => {
     ).toBeInTheDocument();
   });
 
-  it("lists the main link first, then Live, Inactive, Paused and Waiting for review", async () => {
+  // #4365, review round 3, finding M2: a purchase in any currency but THB is
+  // paid out in USD, so a VND program's Max cap of 500 is a 500 USD cap. The
+  // page says so, as the program page and the classic screens do (#2849).
+  it("shows a VND program's Max cap in USD, the currency its purchases are paid out in, on the frame and in its row (#4365)", async () => {
+    const vnd = { ...CPS, currency: "VND" };
+    mocks.getBrandPage.mockResolvedValue(
+      view({
+        programmes: [MALL, KOL, APP, vnd, NEW, COUPONS],
+        max_cap_currency: "VND",
+      }),
+    );
+    renderPage();
+
+    expect(
+      await screen.findByText(
+        "partner pays 21.43% · GoGoCash keeps 30% · max 500.00 USD",
+      ),
+    ).toBeInTheDocument();
+    const cps = await rowOf("Shopee TH - CPS");
+    expect(within(cps).getByText("Max 500.00 USD")).toBeInTheDocument();
+    expect(screen.queryByText(/VND/)).not.toBeInTheDocument();
+  });
+
+  // #4365, review round 4, finding L3: money is cut, never rounded (#3106),
+  // as on the program page and the classic screens. A cap written with more
+  // decimals (by the API or MCP) reads 99.99, never 100.00.
+  it("cuts a Max cap of 99.999 to 99.99 on the frame and in its row, never rounding it up", async () => {
+    mocks.getBrandPage.mockResolvedValue(
+      view({
+        programmes: [MALL, KOL, APP, { ...CPS, max_cap: 99.999 }, NEW, COUPONS],
+        max_cap: 99.999,
+      }),
+    );
+    renderPage();
+
+    expect(
+      await screen.findByText(
+        "partner pays 21.43% · GoGoCash keeps 30% · max 99.99 THB",
+      ),
+    ).toBeInTheDocument();
+    const cps = await rowOf("Shopee TH - CPS");
+    expect(within(cps).getByText("Max 99.99 THB")).toBeInTheDocument();
+    expect(screen.queryByText(/100\.00/)).not.toBeInTheDocument();
+  });
+
+  it("lists the Primary first, then Live, Inactive, Paused and Waiting for review (#4537: Main link is now Primary)", async () => {
     renderPage();
     const table = await programsTable();
     const names = within(table)
@@ -369,7 +413,7 @@ describe("redesign brand page", () => {
     ]);
 
     const cps = await rowOf("Shopee TH - CPS");
-    expect(within(cps).getByText("Main link")).toBeInTheDocument();
+    expect(within(cps).getByText("Primary")).toBeInTheDocument();
     expect(within(cps).getByText("15.00%")).toBeInTheDocument();
     expect(within(cps).getByText("Max 500.00 THB")).toBeInTheDocument();
     expect(within(cps).getByText("75 days")).toBeInTheDocument();
@@ -390,7 +434,7 @@ describe("redesign brand page", () => {
     ).toBeInTheDocument();
     expect(
       within(coupons).getByRole("button", {
-        name: "Make main link Shopee TH - Coupons",
+        name: "Make primary Shopee TH - Coupons",
       }),
     ).toBeDisabled();
 
@@ -403,7 +447,7 @@ describe("redesign brand page", () => {
     expect(within(paused).getByText("Since 08/10/2026")).toBeInTheDocument();
   });
 
-  it("makes a live program the main link and says what members now see", async () => {
+  it("makes a live program the Primary and says what members now see", async () => {
     mocks.setBrandMainLink.mockResolvedValue(
       view({
         programmes: [
@@ -428,7 +472,7 @@ describe("redesign brand page", () => {
     await act(async () => {});
     fireEvent.click(
       within(app).getByRole("button", {
-        name: "Make main link Shopee TH - App",
+        name: "Make primary Shopee TH - App",
       }),
     );
     await waitFor(() =>
@@ -439,10 +483,10 @@ describe("redesign brand page", () => {
       ),
     );
     const toast = (
-      await screen.findByText("Shopee TH - App is the main link")
+      await screen.findByText("Shopee TH - App is the Primary")
     ).closest('[role="status"]') as HTMLElement;
     expect(
-      within(toast).getByText("Shopee TH - App is the main link"),
+      within(toast).getByText("Shopee TH - App is the Primary"),
     ).toBeInTheDocument();
     expect(
       within(toast).getByText(
@@ -450,11 +494,11 @@ describe("redesign brand page", () => {
       ),
     ).toBeInTheDocument();
     expect(
-      within(await rowOf("Shopee TH - App")).getByText("Main link"),
+      within(await rowOf("Shopee TH - App")).getByText("Primary"),
     ).toBeInTheDocument();
   });
 
-  it("shows the API's reason when the main link can't change", async () => {
+  it("shows the API's reason when the Primary can't change", async () => {
     mocks.setBrandMainLink.mockRejectedValue(
       Object.assign(new Error("Only a superadmin can change the main link"), {
         status: 403,
@@ -465,7 +509,7 @@ describe("redesign brand page", () => {
     await act(async () => {});
     fireEvent.click(
       within(app).getByRole("button", {
-        name: "Make main link Shopee TH - App",
+        name: "Make primary Shopee TH - App",
       }),
     );
     expect(
@@ -503,7 +547,7 @@ describe("redesign brand page", () => {
     expect(within(table).getAllByText("Shopee TH NEW")[0]).toBeInTheDocument();
   });
 
-  it("asks for a main link where a country has none", async () => {
+  it("asks for a Primary where a country has none", async () => {
     mocks.getBrandPage.mockResolvedValue(
       view({
         countries_without_main: ["TH"],
@@ -517,10 +561,10 @@ describe("redesign brand page", () => {
     renderPage();
     expect(
       await screen.findByText(
-        "No main link in Thailand yet. Pick one of the live programs with Make main link.",
+        "No Primary in Thailand yet. Pick one of the live programs with Make primary.",
       ),
     ).toBeInTheDocument();
-    expect(screen.getByText("No main link yet")).toBeInTheDocument();
+    expect(screen.getByText("No Primary yet")).toBeInTheDocument();
   });
 
   it("edits the brand info and saves only what changed", async () => {
@@ -847,7 +891,7 @@ describe("redesign brand page", () => {
     expect(screen.queryByText(/customers see$/)).not.toBeInTheDocument();
     expect(
       screen.getByText(
-        /A main link picked on this tab is used in every country it works in\./,
+        /A Primary picked on this tab is used in every country it works in\./,
       ),
     ).toBeInTheDocument();
   });

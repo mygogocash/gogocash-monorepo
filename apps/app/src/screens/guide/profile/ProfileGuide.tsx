@@ -15,6 +15,8 @@ import { useGuideTopBrands } from "@mobile/design/guide/GuideShops";
 import { GText } from "@mobile/design/guide/GuideText";
 import { GUIDE_ROUND } from "@mobile/design/guide/guideTokens";
 import { useToast } from "@mobile/hooks/useToast";
+import { HOW_IT_WORKS_COPY } from "@mobile/howItWorks/howItWorksModel";
+import { useHowItWorksEntry } from "@mobile/howItWorks/useHowItWorksEntry";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { copyToClipboard } from "@mobile/lib/clipboard";
 import { playHaptic } from "@mobile/lib/hapticMoment";
@@ -22,6 +24,7 @@ import { REFERRAL_BONUS_FRIEND_PURCHASE_LIMIT } from "@mobile/referral/referralR
 import {
   ArrowRight,
   Bell,
+  BookOpen,
   Check,
   ChatCircleDots,
   ChevronRight,
@@ -91,14 +94,28 @@ export function groupGuideProfileItems(items: readonly GuideProfileItem[]) {
   return [...groups, { rows: help, title: "Help" }].filter((group) => group.rows.length > 0);
 }
 
-function Shortcut({ icon: Icon, label, onPress }: { icon: IconComponent; label: string; onPress: () => void }) {
+/** A round shortcut; `highlight` gives it the mint circle and bold words (the rules shortcut, owner 2026-11-04). */
+function Shortcut({ highlight = false, icon: Icon, label, onPress }: { highlight?: boolean; icon: IconComponent; label: string; onPress: () => void }) {
   const g = useGuide();
   return (
     <MotionPressable hoverLift={false} accessibilityRole="button" onPress={onPress} style={{ alignItems: "center", flex: 1, gap: 8 }}>
-      <View style={{ alignItems: "center", borderColor: g.line, borderRadius: GUIDE_ROUND, borderWidth: 1, height: 56, justifyContent: "center", width: 56 }}>
-        <Icon color={g.ink} size={24} />
+      <View
+        style={{
+          alignItems: "center",
+          backgroundColor: highlight ? g.tint : undefined,
+          borderColor: highlight ? g.tint : g.line,
+          borderRadius: GUIDE_ROUND,
+          borderWidth: 1,
+          height: 56,
+          justifyContent: "center",
+          width: 56,
+        }}
+      >
+        <Icon color={highlight ? g.greenText : g.ink} size={24} />
       </View>
-      <GText size={12}>{label}</GText>
+      <GText bold={highlight} size={12}>
+        {label}
+      </GText>
     </MotionPressable>
   );
 }
@@ -247,6 +264,10 @@ export function ProfileGuidePage({
   const open = (item: GuideProfileItem) => (item.external ? openExternalUrl(item.href) : router.push(item.href as never));
   // A shortcut stands in for its menu row, so it shows only where the market's gates kept that row.
   const kept = (href: string) => items.some((item) => item.href === href);
+  // While `how-it-works-v1` is on, the rules take the first shortcut, Activity moves to a bell
+  // beside settings, and "Cashback and rewards" opens with How cashback works (owner 2026-11-04).
+  const openHowItWorks = useHowItWorksEntry();
+  const activityHref = (isDesignMixOn("guideNotifications") ? "/notifications" : "/activity") as never;
   return (
     <View style={{ backgroundColor: g.page, paddingBottom: GUIDE_NAV_CLEARANCE }}>
       <GuideTintTop
@@ -286,13 +307,18 @@ export function ProfileGuidePage({
                 <Copy color={g.ink2} size={16} />
               </MotionPressable>
             </View>
-            <GuideRoundButton
-              accessibilityLabel={tc("Account Setting")}
-              icon={Gear}
-              iconSize={24}
-              onPress={() => router.push((accountSetting?.href ?? "/language") as never)}
-              tone="white"
-            />
+            <View style={{ flexDirection: "row", gap: 8 }}>
+              {openHowItWorks && kept("/activity") ? (
+                <GuideRoundButton accessibilityLabel={tc("Activity")} icon={Bell} iconSize={24} onPress={() => router.push(activityHref)} tone="white" />
+              ) : null}
+              <GuideRoundButton
+                accessibilityLabel={tc("Account Setting")}
+                icon={Gear}
+                iconSize={24}
+                onPress={() => router.push((accountSetting?.href ?? "/language") as never)}
+                tone="white"
+              />
+            </View>
           </View>
         }
       />
@@ -301,13 +327,11 @@ export function ProfileGuidePage({
           style={{ borderBottomColor: g.line, borderBottomWidth: 1, flexDirection: "row", paddingBottom: 20 }}
           testID="guide-profile-shortcuts"
         >
-          {kept("/activity") ? (
-            <Shortcut
-              icon={Bell}
-              label={tc("Activity")}
-              // The guide's Notifications page holds Activity too (design mix `guideNotifications`).
-              onPress={() => router.push((isDesignMixOn("guideNotifications") ? "/notifications" : "/activity") as never)}
-            />
+          {openHowItWorks ? (
+            <Shortcut highlight icon={BookOpen} label={tc(HOW_IT_WORKS_COPY.profileShortcut)} onPress={openHowItWorks} />
+          ) : kept("/activity") ? (
+            // The guide's Notifications page holds Activity too (design mix `guideNotifications`).
+            <Shortcut icon={Bell} label={tc("Activity")} onPress={() => router.push(activityHref)} />
           ) : null}
           {/* Named as the page it opens, รายการโปรด (owner, 2026-10-11). */}
           <Shortcut icon={Heart} label={tc("My favorites")} onPress={() => router.push("/favorite")} />
@@ -324,6 +348,9 @@ export function ProfileGuidePage({
               </GText>
             </View>
             <View>
+              {openHowItWorks && group.title === "Cashback and rewards" ? (
+                <GuideMenuRow end={ChevronRight} endSize={16} icon={BookOpen} label={tc(HOW_IT_WORKS_COPY.shopLink)} onPress={openHowItWorks} />
+              ) : null}
               {group.rows.map((item, index) => (
                 <GuideMenuRow
                   badge={item.beta ? tc("Beta") : undefined}

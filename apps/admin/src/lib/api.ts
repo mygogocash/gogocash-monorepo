@@ -34,7 +34,9 @@ import type {
   MobileNavDensity,
   QuestFeatureState,
   WithdrawMarket,
+  AdminV2BrandProgramOrderRequest,
 } from "@gogocash/contracts";
+import { adminV2BrandProgramOrderPath } from "@gogocash/contracts";
 import type { AdminGeoScope, AdminRegionRecord } from "@/lib/rbac/geoScope";
 import {
   LoginRequest,
@@ -2249,6 +2251,27 @@ class ApiClient {
     );
   }
 
+  /**
+   * #4537: move one program to a place in a country's order (0 = Primary).
+   * Superadmin, like the main-link save. Answers the brand page.
+   */
+  async setBrandProgramOrder(
+    brandId: string,
+    country: string,
+    offerId: string,
+    place: number,
+  ): Promise<BrandPageView> {
+    const body: AdminV2BrandProgramOrderRequest = { offer_id: offerId, place };
+    return this.request<BrandPageView>(
+      adminV2BrandProgramOrderPath(brandId, country),
+      {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      },
+    );
+  }
+
   // Group links into a brand (#2875): preview, apply, undo. Superadmin only.
   async previewBrandGrouping(
     input: BrandGroupingInput,
@@ -2640,6 +2663,7 @@ class ApiClient {
       user: string;
       expected_amount: number;
       expected_currency: string;
+      reason: string;
     },
     idempotencyKey: string,
     expectedAdminId: string,

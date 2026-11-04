@@ -1,7 +1,14 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
+import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import { Offer, OfferDocument } from 'src/offer/schemas/offer.schema';
+import {
+  flagManualMemberRateAfterPartnerSync,
+  manualFeeFlagBefore,
+  manualFeeFlagPercent,
+} from 'src/offer/program-fee-mode';
+import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
 import { ACTIVE_OFFER_FILTER } from 'src/offer/active-offer-filter';
 import { liveInvolveGenerateIds } from 'src/involve/involve-tracking-identity-relink';
 import { buildManagedAffiliateRefreshPatch } from './affiliate-commercial-sync';
@@ -45,6 +52,13 @@ const PARTNER_LOOKUP_MIN_INTERVAL_MS: Partial<Record<string, number>> = {
   optimise: 60_000,
 };
 
+/** #4969: who the Manual fee flag names when this refresh raises it. */
+const MULTI_LINK_REFRESH_ACTOR = {
+  type: 'system' as const,
+  id: 'multi-link-rate-refresh',
+  label: 'Multi-link rate refresh',
+};
+
 /**
  * Daily rate refresh for brands with more than one live partner link in a
  * country: the main-link choices on the brand page, and the inputs a partner
@@ -67,6 +81,12 @@ export class MultiLinkRateRefreshService {
   constructor(
     @InjectModel(Offer.name) private readonly offerModel: Model<OfferDocument>,
     private readonly providers: AffiliateProviderRegistry,
+    // #4969: the Manual fee flag's activity log and Fee Structure. Optional
+    // only for hand-built specs; affiliate.module.spec asserts both resolve.
+    @Optional() private readonly adminActivity?: AdminActivityService,
+    @Optional()
+    @InjectModel(FeeRate.name)
+    private readonly feeRateModel?: Model<FeeRate>,
   ) {}
 
   async refreshAll(now = new Date()): Promise<MultiLinkRefreshReport> {
@@ -89,9 +109,16 @@ export class MultiLinkRateRefreshService {
 
     // Per run: when this job last called each paced partner.
     const lastLookupAt = new Map<string, number>();
+    // #4969: once per run, and only while PROGRAM_MANUAL_FEE_ENABLED=1.
+    const manualFeePercent = await manualFeeFlagPercent(this.feeRateModel);
     const failed: MultiLinkRefreshReport['failed'] = [];
     for (const link of links) {
-      const code = await this.refreshLink(link, now, lastLookupAt);
+      const code = await this.refreshLink(
+        link,
+        now,
+        lastLookupAt,
+        manualFeePercent,
+      );
       if (code) {
         failed.push({
           offerId: String(link._id),
@@ -121,6 +148,7 @@ export class MultiLinkRateRefreshService {
     link: MultiLinkCandidate,
     now: Date,
     lastLookupAt: Map<string, number>,
+    manualFeePercent: number | undefined,
   ): Promise<RefreshFailure | null> {
     const outcome = await this.fetchRates(link, now, lastLookupAt);
     // `partner_last_synced_at` is the last SUCCESS (#2881). A failure records
@@ -133,6 +161,19 @@ export class MultiLinkRateRefreshService {
             partner_last_sync_state: 'failed',
             partner_last_sync_error: outcome.failure,
           };
+    // #4969: the Manual fee flag compares with the link as this write finds
+    // it, read just before the write, not the copy loaded when the run began:
+    // the 05:00 catalogue run may have saved and flagged the same partner
+    // rate since, or an admin set the link to Manual. Read only while the
+    // switch is on, and only for a write that brings a partner rate.
+    const manualBefore =
+      'patch' in outcome
+        ? await manualFeeFlagBefore(
+            this.offerModel,
+            { _id: link._id },
+            manualFeePercent,
+          )
+        : null;
     try {
       await this.offerModel
         .updateOne({ _id: link._id }, { $set: patch })
@@ -143,6 +184,18 @@ export class MultiLinkRateRefreshService {
           (error instanceof Error ? error.message : String(error)),
       );
       return 'save_failed';
+    }
+    // #4969: a new partner rate above a Manual link's typed rate is flagged
+    // for ops; the catalogue sync later sees no change, so it is now or
+    // never. Never throws.
+    if ('patch' in outcome) {
+      await flagManualMemberRateAfterPartnerSync(this.adminActivity, {
+        actor: MULTI_LINK_REFRESH_ACTOR,
+        before: manualBefore,
+        afterPatch: outcome.patch,
+        feePercent: manualFeePercent,
+        now,
+      });
     }
     return 'failure' in outcome ? outcome.failure : null;
   }

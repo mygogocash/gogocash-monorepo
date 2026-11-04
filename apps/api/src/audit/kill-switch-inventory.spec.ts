@@ -199,6 +199,77 @@ describe('kill-switch inventory', () => {
     expect(row).toMatch(/30 s/);
   });
 
+  it('registers REWARD_BATCH_ENABLED as fail-closed, what it needs and what it answers off (#3504)', () => {
+    // BE-12 S1: the reward list moves money, so the switch fails CLOSED and
+    // only the literal `1` opens it. It also needs the reward record switch,
+    // and a row that pays later stays refused until S2 ships.
+    expect(flags).toContain('REWARD_BATCH_ENABLED');
+    const switchSource = readFileSync(
+      path.join(API_SRC, 'admin/rewards/reward-list-switch.ts'),
+      'utf8',
+    );
+    expect(switchSource).toContain("env[REWARD_BATCH_ENABLED_ENV] === '1'");
+    const row = runbook
+      .split('\n')
+      .find((line) => line.startsWith('| `REWARD_BATCH_ENABLED`'));
+    expect(row).toBeDefined();
+    expect(row).toMatch(/fail-closed/i);
+    expect(row).toMatch(/literal `1`/);
+    expect(row).toContain('REWARD_GRANT_WALLET_ADJUSTMENT_ENABLED=1');
+    expect(row).toContain('REWARD_BATCH_DISABLED');
+    expect(row).toContain(
+      'Giving a list of rewards is switched off. Nothing was given.',
+    );
+    expect(row).toContain('REWARD_SCHEDULE_DISABLED');
+    expect(row).toMatch(/roll back/i);
+  });
+
+  it('registers REWARD_SCHEDULE_ENABLED as fail-closed, on both services, with what it needs and what it answers off (#3504)', () => {
+    // BE-12 S2: a later payout moves money when the worker pays it, so the
+    // switch fails CLOSED and only the literal `1` opens it. It needs the
+    // reward record switch; the worker also needs the idempotency index and
+    // the cron owner, so it is set on the API and on the worker.
+    expect(flags).toContain('REWARD_SCHEDULE_ENABLED');
+    const switchSource = readFileSync(
+      path.join(API_SRC, 'admin/rewards/reward-schedule-switch.ts'),
+      'utf8',
+    );
+    expect(switchSource).toContain("env[REWARD_SCHEDULE_ENABLED_ENV] === '1'");
+    const row = runbook
+      .split('\n')
+      .find((line) => line.startsWith('| `REWARD_SCHEDULE_ENABLED`'));
+    expect(row).toBeDefined();
+    expect(row).toMatch(/fail-closed/i);
+    expect(row).toMatch(/literal `1`/);
+    expect(row).toContain('REWARD_GRANT_WALLET_ADJUSTMENT_ENABLED=1');
+    expect(row).toContain('REWARD_CONVERSION_IDEMPOTENCY_INDEX_READY=true');
+    expect(row).toContain('REWARD_SCHEDULE_DISABLED');
+    expect(row).toContain(
+      'Paying a reward later is switched off. Nothing in the list was given.',
+    );
+    expect(row).toContain('`gogocash-api`');
+    expect(row).toContain('`gogocash-worker`');
+    expect(row).toContain('CRON_ENABLED');
+    expect(row).toMatch(/roll back/i);
+  });
+
+  it('registers the cancel of a later payout on the REWARD_SCHEDULE_ENABLED row: no switch, its 409s and the status list, and production no longer held back (#3504 S2b)', () => {
+    // BE-12 S2b: decision A says a later payout can be cancelled until it
+    // pays. The cancel ships here, so the row drops the "not in production
+    // before S2b" hold (S2a review INFO-4(b): pinned as its replacement).
+    const row = runbook
+      .split('\n')
+      .find((line) => line.startsWith('| `REWARD_SCHEDULE_ENABLED`'));
+    expect(row).toBeDefined();
+    expect(row).toContain('POST /admin/rewards/scheduled/:id/cancel');
+    expect(row).toContain('reward.schedule_cancelled');
+    expect(row).toContain('REWARD_ALREADY_PAID');
+    expect(row).toContain('REWARD_NOT_SCHEDULED');
+    expect(row).toMatch(/also while this switch is off/);
+    expect(row).toContain('GET /admin/rewards?status=');
+    expect(row).not.toContain('Not in production before #3504 S2b ships');
+  });
+
   it('keeps the mock-auth flag documented as never-on-in-production', () => {
     // TELEGRAM_MOCK_AUTH_ENABLED mints a JWT_SECRET-signed token from an
     // unvalidated, attacker-controlled sessionId, accepted platform-wide by

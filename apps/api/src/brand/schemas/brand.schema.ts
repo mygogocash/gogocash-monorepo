@@ -15,6 +15,23 @@ export type BrandMainLink = {
 };
 
 /**
+ * #4537: one country's program order, set on the brand page. The first is the
+ * Primary, then 2nd, 3rd and so on. Admin-only, like `main_links`.
+ */
+export type BrandProgramOrder = {
+  country: string;
+  offer_ids: Types.ObjectId[];
+  /**
+   * The program members got when the order was last saved or checked; null
+   * when none could serve. A change from it is a takeover the system writes
+   * to the brand history (`program-takeover.ts`).
+   */
+  in_use_offer_id?: Types.ObjectId | null;
+  set_by?: string;
+  set_at?: Date;
+};
+
+/**
  * #3981: why, who and when a brand was switched off, and exactly which of its
  * programs the switch-off hid (they were on, it switched them off).
  * Switching the brand on shows those programs again and removes this record.
@@ -71,6 +88,18 @@ export class Brand {
 
   @Prop({ default: false })
   is_global: boolean;
+
+  /**
+   * #4365 (BE-26): the countries the brand is in, ISO-2 codes in the admin's
+   * order; an empty list means worldwide. Expand phase: absent until an admin
+   * sets it (`PUT /brand/:id/countries`) or the backfill
+   * (`scripts/backfill-brand-countries.ts`) fills it from the brand's
+   * programs. No default, so existing brands read as not set. Nothing
+   * customer-facing reads it yet; `is_global` and `default_country` stay the
+   * source of truth until the readers switch.
+   */
+  @Prop({ type: [String], default: undefined })
+  countries?: string[];
 
   @Prop({ trim: true })
   logo?: string;
@@ -161,6 +190,31 @@ export class Brand {
     default: undefined,
   })
   main_links?: BrandMainLink[];
+
+  /**
+   * #4537: the admin's program order per country (ISO-2): the Primary first,
+   * then 2nd, 3rd and so on. Customers get the first program in the order
+   * that can serve them. Absent until an admin saves an order for a country;
+   * until then the country keeps today's main-link rule. The Primary is also
+   * kept in `main_links` so every reader of the main link agrees.
+   */
+  @Prop({
+    type: [
+      {
+        _id: false,
+        country: { type: String, required: true },
+        offer_ids: {
+          type: [{ type: MongooseSchema.Types.ObjectId, ref: 'Offer' }],
+          default: undefined,
+        },
+        in_use_offer_id: { type: MongooseSchema.Types.ObjectId, ref: 'Offer' },
+        set_by: { type: String },
+        set_at: { type: Date },
+      },
+    ],
+    default: undefined,
+  })
+  program_orders?: BrandProgramOrder[];
 
   /**
    * #3981: set only while the brand is switched off with

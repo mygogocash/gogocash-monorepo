@@ -36,6 +36,12 @@ import { PartnerFeedBaseline } from 'src/affiliate/schemas/partner-feed-baseline
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import { PARTNER_SYNC_COMMERCIAL_AUDIT_FIELDS } from 'src/admin/activity/offer-programme-activity';
 import {
+  flagManualMemberRateAfterPartnerSync,
+  manualFeeFlagPercent,
+  PROGRAM_FEE_FLAG_FIELDS,
+} from 'src/offer/program-fee-mode';
+import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
+import {
   dispatchCatalogueShortListAlert,
   dispatchCatalogueVisibilityAlert,
 } from 'src/ops-alert/catalogue-visibility-alert';
@@ -151,6 +157,11 @@ export class OptimiseService {
     private readonly feedBaselines?: Model<PartnerFeedBaseline>,
     @Optional() private readonly adminActivity?: AdminActivityService,
     @Optional() private readonly opsAlerts?: OpsAlertService,
+    // #4969: Fee Structure's fee for the Manual fee flag. Optional only for
+    // hand-built specs; optimise.module.spec asserts it is registered.
+    @Optional()
+    @InjectModel(FeeRate.name)
+    private readonly feeRateModel?: Model<FeeRate>,
   ) {}
 
   private base(): string {
@@ -367,15 +378,21 @@ export class OptimiseService {
     const now = new Date();
     const syncActor = catalogueSyncActor('optimise');
     const commercialSelect = [
-      '_id',
-      'brand_id',
-      'offer_name',
-      'offer_name_display',
-      'currency',
-      'source',
-      'offer_id',
-      ...PARTNER_SYNC_COMMERCIAL_AUDIT_FIELDS,
+      ...new Set([
+        '_id',
+        'brand_id',
+        'offer_name',
+        'offer_name_display',
+        'currency',
+        'source',
+        'offer_id',
+        ...PARTNER_SYNC_COMMERCIAL_AUDIT_FIELDS,
+        // #4969: the mode and typed rates the Manual fee flag reads.
+        ...PROGRAM_FEE_FLAG_FIELDS,
+      ]),
     ].join(' ');
+    // #4969: once per run, and only while PROGRAM_MANUAL_FEE_ENABLED=1.
+    const manualFeePercent = await manualFeeFlagPercent(this.feeRateModel);
     for (const campaign of campaigns) {
       const mapped = mapOptimiseCampaignToOffer(campaign);
       const offerId = mapped.offer_id as number;
@@ -408,6 +425,14 @@ export class OptimiseService {
           actor: syncActor,
           before: before as unknown as Record<string, unknown>,
           afterPatch: update.$set,
+          now,
+        });
+        // #4969: a new partner rate above a Manual rate is flagged for ops.
+        await flagManualMemberRateAfterPartnerSync(this.adminActivity, {
+          actor: syncActor,
+          before: before as unknown as Record<string, unknown>,
+          afterPatch: update.$set,
+          feePercent: manualFeePercent,
           now,
         });
       }

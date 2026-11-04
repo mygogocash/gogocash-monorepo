@@ -1,5 +1,16 @@
-import { BadRequestException, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  NotFoundException,
+} from '@nestjs/common';
+import { HQ_ACCESS, type AdminGeoAccess } from '../scope/admin-geo-scope';
 import { CommissionManagementService } from './commission-management.service';
+
+/** A Vietnam country team (#5465). */
+const VN_ACCESS: AdminGeoAccess = {
+  scope: { kind: 'country', countryCodes: ['VN'] },
+  countrySet: ['VN'],
+};
 
 describe('CommissionManagementService', () => {
   const offerModel = {
@@ -73,10 +84,13 @@ describe('CommissionManagementService', () => {
     });
 
     await expect(
-      service.fetchBest({
-        offerId: '507f1f77bcf86cd799439011',
-        affiliateNetworkId: 'optimise',
-      }),
+      service.fetchBest(
+        {
+          offerId: '507f1f77bcf86cd799439011',
+          affiliateNetworkId: 'optimise',
+        },
+        HQ_ACCESS,
+      ),
     ).rejects.toBeInstanceOf(BadRequestException);
   });
 
@@ -105,10 +119,13 @@ describe('CommissionManagementService', () => {
       refreshOffer: jest.fn().mockResolvedValue(null),
     });
 
-    const result = await service.fetchBest({
-      offerId: '507f1f77bcf86cd799439011',
-      affiliateNetworkId: 'involve_asia',
-    });
+    const result = await service.fetchBest(
+      {
+        offerId: '507f1f77bcf86cd799439011',
+        affiliateNetworkId: 'involve_asia',
+      },
+      HQ_ACCESS,
+    );
 
     expect(result.bestRatePercent).toBe(6.5);
     // Keyed on `_id`, not `lookup_value` ('shop-a'): the latter is
@@ -146,22 +163,120 @@ describe('CommissionManagementService', () => {
       refreshOffer: jest.fn().mockResolvedValue(null),
     });
 
-    const result = await service.fetchBest({
-      offerId: '507f1f77bcf86cd799439013',
-      affiliateNetworkId: 'involve_asia',
-    });
+    const result = await service.fetchBest(
+      {
+        offerId: '507f1f77bcf86cd799439013',
+        affiliateNetworkId: 'involve_asia',
+      },
+      HQ_ACCESS,
+    );
 
     expect(result.bestRatePercent).toBe(0);
     expect(result.partnerRates).toEqual([]);
     expect(offerModel.updateOne).not.toHaveBeenCalled();
   });
 
+  // #5465: the partner rate is cut to 2 decimals, never rounded (#3106). The
+  // admin's Auto mode takes the fee off it and saves the result as the member
+  // rate: a rounded 4.29 gave 3.00 against a 2.99 limit at a 30% fee.
+  it('fetchBest > given a 4.2857% partner rate > answers 4.28, never the rounded 4.29 (#5465)', async () => {
+    registry.providerFor.mockReturnValue({
+      source: 'involve',
+      isEnabled: jest.fn().mockReturnValue(true),
+      refreshOffer: jest
+        .fn()
+        .mockResolvedValue({ commissions: [{ Commission: '4.2857%' }] }),
+    });
+    offerModel.findById.mockReturnValue({
+      lean: jest.fn().mockResolvedValue({
+        _id: '507f1f77bcf86cd799439011',
+        offer_id: 1001,
+        offer_name: 'Shop A',
+        source: 'involve',
+        countries_iso: ['TH'],
+        commissions: [{ Commission: '5%' }],
+        currency: 'THB',
+      }),
+    });
+
+    const result = await service.fetchBest(
+      {
+        offerId: '507f1f77bcf86cd799439011',
+        affiliateNetworkId: 'involve_asia',
+      },
+      HQ_ACCESS,
+    );
+
+    expect(result.bestRatePercent).toBe(4.28);
+    expect(result.partnerRates).toEqual(['4.2857%']);
+  });
+
+  // #5465: both Commission page writes keep to the admin's own markets, by
+  // the rule every program write takes (`assertOfferWritable`), before the
+  // partner is asked or anything is written. The HTTP spec runs the routes
+  // (commission-management-own-markets.http.spec.ts).
+  it("fetchBest > given a country admin and another market's program > refuses before the partner is asked and writes nothing (#5465)", async () => {
+    const refreshOffer = jest.fn();
+    registry.providerFor.mockReturnValue({
+      source: 'involve',
+      isEnabled: jest.fn().mockReturnValue(true),
+      refreshOffer,
+    });
+    offerModel.findById.mockReturnValue({
+      lean: jest.fn().mockResolvedValue({
+        _id: '507f1f77bcf86cd799439011',
+        offer_id: 1001,
+        offer_name: 'Shop A',
+        source: 'involve',
+        countries_iso: ['TH'],
+        commissions: [{ Commission: '5%' }],
+        currency: 'THB',
+      }),
+    });
+
+    await expect(
+      service.fetchBest(
+        {
+          offerId: '507f1f77bcf86cd799439011',
+          affiliateNetworkId: 'involve_asia',
+        },
+        VN_ACCESS,
+      ),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(refreshOffer).not.toHaveBeenCalled();
+    expect(offerModel.updateOne).not.toHaveBeenCalled();
+  });
+
+  it("updateDeeplink > given a country admin and another market's program > refuses and writes nothing (#5465)", async () => {
+    offerModel.findById.mockReturnValue({
+      lean: jest.fn().mockResolvedValue({
+        _id: '507f1f77bcf86cd799439011',
+        offer_id: 1001,
+        countries_iso: ['TH'],
+      }),
+    });
+
+    await expect(
+      service.updateDeeplink(
+        {
+          offerId: '507f1f77bcf86cd799439011',
+          deeplink: 'https://app.gogocash.co/shop/elsewhere',
+        },
+        VN_ACCESS,
+      ),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(offerModel.updateOne).not.toHaveBeenCalled();
+  });
+
   it('updateDeeplink > given invalid offer id > throws NotFound', async () => {
     await expect(
-      service.updateDeeplink({
-        offerId: 'not-valid',
-        deeplink: 'https://gogocash.app/open/x',
-      }),
+      service.updateDeeplink(
+        {
+          offerId: 'not-valid',
+          deeplink: 'https://gogocash.app/open/x',
+        },
+        HQ_ACCESS,
+      ),
     ).rejects.toBeInstanceOf(NotFoundException);
   });
 
@@ -174,10 +289,13 @@ describe('CommissionManagementService', () => {
     });
     offerModel.updateOne.mockResolvedValue({ acknowledged: true });
 
-    const result = await service.updateDeeplink({
-      offerId: '507f1f77bcf86cd799439011',
-      deeplink: 'https://gogocash.app/open/shop-a?bestRate=5',
-    });
+    const result = await service.updateDeeplink(
+      {
+        offerId: '507f1f77bcf86cd799439011',
+        deeplink: 'https://gogocash.app/open/shop-a?bestRate=5',
+      },
+      HQ_ACCESS,
+    );
 
     expect(offerModel.updateOne).toHaveBeenCalledWith(
       { _id: '507f1f77bcf86cd799439011' },
@@ -222,10 +340,13 @@ describe('CommissionManagementService', () => {
         }),
       });
 
-      const result = await seamService.fetchBest({
-        offerId: '507f1f77bcf86cd799439011',
-        affiliateNetworkId: 'involve_asia',
-      });
+      const result = await seamService.fetchBest(
+        {
+          offerId: '507f1f77bcf86cd799439011',
+          affiliateNetworkId: 'involve_asia',
+        },
+        HQ_ACCESS,
+      );
 
       expect(registry.providerFor).toHaveBeenCalledWith('involve');
       expect(provider.refreshOffer).toHaveBeenCalledTimes(1);
@@ -264,14 +385,55 @@ describe('CommissionManagementService', () => {
         }),
       });
 
-      await seamService.fetchBest({
-        offerId: '507f1f77bcf86cd799439011',
-        affiliateNetworkId: 'involve_asia',
-      });
+      await seamService.fetchBest(
+        {
+          offerId: '507f1f77bcf86cd799439011',
+          affiliateNetworkId: 'involve_asia',
+        },
+        HQ_ACCESS,
+      );
 
       const [, update] = offerModel.updateOne.mock.calls[0];
       expect(update.$set).toEqual({ commissions: [{ Commission: '9%' }] });
       expect(update.$set).not.toHaveProperty('merchant_domains');
+    });
+
+    // #5465 (the card's note on #4969): the GoGoCash fee mode is the admin's
+    // choice, saved with the Cashback save (#5445). Get best rate saves the
+    // partner's refresh, and a refresh never changes the mode.
+    it('fetchBest > never lets a provider refresh change the GoGoCash fee mode', async () => {
+      const provider = {
+        source: 'involve',
+        isEnabled: jest.fn().mockReturnValue(true),
+        refreshOffer: jest.fn().mockResolvedValue({
+          commissions: [{ Commission: '9%' }],
+          fee_mode: 'auto',
+        }),
+      };
+      registry.providerFor.mockReturnValue(provider);
+      offerModel.findById.mockReturnValue({
+        lean: jest.fn().mockResolvedValue({
+          _id: '507f1f77bcf86cd799439011',
+          offer_id: 1001,
+          offer_name: 'Shop A',
+          source: 'involve',
+          fee_mode: 'manual',
+          commissions: [{ Commission: '5%' }],
+          currency: 'THB',
+        }),
+      });
+
+      await seamService.fetchBest(
+        {
+          offerId: '507f1f77bcf86cd799439011',
+          affiliateNetworkId: 'involve_asia',
+        },
+        HQ_ACCESS,
+      );
+
+      const [, update] = offerModel.updateOne.mock.calls[0];
+      expect(update.$set).toEqual({ commissions: [{ Commission: '9%' }] });
+      expect(update.$set).not.toHaveProperty('fee_mode');
     });
 
     it('fetchBest > given optimise (no provider registered yet) > then it falls through to the unsupported path and never persists', async () => {
@@ -287,10 +449,13 @@ describe('CommissionManagementService', () => {
         }),
       });
 
-      const result = await seamService.fetchBest({
-        offerId: '507f1f77bcf86cd799439012',
-        affiliateNetworkId: 'optimise',
-      });
+      const result = await seamService.fetchBest(
+        {
+          offerId: '507f1f77bcf86cd799439012',
+          affiliateNetworkId: 'optimise',
+        },
+        HQ_ACCESS,
+      );
 
       expect(registry.providerFor).toHaveBeenCalledWith('optimise');
       expect(offerModel.updateOne).not.toHaveBeenCalled();
@@ -317,10 +482,13 @@ describe('CommissionManagementService', () => {
         }),
       });
 
-      const result = await seamService.fetchBest({
-        offerId: '507f1f77bcf86cd799439011',
-        affiliateNetworkId: 'involve_asia',
-      });
+      const result = await seamService.fetchBest(
+        {
+          offerId: '507f1f77bcf86cd799439011',
+          affiliateNetworkId: 'involve_asia',
+        },
+        HQ_ACCESS,
+      );
 
       expect(provider.refreshOffer).not.toHaveBeenCalled();
       expect(offerModel.updateOne).not.toHaveBeenCalled();

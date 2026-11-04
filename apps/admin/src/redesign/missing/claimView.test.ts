@@ -731,8 +731,10 @@ describe("partnerAnswer", () => {
     expect(partnerAnswer(APPROVED)?.cashback?.tone).toBeUndefined();
   });
 
-  it("given an approved claim the wallet already pays > then it says withdrawable, as the wallet does", () => {
-    // A folded `approved` row can pass the withdraw gate with partnerPaid false.
+  it("given an approved claim the wallet gate already passes > then it never says withdrawable until the partner pays (founder, 2 Nov)", () => {
+    // A folded `approved` row can pass the withdraw gate with partnerPaid
+    // false. Only a partner-paid claim says "withdrawable"; until then the
+    // line says what is still missing, and makes no claim about the wallet.
     const folded = claim({
       ...APPROVED,
       partnerSettlement: settlement({
@@ -743,8 +745,7 @@ describe("partnerAnswer", () => {
     });
     expect(claimStage(folded)).toBe("approved");
     expect(partnerAnswer(folded)?.cashback).toEqual({
-      text: "51.61 THB · withdrawable",
-      tone: "accent",
+      text: "51.61 THB · waiting for the partner to pay",
     });
   });
 

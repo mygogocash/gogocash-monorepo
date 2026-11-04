@@ -1,4 +1,4 @@
-import { IsOptional, IsString, Matches } from 'class-validator';
+import { IsIn, IsOptional, IsString, Matches } from 'class-validator';
 import { ApiPropertyOptional } from '@nestjs/swagger';
 
 export class DashboardInsightsQueryDto {
@@ -26,4 +26,20 @@ export class DashboardInsightsQueryDto {
     message: 'market must be a two-letter ISO 3166-1 alpha-2 code',
   })
   market?: string;
+
+  /**
+   * #4366 (review round 2): `share` asks for GoGoCash's share of partner
+   * commission on the period lines. Only the Executive overview (page 10)
+   * sends it: the share is one more read that prices every counted order
+   * (bounded at 3 s), so a request without it reads exactly what it read
+   * before #4366 and its lines carry no share. Anything else is refused.
+   */
+  @ApiPropertyOptional({
+    description:
+      "Send 'share' to add memberCashback and gogocashShare to each period line (one more read). Omit it otherwise.",
+    enum: ['share'],
+  })
+  @IsOptional()
+  @IsIn(['share'], { message: 'include must be share' })
+  include?: 'share';
 }

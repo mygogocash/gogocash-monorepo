@@ -21,6 +21,7 @@ import { WITHDRAW_FAILURE_REASON } from 'src/withdraw/withdraw-analytics';
 import { withdrawalNotificationInput } from 'src/withdraw/withdraw-notification';
 import { assertWithdrawalSettlementsEnabled } from 'src/withdraw/withdraw-gate';
 import { ADMIN_STORED_MEDIA_READ_SCOPE } from './admin-stored-media-read-scope';
+import { assertInvolveReconciliationEnabled } from './involve-reconciliation-gate';
 import { CreateAdminDto } from './dto/create-admin.dto';
 import {
   ProductTypeDto,
@@ -199,7 +200,9 @@ import { adminListPaging } from 'src/common/admin-list-paging';
 import {
   ADMIN_V2_CONVERSION_EXPORT_MAX_ROWS,
   ADMIN_V2_CONVERSION_EXPORT_TOO_LARGE_MESSAGE,
+  type ADMIN_V2_UPSIZE_MAX_CAP_CURRENCY_REQUIRED_CODE,
   parseIso2,
+  checkAdminV2UpsizeMaxCapCurrency,
 } from '@gogocash/contracts';
 import {
   CONVERSION_EXPORT_MARKET_MESSAGE,
@@ -250,7 +253,11 @@ import {
   SEA_ADMIN_REGION,
   type AdminGeoScope,
 } from './scope/admin-geo-scope';
-import { assertFeeRateUpdate, buildFeeRateUpdate } from './fee-rate-update';
+import {
+  assertFeeRateUpdate,
+  assertReferralBonusWrite,
+  buildFeeRateUpdate,
+} from './fee-rate-update';
 import {
   FEE_RATE_ENTITY_TYPE,
   FEE_RATE_HISTORY_DEFAULT_LIMIT,
@@ -303,6 +310,7 @@ import {
   type MemberRateRefuseMode,
   refusesAboveLimit,
 } from 'src/offer/member-rate-refusal';
+import { programFeeModePatch } from 'src/offer/program-fee-mode';
 import {
   INVOLVE_SHOP_SOURCE,
   InvolveShop,
@@ -317,6 +325,7 @@ import type {
   AdminV2ConversionListSummary,
   AdminV2MyCashbackUsersCounts,
   AdminV2MyCashbackUsersSummary,
+  AdminV2ProgramFeeMode,
   AdminV2SummaryResponse,
 } from '@gogocash/contracts';
 import {
@@ -341,6 +350,8 @@ type AdminOfferUpdateData = {
    */
   cashback_allowed?: boolean;
   commission_store?: number;
+  /** #4969: the GoGoCash fee mode; absent leaves the stored one. */
+  fee_mode?: AdminV2ProgramFeeMode;
   competitor_rates?: CompetitorRate[];
   max_cap?: number;
   extra_store?: boolean;
@@ -363,6 +374,12 @@ type AdminOfferUpdateData = {
   upsize_end_time?: string | null;
   upsize_special_commission?: number | null;
   upsize_max_cap?: number | null;
+  /**
+   * #4365: ISO-4217 currency of `upsize_max_cap`, checked by
+   * `checkAdminV2UpsizeMaxCapCurrency` before any write and never stored
+   * (it is derived from the program currency on read).
+   */
+  upsize_max_cap_currency?: string | null;
   upsize_all_product_types?: boolean;
   /** Present only when the admin PATCH included upsize_product_types. */
   upsize_product_types?:
@@ -490,6 +507,14 @@ function upsizePersistPatch(
       : {}),
   };
 }
+
+/**
+ * #4365, review round 5: a positive upsize Max cap saved with no currency
+ * (`withCheckedUpsizeMaxCapCurrency`). On the error filter's allowlist
+ * (FEATURE_ERROR_CODES); the admin shows the message, which says to reload.
+ */
+const UPSIZE_MAX_CAP_CURRENCY_REQUIRED =
+  'UPSIZE_MAX_CAP_CURRENCY_REQUIRED' satisfies typeof ADMIN_V2_UPSIZE_MAX_CAP_CURRENCY_REQUIRED_CODE;
 
 /**
  * When an operator edits a partner offer in the Brands edit modal (`updateOffer`)
@@ -2919,6 +2944,12 @@ export class AdminService {
           .session(session)
           .lean()
           .exec()) as unknown as Record<string, unknown> | null;
+        // #5366: only head office changes the referral bonus, or creates
+        // the fee record (a new record carries one). Checked here, against
+        // the record this transaction read, so a save that sends the
+        // stored number back is not a change and a newer head-office
+        // number is never missed.
+        assertReferralBonusWrite(update, before, access);
         // Refuse inside the transaction, before the write, so a rejected
         // change is never recorded and an untouched legacy field can be
         // compared with this request.
@@ -3031,6 +3062,9 @@ export class AdminService {
       }
       assertOfferWritable(tokensFromOffer(existingOffer), access);
     }
+    // #4365: a sent upsize Max cap currency is checked (a wrong one refused)
+    // before any upload, sync or write, and never stored.
+    updateData = await this.withCheckedUpsizeMaxCapCurrency(id, updateData);
     // #3808: only an AccessTrade row can take an AccessTrade link. Refused here,
     // before checkCashbackAnswerForSave and the Top Brands sync in
     // writeOfferUpdate (extra_store), so a refused save leaves the curated list
@@ -3165,9 +3199,59 @@ export class AdminService {
   }
 
   /**
+   * #4365 (BE-26): the upsize Max cap's currency is checked by the contract
+   * rule the admin mock applies too, then dropped from the write. The payout
+   * counts a THB purchase in THB and converts any other to USD at ingest, so
+   * the cap is in THB on a THB program and in USD on any other; another
+   * currency is refused. A positive cap sent with no currency is refused too
+   * (400 UPSIZE_MAX_CAP_CURRENCY_REQUIRED, review round 5): both admin upsize
+   * saves send one, so only a page from before they did sends a cap without
+   * it, and its number may be in the program's own currency. Nothing is
+   * stored: the currency is derived from the program currency on read
+   * (`adminV2UpsizeMaxCapCurrencyOf`), so a partner resync cannot leave a
+   * stale one. Reads the program only when the save sends a currency (the
+   * check needs only the sent cap without one); a missing row is left to the
+   * not-found answer.
+   */
+  private async withCheckedUpsizeMaxCapCurrency(
+    id: string,
+    updateData: AdminOfferUpdateData,
+  ): Promise<AdminOfferUpdateData> {
+    const { upsize_max_cap_currency: sentCurrency, ...rest } = updateData;
+    let stored: { upsize_max_cap?: unknown; currency?: unknown } | null = null;
+    if (sentCurrency !== undefined) {
+      stored = (await this.offerModel
+        .findById(requireObjectId(id))
+        .select('upsize_max_cap currency')
+        .lean()
+        .exec()) as typeof stored;
+      if (!stored) return rest;
+    }
+    const check = checkAdminV2UpsizeMaxCapCurrency({
+      sentCap: updateData.upsize_max_cap,
+      sentCurrency,
+      storedCap: stored?.upsize_max_cap,
+      programCurrency: stored?.currency,
+    });
+    if (check.ok === false) {
+      throw new BadRequestException(
+        check.code === UPSIZE_MAX_CAP_CURRENCY_REQUIRED
+          ? { code: UPSIZE_MAX_CAP_CURRENCY_REQUIRED, message: check.message }
+          : check.message,
+      );
+    }
+    return rest;
+  }
+
+  /**
    * #3982 — one activity row for programme field changes on an admin save.
-   * Only fields present on the PATCH are compared, so media-only saves and
-   * incomplete after-snapshots cannot invent false before→null diffs.
+   * Only fields the PATCH sends are compared, so media-only saves and
+   * incomplete after-snapshots cannot invent false before→null diffs. The
+   * controller passes every field a save did not send as undefined (#4969
+   * review round 1), and the write leaves those alone, so an undefined field
+   * is not sent: a section save of a Manual program wrote "GoGoCash fee:
+   * manual → auto" and "cashback rate: 2.94 → none" while neither changed.
+   * A null is sent: it clears the field.
    */
   private async recordOfferProgrammeActivity(input: {
     offerId: string;
@@ -3177,8 +3261,8 @@ export class AdminService {
     actor: AdminActor;
     access: AdminGeoAccess;
   }): Promise<void> {
-    const fields = OFFER_PROGRAMME_AUDIT_FIELDS.filter((field) =>
-      Object.prototype.hasOwnProperty.call(input.patch, field),
+    const fields = OFFER_PROGRAMME_AUDIT_FIELDS.filter(
+      (field) => input.patch[field] !== undefined,
     );
     if (fields.length === 0) return;
     // Diff the intended patch values against the before snapshot — not the
@@ -3732,6 +3816,8 @@ export class AdminService {
             : {}),
           commission_store:
             updateData.commission_store ?? offer.commission_store ?? 0,
+          // #4969: the GoGoCash fee mode; absent leaves the stored one.
+          ...programFeeModePatch(updateData),
           ...(updateData.competitor_rates !== undefined
             ? { competitor_rates: updateData.competitor_rates }
             : {}),
@@ -3890,6 +3976,8 @@ export class AdminService {
           : {}),
         commission_store:
           updateData.commission_store ?? offer.commission_store ?? 0,
+        // Mirrors updateOfferLegacy (#4969).
+        ...programFeeModePatch(updateData),
         ...(updateData.competitor_rates !== undefined
           ? { competitor_rates: updateData.competitor_rates }
           : {}),
@@ -5350,8 +5438,61 @@ export class AdminService {
     );
   }
 
-  async updateConversionDataByConversionId(id: string) {
+  /**
+   * The single-ID re-read: the classic Conversions page's "Sync now" and
+   * "Re-sync", and page 20's "Read again from the partner".
+   *
+   * #5211 (founder, 4 Nov 2026): it is limited to the admin's own markets.
+   * Head office may ask for any ID, as before, and reads nothing first. A
+   * country team or a region lead may ask only for a stored Involve
+   * conversion in one of its markets, by the rule the other single-conversion
+   * routes use (`assertInScope` on `marketCodesOf`, where a missing market is
+   * head office's). An ID not stored yet has no market, so it is head office
+   * only. Both refusals are the usual 403 "This record is outside your
+   * assigned markets.", so the answer does not say whether another market
+   * holds the ID.
+   *
+   * Then the switch. Both checks come before Involve is called, and a refused
+   * request writes nothing.
+   */
+  async updateConversionDataByConversionId(id: string, access: AdminGeoAccess) {
+    if (!isHqCountrySet(access.countrySet)) {
+      const stored = await this.storedInvolveMarket(id);
+      assertInScope(stored ? marketCodesOf(stored) : [], access.countrySet);
+    }
+    // #5211 (founder, 2 Nov 2026): one switch stops every partner re-read,
+    // this one too, so it is refused before Involve is called.
+    assertInvolveReconciliationEnabled();
     return this.jobService.syncConversionByConversionId(id);
+  }
+
+  /**
+   * The market of the stored Involve conversion an ID names, and nothing
+   * else: no member, amount or status. Null when we hold no such row. The ID
+   * is trimmed, as the re-read trims it. `conversion_id` is a Number, so only
+   * an ID of digits that is a safe integer can name a stored row (the rule of
+   * the IDs box's status read); any other ID is null without a read.
+   */
+  private async storedInvolveMarket(
+    id: string,
+  ): Promise<{ market?: unknown } | null> {
+    const target = String(id ?? '').trim();
+    const numericId = Number(target);
+    if (!/^\d+$/.test(target) || !Number.isSafeInteger(numericId)) {
+      return null;
+    }
+    return (await this.conversionModel
+      .findOne(
+        {
+          conversion_id: numericId,
+          // Involve rows only, as the re-read stores them; legacy Involve
+          // rows have no `source`.
+          source: { $in: ['involve', null] },
+        } as never,
+        { market: 1, _id: 0 },
+      )
+      .lean()
+      .exec()) as { market?: unknown } | null;
   }
 
   async getDeepLinkList(access: AdminGeoAccess = HQ_ACCESS) {

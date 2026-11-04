@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useId, useMemo, useState } from "react";
 import toast from "react-hot-toast";
 
 import {
@@ -21,6 +21,7 @@ import {
 
 import NoData from "@/components/common/NoData";
 import { countryCodeToFlagEmoji } from "@/data/feeCountrySelectOptions";
+import { usePermissions } from "@/hooks/usePermissions";
 import apiClient, {
   type AppChromeView,
   type ProductAccessMode,
@@ -174,6 +175,7 @@ function GatedFeatureBlock({
   grantCount,
   apiBrakeClosed,
   whoBusy,
+  whoHeadOfficeOnly,
   onWho,
 }: {
   name: string;
@@ -183,9 +185,14 @@ function GatedFeatureBlock({
   whoMode: ProductAccessMode;
   grantCount: number;
   apiBrakeClosed?: boolean;
+  /** Who is off: a change is running, or the admin's access is not known yet. */
   whoBusy: boolean;
+  /** Who is head office's and this admin is not head office (#5367): greyed, with the reason. */
+  whoHeadOfficeOnly: boolean;
   onWho: (mode: ProductAccessMode) => void;
 }) {
+  const whoNoteId = useId();
+  const whoOff = whoBusy || whoHeadOfficeOnly;
   const copy = gatedFeatureCustomerCopy({
     productLabel: legend,
     countryLive: value === "live",
@@ -213,12 +220,17 @@ function GatedFeatureBlock({
         <div
           role="radiogroup"
           aria-label={`${legend} who can use it`}
+          aria-describedby={whoHeadOfficeOnly ? whoNoteId : undefined}
           className="flex flex-wrap gap-2"
         >
           {WHO_MODES.map((option) => (
             <label
               key={option.value}
-              className={`cursor-pointer rounded-lg border px-3 py-2 text-sm ${
+              className={`rounded-lg border px-3 py-2 text-sm ${
+                whoHeadOfficeOnly
+                  ? "cursor-not-allowed opacity-50"
+                  : "cursor-pointer"
+              } ${
                 whoMode === option.value
                   ? "border-brand-400 bg-brand-50/60 dark:border-brand-500/40 dark:bg-brand-500/10"
                   : "border-gray-200 dark:border-gray-800"
@@ -229,7 +241,7 @@ function GatedFeatureBlock({
                 name={`${name}-who`}
                 value={option.value}
                 checked={whoMode === option.value}
-                disabled={whoBusy}
+                disabled={whoOff}
                 className="mr-2"
                 onChange={() => onWho(option.value)}
               />
@@ -238,6 +250,15 @@ function GatedFeatureBlock({
           ))}
         </div>
       </fieldset>
+      {whoHeadOfficeOnly ? (
+        <p
+          id={whoNoteId}
+          className="text-head-sm-desc mb-2 text-gray-600 dark:text-gray-400"
+        >
+          Who can use {legend} is set by head office for every country, so it is
+          read only here.
+        </p>
+      ) : null}
       <p className="text-xs text-gray-500 dark:text-gray-400">
         Country On/Off is this market. Who applies to every country.{" "}
         <Link className="text-brand-500" href="/product-access">
@@ -399,6 +420,12 @@ export default function AppMenuPanel({
   const [saving, setSaving] = useState(false);
   const [access, setAccess] = useState<ProductAccessView | null>(null);
   const [whoBusy, setWhoBusy] = useState(false);
+  // #5326 and #5367: who can use GoGoSpend and GoGoCompare is one setting for
+  // every country, so only head office changes it, and the API refuses anyone
+  // else (403 GLOBAL_SETTING_COUNTRY_SCOPED). Who stays off until the admin's
+  // access is known. The country's own On and Off stay this market's.
+  const { canChangeGlobalSetting, ready } = usePermissions();
+  const whoHeadOfficeOnly = ready && !canChangeGlobalSetting;
 
   if (view !== draftKey.view || selected !== draftKey.market) {
     setDraftKey({ market: selected, view });
@@ -876,7 +903,8 @@ export default function AppMenuPanel({
           onChange={(spend) => setDraft((current) => ({ ...current, spend }))}
           whoMode={access?.spend.mode ?? "off"}
           grantCount={access?.spend.grant_count ?? 0}
-          whoBusy={whoBusy}
+          whoBusy={whoBusy || !ready}
+          whoHeadOfficeOnly={whoHeadOfficeOnly}
           onWho={(mode) => {
             void setWho("spend", mode);
           }}
@@ -902,7 +930,8 @@ export default function AppMenuPanel({
           whoMode={access?.compare.mode ?? "off"}
           grantCount={access?.compare.grant_count ?? 0}
           apiBrakeClosed={access ? !access.compare.api_brake_on : true}
-          whoBusy={whoBusy}
+          whoBusy={whoBusy || !ready}
+          whoHeadOfficeOnly={whoHeadOfficeOnly}
           onWho={(mode) => {
             void setWho("compare", mode);
           }}

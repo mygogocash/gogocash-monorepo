@@ -14,6 +14,7 @@ import {
 } from "@/lib/api/adminModulesApi";
 import type { MembershipTier, UserMembership } from "@/types/adminModules";
 import { formatDate } from "@/lib/dateFormat";
+import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import StatusTag from "@/components/ui/StatusTag";
 import { ControlButton } from "@/components/ui/control/Control";
 import PrimaryButton from "@/components/ui/button/PrimaryButton";
@@ -54,6 +55,23 @@ const emptyTier: Omit<MembershipTier, "id" | "memberCount"> = {
   maxCashbackPerMonth: 10000,
   isActive: true,
 };
+
+const DELETE_TIER_FAILED =
+  "Couldn't remove the membership tier. Please try again, or contact an administrator if it continues.";
+
+/**
+ * #4367: a refusal below 500 says why in the server's words (members on the
+ * tier, or the tier RevenueCat maps). A 5xx gives no reason the admin can act
+ * on (the API's filter sends "Internal server error"), and a network failure
+ * has no server words, so both keep the general words and their next step.
+ * The admin client rejects with the response, so `status` is on the error.
+ */
+function deleteTierFailure(error: unknown): string {
+  const status = (error as { status?: unknown } | null)?.status;
+  return typeof status === "number" && status >= 400 && status < 500
+    ? getApiErrorMessage(error, DELETE_TIER_FAILED)
+    : DELETE_TIER_FAILED;
+}
 
 export default function MembershipManagement() {
   const cardList = useAdminCardList();
@@ -133,10 +151,7 @@ export default function MembershipManagement() {
       toast.success("Tier removed");
       void qc.invalidateQueries({ queryKey: qk.tiers });
     },
-    onError: () =>
-      toast.error(
-        "Couldn't remove the membership tier. Please try again, or contact an administrator if it continues.",
-      ),
+    onError: (error) => toast.error(deleteTierFailure(error)),
   });
 
   if (statsQ.isLoading || tiersQ.isLoading) return <AdminTableSkeleton />;
@@ -243,8 +258,10 @@ export default function MembershipManagement() {
                 setTierModal(tier);
               }}
               onDelete={(tier) => {
+                // mutate, not mutateAsync: a refusal goes to onError only,
+                // never to an unhandled rejection.
                 if (confirm(`Delete tier “${tier.name}”?`))
-                  void delTier.mutateAsync(tier.id);
+                  delTier.mutate(tier.id);
               }}
             />
           ))}

@@ -15,6 +15,8 @@ import {
 /** Programme fields Brand change history cares about (#3982). */
 export const OFFER_PROGRAMME_AUDIT_FIELDS = [
   'commission_store',
+  // #4969: the GoGoCash fee mode, Auto or Manual.
+  'fee_mode',
   'competitor_rates',
   'max_cap',
   'product_type',
@@ -62,6 +64,7 @@ export const PARTNER_SYNC_COMMERCIAL_AUDIT_FIELDS = [
 
 const FIELD_LABELS: Record<string, string> = {
   commission_store: 'cashback rate',
+  fee_mode: 'GoGoCash fee',
   competitor_rates: 'competitor rates',
   max_cap: 'max cap',
   product_type: 'product types',
@@ -127,12 +130,23 @@ export function brandIdOf(offer: { brand_id?: unknown }): string | null {
   return String(offer.brand_id);
 }
 
+/**
+ * What an absent audited key reads as. #4969: a program that never saved a
+ * GoGoCash fee mode is Auto, so its first Auto save is not a change.
+ */
+const FIELD_ABSENT_VALUES: Record<string, unknown> = { fee_mode: 'auto' };
+
 /** Snapshot only the audited keys from a stored offer / patch. */
 function offerProgrammeAuditRow(
   row: Record<string, unknown>,
   fields: readonly string[] = OFFER_PROGRAMME_AUDIT_FIELDS,
 ): Record<string, unknown> {
-  return Object.fromEntries(fields.map((field) => [field, row[field] ?? null]));
+  return Object.fromEntries(
+    fields.map((field) => [
+      field,
+      row[field] ?? FIELD_ABSENT_VALUES[field] ?? null,
+    ]),
+  );
 }
 
 function formatAuditValue(field: string, value: unknown): string {

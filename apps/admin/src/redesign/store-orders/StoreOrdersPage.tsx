@@ -18,6 +18,7 @@ import ConfirmDialog from "../ui/ConfirmDialog";
 import DataTable, { TextCell, type DataTableColumn } from "../ui/DataTable";
 import DetailPanelDock from "../ui/DetailPanelDock";
 import FilterBar from "../ui/FilterBar";
+import MemberCell from "../ui/MemberCell";
 import Notice from "../ui/Notice";
 import StateBlock from "../ui/StateBlock";
 import StatusPill from "../ui/StatusPill";
@@ -145,8 +146,10 @@ export default function StoreOrdersPage() {
         key: "member",
         header: "Member",
         width: "minmax(0, 1.2fr)",
+        // D3: the username over the ID with its Copy; the ID alone with
+        // "Copy user ID" when there is none.
         cell: (row) => (
-          <TextCell sub={row.user_id}>{memberDisplayName(row)}</TextCell>
+          <MemberCell name={memberDisplayName(row)} id={row.user_id} />
         ),
       },
       {

@@ -5,6 +5,8 @@ import {
   awaitPageDynamicProps,
   type DefaultAppPageProps,
 } from "@/lib/nextAppPageProps";
+import { isAdminDesignMixOn } from "@/config/adminDesignMix";
+import CustomerInboxRedesign from "@/redesign/customer-inbox/CustomerInboxPage";
 
 export const metadata: Metadata = {
   title: "Customer inbox | GoGoCash Admin",
@@ -12,6 +14,8 @@ export const metadata: Metadata = {
 
 export default async function CustomerInboxPage(props: DefaultAppPageProps) {
   await awaitPageDynamicProps(props);
+  // Redesign tab 12 (#4275), behind NEXT_PUBLIC_ADMIN_DESIGN_MIX=customer-inbox.
+  if (isAdminDesignMixOn("customer-inbox")) return <CustomerInboxRedesign />;
   return (
     <div className="min-w-0">
       <PageBreadcrumb

@@ -64,15 +64,15 @@ export type LinkHealth = {
 
 /**
  * Offer fields `LinkHealth` reads beyond the brand page's own projection
- * (which already carries `cashback_allowed` and `commission_store`). Loaded for
- * the brand page only, never for the Brands list. `product_type` holds the
- * member-rate rows (#3129); the response never carries them.
+ * (which already carries `cashback_allowed`, `commission_store` and, since
+ * #4537, `consecutive_mint_failures`). Loaded for the brand page only, never
+ * for the Brands list. `product_type` holds the member-rate rows (#3129); the
+ * response never carries them.
  */
 export const LINK_HEALTH_FIELDS = [
   'partner_last_synced_at',
   'partner_last_sync_state',
   'partner_last_sync_error',
-  'consecutive_mint_failures',
   'mint_circuit_last_failure_at',
   'product_type',
 ].join(' ');

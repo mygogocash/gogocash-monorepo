@@ -2,8 +2,8 @@ import { isCampaignCtaPathAllowed } from '@gogocash/contracts';
 import { Types } from 'mongoose';
 
 import {
-  campaignRequiresApproval,
   campaignApprovalHash,
+  campaignRequiredApprovalBeforeD5,
   campaignUpdateFieldsError,
   decodeUpdatesCursor,
   encodeUpdatesCursor,
@@ -179,24 +179,34 @@ describe('campaignUpdateFieldsError', () => {
   });
 });
 
-describe('approval rules', () => {
-  it('requires approval for promotional and for inbox copy with a claim', () => {
+// Since D5 (#4232) every campaign that can still send needs a second admin,
+// pinned in notification-campaign.service.spec.ts. The earlier rule answers
+// only for a campaign that left draft before D5 (review round 1, M1).
+describe('campaignRequiredApprovalBeforeD5', () => {
+  it('covered promotional campaigns and in-app copy with a claim', () => {
     expect(
-      campaignRequiresApproval({
+      campaignRequiredApprovalBeforeD5({
         channels: ['inbox'],
         category: 'promotional',
         copy: EN,
       }),
     ).toBe(true);
     expect(
-      campaignRequiresApproval({
+      campaignRequiredApprovalBeforeD5({
+        channels: ['push'],
+        category: 'promotional',
+        copy: EN,
+      }),
+    ).toBe(true);
+    expect(
+      campaignRequiredApprovalBeforeD5({
         channels: ['inbox'],
         category: 'service',
         copy: { en: { title: 'Earn up to 12% back', body: 'Now' } },
       }),
     ).toBe(true);
     expect(
-      campaignRequiresApproval({
+      campaignRequiredApprovalBeforeD5({
         channels: ['inbox'],
         category: 'service',
         copy: { en: { title: 'New shops', body: 'บาท' } },
@@ -204,15 +214,27 @@ describe('approval rules', () => {
     ).toBe(true);
   });
 
-  it('does not add an approval step to existing push or email campaigns', () => {
+  it('did not cover push-only or email-only campaigns, claims included', () => {
     expect(
-      campaignRequiresApproval({
+      campaignRequiredApprovalBeforeD5({
         channels: ['push', 'email'],
         copy: { en: { title: 'Earn 12% back', body: 'Now' } },
       }),
     ).toBe(false);
+    expect(
+      campaignRequiredApprovalBeforeD5({
+        channels: ['inbox'],
+        category: 'service',
+        copy: EN,
+      }),
+    ).toBe(false);
+    expect(campaignRequiredApprovalBeforeD5({ channels: undefined })).toBe(
+      false,
+    );
   });
+});
 
+describe('approval rules', () => {
   const CONTENT = {
     market: 'TH',
     channels: ['inbox', 'push'],

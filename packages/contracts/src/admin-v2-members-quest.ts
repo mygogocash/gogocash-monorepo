@@ -9,15 +9,15 @@
  * - BE-25 (#3480): a member's credit score by month (page 3, board 3A).
  * - BE-25 (#3478): a member's sign-ins (page 3, board 7A).
  * - BE-22 (#4367): a membership tier delete is refused while members are on
- *   it (page 26, board 1D).
+ *   it, or while RevenueCat maps it (OD1) (page 26, board 1D).
  * - BE-13 (#4246): the points grant as the API takes and answers it today
  *   (page 63, Give now).
  *
  * Slice 2:
  * - BE-34 (#4066): delete a member's personal data as the API does it today,
  *   and the member summary's deletion fields (page 3, board 9A).
- * - BE-33 (#4368): credit a quest prize to the wallet as the API does it
- *   today, plus the reason #4368 adds (page 61, board 1C).
+ * - BE-33 (#4368): credit a quest prize to the wallet, with the reason the
+ *   API keeps on the Platform activity event (page 61, board 1C).
  *
  * Slice 3:
  * - BE-10 (#4209): GoGoPass admin reads for page 28 (#4214). Read only.
@@ -41,9 +41,10 @@ import type { AdminV2MemberName } from "./admin-v2-shared.ts";
  * every status: `{ statusCode, message, timestamp, path }`. `message` is one
  * string; a list of validation messages is joined with ", ". `path` is the
  * request path with each query value redacted. The filter passes a `code`
- * only from its allowlist, and no refusal below needs one: the page shows
- * `message` as it is. A 5xx or a network failure is the drawn "Could not
- * load" or "Could not save" state.
+ * only from its allowlist; a route below that sends one says so (the points
+ * grant's member refusals, the tier delete's RevenueCat refusal). The page
+ * shows `message` as it is. A 5xx or a network failure is the drawn "Could
+ * not load" or "Could not save" state.
  * - 400 validation: the ValidationPipe's messages (per field, the last
  *   decorator first); a route's own check answers its own message.
  * - 403 refused (role or country scope), 404, 409: the same envelope.
@@ -219,7 +220,20 @@ export interface AdminV2MemberSignInsResponse {
  * `{ deleted: true }`. NEW, after the 404 and before the delete: 409 with
  * `adminV2MembershipTierInUseMessage(n)` while n memberships with this
  * `tier_id` have `status` "active" (GoGoPass rows included); and one
- * Platform activity event for a delete that happens.
+ * Platform activity event for a delete that happens. A refused delete writes
+ * nothing, so it records no event.
+ *
+ * OD1 (founder, 3 Nov 2026, answer A), after the 404 and before the member
+ * count: 409 `ADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_CODE` with
+ * `ADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_MESSAGE` while RevenueCat maps the
+ * tier, even when no member is on it. RevenueCat maps one tier: the one the
+ * API's `REVENUECAT_GOGOPASS_TIER_ID` names, whether or not
+ * `REVENUECAT_ENTITLEMENTS_ENABLED` is on. Every product in
+ * `REVENUECAT_GOGOPASS_PRODUCT_IDS` and the entitlement land on that tier,
+ * and the API keeps no offering map. Each GoGoPass purchase and renewal sync
+ * puts the member on that tier and answers 503 without it. Because the check
+ * comes first, the mapped tier answers this refusal even with members on it
+ * (an admin cannot move a GoGoPass member).
  */
 export function adminV2MembershipTierPath(tierId: string): string {
   return `/admin/membership/tiers/${encodeURIComponent(tierId)}`;
@@ -232,8 +246,27 @@ export function adminV2MembershipTierInUseMessage(members: number): string {
     : `${members} members are on this tier. Move them to another tier before you delete it.`;
 }
 
+/** OD1's 409 code, on the API's client allowlist (`feature-error-codes.ts`). */
+export const ADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_CODE =
+  "MEMBERSHIP_TIER_REVENUECAT_MAPPED";
+/** OD1's 409 words; the page shows them as they are. */
+export const ADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_MESSAGE =
+  "The billing provider puts every GoGoPass purchase and renewal on this tier, so it cannot be deleted, even with no member on it.";
+
 export interface AdminV2MembershipTierDeleteResponse {
   deleted: true;
+}
+
+/**
+ * This route's error body: the shared envelope, plus `code` on OD1's 409
+ * only. The members 409 carries no code.
+ */
+export interface AdminV2MembershipTierDeleteErrorBody {
+  statusCode: number;
+  message: string;
+  code?: typeof ADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_CODE;
+  timestamp: string;
+  path: string;
 }
 
 /* ---------- BE-13 (#4246): the points grant (page 63, Give now) ---------- */
@@ -253,7 +286,14 @@ export interface AdminV2MembershipTierDeleteResponse {
  * its Platform activity event (`point.admin_granted`) commit together.
  * A frozen wallet is 403 `MEMBER_WALLET_FROZEN`, and an anonymized account or
  * one scheduled for deletion is 403 `MEMBER_ACCOUNT_CLOSED`; both write
- * nothing (#5124).
+ * nothing (#5124). A disabled account is 403
+ * `ADMIN_V2_POINT_GRANT_DISABLED_CODE` with
+ * `ADMIN_V2_POINT_GRANT_DISABLED_MESSAGE`, and writes nothing (#5325,
+ * founder, 2 Nov 2026): a disabled member cannot sign in, so the points would
+ * be stranded. The member checks run in the order missing, closed, disabled,
+ * frozen, so an anonymized account (anonymizing also disables it) is still
+ * `MEMBER_ACCOUNT_CLOSED`. A retry with the same Idempotency-Key of a grant
+ * that landed before the refusal still replays it.
  *
  * Held, not in these types: "Give later" (a date and time) and the status the
  * system sets ("Could not give"). The API grants at once and keeps no status;
@@ -274,6 +314,28 @@ export const ADMIN_V2_POINT_GRANT_RECIPIENT_MESSAGE =
   "user must be a member id, a valid email address, or a full Thai mobile number.";
 export const ADMIN_V2_POINT_GRANT_CONTROL_MESSAGE =
   "point_name must not contain control characters.";
+/** #5325: on the API's client allowlist (`feature-error-codes.ts`). */
+export const ADMIN_V2_POINT_GRANT_DISABLED_CODE = "MEMBER_ACCOUNT_DISABLED";
+export const ADMIN_V2_POINT_GRANT_DISABLED_MESSAGE =
+  "This member's account is disabled, so they cannot sign in. No points were given.";
+
+/**
+ * This route's error body: the shared envelope, plus `code` on the member
+ * refusals the API's filter allowlists (403 `MEMBER_ACCOUNT_CLOSED`,
+ * `MEMBER_ACCOUNT_DISABLED` and `MEMBER_WALLET_FROZEN`, 409
+ * `MEMBER_ACCOUNT_MERGED`). The page shows the message as written.
+ */
+export interface AdminV2PointGrantErrorBody {
+  statusCode: number;
+  message: string;
+  code?:
+    | "MEMBER_ACCOUNT_CLOSED"
+    | typeof ADMIN_V2_POINT_GRANT_DISABLED_CODE
+    | "MEMBER_WALLET_FROZEN"
+    | "MEMBER_ACCOUNT_MERGED";
+  timestamp: string;
+  path: string;
+}
 
 /** `POST /point/admin-create-point` body (today). Any other key is a 400. */
 export interface AdminV2PointGrantRequest {
@@ -350,6 +412,14 @@ export interface AdminV2MemberDeletionResponse {
   deletionScheduledFor: string | null;
   /** When the purge anonymized it (ISO 8601); null until then. */
   anonymizedAt: string | null;
+  /**
+   * #4336 (founder answer 3 B): the closed accounts merged into this one,
+   * straight or along a chain, that are erased with it (after it; their money
+   * records stay). A deletion this call started schedules them on the same
+   * dates. Empty when there are none and for an account already deleted.
+   * Deleting a closed account never schedules the account it was merged into.
+   */
+  mergedAccountIds: string[];
 }
 
 /**
@@ -378,8 +448,8 @@ export interface AdminV2MemberDeletionState {
 /* ---------- BE-33 (#4368): credit a quest prize (page 61, board 1C) ---------- */
 
 /**
- * Today's route, as it is (`withdraw.controller.ts`,
- * `WithdrawService.distributeQuestRank`), plus the reason #4368 adds.
+ * The route (`withdraw.controller.ts`, `WithdrawService.distributeQuestRank`),
+ * with the reason #4368 added.
  *
  * Who: `superadmin` with `@MoneyApproval()`, as the points grant. A Super
  * Admin or the Accountant may credit; an admin, an editor and a viewer get
@@ -417,8 +487,11 @@ export interface AdminV2MemberDeletionState {
  * the API's filter passes no `QUEST_*` code these refusals carry.
  *
  * A new credit writes one approved quest conversion and its Platform activity
- * event (`conversion.reward_granted`, with the quest and the rank) in one
- * transaction, 201. NEW (#4368): the event also carries `reason`.
+ * event (`conversion.reward_granted`, with the quest, the rank and the
+ * trimmed `reason`) in one transaction, 201. The reason is kept on that event
+ * only, never on the conversion, and is not part of the money effect: a retry
+ * (the same key, or the same rank and member) answers the first credit, 201,
+ * keeps the first reason and writes no second event (#4368).
  */
 export const ADMIN_V2_QUEST_PRIZE_PATH = "/withdraw/distribute-quest-rank";
 export const ADMIN_V2_QUEST_PRIZE_KEY_HEADER = "Idempotency-Key";
@@ -478,7 +551,10 @@ export const ADMIN_V2_QUEST_PRIZE_REASON_MAX_LENGTH = 500;
  *   to the specified constraints";
  * - `expected_currency`: "expected_currency must be one of the following
  *   values: THB, USD", "expected_currency should not be empty",
- *   "expected_currency must be a string".
+ *   "expected_currency must be a string";
+ * - `reason`, trimmed first (so only spaces is empty) and counted in UTF-16
+ *   code units (an emoji is 2): "reason must be shorter than or equal to 500
+ *   characters", "reason should not be empty", "reason must be a string".
  */
 export interface AdminV2QuestPrizeRequest {
   /** The quest's id, 24 hex characters. */
@@ -495,14 +571,16 @@ export interface AdminV2QuestPrizeRequest {
   expected_amount: number;
   expected_currency: AdminV2QuestPrizeCurrency;
   /**
-   * NEW (#4368): why the prize is paid by hand, kept on the Platform activity
-   * event. Required once #4368 ships: 1 to 500 characters after trimming,
-   * else the pipe's "reason must be shorter than or equal to 500
-   * characters", "reason should not be empty", "reason must be a string".
-   * Until then today's API answers 400 "property reason should not exist",
-   * so send it only once #4368 is live.
+   * Why the prize is paid by hand (#4368): 1 to
+   * `ADMIN_V2_QUEST_PRIZE_REASON_MAX_LENGTH` characters after trimming,
+   * counted in UTF-16 code units as JavaScript's `length` and a text box's
+   * `maxLength` count them (an emoji is 2), so a box capped at that number
+   * never holds a reason the API refuses. Kept on the Platform activity event
+   * only. Missing, blank or longer is the pipe's 400 (see above). An API from
+   * before #4368 answers 400 "property reason should not exist", so the API
+   * and the admin ship together.
    */
-  reason?: string;
+  reason: string;
 }
 
 /**

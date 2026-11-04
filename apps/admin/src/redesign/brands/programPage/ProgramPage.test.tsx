@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { createElement, type ReactNode } from "react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import {
   cleanup,
   fireEvent,
@@ -10,6 +10,7 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
 import { offerTermsHistoryQueryKey } from "@/lib/offerTermsHistory";
 import type { Offer } from "@/types/api";
 
@@ -126,11 +127,7 @@ function offer(over: Partial<Offer> = {}): Offer {
   } as Offer;
 }
 
-function renderPage(
-  client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  }),
-) {
+function renderPage(client = makeTestQueryClient()) {
   return render(
     createElement(
       QueryClientProvider,
@@ -170,9 +167,32 @@ describe("ProgramPage", () => {
       await screen.findByRole("heading", { name: "Shopee TH - CPS" }),
     ).toBeTruthy();
     expect(screen.getByText("https://invl.me/cl000001")).toBeTruthy();
-    expect(await screen.findByText("Main link")).toBeTruthy();
+    expect(await screen.findByText("Primary")).toBeTruthy();
     expect(screen.getByRole("link", { name: "Open Shopee TH" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: /edit /i })).toBeNull();
+  });
+
+  it("labels a program that took over while the Primary cannot serve as In use, not Primary (#4537 review)", async () => {
+    mocks.getBrandPage.mockResolvedValue({
+      brand: { _id: "brand-1", name: "Shopee TH" },
+      view: "TH",
+      media: { logo: "" },
+      programmes: [
+        { offer_id: "66f1c2a9e4b07d3a1c5e8f99", is_main: false },
+        { offer_id: "66f1c2a9e4b07d3a1c5e8f20", is_main: true },
+      ],
+      program_order: {
+        country: "TH",
+        saved: true,
+        primary_offer_id: "66f1c2a9e4b07d3a1c5e8f99",
+        set_by: "nok.s",
+        set_at: "2026-10-10T08:02:00.000Z",
+      },
+      link_total: 2,
+    });
+    renderPage();
+    expect(await screen.findByText("In use")).toBeTruthy();
+    expect(screen.queryByText("Primary")).toBeNull();
   });
 
   it("saves a tracking link through the offer patch", async () => {
@@ -252,9 +272,7 @@ describe("ProgramPage", () => {
 
   it("given a save on the program > then the cashback terms history is read again (#3106)", async () => {
     mocks.apiRole = "superadmin";
-    const client = new QueryClient({
-      defaultOptions: { queries: { retry: false } },
-    });
+    const client = makeTestQueryClient();
     const historyKey = offerTermsHistoryQueryKey(
       "66f1c2a9e4b07d3a1c5e8f20",
       null,

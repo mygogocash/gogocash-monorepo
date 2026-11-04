@@ -29,11 +29,35 @@ const api = vi.hoisted(() => ({
   },
 }));
 vi.mock("@/lib/api", () => api);
-vi.mock("@/hooks/usePermissions", () => ({
-  usePermissions: () => ({ can: () => true }),
+const perms = vi.hoisted(() => ({
+  /** The admin's scope: head office, a region lead, or a country team. */
+  scope: "hq" as "hq" | "region" | "country",
 }));
+vi.mock("@/hooks/usePermissions", async () => {
+  // The app's own head-office rule (#5326), so the section reads what it reads.
+  const { canChangeGlobalSetting } = await vi.importActual<
+    typeof import("@/lib/rbac/geoScope")
+  >("@/lib/rbac/geoScope");
+  return {
+    usePermissions: () => ({
+      can: () => true,
+      canChangeGlobalSetting: canChangeGlobalSetting(perms.scope),
+    }),
+  };
+});
+const toast = vi.hoisted(() => ({
+  default: { success: vi.fn(), error: vi.fn() },
+}));
+vi.mock("react-hot-toast", () => toast);
 
 import InviterRewardSection from "./InviterRewardSection";
+
+/** #5367: why there is no Edit for an admin outside head office. */
+const HEAD_OFFICE_NOTE =
+  "The inviter reward is set by head office for every country, so it is read only here.";
+/** The API's words for a refused global-setting write (#5326). */
+const HEAD_OFFICE_REFUSAL =
+  "This setting applies to every country, so only head office can change it. Nothing was saved.";
 
 const REWARD = {
   inviter_reward_percent: 15,
@@ -47,6 +71,7 @@ const REWARD = {
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  perms.scope = "hq";
 });
 
 async function openEditor(reward: Partial<typeof REWARD> = {}) {
@@ -324,5 +349,54 @@ describe("InviterRewardSection saves the payouts hold on its own (#5239)", () =>
       { referral_bonus_paused: false },
     ]);
     expect(screen.getByText("Running")).toBeTruthy();
+  });
+});
+
+/*
+ * #5367 (founder decision, 3 Nov 2026): the referral programme is one offer
+ * for every country, so only head office changes it (#5326). The classic
+ * Referral page (the referral-program piece off) gives anyone else no Edit
+ * and says why; a save the server still refuses shows the server's words.
+ */
+describe("InviterRewardSection the inviter reward is head office's (#5367)", () => {
+  it.each(["region", "country"] as const)(
+    "given a %s admin with fee:manage > then the reward reads with the reason and no Edit",
+    async (scope) => {
+      perms.scope = scope;
+      api.default.get.mockResolvedValue({ reward: REWARD });
+      render(<InviterRewardSection />);
+      await waitFor(() => expect(screen.getByText("15%")).toBeTruthy());
+
+      expect(screen.getByText(HEAD_OFFICE_NOTE)).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
+      expect(screen.queryByRole("switch")).toBeNull();
+      expect(api.default.saveReferralProgramme).not.toHaveBeenCalled();
+    },
+  );
+
+  it("given head office > then Edit opens the reward as before, with no note", async () => {
+    await openEditor();
+
+    expect(screen.queryByText(HEAD_OFFICE_NOTE)).toBeNull();
+    expect(payoutsSwitch()).toBeTruthy();
+  });
+
+  it("given head office and the server refuses the save > then its words show and the editor stays open", async () => {
+    api.default.saveReferralProgramme.mockRejectedValue(
+      Object.assign(new Error(HEAD_OFFICE_REFUSAL), {
+        status: 403,
+        code: "GLOBAL_SETTING_COUNTRY_SCOPED",
+      }),
+    );
+    await openEditor();
+
+    setPercent("12");
+    await userEvent.click(screen.getByRole("button", { name: /Save/ }));
+
+    await waitFor(() =>
+      expect(toast.default.error).toHaveBeenCalledWith(HEAD_OFFICE_REFUSAL),
+    );
+    expect(toast.default.success).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeTruthy();
   });
 });

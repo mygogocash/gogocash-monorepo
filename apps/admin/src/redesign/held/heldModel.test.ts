@@ -1,8 +1,15 @@
 import { describe, expect, it } from "vitest";
 
+import type {
+  HeldClickProof,
+  HeldConversionRow,
+} from "@/lib/api/moneyOperationsApi";
+
 import { EMPTY_VALUE, formatDateTimeLine } from "../format";
 import { BOARD_ROWS, boardList, heldRow } from "./heldFixtures";
 import {
+  clickProofItems,
+  clickProofNotes,
   compareDecimal,
   countLine,
   filterHeld,
@@ -10,6 +17,7 @@ import {
   isHeldReason,
   keptLine,
   listLine,
+  orderedFact,
   partnerCheckLine,
   partnerStatusWords,
   payoutText,
@@ -158,8 +166,9 @@ describe("heldModel (#4202)", () => {
     expect(shopName(heldRow({ offer_name: "  ", offer_id: null }))).toBe(
       EMPTY_VALUE,
     );
+    // Cut, never rounded (#3106): 50.84682 is 50.84, not 50.85.
     expect(payoutText(heldRow({ payout: "50.84682", currency: "USD" }))).toBe(
-      "50.85 USD",
+      "50.84 USD",
     );
     expect(payoutText(heldRow({ payout: "5.00", currency: null }))).toBe(
       "5.00",
@@ -233,5 +242,225 @@ describe("heldModel (#4202)", () => {
     expect(countLine(3, { total: 500, truncated: true })).toBe(
       "3 of the 500 oldest",
     );
+  });
+});
+
+describe("heldModel, the Review panel's facts (#5185)", () => {
+  const AT = "2026-10-19T06:40:00.000Z";
+  const BEFORE = "2026-10-05T09:10:00.000Z";
+  const AFTER = "2026-10-21T08:00:00.000Z";
+  const ORDERED_NOTE =
+    "Involve sends this time with no time zone (or none at all), so it can be hours or days late.";
+  const COUNTS_NOTE =
+    "Involve's order time can be hours or days late, so these counts can include clicks made after the order.";
+  const FIRST_LINK_NOTE =
+    "These lines disagree: clicks on this shop were counted, but its first link is dated after the order.";
+  const OTHER_OFFERS_NOTE =
+    "These lines disagree: the sentence above checks this offer only, while the counts also take this shop's other offers.";
+  const NOT_COUNTED = "Not counted: the order date could not be read";
+  const ZONED = ["optimise", "accesstrade", "impact"];
+
+  function proof(overrides: Partial<HeldClickProof> = {}): HeldClickProof {
+    return {
+      window_days: 30,
+      this_shop_clicks: 2,
+      other_clicks: 1,
+      first_link_at: BEFORE,
+      ...overrides,
+    };
+  }
+
+  function reviewRow(overrides: Partial<HeldConversionRow> = {}) {
+    return heldRow({
+      ordered_at: AT,
+      source: "optimise",
+      evidence: "same_offer",
+      click_proof: proof(),
+      ...overrides,
+    });
+  }
+
+  it("Ordered: the kit's date and time; an Involve time, or one stored with no network, carries the late-time note; no date is Not recorded", () => {
+    const text = formatDateTimeLine(AT);
+    expect(orderedFact(AT, null)).toEqual({
+      text,
+      note: ORDERED_NOTE,
+      muted: false,
+    });
+    expect(orderedFact(AT, "involve")).toEqual({
+      text,
+      note: ORDERED_NOTE,
+      muted: false,
+    });
+    for (const source of ZONED) {
+      expect(orderedFact(AT, source)).toEqual({
+        text,
+        note: null,
+        muted: false,
+      });
+    }
+    for (const value of [null, "not a date"]) {
+      expect(orderedFact(value, "involve")).toEqual({
+        text: "Not recorded",
+        note: null,
+        muted: true,
+      });
+    }
+  });
+
+  it("the click proof in board 1B's words for a network that sends its time zone: the counts over the server's window, the first link, and why a value is missing", () => {
+    for (const source of ZONED) {
+      expect(clickProofItems(proof({ first_link_at: AT }), source)).toEqual([
+        {
+          label: "Clicks on this shop",
+          value: "2 in the 30 days before the order",
+        },
+        {
+          label: "Other clicks",
+          value: "1 on another shop in the same 30 days",
+        },
+        { label: "First link", value: formatDateTimeLine(AT) },
+      ]);
+    }
+    expect(
+      clickProofItems(
+        proof({
+          window_days: 7,
+          this_shop_clicks: 0,
+          other_clicks: 4,
+          first_link_at: null,
+        }),
+        "optimise",
+      ),
+    ).toEqual([
+      {
+        label: "Clicks on this shop",
+        value: "0 in the 7 days before the order",
+      },
+      { label: "Other clicks", value: "4 on other shops in the same 7 days" },
+      { label: "First link", value: "No link for this shop", tone: "muted" },
+    ]);
+    expect(
+      clickProofItems(
+        proof({
+          window_days: 1,
+          this_shop_clicks: null,
+          other_clicks: null,
+          first_link_at: AT,
+        }),
+        "optimise",
+      ),
+    ).toEqual([
+      { label: "Clicks on this shop", value: NOT_COUNTED, tone: "muted" },
+      { label: "Other clicks", value: NOT_COUNTED, tone: "muted" },
+      { label: "First link", value: formatDateTimeLine(AT) },
+    ]);
+    expect(
+      clickProofItems(
+        proof({
+          window_days: 1,
+          this_shop_clicks: 1,
+          other_clicks: 0,
+          first_link_at: AT,
+        }),
+        "optimise",
+      ).map((item) => item.value),
+    ).toEqual([
+      "1 in the 1 day before the order",
+      "0 on other shops in the same 1 day",
+      formatDateTimeLine(AT),
+    ]);
+    for (const source of [...ZONED, "involve", null]) {
+      expect(clickProofItems(null, source)).toEqual(
+        ["Clicks on this shop", "Other clicks", "First link"].map((label) => ({
+          label,
+          value: "No member on the row",
+          tone: "muted",
+        })),
+      );
+    }
+  });
+
+  it("an Involve row, or one stored with no network: the counts say they run up to the order time above, which is what the server measured (M1)", () => {
+    for (const source of ["involve", null, undefined]) {
+      expect(
+        clickProofItems(
+          proof({ this_shop_clicks: 1, other_clicks: 0 }),
+          source,
+        ).map((item) => item.value),
+      ).toEqual([
+        "1 in the 30 days up to the order time above",
+        "0 on other shops in the same 30 days",
+        formatDateTimeLine(BEFORE),
+      ]);
+    }
+  });
+
+  it("the notes under the click proof: Involve's late order time, and lines that disagree, in the order they are read (M1, L2)", () => {
+    for (const source of ZONED) {
+      expect(clickProofNotes(reviewRow({ source }))).toEqual([]);
+    }
+    for (const source of ["involve", null]) {
+      expect(clickProofNotes(reviewRow({ source }))).toEqual([COUNTS_NOTE]);
+    }
+    // No count was made (no readable order date): no caveat on a window.
+    expect(
+      clickProofNotes(
+        reviewRow({
+          source: "involve",
+          click_proof: proof({ this_shop_clicks: null, other_clicks: null }),
+        }),
+      ),
+    ).toEqual([]);
+    // Clicks counted on this shop, but its first link is after the order.
+    expect(
+      clickProofNotes(
+        reviewRow({ click_proof: proof({ first_link_at: AFTER }) }),
+      ),
+    ).toEqual([FIRST_LINK_NOTE]);
+    expect(
+      clickProofNotes(
+        reviewRow({
+          click_proof: proof({ this_shop_clicks: 0, first_link_at: AFTER }),
+        }),
+      ),
+    ).toEqual([]);
+    expect(
+      clickProofNotes(
+        reviewRow({
+          ordered_at: null,
+          click_proof: proof({ first_link_at: AFTER }),
+        }),
+      ),
+    ).toEqual([]);
+    // The sentence found no click on this offer; the counts found some on this shop.
+    for (const evidence of [
+      "same_brand_other_offer",
+      "other_brand_only",
+      "no_deeplink",
+    ] as const) {
+      expect(clickProofNotes(reviewRow({ evidence }))).toEqual([
+        OTHER_OFFERS_NOTE,
+      ]);
+    }
+    expect(
+      clickProofNotes(
+        reviewRow({
+          evidence: "same_brand_other_offer",
+          click_proof: proof({ this_shop_clicks: 0 }),
+        }),
+      ),
+    ).toEqual([]);
+    expect(
+      clickProofNotes(
+        reviewRow({
+          source: null,
+          evidence: "other_brand_only",
+          click_proof: proof({ first_link_at: AFTER }),
+        }),
+      ),
+    ).toEqual([COUNTS_NOTE, FIRST_LINK_NOTE, OTHER_OFFERS_NOTE]);
+    expect(clickProofNotes(reviewRow({ click_proof: null }))).toEqual([]);
+    expect(clickProofNotes(heldRow())).toEqual([]);
   });
 });

@@ -1,5 +1,4 @@
 import {
-  ConflictException,
   Controller,
   Get,
   Optional,
@@ -54,6 +53,7 @@ import { Roles } from 'src/admin/roles.decorator';
 import { RequirePermission } from 'src/admin/permissions.decorator';
 import { MoneyApproval } from 'src/admin/money-approval';
 import {
+  assertExpectedAdminActor,
   requireAdminActor,
   requireMoneyApprovalActor,
 } from 'src/admin/activity/admin-activity.actor';
@@ -75,26 +75,6 @@ import {
   toMemberWithdrawPage,
 } from './member-withdraw';
 import { withPaidOnlyNotice } from './paid-only-notice';
-
-const ADMIN_ACTOR_PRECONDITION_FAILED = 'ADMIN_ACTOR_PRECONDITION_FAILED';
-
-function assertExpectedAdminActor(
-  expectedActorIdRaw: string | undefined,
-  authenticatedActorId: string,
-): void {
-  const expectedActorId = String(expectedActorIdRaw ?? '').trim();
-  if (
-    !expectedActorId ||
-    expectedActorId.length > 128 ||
-    expectedActorId !== authenticatedActorId
-  ) {
-    throw new ConflictException({
-      code: ADMIN_ACTOR_PRECONDITION_FAILED,
-      message:
-        'The signed-in admin changed after this reward was reviewed. Review it again before submitting.',
-    });
-  }
-}
 
 @Controller('withdraw')
 @TermsAccess('essential')

@@ -27,12 +27,11 @@ import type { ConversionQuery, ResponseConversion } from "@/types/api";
 
 import PageHeader from "../PageHeader";
 import { EMPTY_VALUE } from "../format";
-import Button from "../ui/Button";
+import Button, { ButtonLink } from "../ui/Button";
 import DataTable, { TextCell, type DataTableColumn } from "../ui/DataTable";
 import DateTimeCell from "../ui/DateTimeCell";
 import DetailPanelDock from "../ui/DetailPanelDock";
 import FilterBar from "../ui/FilterBar";
-import IdCopy from "../ui/IdCopy";
 import MemberCell from "../ui/MemberCell";
 import StateBlock from "../ui/StateBlock";
 import SummaryFrames, { type SummaryType } from "../ui/SummaryFrames";
@@ -49,10 +48,12 @@ import {
   conversionCurrency,
   conversionExportReady,
   conversionFirstOrderId,
+  conversionHoldLink,
   conversionListHref,
   conversionMemberId,
   conversionMemberName,
   conversionMoney,
+  conversionOriginalMoney,
   exportFileName,
   exportQuery,
   filtersFromUrl,
@@ -114,13 +115,14 @@ function frameTypes(counts: AdminV2ConversionListCounts | null): SummaryType[] {
  * 1E Could not load. Support and ops find any order a partner reported and
  * check its status, commission and member. Read only: no admin sets a status
  * by hand; "Read again from the partner" re-pulls one row. The status counts
- * (#4361) and Export (#4364) wait on the server until their routes ship.
+ * (#4361) read the server; Export (#4364) waits on it on a real API until its
+ * gate is switched on.
  */
 export default function ConversionListsPage() {
   const queryClient = useQueryClient();
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { apiRole, can, countrySet = "all" } = usePermissions();
+  const { apiRole, can, countrySet = "all", isHq } = usePermissions();
   const canFetch = canFetchForCountrySet(countrySet);
   const { countries, options: marketOptions } = useLiveMarketFilterOptions();
 
@@ -374,12 +376,9 @@ export default function ConversionListsPage() {
       cell: (row) => {
         const id = conversionMemberId(row);
         if (!id) return <TextCell>{EMPTY_VALUE}</TextCell>;
-        const name = conversionMemberName(row);
-        return name ? (
-          <MemberCell name={name} id={id} />
-        ) : (
-          <IdCopy id={id} copyLabel={`Copy user ID ${id}`} />
-        );
+        // D3: the username over the ID; the kit cell shows the ID alone,
+        // with "Copy user ID", when there is none.
+        return <MemberCell name={conversionMemberName(row)} id={id} />;
       },
     },
     {
@@ -391,6 +390,9 @@ export default function ConversionListsPage() {
         return (
           <TextCell
             strong
+            // Vietnam and Philippines rows: the partner's own amount under
+            // the USD one (founder, 2 Nov 2026).
+            sub={conversionOriginalMoney(row, "sale") ?? undefined}
             id={
               orderId
                 ? { value: orderId, copyLabel: `Copy order ID ${orderId}` }
@@ -407,7 +409,10 @@ export default function ConversionListsPage() {
       header: "Commission",
       width: "120px",
       cell: (row) => (
-        <TextCell strong>
+        <TextCell
+          strong
+          sub={conversionOriginalMoney(row, "commission") ?? undefined}
+        >
           {conversionMoney(row.payout, conversionCurrency(row))}
         </TextCell>
       ),
@@ -416,7 +421,23 @@ export default function ConversionListsPage() {
       key: "status",
       header: "Status",
       width: "minmax(0, 0.9fr)",
-      cell: (row) => <ConversionStatus row={row} />,
+      // A Held row links to the page that lists its hold: Held conversions,
+      // where release lives (founder, 2 Nov 2026), or Unclaimed for an
+      // untagged-link order. Both pages are head office only, so a country
+      // team gets the pill alone. A link, never a release from here.
+      cell: (row) => {
+        const hold = isHq ? conversionHoldLink(row) : null;
+        return hold ? (
+          <span className="flex flex-col items-start gap-1">
+            <ConversionStatus row={row} />
+            <ButtonLink variant="text" href={hold.href}>
+              {hold.label}
+            </ButtonLink>
+          </span>
+        ) : (
+          <ConversionStatus row={row} />
+        );
+      },
     },
     {
       key: "action",

@@ -1,5 +1,6 @@
 import type {
   EvidenceBucket,
+  HeldClickProof,
   HeldConversionList,
   HeldConversionPreview,
   HeldConversionRow,
@@ -10,6 +11,7 @@ import type { Permission } from "@/lib/rbac";
 import { meetsApiRoleFloor } from "@/lib/rbac/roles";
 
 import { EMPTY_VALUE, formatDateTimeLine, formatMoney } from "../format";
+import type { KeyValueItem } from "../ui/KeyValueList";
 import type { ChartColor, SummaryType } from "../ui/SummaryFrames";
 
 /*
@@ -164,6 +166,154 @@ export function partnerCheckLine(reason: string | null): string | null {
   return reason === "predates_mint" || reason === "unconfirmed_first_approval"
     ? PARTNER_CHECK
     : null;
+}
+
+/**
+ * The classic Held panel's list key (`HeldConversionsPanel`, #2889). Since
+ * #5185 page 17 keeps its own list under a longer key that starts with this
+ * one (`useHeldConversions`), so the classic panel's cached list never holds
+ * usernames; a decision on page 17 re-reads both lists.
+ */
+export const CLASSIC_HELD_LIST_KEY = [
+  "money-operations",
+  "held-conversions",
+] as const;
+
+/** A row that names no member (#5185): its Member fact and each proof line. */
+export const NO_MEMBER = "No member on the row";
+
+/** Board 1B's three click-proof lines, in its order (#5185). */
+export const CLICK_PROOF_LABELS = [
+  "Clicks on this shop",
+  "Other clicks",
+  "First link",
+] as const;
+
+/** A row that names a member the server could not read as an account (#5185). */
+export const MEMBER_NOT_READABLE = "Member ID not readable";
+
+const INVOLVE_NOTE =
+  "Involve sends this time with no time zone (or none at all), so it can be hours or days late.";
+
+const INVOLVE_COUNTS_NOTE =
+  "Involve's order time can be hours or days late, so these counts can include clicks made after the order.";
+
+const FIRST_LINK_AFTER_ORDER =
+  "These lines disagree: clicks on this shop were counted, but its first link is dated after the order.";
+
+const OTHER_OFFERS_COUNTED =
+  "These lines disagree: the sentence above checks this offer only, while the counts also take this shop's other offers.";
+
+const NOT_COUNTED = "Not counted: the order date could not be read";
+
+/**
+ * True when the order time is Involve's (#5185): Involve, or a row stored
+ * with no network (null, the schema's default). Involve sends it with no
+ * time zone, read in the API's own zone, and a missing one is stored as the
+ * time the order came in, so it can be hours or days late.
+ */
+function isInvolveTime(source: string | null | undefined): boolean {
+  return (source ?? "involve") === "involve";
+}
+
+/**
+ * Board 1B's Ordered fact (#5185): the order date the partner sent, on the
+ * kit's clock like Held since. An Involve time carries a note. No readable
+ * date is "Not recorded", in muted ink.
+ */
+export function orderedFact(
+  orderedAt: string | null | undefined,
+  source: string | null | undefined,
+): { text: string; note: string | null; muted: boolean } {
+  const text = formatDateTimeLine(orderedAt);
+  if (text === EMPTY_VALUE) {
+    return { text: "Not recorded", note: null, muted: true };
+  }
+  const involve = isInvolveTime(source);
+  return { text, note: involve ? INVOLVE_NOTE : null, muted: false };
+}
+
+function countItem(
+  label: string,
+  count: number | null,
+  words: (count: number) => string,
+): KeyValueItem {
+  return count === null
+    ? { label, value: NOT_COUNTED, tone: "muted" }
+    : { label, value: words(count) };
+}
+
+/**
+ * Board 1B's click proof (#5185), from the server's `click_proof`: both
+ * counts cover the server's window, which ends at the stored order time. For
+ * an Involve time (M1) the lines say so ("up to the order time above"),
+ * since that time can be late; board 1B's "before the order" stays for a
+ * network that sends its zone. A count the server could not make (no
+ * readable order date) and a missing first link say why, in muted ink, never
+ * 0 or a dash. A row that names no member (null) says so on each line.
+ */
+export function clickProofItems(
+  proof: HeldClickProof | null,
+  source: string | null | undefined,
+): KeyValueItem[] {
+  if (proof === null) {
+    return CLICK_PROOF_LABELS.map((label): KeyValueItem => ({
+      label,
+      value: NO_MEMBER,
+      tone: "muted",
+    }));
+  }
+  const days = `${proof.window_days} ${proof.window_days === 1 ? "day" : "days"}`;
+  const window = isInvolveTime(source)
+    ? `in the ${days} up to the order time above`
+    : `in the ${days} before the order`;
+  const firstLink = formatDateTimeLine(proof.first_link_at);
+  return [
+    countItem(
+      "Clicks on this shop",
+      proof.this_shop_clicks,
+      (count) => `${count} ${window}`,
+    ),
+    countItem(
+      "Other clicks",
+      proof.other_clicks,
+      (count) =>
+        `${count} on ${count === 1 ? "another shop" : "other shops"} in the same ${days}`,
+    ),
+    firstLink === EMPTY_VALUE
+      ? { label: "First link", value: "No link for this shop", tone: "muted" }
+      : { label: "First link", value: firstLink },
+  ];
+}
+
+/**
+ * What the click-proof lines cannot show on their own (#5185), said right
+ * under them, where the approver reads them before ticking "I read the click
+ * proof above". M1: an Involve order time can be late, so its counts can
+ * take in clicks made after the order. L2: lines that disagree are said to:
+ * clicks counted on this shop although its first link is dated after the
+ * order (an Involve card that was relinked), or clicks counted on this shop
+ * although the sentence above, which checks this offer only, found none.
+ */
+export function clickProofNotes(
+  row: Pick<
+    HeldConversionRow,
+    "click_proof" | "source" | "ordered_at" | "evidence"
+  >,
+): string[] {
+  const proof = row.click_proof;
+  if (!proof) return [];
+  const notes: string[] = [];
+  const counted =
+    proof.this_shop_clicks !== null || proof.other_clicks !== null;
+  if (counted && isInvolveTime(row.source)) notes.push(INVOLVE_COUNTS_NOTE);
+  if ((proof.this_shop_clicks ?? 0) > 0) {
+    const ordered = Date.parse(row.ordered_at ?? "");
+    const firstLink = Date.parse(proof.first_link_at ?? "");
+    if (firstLink > ordered) notes.push(FIRST_LINK_AFTER_ORDER);
+    if (row.evidence !== "same_offer") notes.push(OTHER_OFFERS_COUNTED);
+  }
+  return notes;
 }
 
 const DECIMAL = /^(-?)(\d+)(?:\.(\d+))?$/;
@@ -370,9 +520,9 @@ const DECIDE_REFUSAL_WORDS: Record<string, string> = {
   lifecycle_rejected:
     "The order's history refused the change, and the release is recorded as refused",
   lifecycle_unavailable:
-    "The server could not run the release. Nothing was written",
+    "The server could not run the release. The conversion did not change, and the refusal is saved in Platform activity",
   reviewer_required:
-    "Your admin account has no name for Platform activity. Nothing was written",
+    "Your admin account has no name for Platform activity. The conversion did not change, and the refusal is saved in Platform activity",
 };
 
 /**
@@ -402,18 +552,38 @@ export function decisionDoneWords(
 }
 
 /**
- * True when the server answered (any HTTP status). The admin axios client
- * rejects with the response itself, which carries `status` (client.ts); a raw
- * AxiosError carries `response.status`. A network failure is a plain Error
- * with neither. After an answer the next press is a new attempt with a new
- * idempotency key; after no answer the retry keeps the key, so the server
- * replays the first run instead of acting twice. The classic panel's check
- * looks only for `response`, which this client never sends.
+ * True when the API itself answered (#5218): a 4xx only. Any 5xx is no
+ * answer, even one in the API's own error shape: the API can send that 500
+ * after the decision has committed, so the decision may have been saved (the
+ * page checklist's rule 9). An edge 502 or 504, or a network failure, is no
+ * answer either. The admin axios client
+ * rejects with the response itself, which carries `status` and `data`
+ * (client.ts); a raw AxiosError carries `response`. After an answer the next
+ * press is a new attempt with a new idempotency key; after no answer the retry
+ * keeps the key, so the server replays the first run instead of acting twice.
+ * The classic panel's check looks only for `response`, which this client
+ * never sends.
  */
 export function hasServerAnswer(error: unknown): boolean {
   if (!error || typeof error !== "object") return false;
-  if (typeof (error as { status?: unknown }).status === "number") return true;
-  const response = (error as { response?: { status?: unknown } | null })
-    .response;
-  return typeof response?.status === "number";
+  const reply = (
+    typeof (error as { status?: unknown }).status === "number"
+      ? error
+      : (error as { response?: unknown }).response
+  ) as { status?: unknown; data?: unknown } | null | undefined;
+  if (typeof reply?.status !== "number") return false;
+  return reply.status >= 400 && reply.status < 500;
+}
+
+/** No clear answer to a decide, in the panel: the same request can go again (#5218). */
+export const DECISION_UNKNOWN =
+  "We could not confirm the result, so the decision may have been saved. Tick the box and press the button again: it repeats the same decision, which is never applied twice.";
+
+/** The same, on the page: closing the panel starts over, so it points back to the conversion. */
+export const DECISION_UNKNOWN_CLOSED =
+  "We could not confirm the result, so the decision may have been saved. Open the conversion again to see where it stands.";
+
+/** The page's line for a decision whose panel is not showing it (#5218). */
+export function decisionPageLine(id: string, words: string): string {
+  return `Conversion ${id}. ${words}`;
 }

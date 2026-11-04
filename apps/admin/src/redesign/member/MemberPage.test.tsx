@@ -6,6 +6,7 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
   within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -23,6 +24,8 @@ const h = vi.hoisted(() => ({
   apiRole: "admin" as string | undefined,
   ready: true,
   replace: vi.fn(),
+  getMemberSignIns: vi.fn(),
+  lookupMember: vi.fn(),
 }));
 
 vi.mock("next/navigation", () => ({
@@ -58,6 +61,19 @@ vi.mock("@/lib/api/adminModulesApi", () => ({
 vi.mock("@/lib/axios/client", () => ({
   fetcher: async () => ({}),
   fetcherPost: async () => ({}),
+}));
+
+vi.mock("@/lib/api/adminV2MembersQuestApi", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("@/lib/api/adminV2MembersQuestApi")
+  >()),
+  getMemberSignIns: h.getMemberSignIns,
+}));
+
+// The merge page's Other account box (#4337) looks the account up here.
+vi.mock("@/lib/api/adminV2SharedApi", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/api/adminV2SharedApi")>()),
+  lookupMember: h.lookupMember,
 }));
 
 const quests = vi.hoisted(() => ({
@@ -99,12 +115,24 @@ vi.mock("next-auth/react", () => ({
   useSession: () => ({ data: null, status: "authenticated" }),
 }));
 
+beforeEach(() => {
+  h.getMemberSignIns.mockResolvedValue({
+    data: [],
+    meta: { total: 0, page: 1, limit: 7, totalPages: 0 },
+  });
+  // The lookup route's answer for no match, so a test that types into Other
+  // account gets a reply the box handles, never undefined (#3667 review L2).
+  h.lookupMember.mockResolvedValue({ member: null, ambiguous: false });
+});
+
 afterEach(() => {
   cleanup();
   h.search = "";
   h.apiRole = "admin";
   h.ready = true;
   h.replace.mockReset();
+  h.getMemberSignIns.mockReset();
+  h.lookupMember.mockReset();
 });
 
 const ready: MemberSource = {
@@ -184,6 +212,7 @@ const ready: MemberSource = {
     ],
   },
   claims: { state: "ready", open: 2, fresh: 1 },
+  signIns: { state: "ready", rows: [] },
 };
 
 const pending = {
@@ -310,6 +339,16 @@ describe("MemberHub as the MemberC board draws it (owner, 25 Oct 2026)", () => {
     ).toContain("section=login");
   });
 
+  it("login and tracking > the brand links stay, with a line that the sign-ins could not load (#3478)", () => {
+    renderHub({ ...ready, signIns: { state: "error" } });
+    const card = cardOf("Login and tracking history");
+    expect(within(card).getByText("Opened Shopee")).toBeTruthy();
+    expect(within(card).getByText("Could not load the sign-ins.")).toBeTruthy();
+    expect(
+      within(card).queryByText("No sign-ins or brand links yet."),
+    ).toBeNull();
+  });
+
   it("delete > the danger line round the card", () => {
     renderHub();
     expect(classesOf(cardOf("Delete personal data"))).toContain(
@@ -390,6 +429,19 @@ describe("MemberRoute", () => {
     const publish = renderRoute();
     expect(publish).toHaveBeenLastCalledWith(["Somchai Jaidee"]);
     expect(screen.getByText("Sample data")).toBeTruthy();
+  });
+
+  it("given a member with no name or username > then the heading and breadcrumb are the user ID, never 'Member' (D3)", () => {
+    h.record = {
+      phase: "ready",
+      source: { ...ready, user: { email: "somchai@example.com" } },
+    };
+    const publish = renderRoute();
+    expect(publish).toHaveBeenLastCalledWith(["user-1"]);
+    expect(
+      screen.getByRole("heading", { level: 1, name: "user-1" }),
+    ).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "Member" })).toBeNull();
   });
 
   it("given Profile details > then the breadcrumb ends Somchai Jaidee › Profile details", () => {
@@ -684,6 +736,109 @@ describe("MemberRoute > Merge two accounts (#4337, board 1A)", () => {
     ]);
     expect(h.replace).not.toHaveBeenCalled();
   });
+
+  it("given a Super Admin whose lookup finds nobody > then Other account says so and no compare sheet draws (#3667 review L2)", async ({
+    onTestFinished,
+  }) => {
+    vi.stubEnv("NEXT_PUBLIC_API_URL", "https://api.example.com");
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
+    h.apiRole = "superadmin";
+    h.record = { phase: "ready", source: ready };
+    h.search = "section=merge";
+    renderRoute({ merge: true });
+    fireEvent.change(screen.getByRole("textbox", { name: "Other account" }), {
+      target: { value: "nobody@example.com" },
+    });
+    expect(
+      await screen.findByText(
+        "No member with this member ID, email or phone. Check it and try again.",
+        undefined,
+        { timeout: 5000 },
+      ),
+    ).toBeTruthy();
+    expect(h.lookupMember).toHaveBeenCalledWith("nobody@example.com");
+    expect(
+      document.querySelector('table[aria-label="Compare the two accounts"]'),
+    ).toBeNull();
+  });
+});
+
+describe("MemberRoute > the merge page gets the member's username (D3, #3667; review L4 on #5328)", () => {
+  // MemberRoute passes the merge page the member's username, or null when the
+  // account has none. Only the sheet that waits on the server (a real API
+  // before #4336) draws it, so these tests point the page at a real API and
+  // find the other account there.
+  const OTHER_HIT = {
+    userId: "665f0c0ffee00000000000a1",
+    name: { displayName: "ben.lee", source: "username" },
+    status: "active",
+    walletFrozen: false,
+    walletFrozenAt: null,
+    matchedBy: "email",
+  };
+  /** The compare sheet's two column heads, the profile member first. */
+  const heads = () =>
+    Array.from(
+      document.querySelectorAll<HTMLElement>(
+        `table[aria-label="Compare the two accounts"] th[scope="col"]`,
+      ),
+    );
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  /** section=merge for a Super Admin on a real API, with the other account found. */
+  async function openWaitingSheet(source: MemberSource) {
+    vi.stubEnv("NEXT_PUBLIC_API_URL", "https://api.example.com");
+    h.lookupMember.mockResolvedValue({ member: OTHER_HIT, ambiguous: false });
+    h.apiRole = "superadmin";
+    h.record = { phase: "ready", source };
+    h.search = "section=merge";
+    renderRoute({ merge: true });
+    fireEvent.change(screen.getByRole("textbox", { name: "Other account" }), {
+      target: { value: "ben.merge@example.com" },
+    });
+    expect(
+      await screen.findByText("Member found by email.", undefined, {
+        timeout: 5000,
+      }),
+    ).toBeTruthy();
+    expect(h.lookupMember).toHaveBeenCalledWith("ben.merge@example.com");
+    expect(screen.getAllByText("Waiting on the server")).toHaveLength(2);
+    expect(heads()).toHaveLength(2);
+  }
+
+  it("given a member with a username and a full name > then the waiting sheet names them by the username, not the heading's full name", async () => {
+    await openWaitingSheet(ready);
+    const [left] = heads();
+    expect(within(left).getByText("somchai.p")).toBeTruthy();
+    expect(within(left).queryByText("Somchai Jaidee")).toBeNull();
+    expect(
+      left.querySelector('button[aria-label="Copy user ID of somchai.p"]'),
+    ).toBeTruthy();
+    expect(
+      screen.getByText("I checked both accounts belong to somchai.p"),
+    ).toBeTruthy();
+  });
+
+  it("given a member with a full name and no username > then the waiting sheet shows the user ID alone, not the heading's full name", async () => {
+    await openWaitingSheet({
+      ...ready,
+      user: { fullName: "Somchai Jaidee", email: "somchai@example.com" },
+    });
+    const [left] = heads();
+    expect(within(left).getAllByText("user-1")).toHaveLength(1);
+    expect(within(left).queryByText("Somchai Jaidee")).toBeNull();
+    expect(
+      left.querySelector('button[aria-label="Copy user ID"]'),
+    ).toBeTruthy();
+    expect(
+      screen.getByText("I checked both accounts belong to user-1"),
+    ).toBeTruthy();
+  });
 });
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -751,6 +906,44 @@ function questFixtures() {
     },
   };
 }
+
+describe("MemberRoute > the hub's sign-ins (#3478)", () => {
+  it("given the hub > then Last login is the newest sign-in in the viewer's zone, read as the newest 7 for this member", async () => {
+    h.getMemberSignIns.mockResolvedValue({
+      data: [
+        {
+          at: new Date(2026, 9, 28, 0, 5).toISOString(),
+          action: "sign_in",
+          authMethod: "line",
+          ip: "203.0.113.24",
+          ipTrusted: true,
+          platform: null,
+          appVersion: null,
+        },
+      ],
+      meta: { total: 1, page: 1, limit: 7, totalPages: 1 },
+    });
+    h.record = { phase: "ready", source: { ...ready, signIns: undefined } };
+    h.search = "";
+    renderRoute();
+    const lastLogin = screen.getByText("Last login").parentElement;
+    await waitFor(() =>
+      expect(lastLogin?.textContent).toBe("Last login28/10/2026 · 00:05"),
+    );
+    expect(h.getMemberSignIns).toHaveBeenCalledWith("user-1", {
+      page: 1,
+      limit: 7,
+    });
+  });
+
+  it("given a section page > then the sign-ins are never read, nor logged as read", async () => {
+    h.record = { phase: "ready", source: { ...ready, signIns: undefined } };
+    h.search = "section=wallet";
+    renderRoute();
+    await act(async () => {});
+    expect(h.getMemberSignIns).not.toHaveBeenCalled();
+  });
+});
 
 describe("MemberRoute > Profile details > quest points (#4068)", () => {
   beforeEach(() => {

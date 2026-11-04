@@ -5,9 +5,11 @@
  * only for every role; accessible names and no panel. The fetch is mocked per
  * test, so the loading, error and partial states really render.
  */
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import {
+  act,
   cleanup,
+  fireEvent,
   render,
   screen,
   waitFor,
@@ -17,6 +19,7 @@ import userEvent from "@testing-library/user-event";
 import type { ComponentProps } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
 import {
   emptyUniversalSearchResult,
   type UniversalSearchResult,
@@ -31,7 +34,13 @@ import {
 
 import { formatDateTimeLine } from "../format";
 import LinkedRecordsRoute from "./LinkedRecordsPage";
-import { KINDS_LINE, ORDER_RULE, SHORTCUT_LINE } from "./linkedRecordsModel";
+import {
+  KINDS_LINE,
+  ORDER_CLAIMS_ONLY,
+  ORDER_RULE,
+  SEARCH_TOO_LONG,
+  SHORTCUT_LINE,
+} from "./linkedRecordsModel";
 
 const api = vi.hoisted(() => ({ universalSearch: vi.fn() }));
 vi.mock("@/lib/api/universalSearchApi", async (importOriginal) => ({
@@ -78,9 +87,7 @@ function addressFor(typed: string): string {
 
 function renderAt(search: string) {
   navigation.search = search;
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
+  const client = makeTestQueryClient();
   const tree = () => (
     <QueryClientProvider client={client}>
       <LinkedRecordsRoute />
@@ -148,7 +155,9 @@ describe("LinkedRecordsPage: the boards", () => {
     );
     expect(within(rows[0]).getByText("Link made")).toBeInTheDocument();
     expect(
-      within(rows[0]).getByText("Involve · offer 5031"),
+      within(rows[0]).getByText(
+        "Involve · flow affiliate tracking link · offer 5031",
+      ),
     ).toBeInTheDocument();
     expect(
       within(rows[0]).getByRole("button", {
@@ -264,6 +273,213 @@ describe("LinkedRecordsPage: the boards", () => {
     expect(alert).toHaveTextContent("Could not load linked records");
     expect(alert).toHaveTextContent(FORBIDDEN);
     expect(screen.queryByRole("heading", { level: 2 })).toBeNull();
+  });
+});
+
+describe("LinkedRecordsPage: a member is named by username (D3, #3667)", () => {
+  const NO_NAME_ID = "66f1c2a9e4b07d3a1c5e8f2a";
+  const BARE_ID = "66f1c2a9e4b07d3a1c5e8f2c";
+
+  /** 1A's chain for a member with no username, then one with no username or email. */
+  function withoutUsernames(): UniversalSearchResult {
+    const whole = LINKED_RECORDS_SAMPLE_1A.chains[0];
+    return {
+      ...LINKED_RECORDS_SAMPLE_1A,
+      chains: [
+        {
+          ...whole,
+          member: {
+            _id: NO_NAME_ID,
+            email: "a***@example.com",
+            mobile: "***1234",
+            market: "TH",
+          },
+        },
+        {
+          ...whole,
+          member: { _id: BARE_ID },
+          taps: [],
+          conversions: [],
+          claims: [],
+          payouts: [],
+          compensations: [],
+        },
+      ],
+    };
+  }
+
+  it("a member with no username shows the user ID once with Copy user ID; the masked email stays a contact", async () => {
+    api.universalSearch.mockResolvedValue(withoutUsernames());
+    renderAt(addressFor(NO_NAME_ID));
+    const card = await screen.findByRole("region", { name: NO_NAME_ID });
+    expect(
+      within(card).getByRole("heading", { level: 2, name: NO_NAME_ID }),
+    ).toBeInTheDocument();
+    expect(within(card).getAllByText(NO_NAME_ID)).toHaveLength(1);
+    expect(
+      within(card).getByRole("button", { name: "Copy user ID" }),
+    ).toBeInTheDocument();
+    expect(
+      within(card).queryByRole("button", { name: /^Copy user ID of / }),
+    ).toBeNull();
+    // The masked email is the Email fact, never the name.
+    expect(
+      screen.queryByRole("heading", { name: "a***@example.com" }),
+    ).toBeNull();
+    expect(within(card).getAllByText("a***@example.com")).toHaveLength(1);
+    // Sentences name the member by the user ID.
+    expect(
+      within(card).getByRole("link", { name: `Open member ${NO_NAME_ID}` }),
+    ).toBeInTheDocument();
+    expect(
+      within(card).getByRole("list", {
+        name: `Linked records of ${NO_NAME_ID}, oldest first`,
+      }),
+    ).toBeInTheDocument();
+  });
+
+  it("never a placeholder name: a member with no username or email is named by the user ID", async () => {
+    api.universalSearch.mockResolvedValue(withoutUsernames());
+    renderAt(addressFor(NO_NAME_ID));
+    const card = await screen.findByRole("region", { name: BARE_ID });
+    expect(within(card).getAllByText(BARE_ID)).toHaveLength(1);
+    expect(
+      within(card).getByRole("button", { name: "Copy user ID" }),
+    ).toBeInTheDocument();
+    expect(
+      within(card).getByRole("link", { name: `Open member ${BARE_ID}` }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Unknown member")).toBeNull();
+  });
+
+  it("a member with a username keeps the username over the ID, with Copy user ID of the username", async () => {
+    renderAt(addressFor(LINKED_RECORDS_SAMPLE_MEMBER_ID));
+    const card = await screen.findByRole("region", { name: "somchai.j" });
+    expect(
+      within(card).getAllByText(LINKED_RECORDS_SAMPLE_MEMBER_ID),
+    ).toHaveLength(1);
+    expect(
+      within(card).queryByRole("button", { name: "Copy user ID" }),
+    ).toBeNull();
+    expect(
+      within(card).getByRole("button", { name: "Copy user ID of somchai.j" }),
+    ).toBeInTheDocument();
+  });
+});
+
+describe("LinkedRecordsPage: partial reads, notes and the order-number line (#5214)", () => {
+  it("given a partial read with no member found > then it names what could not be read, never Nothing found", async () => {
+    api.universalSearch.mockResolvedValue({
+      ...emptyUniversalSearchResult("5001"),
+      searched_as: ["partner_record"],
+      claims_unavailable: true,
+    });
+    renderAt(addressFor("5001"));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Could not load claims");
+    expect(alert).toHaveTextContent(
+      "Claims could not be read just now, so the search may have missed records. Try again in a moment.",
+    );
+    expect(screen.queryByText(/Nothing found/)).toBeNull();
+  });
+
+  it("given a partial read and a member with no linked rows > then the card names what could not be read, never linked yet", async () => {
+    api.universalSearch.mockResolvedValue({
+      ...LINKED_RECORDS_SAMPLE_1E,
+      chains: [{ ...LINKED_RECORDS_SAMPLE_1E.chains[0], conversions: [] }],
+    });
+    renderAt(addressFor(LINKED_RECORDS_SAMPLE_PARTIAL_QUERY));
+    expect(
+      await screen.findByRole("heading", { level: 2, name: "mali.t" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "No linked records were found. Clicks and claims could not be read just now, so some may be missing.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/linked yet/)).toBeNull();
+  });
+
+  it("given hidden compensations and a cut list > then both notes show", async () => {
+    api.universalSearch.mockResolvedValue({
+      ...LINKED_RECORDS_SAMPLE_1A,
+      compensations_hidden: true,
+      truncated: true,
+    });
+    renderAt(addressFor(LINKED_RECORDS_SAMPLE_MEMBER_ID));
+    await screen.findByRole("heading", { level: 2, name: "somchai.j" });
+    expect(
+      screen.getByText(
+        "Compensations are not shown: your role cannot open the Rewards and compensation history.",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Only the most recent linked records are shown. Open a record's screen for the full list.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("given order_key_unavailable and a member found > then the found line says claims only, with no failure and no Try again", async () => {
+    api.universalSearch.mockResolvedValue({
+      ...LINKED_RECORDS_SAMPLE_1E,
+      taps_unavailable: false,
+      claims_unavailable: false,
+      order_key_unavailable: true,
+    });
+    renderAt(addressFor(LINKED_RECORDS_SAMPLE_PARTIAL_QUERY));
+    expect(await screen.findByText("1 member found")).toBeInTheDocument();
+    expect(screen.getByText(`· ${ORDER_CLAIMS_ONLY}`)).toBeInTheDocument();
+    expect(screen.queryByText(`· ${ORDER_RULE}`)).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+
+  it("given order_key_unavailable and nothing found > then Nothing found says claims only", async () => {
+    api.universalSearch.mockResolvedValue({
+      ...emptyUniversalSearchResult("SHP-1"),
+      searched_as: ["order_number"],
+      order_key_unavailable: true,
+    });
+    renderAt(addressFor("SHP-1"));
+    expect(
+      await screen.findByText('Nothing found for "SHP-1"'),
+    ).toBeInTheDocument();
+    expect(screen.getByText(ORDER_CLAIMS_ONLY)).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+});
+
+describe("LinkedRecordsPage: the 120-character limit (#5214)", () => {
+  it("given a 121-character search in the address > then nothing is sent and the page says so", async () => {
+    renderAt(addressFor("1".repeat(121)));
+    expect(screen.getByText("This search is too long")).toBeInTheDocument();
+    expect(screen.getByText(SEARCH_TOO_LONG)).toBeInTheDocument();
+    expect(searchBox()).toHaveAttribute("maxlength", "120");
+    // A sent search would reach the mock within this tick.
+    await act(async () => {});
+    expect(api.universalSearch).not.toHaveBeenCalled();
+  });
+
+  it("given a 121-character search in the address > then Find sends nothing either", async () => {
+    renderAt(addressFor("1".repeat(121)));
+    // happy-dom will not submit a box holding more than its maxlength; a
+    // browser does, because the page set the value, so submit the form itself.
+    fireEvent.submit(
+      screen.getByRole("search", { name: "Linked records search" }),
+    );
+    await act(async () => {});
+    expect(api.universalSearch).not.toHaveBeenCalled();
+    expect(navigation.push).not.toHaveBeenCalled();
+  });
+
+  it("given a 120-character search > then it runs", async () => {
+    const edge = "1".repeat(120);
+    renderAt(addressFor(edge));
+    await waitFor(() =>
+      expect(api.universalSearch).toHaveBeenCalledWith(edge, { limit: 10 }),
+    );
+    expect(screen.queryByText("This search is too long")).toBeNull();
   });
 });
 

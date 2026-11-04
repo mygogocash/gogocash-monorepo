@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import React from "react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import {
   act,
   cleanup,
@@ -16,6 +16,7 @@ import {
   ADMIN_V2_OUT_OF_SCOPE_MESSAGE,
   type AdminV2DashboardCurrencyMoney,
 } from "@gogocash/contracts";
+import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
 import type { AdminV2DashboardInsightsAnswer } from "@/lib/api/adminV2MoneyHomeApi";
 import { tryMockAdminV2MoneyHomeRequest } from "@/lib/mockAdminV2MoneyHome";
 import { roleCan } from "@/lib/rbac/roleStore";
@@ -324,9 +325,7 @@ async function fromMock(query: {
 }
 
 function renderPage() {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
+  const client = makeTestQueryClient();
   return render(
     <QueryClientProvider client={client}>
       <PlatformDashboard />
@@ -704,9 +703,7 @@ describe("PlatformDashboard", () => {
   });
 
   it("asks again when the admin's countries change, never showing one set's numbers for another", async () => {
-    const client = new QueryClient({
-      defaultOptions: { queries: { retry: false } },
-    });
+    const client = makeTestQueryClient();
     // A new element each time, so React renders the page again.
     const page = () => (
       <QueryClientProvider client={client}>

@@ -300,7 +300,13 @@ export type NotificationCampaign = {
   expires_at?: string | null;
   /**
    * True when the send needs `approved_by` from an admin other than the
-   * author: promotional, or `inbox` copy with a claim token.
+   * author and the last editor. Since D5 (#4232) the API answers true for
+   * every campaign that can still send (draft, scheduled, review_required)
+   * and for every campaign that started sending, or was cancelled before it
+   * started sending, under D5. A campaign that started sending before D5
+   * (then sent, or was cancelled mid-send), or was cancelled before D5,
+   * answers the earlier rule: true only for promotional, or `inbox` copy with
+   * a claim token.
    */
   approval_required?: boolean;
   /** Admin id of the second admin who approved the current copy. */

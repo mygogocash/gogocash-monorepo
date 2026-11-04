@@ -26,6 +26,13 @@ const SIX_SWITCHES = [
   'AUTO_BRAND_CARD_TAGS_ENABLED',
 ] as const;
 
+// #3504 S1: the reward list, on only with the reward record switch too.
+const REWARD_SWITCHES = [
+  'REWARD_BATCH_ENABLED',
+  'REWARD_GRANT_WALLET_ADJUSTMENT_ENABLED',
+  'REWARD_SCHEDULE_ENABLED',
+] as const;
+
 // The GoGoPass switch counts as on only with its whole v2 configuration.
 const REVENUECAT_CONFIG: Record<string, string> = {
   REVENUECAT_SECRET_API_KEY: 'rc-secret-test-only',
@@ -42,6 +49,7 @@ const REVENUECAT_CONFIG: Record<string, string> = {
 const ENV_NAMES = [
   ...SWITCHES,
   ...SIX_SWITCHES,
+  ...REWARD_SWITCHES,
   ...Object.keys(REVENUECAT_CONFIG),
 ];
 
@@ -85,6 +93,8 @@ describe('FeatureStatusService (#2886)', () => {
       gogopass: false,
       mycashback_adjudication: false,
       auto_brand_card_tags: false,
+      reward_list: false,
+      reward_schedule: false,
     });
   });
 
@@ -103,6 +113,8 @@ describe('FeatureStatusService (#2886)', () => {
       gogopass: false,
       mycashback_adjudication: false,
       auto_brand_card_tags: false,
+      reward_list: false,
+      reward_schedule: false,
     });
 
     // `1` opens only the two switches that are spelled `1`.
@@ -119,6 +131,8 @@ describe('FeatureStatusService (#2886)', () => {
       gogopass: false,
       mycashback_adjudication: false,
       auto_brand_card_tags: false,
+      reward_list: false,
+      reward_schedule: false,
     });
   });
 
@@ -169,9 +183,84 @@ describe('FeatureStatusService (#2886)', () => {
     ],
     ['auto_brand_card_tags', { AUTO_BRAND_CARD_TAGS_ENABLED: '1' }, true],
     ['auto_brand_card_tags', { AUTO_BRAND_CARD_TAGS_ENABLED: 'true' }, false],
+    [
+      'reward_list',
+      {
+        REWARD_BATCH_ENABLED: '1',
+        REWARD_GRANT_WALLET_ADJUSTMENT_ENABLED: '1',
+      },
+      true,
+    ],
+    ['reward_list', { REWARD_BATCH_ENABLED: '1' }, false],
+    [
+      'reward_list',
+      {
+        REWARD_BATCH_ENABLED: 'true',
+        REWARD_GRANT_WALLET_ADJUSTMENT_ENABLED: '1',
+      },
+      false,
+    ],
+    [
+      'reward_list',
+      {
+        REWARD_BATCH_ENABLED: ' 1',
+        REWARD_GRANT_WALLET_ADJUSTMENT_ENABLED: '1',
+      },
+      false,
+    ],
+    [
+      'reward_schedule',
+      {
+        REWARD_SCHEDULE_ENABLED: '1',
+        REWARD_GRANT_WALLET_ADJUSTMENT_ENABLED: '1',
+      },
+      true,
+    ],
+    ['reward_schedule', { REWARD_SCHEDULE_ENABLED: '1' }, false],
+    [
+      'reward_schedule',
+      {
+        REWARD_SCHEDULE_ENABLED: 'true',
+        REWARD_GRANT_WALLET_ADJUSTMENT_ENABLED: '1',
+      },
+      false,
+    ],
+    [
+      'reward_schedule',
+      {
+        REWARD_SCHEDULE_ENABLED: ' 1',
+        REWARD_GRANT_WALLET_ADJUSTMENT_ENABLED: '1',
+      },
+      false,
+    ],
+    [
+      'reward_schedule',
+      {
+        REWARD_SCHEDULE_ENABLED: '1',
+        REWARD_GRANT_WALLET_ADJUSTMENT_ENABLED: '1',
+        REWARD_BATCH_ENABLED: '0',
+      },
+      true,
+    ],
   ])('%s reads %j and is %p', (key, env, expected) => {
     Object.assign(process.env, env);
     expect(featureByKey(key)?.enabled).toBe(expected);
+  });
+
+  it('words the reward list switch as the admin mock does (#3504)', () => {
+    expect(featureByKey('reward_list')).toMatchObject({
+      label: 'Give a list of rewards',
+      when_off:
+        'Rewards are given one at a time with Create Reward. Engineering turns the list on after a check on preview.',
+    });
+  });
+
+  it('words the later payout switch as the admin mock does (#3504 S2)', () => {
+    expect(featureByKey('reward_schedule')).toMatchObject({
+      label: 'Pay a reward later',
+      when_off:
+        'Every reward in a list pays when it is given; a row with a later time is refused. Engineering turns later payouts on after a check on preview.',
+    });
   });
 
   it('words the six new switches as the admin mock does', () => {
@@ -184,10 +273,13 @@ describe('FeatureStatusService (#2886)', () => {
       when_off:
         'Quests keep the old task list; the new task types cannot be saved.',
     });
+    // #5211: the switch also stops the admin re-reads (2 Nov 2026) and the
+    // quest provisional-score re-read (4 Nov 2026), so it is not night-only;
+    // round 1 review Low 2: it says no more than it stops.
     expect(featureByKey('partner_reread')).toMatchObject({
-      label: 'Nightly partner re-read',
+      label: 'Partner re-read (nightly, quest and admin)',
       when_off:
-        'Partner changes are not read again at night until it is back on.',
+        'Until it is back on, the nightly re-read and its manual runs are skipped, the quest-score re-read stops (the 12-hour pull still updates quest scores), and the admin re-reads are refused. The 12-hour pull and the month previews still read the partner.',
     });
     expect(featureByKey('support_chat')).toMatchObject({
       label: 'In-app chat',

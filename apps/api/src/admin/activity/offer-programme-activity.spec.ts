@@ -18,6 +18,26 @@ describe('offer-programme-activity (#3982)', () => {
     ).toEqual([{ field: 'max_cap', from: 400, to: 500 }]);
   });
 
+  // #4969: a program that never saved a GoGoCash fee mode is Auto.
+  it('diffOfferProgrammeFields > a fee mode never saved reads as auto', () => {
+    expect(diffOfferProgrammeFields({}, { fee_mode: 'auto' })).toEqual([]);
+    expect(diffOfferProgrammeFields({}, { fee_mode: 'manual' })).toEqual([
+      { field: 'fee_mode', from: 'auto', to: 'manual' },
+    ]);
+    expect(
+      diffOfferProgrammeFields({ fee_mode: 'manual' }, { fee_mode: 'auto' }),
+    ).toEqual([{ field: 'fee_mode', from: 'manual', to: 'auto' }]);
+  });
+
+  it('summarizeOfferProgrammeChanges > names the GoGoCash fee mode', () => {
+    expect(
+      summarizeOfferProgrammeChanges({
+        program: 'Shopee TH - CPS',
+        changes: [{ field: 'fee_mode', from: 'auto', to: 'manual' }],
+      }),
+    ).toBe('Changed GoGoCash fee on Shopee TH - CPS: auto → manual');
+  });
+
   it('diffOfferProgrammeFields > empty when nothing audited changed', () => {
     expect(
       diffOfferProgrammeFields(

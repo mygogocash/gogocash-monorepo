@@ -159,6 +159,9 @@ export const SUPPORT_CHAT_ERROR_CODES = [
   // S14 staff mute (`POST /admin/customer-inbox/:threadId/mute`).
   "THREAD_MUTE_FORBIDDEN",
   "INVALID_MUTE_UNTIL",
+  // #4273 v2 block (`POST|DELETE /admin/customer-inbox/:threadId/block`):
+  // in-app chats only.
+  "THREAD_BLOCK_FORBIDDEN",
 ] as const;
 export type SupportChatErrorCode = (typeof SUPPORT_CHAT_ERROR_CODES)[number];
 

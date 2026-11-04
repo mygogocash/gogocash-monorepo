@@ -36,8 +36,8 @@ type Props = {
   onRefused: (words: string) => void;
   /** No answer in time, no answer at all, or a 5xx: the pause may still have been saved (#5244). */
   onUnconfirmed: (error: unknown) => void;
-  /** The pause answered after its deadline (#5244 review R3). */
-  onLate: () => void;
+  /** The pause answered after its deadline, with the save's number (#5244 review R3, #5281). */
+  onLate: (save: number) => void;
 };
 
 /**
@@ -56,7 +56,7 @@ export default function PausePanel({
   onUnconfirmed,
   onLate,
 }: Props) {
-  const save = useSaveProgramme(() => onLate());
+  const save = useSaveProgramme((_payload, id) => onLate(id));
   const [attempt, setAttempt] = useState(0);
   // While a save runs, the panel cannot close.
   const saving = save.isPending || busy;

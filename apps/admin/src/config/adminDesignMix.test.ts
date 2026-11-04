@@ -47,6 +47,7 @@ describe("resolveAdminDesignMix", () => {
       "rewards",
       "missing",
       "brands",
+      "create-brand",
       "dashboard",
       "fee",
       "merge",
@@ -131,10 +132,10 @@ describe("resolveAdminDesignMix", () => {
     ]);
   });
 
-  it("given the registered pieces > then there are 83, all unique, lowercase kebab-case, and none is a reserved word", () => {
+  it("given the registered pieces > then there are 84, all unique, lowercase kebab-case, and none is a reserved word", () => {
     const pieces: string[] = [...ADMIN_DESIGN_MIX_PIECES];
-    expect(pieces).toHaveLength(83);
-    expect(new Set(pieces).size).toBe(83);
+    expect(pieces).toHaveLength(84);
+    expect(new Set(pieces).size).toBe(84);
     expect(pieces.filter((name) => !/^[a-z]+(-[a-z]+)*$/.test(name))).toEqual(
       [],
     );
@@ -172,6 +173,18 @@ describe("isAdminDesignMixOn", () => {
   it('given the env "all" > then the frame is on', () => {
     vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", "all");
     expect(isAdminDesignMixOn("frame")).toBe(true);
+  });
+
+  // #5485: Create brand, Group links and Pending review (#3513) switch on
+  // their own piece, so the Brands production switch keeps them classic.
+  it.each([
+    [undefined, false],
+    ["frame,brands", false],
+    ["frame,create-brand", true],
+    ["all", true],
+  ])('given the env %j > then "create-brand" is %s', (value, on) => {
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", value);
+    expect(isAdminDesignMixOn("create-brand")).toBe(on);
   });
 });
 

@@ -977,18 +977,78 @@ describe('API route inventory', () => {
       //   charged this month (null while the GoGoPass billing record is not
       //   recording), in the list's query and country scope. Read only, no
       //   read row, not MCP-readable.
+      // +1 path / +1 total / +1 role_gated 2026-11-02 (#4232 BE-18): POST
+      //   /admin/notification-campaigns/{id}/send-back, `approver` +
+      //   notification:approve like approve beside it. Returns a waiting
+      //   campaign to draft with the reviewer's note; one Platform activity
+      //   entry. Not MCP-allowlisted. GET /admin/emails/members moves from
+      //   `viewer` to `superadmin` (member emails are Super Admin only), so
+      //   the classification counts do not change.
+      // +1 path / +1 total / +1 role_gated 2026-11-01 (#4537): PUT
+      //   /admin/brand-pages/{brandId}/{country}/order on
+      //   BrandPagesController. `superadmin` like PUT .../main-link and
+      //   market-scoped; moves one program to a place in a country's order
+      //   (Primary, 2nd, 3rd …). Not MCP-allowlisted.
       // +1 path / +1 total / +1 role_gated 2026-11-02 (#4361 slice 3): GET
       //   /admin/conversion-all/summary on AdminController, `viewer` and
       //   MCP-readable like GET /admin/conversion-all, with the list's own
       //   handler guards. The Pending, Approved and Rejected counts in the
       //   list's search, market and country scope. Counts only, read only,
       //   no read row.
-      total: 694,
-      controllers: 117,
-      paths: 602,
+      // +4 paths / +5 total / +5 role_gated 2026-11-02 (#4273 slice 1): POST
+      //   /admin/customer-inbox/{threadId}/unread, .../following and
+      //   .../alerts, and POST|DELETE .../block on AdminSupportInboxController.
+      //   `support` + inbox:manage like send beside them, market-scoped (404
+      //   outside the admin's markets), each answering 200. The v2 inbox's
+      //   team flags and the in-app block with a reason; activity events keep
+      //   ids and the reason's length only. Not MCP-allowlisted.
+      // +1 path / +1 total / +1 role_gated 2026-11-02 (#3478, BE-25): GET
+      //   /admin/members/{userId}/sign-ins on MemberActivityController.
+      //   `viewer` like the billing read beside it, the same member lookup
+      //   and country scope, access-logged as member.sign_ins_viewed (page
+      //   numbers only, never the IP searched), not MCP-allowlisted. Read
+      //   only: the member's sign-in log rows (MEMBER_SIGN_IN_LOG_ENABLED).
+      // +1 controller / +3 paths / +3 total / +3 role_gated 2026-11-02
+      //   (#4365 BE-26): AdminCountriesWithRegionsController with GET
+      //   /admin/countries-with-regions (`viewer` like GET /admin/countries;
+      //   country names by region), GET /brand/shop-slug-check (`viewer` like
+      //   the catalog shop slug check; reads one _id) and PUT
+      //   /brand/{id}/countries (`support` + brands:manage like PATCH
+      //   /brand/{id}, market-scoped, one Platform activity event per change).
+      //   Not MCP-allowlisted.
+      // +1 controller / +1 path / +1 total / +1 role_gated 2026-11-03 (#3504 S1):
+      //   RewardGiveController with POST /admin/rewards/give, `superadmin`
+      //   with @MoneyApproval() like POST /withdraw/create-conversion-reward.
+      //   X-Expected-Admin-Id, the REWARD_BATCH_ENABLED switch, the
+      //   idempotency index and head office are checked in the handler and
+      //   the service. Not MCP-allowlisted.
+      // +1 path / +1 total / +1 role_gated 2026-11-03 (#3504 S2b): POST
+      //   /admin/rewards/scheduled/{id}/cancel, a second handler on
+      //   RewardGiveController (controllers unchanged). `superadmin` with
+      //   @MoneyApproval() like the give; X-Expected-Admin-Id and head office
+      //   are checked in the handler and the service. No switch: it only
+      //   stops a later payout. Not MCP-allowlisted.
+      // +1 path / +1 total / +1 role_gated 2026-11-03 (#4971, BE-19): GET
+      //   /admin/referral-funnel/journeys on ReferralsController. `viewer`
+      //   and Thailand only like GET /admin/referral-funnel, rate limited and
+      //   access-logged like GET /admin/referrals (referral.invite_code_searched:
+      //   the count, the friends' ids and the inviter's, never the code), not
+      //   MCP-allowlisted. Read only: the journeys of the friends who opened
+      //   one code before joining.
+      // +2 paths / +2 total / +2 role_gated 2026-11-03 (#5211 PR 2): POST
+      //   /admin/money-operations/involve-reread-ids/preview and .../apply on
+      //   AdminMoneyOperationsController (controllers unchanged). `approver` +
+      //   conversion:manage, the floor of the single-ID re-read page 22's IDs
+      //   box used before; head office only and off while
+      //   INVOLVE_RECONCILIATION_ENABLED=false, both in the service. The
+      //   apply re-reads up to 20 Involve IDs through runApply with a reason
+      //   and a request id. Not MCP-allowlisted.
+      total: 710,
+      controllers: 119,
+      paths: 617,
       public: 97,
       authenticated: 149,
-      role_gated: 435,
+      role_gated: 451,
       partner_scoped: 1,
       internal: 12,
     });
@@ -1046,6 +1106,38 @@ describe('API route inventory', () => {
       classification: 'role-gated',
       guards: ['AuthAdminGuard', 'RolesGuard'],
       roles: ['viewer'],
+    });
+  });
+
+  // #3504 S1: the reward list is a Super Admin money route with the class
+  // guards only; its switch, the idempotency index and head office are
+  // checked in the service.
+  it('classifies the reward list give as a Super Admin route (#3504)', () => {
+    expect(findRoute(inventory, 'POST', '/admin/rewards/give')).toMatchObject({
+      classification: 'role-gated',
+      guards: ['AuthAdminGuard', 'RolesGuard'],
+      roles: ['superadmin'],
+    });
+  });
+
+  // #3504 S2b: cancelling a later payout is the give's twin: a Super Admin
+  // money route with the class guards only, on the same controller; head
+  // office, the id, the reason and the state are checked in the service.
+  it('classifies the cancel of a later payout exactly like the give (#3504)', () => {
+    expect(
+      findRoute(inventory, 'POST', '/admin/rewards/scheduled/{id}/cancel'),
+    ).toEqual({
+      ...findRoute(inventory, 'POST', '/admin/rewards/give'),
+      path: '/admin/rewards/scheduled/{id}/cancel',
+      handler: 'cancel',
+    });
+    expect(
+      findRoute(inventory, 'POST', '/admin/rewards/scheduled/{id}/cancel'),
+    ).toMatchObject({
+      classification: 'role-gated',
+      controller: 'RewardGiveController',
+      guards: ['AuthAdminGuard', 'RolesGuard'],
+      roles: ['superadmin'],
     });
   });
 
@@ -1131,6 +1223,13 @@ describe('API route inventory', () => {
       // #3103: changes who a held untagged Involve order is credited to.
       ['POST', '/admin/money-operations/claim-attach/preview', 'approver'],
       ['POST', '/admin/money-operations/claim-attach', 'approver'],
+      // #5211: page 22's IDs box, up to 20 Involve IDs with a reason.
+      [
+        'POST',
+        '/admin/money-operations/involve-reread-ids/preview',
+        'approver',
+      ],
+      ['POST', '/admin/money-operations/involve-reread-ids/apply', 'approver'],
     ] as const) {
       expect(findRoute(inventory, method, path)).toMatchObject({
         classification: 'role-gated',
@@ -1420,6 +1519,18 @@ describe('API route inventory', () => {
       guards: ['AuthAdminGuard', 'RolesGuard'],
       roles: ['support'],
     });
+    // #4232 BE-18: Send back has the same access as Approve.
+    expect(
+      findRoute(
+        inventory,
+        'POST',
+        '/admin/notification-campaigns/{id}/send-back',
+      ),
+    ).toMatchObject({
+      classification: 'role-gated',
+      guards: ['AuthAdminGuard', 'RolesGuard'],
+      roles: ['approver'],
+    });
   });
 
   // In-app support chat member routes and the admin close/read/mute routes,
@@ -1443,6 +1554,35 @@ describe('API route inventory', () => {
       '/admin/customer-inbox/{threadId}/mute',
     ]) {
       expect(findRoute(inventory, 'POST', path)).toMatchObject({
+        classification: 'role-gated',
+        guards: ['AuthAdminGuard', 'RolesGuard'],
+        roles: ['support'],
+      });
+    }
+  });
+
+  // #4273 (BE-08 slice 1): the v2 inbox's chat-state writes, counted above,
+  // carry the reply route's guards and role.
+  it('classifies the inbox chat-state writes exactly like send (#4273)', () => {
+    const send = findRoute(
+      inventory,
+      'POST',
+      '/admin/customer-inbox/{threadId}/send',
+    );
+    for (const [method, path, handler] of [
+      ['POST', '/admin/customer-inbox/{threadId}/unread', 'markUnread'],
+      ['POST', '/admin/customer-inbox/{threadId}/following', 'setFollowing'],
+      ['POST', '/admin/customer-inbox/{threadId}/alerts', 'setAlerts'],
+      ['POST', '/admin/customer-inbox/{threadId}/block', 'block'],
+      ['DELETE', '/admin/customer-inbox/{threadId}/block', 'unblock'],
+    ] as const) {
+      expect(findRoute(inventory, method, path)).toEqual({
+        ...send,
+        method,
+        path,
+        handler,
+      });
+      expect(findRoute(inventory, method, path)).toMatchObject({
         classification: 'role-gated',
         guards: ['AuthAdminGuard', 'RolesGuard'],
         roles: ['support'],
@@ -1866,6 +2006,49 @@ describe('API route inventory', () => {
     expect(findRoute(inventory, 'GET', '/admin/brand-pages').roles).toEqual([
       'viewer',
     ]);
+    // #4365: the brand country list save has the brand save's bar; the
+    // picker and the shop slug check are reads like their neighbours.
+    expect(findRoute(inventory, 'PUT', '/brand/{id}/countries')).toMatchObject({
+      classification: 'role-gated',
+      guards: ['AuthAdminGuard', 'RolesGuard'],
+      roles: findRoute(inventory, 'PATCH', '/brand/{id}').roles,
+    });
+    expect(findRoute(inventory, 'PATCH', '/brand/{id}').roles).toEqual([
+      'support',
+    ]);
+    expect(findRoute(inventory, 'GET', '/brand/shop-slug-check')).toMatchObject(
+      {
+        classification: 'role-gated',
+        guards: ['AuthAdminGuard', 'RolesGuard'],
+        roles: ['viewer'],
+      },
+    );
+    expect(
+      findRoute(inventory, 'GET', '/admin/countries-with-regions'),
+    ).toMatchObject({
+      classification: 'role-gated',
+      guards: ['AuthAdminGuard', 'RolesGuard'],
+      roles: ['viewer'],
+    });
+    // #4537: the program order save has the main-link save's roles.
+    expect(
+      findRoute(
+        inventory,
+        'PUT',
+        '/admin/brand-pages/{brandId}/{country}/order',
+      ),
+    ).toMatchObject({
+      classification: 'role-gated',
+      guards: ['AuthAdminGuard', 'RolesGuard'],
+      roles: ['superadmin'],
+    });
+    expect(
+      findRoute(
+        inventory,
+        'PUT',
+        '/admin/brand-pages/{brandId}/{country}/main-link',
+      ).roles,
+    ).toEqual(['superadmin']);
     expect(
       findRoute(
         inventory,
@@ -2765,6 +2948,32 @@ describe('API route inventory', () => {
     });
   });
 
+  // #3478 (BE-25): the sign-ins read carries the billing read's guards and
+  // role; the service applies the same member lookup and country scope.
+  it('classifies the member sign-ins read exactly like the billing read (#3478)', () => {
+    const billing = findRoute(
+      inventory,
+      'GET',
+      '/admin/members/{userId}/billing',
+    );
+    const signIns = findRoute(
+      inventory,
+      'GET',
+      '/admin/members/{userId}/sign-ins',
+    );
+    expect(signIns).toEqual({
+      ...billing,
+      path: '/admin/members/{userId}/sign-ins',
+      handler: 'signIns',
+    });
+    expect(signIns).toMatchObject({
+      classification: 'role-gated',
+      controller: 'MemberActivityController',
+      guards: ['AuthAdminGuard', 'RolesGuard'],
+      roles: ['viewer'],
+    });
+  });
+
   // #4361 (BE-02 slice 4): the referral payout frames carry the ledger's
   // guards; the service keeps them Thailand-only, like the ledger.
   it('classifies the referral payouts summary exactly like its ledger (#4361)', () => {
@@ -2807,6 +3016,41 @@ describe('API route inventory', () => {
     });
   });
 
+  // #5301 and #5326: the three settings that apply to every country stay
+  // Super Admin writes behind the admin guards. The head-office-only check is
+  // inside each handler (`requireGlobalSettingWrite`), not a guard, so no
+  // route, guard or count moves. The reads keep their roles.
+  it('classifies the global-setting writes as Super Admin, with their reads unchanged (#5301)', () => {
+    const superAdminWrite = {
+      classification: 'role-gated',
+      guards: ['AuthAdminGuard', 'RolesGuard'],
+      roles: ['superadmin'],
+    };
+    expect(
+      findRoute(inventory, 'PUT', '/admin/credit-scores/config'),
+    ).toMatchObject({ ...superAdminWrite, handler: 'updateConfig' });
+    expect(
+      findRoute(inventory, 'PATCH', '/admin/product-access/{product}'),
+    ).toMatchObject({ ...superAdminWrite, handler: 'setMode' });
+    expect(
+      findRoute(inventory, 'PATCH', '/point/admin-referral-programme'),
+    ).toMatchObject({ ...superAdminWrite, handler: 'saveReferralProgramme' });
+
+    expect(
+      findRoute(inventory, 'GET', '/admin/credit-scores/config'),
+    ).toMatchObject({
+      classification: 'role-gated',
+      guards: ['AuthAdminGuard', 'RolesGuard'],
+      roles: ['viewer'],
+    });
+    expect(
+      findRoute(inventory, 'GET', '/point/admin-referral-programme'),
+    ).toMatchObject(superAdminWrite);
+    expect(
+      findRoute(inventory, 'GET', '/point/referral-programme'),
+    ).toMatchObject({ classification: 'public', roles: [] });
+  });
+
   // #4703: the viewer member lists carry GET /user's guards, its rate limit
   // included (on the handler; their class guards are unchanged).
   it('classifies the viewer member lists exactly like GET /user (#4703)', () => {
@@ -2842,9 +3086,11 @@ describe('API route inventory', () => {
     expect(
       findRoute(inventory, 'GET', '/admin/missing-orders/{id}'),
     ).toMatchObject(rateLimitedViewerRead);
-    expect(findRoute(inventory, 'GET', '/admin/emails/members')).toMatchObject(
-      rateLimitedViewerRead,
-    );
+    // #4232: member emails are Super Admin only; the limit is unchanged.
+    expect(findRoute(inventory, 'GET', '/admin/emails/members')).toMatchObject({
+      ...rateLimitedViewerRead,
+      roles: ['superadmin'],
+    });
     expect(
       findRoute(inventory, 'POST', '/admin/notification-campaigns/preview'),
     ).toMatchObject(rateLimitedViewerRead);

@@ -1,6 +1,7 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { usePermissions } from "@/hooks/usePermissions";
 import { isAdminApiConfigured } from "@/lib/adminApiMode";
@@ -21,8 +22,10 @@ import StateBlock from "../ui/StateBlock";
 import SummaryFrames from "../ui/SummaryFrames";
 import HeldPanel from "./HeldPanel";
 import {
+  CLASSIC_HELD_LIST_KEY,
   canDecideHeld,
   countLine,
+  decisionPageLine,
   evidenceWords,
   filterHeld,
   heldFrames,
@@ -47,20 +50,30 @@ const SUBTITLE =
  * Boards: 1A (three reason frames that filter, biggest payout first, search,
  * pager, "Kept by" on kept rows), 1B the side panel with Release and Keep for
  * an admin who may decide (Review), 1C Release off when the server says it
- * cannot, 1D loading, 1E nothing held, 1F could not load. Same data and API
- * client as the classic panel (#2889): the held list (the 500 oldest), then
- * preview and decide; every decision re-reads the list. Head office only.
+ * cannot, 1D loading, 1E nothing held, 1F could not load. Same routes and
+ * API client as the classic panel (#2889): the held list (the 500 oldest),
+ * then preview and decide. Page 17 asks both for the Review panel's facts
+ * (#5185, `include_review`) and keeps its list under its own key; every
+ * decision re-reads that list and the classic panel's. Head office only.
  */
 export default function HeldConversionsPage() {
   const { isHq, apiRole, can } = usePermissions();
   const canDecide = canDecideHeld(isHq, apiRole, can);
+  const queryClient = useQueryClient();
   const query = useHeldConversions(isHq);
   const [reason, setReason] = useState<HeldReason | null>(null);
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [done, setDone] = useState<string | null>(null);
+  /** The last decision's outcome, kept on the page so it outlives the panel (#5218). */
+  const [outcome, setOutcome] = useState<{
+    id: string;
+    tone: "done" | "problem";
+    words: string;
+    inPanel: boolean;
+  } | null>(null);
+  const outcomeRef = useRef<HTMLDivElement>(null);
 
   const list = query.data;
   const sorted = useMemo(
@@ -76,6 +89,26 @@ export default function HeldConversionsPage() {
   const pageRows = visible.slice((current - 1) * pageSize, current * pageSize);
   const selected =
     sorted.find((row) => String(row.conversion_id) === selectedId) ?? null;
+  // A problem shows in the panel that sent it while that panel shows the row;
+  // otherwise here, so a re-read that drops the row keeps the server's words.
+  const shown =
+    outcome &&
+    !(
+      outcome.tone === "problem" &&
+      outcome.inPanel &&
+      selected !== null &&
+      String(selected.conversion_id) === outcome.id
+    )
+      ? outcome
+      : null;
+
+  // The panel closed under the admin (its row left the list): the outcome
+  // takes focus, so focus never drops to the page body (#5218).
+  useEffect(() => {
+    if (shown && document.activeElement === document.body) {
+      outcomeRef.current?.focus();
+    }
+  }, [shown]);
 
   function clearFilters() {
     setSearch("");
@@ -183,7 +216,7 @@ export default function HeldConversionsPage() {
             <DataTable
               title="Held conversions"
               columns={heldColumns((id) => {
-                setDone(null);
+                setOutcome(null);
                 setSelectedId(id);
               }, canDecide)}
               rows={pageRows}
@@ -210,18 +243,40 @@ export default function HeldConversionsPage() {
   return (
     <div className="relative flex min-w-0 flex-col gap-6">
       {header}
-      {done ? <Notice tone="confirmation">{done}</Notice> : null}
+      {shown ? (
+        <div ref={outcomeRef} tabIndex={-1}>
+          {shown.tone === "done" ? (
+            <Notice tone="confirmation">{shown.words}</Notice>
+          ) : (
+            <p role="alert" className="text-ggc-body text-ggc-danger m-0">
+              {decisionPageLine(shown.id, shown.words)}
+            </p>
+          )}
+        </div>
+      ) : null}
       {body}
       <DetailPanelDock>
         <HeldPanel
           row={selected}
           canDecide={canDecide}
           onClose={() => setSelectedId(null)}
-          onDecided={(message) => {
-            setDone(message);
-            setSelectedId(null);
+          onDecided={(id, message) => {
+            setOutcome({ id, tone: "done", words: message, inPanel: false });
+            setSelectedId((now) => (now === id ? null : now));
           }}
-          onListChanged={() => void query.refetch()}
+          onProblem={(id, words, inPanel) =>
+            setOutcome({ id, tone: "problem", words, inPanel })
+          }
+          onListChanged={() => {
+            void query.refetch();
+            // #5185: the classic panel's plain list has its own key now; a
+            // copy held in this session is read again, not left stale.
+            void queryClient.invalidateQueries({
+              queryKey: CLASSIC_HELD_LIST_KEY,
+              exact: true,
+              refetchType: "all",
+            });
+          }}
         />
       </DetailPanelDock>
     </div>

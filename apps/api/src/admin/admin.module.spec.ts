@@ -24,6 +24,13 @@ import { MemberLookupService } from './member-lookup/member-lookup.service';
 import { MembershipSummaryService } from './membership/membership-summary.service';
 import { Membership } from './membership/schemas/membership.schema';
 import { GoGoPassBillingEvent } from 'src/customer-billing/schemas/gogopass-billing-ledger.schema';
+import { AdminActivityModule } from './activity/admin-activity.module';
+import { ProgramTakeoverService } from './brand-pages/program-takeover';
+import { Brand } from 'src/brand/schemas/brand.schema';
+import { TransactionsService } from './transactions/transactions.service';
+import { Conversion } from 'src/withdraw/schemas/conversion.schema';
+import { Withdraw } from 'src/withdraw/schemas/withdraw.schema';
+import { UserMyCashback } from 'src/user/schemas/user-my-cashback.schema';
 
 const importsOf = (mod: unknown): unknown[] =>
   (Reflect.getMetadata(MODULE_METADATA.IMPORTS, mod) as unknown[]) ?? [];
@@ -166,6 +173,43 @@ describe('AdminModule membership summary wiring', () => {
       Membership.name,
       User.name,
       GoGoPassBillingEvent.name,
+    ]) {
+      expect(featureModelTokens()).toContain(getModelToken(name));
+    }
+  });
+});
+
+/*
+ * #4537: the takeover line. The API and the worker both boot AdminModule, so
+ * providing the service here is what makes it hear a partner pause in the
+ * worker and an admin switch-off in the API. It injects the Offer and Brand
+ * models and the activity log.
+ */
+describe('AdminModule program takeover wiring', () => {
+  it('provides ProgramTakeoverService with the Offer and Brand models and the activity log', () => {
+    expect(providersOf(AdminModule)).toContain(ProgramTakeoverService);
+    expect(importsOf(AdminModule)).toContain(AdminActivityModule);
+    for (const name of [Offer.name, Brand.name]) {
+      expect(featureModelTokens()).toContain(getModelToken(name));
+    }
+  });
+});
+
+/*
+ * #5341 review round 1: the Transactions personal-data check names a
+ * MyCashback buyer by their account and the member who linked it, so
+ * TransactionsService injects the MyCashback account and User models beside
+ * the two lists. Each is a plain constructor dependency: a missing
+ * registration stops the boot, and this names the cause.
+ */
+describe('AdminModule transactions wiring', () => {
+  it('provides TransactionsService and registers every model it reads', () => {
+    expect(providersOf(AdminModule)).toContain(TransactionsService);
+    for (const name of [
+      Conversion.name,
+      Withdraw.name,
+      UserMyCashback.name,
+      User.name,
     ]) {
       expect(featureModelTokens()).toContain(getModelToken(name));
     }

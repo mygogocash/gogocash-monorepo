@@ -127,6 +127,11 @@ import {
   type FeedVerdict,
 } from 'src/affiliate/catalogue-visibility';
 import { PARTNER_SYNC_COMMERCIAL_AUDIT_FIELDS } from 'src/admin/activity/offer-programme-activity';
+import {
+  flagManualMemberRateAfterPartnerSync,
+  manualFeeFlagPercent,
+  PROGRAM_FEE_FLAG_FIELDS,
+} from 'src/offer/program-fee-mode';
 import { PartnerFeedBaseline } from 'src/affiliate/schemas/partner-feed-baseline.schema';
 import {
   dispatchCatalogueShortListAlert,
@@ -3883,15 +3888,22 @@ export class InvolveService implements OnModuleInit {
     const writeOptions = session ? { session } : {};
     const syncActor = catalogueSyncActor('involve');
     const commercialSelect = [
-      '_id',
-      'brand_id',
-      'offer_name',
-      'offer_name_display',
-      'currency',
-      'source',
-      'offer_id',
-      ...PARTNER_SYNC_COMMERCIAL_AUDIT_FIELDS,
+      ...new Set([
+        '_id',
+        'brand_id',
+        'offer_name',
+        'offer_name_display',
+        'currency',
+        'source',
+        'offer_id',
+        ...PARTNER_SYNC_COMMERCIAL_AUDIT_FIELDS,
+        // #4969: the mode and typed rates the Manual fee flag reads.
+        ...PROGRAM_FEE_FLAG_FIELDS,
+      ]),
     ].join(' ');
+    // #4969: Fee Structure's fee for the Manual fee flag, once per run, and
+    // only while PROGRAM_MANUAL_FEE_ENABLED=1.
+    const manualFeePercent = await manualFeeFlagPercent(this.feeRateModel);
     for (const mapped of feedRows) {
       const offerId = Number(mapped.offer_id);
       const built = buildManagedAffiliateSyncUpdate(
@@ -3928,6 +3940,14 @@ export class InvolveService implements OnModuleInit {
           afterPatch: update.$set,
           now,
         });
+        // #4969: a new partner rate above a Manual rate is flagged for ops.
+        await flagManualMemberRateAfterPartnerSync(this.adminActivity, {
+          actor: syncActor,
+          before: beforeClaimed as unknown as Record<string, unknown> | null,
+          afterPatch: update.$set,
+          feePercent: manualFeePercent,
+          now,
+        });
         continue;
       }
       // #3884: a NEW programme enters by the partner's own terms
@@ -3955,6 +3975,14 @@ export class InvolveService implements OnModuleInit {
           actor: syncActor,
           before: beforeRefresh as unknown as Record<string, unknown>,
           afterPatch: intakeUpdate.$set ?? {},
+          now,
+        });
+        // #4969: a new partner rate above a Manual rate is flagged for ops.
+        await flagManualMemberRateAfterPartnerSync(this.adminActivity, {
+          actor: syncActor,
+          before: beforeRefresh as unknown as Record<string, unknown>,
+          afterPatch: intakeUpdate.$set ?? {},
+          feePercent: manualFeePercent,
           now,
         });
       }

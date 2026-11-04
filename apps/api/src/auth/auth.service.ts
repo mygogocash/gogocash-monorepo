@@ -76,6 +76,13 @@ import {
   MobileAuthHandoffDocument,
 } from './schemas/mobile-auth-handoff.schema';
 import { UserDocument } from 'src/user/schemas/user.schema';
+import {
+  MergedAccountUnresolvedError,
+  followMergedAccount,
+  readMergedPointer,
+  type MergeLinkRow,
+} from 'src/user/merged-account';
+import { forwardedLoginRefusal } from './forwarded-login';
 import { UserIdentityService } from 'src/user/user-identity.service';
 import { toIso2Server } from 'src/utils/country';
 import { AccountRegistrationService } from 'src/quest-task-engine/account-registration.service';
@@ -270,6 +277,55 @@ function phoneSignInStale(): UnauthorizedException {
     code: 'PHONE_SIGN_IN_STALE',
     message:
       'Your phone sign-in has expired. Request a new code and try again.',
+  });
+}
+
+/**
+ * #4336 slice C: the answer when a sign-in finds an account merged into
+ * another one, and the merge link cannot be followed (a broken pointer, a
+ * loop, a chain past the cap, or a kept account that is gone). Never a
+ * session for the closed account: its money and sign-ins belong to the kept
+ * one.
+ */
+export const MERGED_ACCOUNT_SIGN_IN_REFUSED_MESSAGE =
+  "This account was merged into another GoGoCash account, and we couldn't open it. Please contact support.";
+
+/** The session-ended answer SEC-7 gives, for the forwarded account. */
+function sessionRevoked(): UnauthorizedException {
+  return new UnauthorizedException({
+    code: 'SESSION_REVOKED',
+    message: 'Your session has ended. Please sign in again.',
+  });
+}
+
+/**
+ * #4336 review round 2 (R2-1): the email code answer for an email held by an
+ * account merged into another one. Never forwarded; the member signs in with
+ * the kept account's own method.
+ */
+function mergedEmailSignInRefused(): UnauthorizedException {
+  return new UnauthorizedException(
+    "This email can't sign you in any more. Sign in with your GoGoCash account's other sign-in method.",
+  );
+}
+
+/**
+ * #4336 F1 and review round 2 R2-4: the answer for a closed (merged)
+ * account's phone or password that does not pass the kept account's own
+ * check. Not PHONE_LINK_REQUIRED or EMAIL_LINK_REQUIRED: those tell the
+ * member to link the number or address from Profile, and that answers 409,
+ * because the closed account still holds it. The member signs in with the
+ * kept account's own method instead.
+ */
+function mergedSignInRefused(
+  what: 'phone_not_linked' | 'email_not_linked',
+): UnauthorizedException {
+  return new UnauthorizedException({
+    code: 'MERGED_SIGN_IN_REFUSED',
+    message:
+      what === 'phone_not_linked'
+        ? "This phone number can't sign you in any more. Sign in with your GoGoCash account's other sign-in method."
+        : "This email and password can't sign you in any more. Sign in with your GoGoCash account's other sign-in method.",
   });
 }
 
@@ -935,6 +991,13 @@ export class AuthService {
       throw secondaryLoginRefused();
     }
 
+    // #4336 F1: the login the kept account's own #2816 and #3664 checks read
+    // when this sign-in is forwarded from a closed (merged) account.
+    const firebaseLogin = {
+      uid: data.uid,
+      provider: data.firebase?.sign_in_provider,
+      phoneNumber: data.phone_number,
+    };
     try {
       const isPhoneSignIn = data.firebase?.sign_in_provider === 'phone';
       // SEC-4: the token's email is ours to store only when Firebase says the
@@ -1095,6 +1158,17 @@ export class AuthService {
             this.logger.warn(
               `Phone sign-in moved from user=${userExist._id.toString()} to user=${holder._id.toString()}: the number is the second account's verified phone (#2816)`,
             );
+            // #4336 slice C: the number's holder may be an account merged
+            // into another one; the sign-in then opens the kept account.
+            const forwardedHolder = await this.forwardMergedSignIn(holder, {
+              disabled: () =>
+                new ForbiddenException(
+                  'This account is disabled. Contact support.',
+                ),
+              authTime: data.auth_time,
+              login: firebaseLogin,
+            });
+            if (forwardedHolder) return forwardedHolder;
             const sessionTokens = await this.issueSessionTokens({
               userId: holder._id.toString(),
               session_version: readUserSessionVersion(holder),
@@ -1131,6 +1205,31 @@ export class AuthService {
             code: 'SESSION_REVOKED',
             message: 'Your session has ended. Please sign in again.',
           });
+        }
+
+        // #4336 slice C: a login that belongs to an account merged into
+        // another one opens the kept account, after every refusal above that
+        // belongs to this login, and before any write to either account.
+        const forwarded = await this.forwardMergedSignIn(userExist, {
+          disabled: () =>
+            new ForbiddenException(
+              'This account is disabled. Contact support.',
+            ),
+          authTime: data.auth_time,
+          login: firebaseLogin,
+        });
+        if (forwarded) {
+          if (viaSecondary) {
+            this.logger.warn(
+              secondaryLoginLogLine({
+                path: 'sign_in',
+                outcome: 'allowed',
+                provider: data.firebase?.sign_in_provider,
+                userId: forwarded.user._id,
+              }),
+            );
+          }
+          return forwarded;
         }
 
         // A staging token signs in as the account that already holds its uid.
@@ -1433,6 +1532,19 @@ export class AuthService {
           'This account is disabled. Contact support.',
         );
       }
+      // #4336 slice C: an account that raced this registration (created:
+      // false) can be a merged one; the sign-in then opens the kept account.
+      if (registration.created === false) {
+        const forwarded = await this.forwardMergedSignIn(user, {
+          disabled: () =>
+            new ForbiddenException(
+              'This account is disabled. Contact support.',
+            ),
+          authTime: data.auth_time,
+          login: firebaseLogin,
+        });
+        if (forwarded) return forwarded;
+      }
       const tokens = await this.issueSessionTokens({
         userId: user._id.toString(),
         session_version: readUserSessionVersion(user),
@@ -1547,6 +1659,7 @@ export class AuthService {
         age_attested: payload.age_attested,
         terms_version: payload.terms_version,
         terms_content_sha256: payload.terms_content_sha256,
+        auth_date: authDate,
       });
     } catch (error: any) {
       // Preserve UnauthorizedException / BadRequestException (age gate) so the
@@ -1656,6 +1769,7 @@ export class AuthService {
         referral_id,
         age_attested: ageAttested,
         ...termsEvidence,
+        auth_date: result.authDate,
       });
     } catch (error: any) {
       if (
@@ -1761,6 +1875,11 @@ export class AuthService {
     age_attested?: boolean;
     terms_version?: string;
     terms_content_sha256?: string;
+    /**
+     * #4336 slice C: the verified payload's `auth_date` (epoch seconds), for
+     * SEC-7 against a kept account this sign-in is forwarded to.
+     */
+    auth_date?: number;
   }) {
     const telegramId = data.id.toString();
 
@@ -1818,6 +1937,13 @@ export class AuthService {
       if (userExist.disabled) {
         throw new UnauthorizedException('Telegram login failed');
       }
+      // #4336 slice C: a merged account's Telegram opens the kept account,
+      // before any write. Same 401 as a disabled account here (see below).
+      const forwarded = await this.forwardMergedSignIn(userExist, {
+        disabled: () => new UnauthorizedException('Telegram login failed'),
+        authTime: data.auth_date,
+      });
+      if (forwarded) return forwarded;
       const user = await this.userService.update(userExist._id, {
         email: userExist?.email || data.email,
         username: userExist.username || data?.username || '',
@@ -1849,28 +1975,37 @@ export class AuthService {
     assertRegistrationSourceEnabled('telegram');
     assertAgeAttestedForRegistration(data.age_attested);
     const termsAcceptance = await this.registrationTermsAcceptance(data);
-    const user = (
-      await this.accountRegistration.registerVerified({
-        source: 'telegram',
-        user: {
-          email: data?.email,
-          username: data?.username || '',
-          id_twitter: userExist?.id_twitter || '',
-          id_telegram: telegramId,
-          address: '',
-          id_firebase: userExist?.id_firebase || `telegram_${data.id}`,
-          country: toIso2Server(userExist?.country || data?.country),
-          market: data?.market,
-          provider: userExist?.provider || 'telegram',
-          id_crossmint: userExist?.id_crossmint || '',
-          age_attested_at: new Date(),
-          ...termsAcceptance,
-        },
-        referral_id: data.referral_id,
-      })
-    ).user as UserDocument;
+    const registration = await this.accountRegistration.registerVerified({
+      source: 'telegram',
+      user: {
+        email: data?.email,
+        username: data?.username || '',
+        id_twitter: userExist?.id_twitter || '',
+        id_telegram: telegramId,
+        address: '',
+        id_firebase: userExist?.id_firebase || `telegram_${data.id}`,
+        country: toIso2Server(userExist?.country || data?.country),
+        market: data?.market,
+        provider: userExist?.provider || 'telegram',
+        id_crossmint: userExist?.id_crossmint || '',
+        age_attested_at: new Date(),
+        ...termsAcceptance,
+      },
+      referral_id: data.referral_id,
+    });
+    const user = registration.user as UserDocument;
     if (user?.disabled) {
       throw new UnauthorizedException('Telegram login failed');
+    }
+    // #4336 review round 1 F3: registration hands back an EXISTING account
+    // found by `telegram_<id>` (created: false). It can be a merged one; the
+    // sign-in then opens the kept account, as on the Firebase path.
+    if (registration.created === false) {
+      const forwarded = await this.forwardMergedSignIn(user, {
+        disabled: () => new UnauthorizedException('Telegram login failed'),
+        authTime: data.auth_date,
+      });
+      if (forwarded) return forwarded;
     }
     const tokens = await this.issueSessionTokens({
       userId: user._id.toString(),
@@ -4106,6 +4241,156 @@ export class AuthService {
     return { token, refresh_token };
   }
 
+  /**
+   * #4336 slice C: a sign-in that found an account merged into another one
+   * opens the KEPT account (AC 12). The spec builds "sign-in methods move" as
+   * forwarding: the closed account keeps its identity fields (each is under a
+   * unique index, so it cannot be copied), and every sign-in path that finds
+   * it lands here before it writes anything.
+   *
+   * Returns null when `found` was never merged, so the caller carries on
+   * unchanged. Otherwise the session is minted for the end of the merge chain
+   * (A into B, then B into C, lands on C) with no write to either account,
+   * like the #2816 holder path. The caller has already applied every refusal
+   * that belongs to the identity it found (#2816, #3664, SEC-7 on that row);
+   * this adds the kept account's own: disabled or erased, its #2816 and #3664
+   * checks for a Firebase phone or password login (review round 1 F1, founder
+   * answer 1 A of 1 Nov 2026, see forwarded-login.ts), and SEC-7 against the
+   * kept account's sign-out-everywhere time when the sign-in carries an auth
+   * time.
+   *
+   * The pointer is read raw (review round 1 F2, #5165 L4): `found` is a full
+   * Mongoose document, which drops a pointer it cannot cast, so the decision
+   * and every chain step read `userService.findMergeLink` instead. That is
+   * one indexed `_id` read per sign-in.
+   *
+   * Fails closed (#5165 L4): a pointer that cannot be followed refuses the
+   * sign-in with a plain message, never a session for the closed account.
+   * Works with MEMBER_MERGE_ENABLED off (AC 16): it reads the pointer, not
+   * the switch.
+   */
+  private async forwardMergedSignIn(
+    found: unknown,
+    refusal: {
+      disabled: () => Error;
+      authTime?: unknown;
+      /** The Firebase login, for the kept account's #2816 and #3664 checks. */
+      login?: { uid?: unknown; provider?: unknown; phoneNumber?: unknown };
+    },
+  ): Promise<{
+    user: UserDocument;
+    token: string;
+    refresh_token: string;
+    is_new_user: false;
+    auth_flow: 'login';
+  } | null> {
+    const start = found as { _id?: unknown } | null;
+    if (!start?._id) return null;
+    const closedId = String(start._id);
+    let keptLink: MergeLinkRow;
+    try {
+      const link = await this.userService.findMergeLink(start._id);
+      if (
+        !link ||
+        readMergedPointer(link.merged_into_user_id).state === 'none'
+      ) {
+        return null;
+      }
+      keptLink = (
+        await followMergedAccount<MergeLinkRow>(link, (id) =>
+          this.userService.findMergeLink(id),
+        )
+      ).account;
+    } catch (error) {
+      if (!(error instanceof MergedAccountUnresolvedError)) throw error;
+      this.logger.error(
+        `Sign-in refused for user=${closedId}: ${error.message} (#4336)`,
+      );
+      throw new UnauthorizedException(MERGED_ACCOUNT_SIGN_IN_REFUSED_MESSAGE);
+    }
+    const kept = (await this.userService.findOne({
+      _id: new Types.ObjectId(String(keptLink._id)),
+    })) as UserDocument | null;
+    if (!kept) {
+      this.logger.error(
+        `Sign-in refused for user=${closedId}: its kept account ${String(keptLink._id)} could not be read (#4336)`,
+      );
+      throw new UnauthorizedException(MERGED_ACCOUNT_SIGN_IN_REFUSED_MESSAGE);
+    }
+    // Review round 3 R3-3: the login check first, so a login that is not
+    // the kept account's learns nothing about it (not even that it is
+    // disabled or erased).
+    const loginRefusal = refusal.login
+      ? forwardedLoginRefusal(kept, refusal.login)
+      : null;
+    if (loginRefusal) {
+      this.logger.warn(
+        `Sign-in refused for merged user=${closedId}: the login is not one of kept user=${kept._id.toString()} (${loginRefusal}, #4336)`,
+      );
+      throw mergedSignInRefused(loginRefusal);
+    }
+    if (kept.disabled || (kept as { anonymized_at?: unknown }).anonymized_at) {
+      throw refusal.disabled();
+    }
+    if (
+      refusal.authTime !== undefined &&
+      firebaseLoginPredatesRevocation(
+        refusal.authTime,
+        (kept as { sessions_revoked_at?: unknown }).sessions_revoked_at,
+      )
+    ) {
+      throw sessionRevoked();
+    }
+    this.logger.log(
+      `Sign-in forwarded from merged user=${closedId} to user=${kept._id.toString()} (#4336)`,
+    );
+    const tokens = await this.issueSessionTokens({
+      userId: kept._id.toString(),
+      session_version: readUserSessionVersion(kept),
+      firebaseId: String(kept.id_firebase ?? ''),
+      passwordLoginId: currentPasswordLoginOf(kept),
+    });
+    return {
+      user: kept,
+      token: tokens.token,
+      refresh_token: tokens.refresh_token,
+      is_new_user: false,
+      auth_flow: 'login',
+    };
+  }
+
+  /**
+   * #4336 review round 2 (R2-1): whether an account was merged into another
+   * one, read raw. A malformed pointer counts as merged (refused, never
+   * read as "not merged"). An account that cannot be read back does not.
+   */
+  private async isMergedAccount(userId: unknown): Promise<boolean> {
+    const link = await this.userService.findMergeLink(userId);
+    return (
+      Boolean(link) &&
+      readMergedPointer(link?.merged_into_user_id).state !== 'none'
+    );
+  }
+
+  /**
+   * #4336 slice C: whether an account holds no session because it was merged
+   * into another one. Reads the pointer raw (review round 1 F2): a merged or
+   * broken pointer, or an account that cannot be read back, is true. Refresh
+   * and hand-off refuse on it.
+   */
+  private async closedByMerge(userId: unknown): Promise<boolean> {
+    const link = await this.userService.findMergeLink(userId);
+    if (!link) {
+      // Review round 2 R2-2: the account was read a moment ago, so a missing
+      // raw read is worth a line, not a silent stream of 401s.
+      this.logger.warn(
+        `Merge link read found no account for user=${String(userId)}; the session is refused (#4336)`,
+      );
+      return true;
+    }
+    return readMergedPointer(link.merged_into_user_id).state !== 'none';
+  }
+
   private async resolveSessionVersion(userId: string): Promise<number> {
     try {
       const user = await this.userService.findOne({
@@ -4260,6 +4545,14 @@ export class AuthService {
 
     const user = await this.userService.findOne({ _id: userId });
     if (!user || user.disabled) {
+      throw new UnauthorizedException('Invalid or expired refresh token');
+    }
+    // #4336 slice C: a closed (merged) account holds no session. The merge
+    // ends its sessions; this refuses any refresh token that outlived that,
+    // whatever the pointer holds (a broken one included). The member signs
+    // in again and the sign-in opens the kept account. Read raw: `user` is a
+    // full document, which drops a broken pointer (review round 1 F2).
+    if (await this.closedByMerge(user._id)) {
       throw new UnauthorizedException('Invalid or expired refresh token');
     }
 
@@ -4455,7 +4748,10 @@ export class AuthService {
     const user = await this.userService.findOne({
       _id: new Types.ObjectId(String(consumed.user_id)),
     });
-    if (!user || user.disabled) {
+    // #4336 slice C: a hand-off for an account merged since it was issued is
+    // refused like an expired one; signing in again opens the kept account.
+    // The pointer is read raw (review round 1 F2).
+    if (!user || user.disabled || (await this.closedByMerge(user._id))) {
       throw new UnauthorizedException(
         'This sign-in link is invalid or has expired. Please try again.',
       );
@@ -4620,6 +4916,15 @@ export class AuthService {
       if (existing.disabled || existing.anonymized_at) {
         throw new UnauthorizedException('Your account has been disabled');
       }
+      // #4336 slice C: a merged account's wallet opens the kept account,
+      // before any write. The wallet is not written to the kept account and
+      // no identity row is linked: the kept account keeps its own payout
+      // wallet, and the merge moves the identity rows.
+      const forwarded = await this.forwardMergedSignIn(existing, {
+        disabled: () =>
+          new UnauthorizedException('Your account has been disabled'),
+      });
+      if (forwarded) return forwarded;
       const updated = (await this.userService.update(existing._id, {
         address: address.toLowerCase(),
         provider: 'minipay',
@@ -4658,6 +4963,16 @@ export class AuthService {
       }
       if (registered.disabled) {
         throw new UnauthorizedException('Your account has been disabled');
+      }
+      // #4336 review round 1 F3, the same hand-back as Telegram, LINE and
+      // email code: an EXISTING account registration returned (created:
+      // false) can be a merged one, and then opens the kept account.
+      if (registration.created === false) {
+        const forwarded = await this.forwardMergedSignIn(registered, {
+          disabled: () =>
+            new UnauthorizedException('Your account has been disabled'),
+        });
+        if (forwarded) return forwarded;
       }
       user = registered;
       isNewUser = registration.created;
@@ -4837,6 +5152,7 @@ export class AuthService {
       // refuse to fall through to registration (prod carries a unique sparse
       // `email_1` index, so a duplicate insert would E11000 anyway). Require
       // the member to sign in through their original provider first.
+      let foundByEmail = false;
       if (!userExist && payload.email) {
         const emailMatch = await this.userService.findOne({
           email: payload.email,
@@ -4861,6 +5177,7 @@ export class AuthService {
           });
         }
         userExist = emailMatch;
+        foundByEmail = Boolean(emailMatch);
       }
 
       if (userExist) {
@@ -4869,6 +5186,34 @@ export class AuthService {
             'This account is disabled. Contact support.',
           );
         }
+
+        // #4336 review round 2 (R2-1): an account found by its EMAIL (no row
+        // holds this LINE id) that was merged into another one is never
+        // forwarded. Proving the closed account's inbox is not a way into
+        // the kept account (founder answer 1 A: the closed account's email
+        // opens it only through the kept account's own checks, and LINE has
+        // none). The member gets the same answer as any address under another
+        // method: sign in to the kept account and link LINE from Profile,
+        // which works, since no account holds this LINE id.
+        if (foundByEmail && (await this.isMergedAccount(userExist._id))) {
+          this.logger.warn(
+            `LINE sign-in refused for merged user=${userExist._id.toString()}: found by its email (#4336)`,
+          );
+          throw new UnauthorizedException(
+            'An account already exists for this email under a different sign-in method. ' +
+              'Please sign in with your original method, then link LINE from your profile.',
+          );
+        }
+
+        // #4336 slice C: a merged account's LINE opens the kept account,
+        // before any write (no LINE id, email or avatar lands on either).
+        const forwarded = await this.forwardMergedSignIn(userExist, {
+          disabled: () =>
+            new ForbiddenException(
+              'This account is disabled. Contact support.',
+            ),
+        });
+        if (forwarded) return forwarded;
 
         // Update existing user - link LINE ID to account if not already linked
         const user = await this.userService.update(userExist._id, {
@@ -4943,18 +5288,29 @@ export class AuthService {
         ...termsAcceptance,
         ...(lineAvatarUrl ? { avatar_url: lineAvatarUrl } : {}),
       };
-      const user = (
-        await this.accountRegistration.registerVerified({
-          source: 'line',
-          user: newUser,
-          referral_id: payload.referral_id,
-        })
-      ).user as UserDocument;
+      const registration = await this.accountRegistration.registerVerified({
+        source: 'line',
+        user: newUser,
+        referral_id: payload.referral_id,
+      });
+      const user = registration.user as UserDocument;
 
       if (user?.disabled) {
         throw new ForbiddenException(
           'This account is disabled. Contact support.',
         );
+      }
+      // #4336 review round 1 F3: an EXISTING account handed back by
+      // registration (created: false, found by `line_<id>`) can be a merged
+      // one; the sign-in then opens the kept account.
+      if (registration.created === false) {
+        const forwarded = await this.forwardMergedSignIn(user, {
+          disabled: () =>
+            new ForbiddenException(
+              'This account is disabled. Contact support.',
+            ),
+        });
+        if (forwarded) return forwarded;
       }
 
       const tokens = await this.issueSessionTokens({
@@ -5163,6 +5519,19 @@ export class AuthService {
       });
 
       if (userExist) {
+        // #4336 review round 1 F4: the closed account's own refusal runs
+        // first, as on every other path. A disabled or erased account found
+        // by this email is refused before it can be forwarded.
+        if (userExist.disabled || userExist.anonymized_at) {
+          throw new ForbiddenException(
+            'This account is disabled. Contact support.',
+          );
+        }
+        // #4336 review round 2 (R2-1): a merged account's email is never
+        // forwarded to the kept account (founder answer 1 A; see signInLine).
+        if (await this.isMergedAccount(userExist._id)) {
+          throw mergedEmailSignInRefused();
+        }
         // Update existing user - mark email as verified
         const user = await this.userService.update(userExist._id, {
           email_verified: true,
@@ -5195,29 +5564,37 @@ export class AuthService {
         await this.registrationTermsAcceptance(termsEvidence);
 
       // Create new user - email already verified via OTP
-      const user = (
-        await this.accountRegistration.registerVerified({
-          source: 'email_otp',
-          user: {
-            email: email,
-            username: email.split('@')[0], // Use email prefix as username
-            id_firebase: `email_${email}`, // Generate unique firebase ID
-            country: '',
-            market,
-            provider: 'email',
-            address: '',
-            id_crossmint: '',
-            id_twitter: '',
-            age_attested_at: new Date(),
-            ...termsAcceptance,
-          },
-        })
-      ).user as UserDocument;
+      const registration = await this.accountRegistration.registerVerified({
+        source: 'email_otp',
+        user: {
+          email: email,
+          username: email.split('@')[0], // Use email prefix as username
+          id_firebase: `email_${email}`, // Generate unique firebase ID
+          country: '',
+          market,
+          provider: 'email',
+          address: '',
+          id_crossmint: '',
+          id_twitter: '',
+          age_attested_at: new Date(),
+          ...termsAcceptance,
+        },
+      });
+      const user = registration.user as UserDocument;
 
       if (user?.disabled) {
         throw new ForbiddenException(
           'This account is disabled. Contact support.',
         );
+      }
+      // #4336 review rounds 1 (F3) and 2 (R2-1): an EXISTING account handed
+      // back by registration (created: false, found by `email_<address>`)
+      // that was merged is refused, never forwarded: it was found by email.
+      if (
+        registration.created === false &&
+        (await this.isMergedAccount(user._id))
+      ) {
+        throw mergedEmailSignInRefused();
       }
 
       const tokens = await this.issueSessionTokens({

@@ -278,6 +278,10 @@ export default function ConversionTable() {
       }
     } catch (err) {
       devError("Failed to update conversion:", err);
+      // #5211: a refusal (403 while the partner re-read switch is off) or any
+      // other failure reaches the admin in the server's words, as the per-row
+      // re-sync below already does.
+      toast.error(getApiErrorMessage(err, "Could not sync this conversion."));
     }
   };
 

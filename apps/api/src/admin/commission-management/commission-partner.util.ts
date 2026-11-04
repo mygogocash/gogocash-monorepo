@@ -1,3 +1,5 @@
+import { cutMoney2 } from '@gogocash/contracts';
+
 type CommissionRow = Record<string, unknown> | string | number | null;
 
 /**
@@ -41,6 +43,27 @@ export function bestPercentFromPartnerRates(
     }
   }
   return max;
+}
+
+/**
+ * The partner rate Get best rate answers with (`bestRatePercent`): the best
+ * partner percent cut to 2 decimals with the shared money rule, never rounded
+ * (#3106, #5465). 0 when no partner percent is on file (#5125).
+ *
+ * The admin's Auto mode takes the Fee Structure fee off this number and saves
+ * the result as the member rate, and the member-rate limit is partner x
+ * (1 - fee), cut to 2 decimals (`memberCeiling`, offer/member-rate-rule.ts).
+ * A rounded answer could sit above the partner's own rate: 4.2857% went out
+ * as 4.29, and Auto saved 3.00 against a 2.99 limit at a 30% fee. A cut
+ * answer is never above it, so Auto never lands above the limit. The admin
+ * runs its real Auto mode on this function
+ * (apps/admin/src/lib/autoCommissionFromPartner.parity.test.ts).
+ */
+export function bestRatePercentFromPartnerRates(
+  commissions: CommissionRow[],
+): number {
+  const best = bestPercentFromPartnerRates(commissions);
+  return best > 0 ? cutMoney2(best) : 0;
 }
 
 export function formatPartnerRateLabels(

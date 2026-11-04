@@ -48,6 +48,12 @@ import {
   type MemberRateRefuseMode,
   type MemberRateSavePath,
 } from '../offer/member-rate-refusal';
+import {
+  flagManualMemberRateAfterPartnerSync,
+  isProgramManualFeeEnabled,
+  manualFeeFlagBefore,
+  manualFeeFlagPercent,
+} from '../offer/program-fee-mode';
 import { ProgrammeRulesService } from '../programme-rules/programme-rules.service';
 import { BrandRoute, BrandRouteDocument } from './schemas/brand-route.schema';
 import {
@@ -140,6 +146,7 @@ import {
 } from 'src/admin/scope/admin-geo-scope';
 import { pickPublicOfferDetail } from 'src/offer/public-offer-fields';
 import { toPublicBrand, type PublicBrand } from './public-brand';
+import { BrandCategoryResolver } from './brand-category-resolver';
 import {
   ADMIN_V2_BRAND_SWITCH_REASON_MAX_LENGTH,
   ADMIN_V2_BRAND_SWITCH_REASON_REQUIRED_MESSAGE,
@@ -249,6 +256,12 @@ export type BulkAttachTrackingPreviewRow = {
   /** Present for flat rows — admin must set commission_store by hand. */
   commission_note?: 'flat – manual';
   fee_percent?: number;
+  /**
+   * #4969: with PROGRAM_MANUAL_FEE_ENABLED=1, the program is Manual, so the
+   * re-run writes the partner rate only and keeps the typed member rate (no
+   * `proposed_commission_store`).
+   */
+  member_rate_kept?: true;
 };
 
 export type BulkAttachTrackingPreviewResponse = {
@@ -296,6 +309,8 @@ export type BulkAttachTrackingCommitResponse = {
     commission_store?: number;
     commissions: Array<{ Commission: string }>;
     note?: 'flat – manual';
+    /** #4969: a Manual program kept its typed member rate. */
+    member_rate_kept?: true;
   }>;
   /**
    * Rows that did not get a write this commit. Excludes `slug_blocked_visible`
@@ -493,6 +508,10 @@ export class BrandService {
     @Optional()
     @InjectModel(BrandTermsVersion.name)
     private readonly brandTermsVersionModel?: Model<BrandTermsVersion>,
+    // #4365: brand writes take categories from the category list. Without a
+    // provider (specs), a write that needs the list fails closed (503).
+    @Optional()
+    private readonly categoryResolver: BrandCategoryResolver = new BrandCategoryResolver(),
   ) {}
 
   /** Fee Structure `system` % with the same 30% fallback as admin offer forms. */
@@ -677,10 +696,14 @@ export class BrandService {
         'Global brands must specify a `default_country` so customers without a dedicated variant can be routed to it.',
       );
     }
+    const categories = await this.categoryResolver.resolveForWrite(
+      dto.categories,
+    );
     const createPayload = {
       ...dto,
       brand_slug: slug,
       ...(shopSlug !== undefined ? { shop_slug: shopSlug } : {}),
+      ...(categories !== undefined ? { categories } : {}),
     };
     const created = await this.categoryIntegrity.withNormalWrite({
       legacy: async () => {
@@ -745,6 +768,9 @@ export class BrandService {
         'Global brands must specify a `default_country` so customers without a dedicated variant can be routed to it.',
       );
     }
+    const categories = await this.categoryResolver.resolveForWrite(
+      dto.categories,
+    );
     const ownerId = new Types.ObjectId();
     const requestKey = `brand-create:${ownerId.toHexString()}:${randomUUID()}`;
     const uploads = [
@@ -777,7 +803,7 @@ export class BrandService {
         brand_name: dto.brand_name,
         brand_slug: slug,
         default_country: dto.default_country ?? null,
-        categories: dto.categories ?? [],
+        categories: categories ?? [],
         uploads: {
           logo: uploadedFileIdentity(logoFile),
           logo_circle: uploadedFileIdentity(logoCircleFile),
@@ -797,6 +823,7 @@ export class BrandService {
               _id: ownerId,
               brand_slug: slug,
               ...(shopSlug !== undefined ? { shop_slug: shopSlug } : {}),
+              ...(categories !== undefined ? { categories } : {}),
               ...(assets.logo
                 ? { logo: assets.logo.url, logo_asset: assets.logo }
                 : {}),
@@ -1902,6 +1929,11 @@ export class BrandService {
       memberRateRefuse !== 'off'
         ? await this.loadMemberRateFeePercent()
         : undefined;
+    // #4969: with PROGRAM_MANUAL_FEE_ENABLED=1 a Manual program keeps the
+    // member rate its admin typed; Fee Structure's fee for its flag is read
+    // once, and only while the switch is on.
+    const keepManualRate = isProgramManualFeeEnabled();
+    const manualFeePercent = await manualFeeFlagPercent(this.feeRateModel);
 
     // Matched (new attach / slug) + commission-update (already-attached) rows.
     // Re-running commission-only never calls attachIntegration again.
@@ -1976,26 +2008,51 @@ export class BrandService {
               path: 'bulk-commit',
             });
           }
+          const integrationFilter = {
+            _id: requireObjectId(integrationId, 'integration id'),
+            brand_id: requireObjectId(row.brand_id, 'brand id'),
+            source: 'impact' as const,
+          };
+          // #4969: with PROGRAM_MANUAL_FEE_ENABLED=1 a member rate is written
+          // only while the program is still not Manual. One set to Manual
+          // since the preview keeps its typed rate and takes the partner rate
+          // alone (below), so the import never overwrites a Manual rate.
+          const pinned = keepManualRate && 'commission_store' in patch;
+          let written = patch;
           // #4554: the write returns the link as it found it, so the terms
           // version below names the values this row replaced, even when
           // another save lands at the same moment. Read raw, as the brand-page
           // save reads its before.
-          const replaced = await this.offerModel
+          let replaced = await this.offerModel
             .findOneAndUpdate(
-              {
-                _id: requireObjectId(integrationId, 'integration id'),
-                brand_id: requireObjectId(row.brand_id, 'brand id'),
-                source: 'impact',
-              },
+              pinned
+                ? { ...integrationFilter, fee_mode: { $ne: 'manual' } }
+                : integrationFilter,
               { $set: patch },
               { returnDocument: 'before', runValidators: true },
             )
             .lean();
+          if (!replaced && pinned) {
+            const { commission_store: _typedRateKept, ...partnerOnly } = patch;
+            replaced = await this.offerModel
+              .findOneAndUpdate(
+                { ...integrationFilter, fee_mode: 'manual' },
+                { $set: partnerOnly },
+                { returnDocument: 'before', runValidators: true },
+              )
+              .lean();
+            written = partnerOnly;
+          }
           if (!replaced) {
             throw new NotFoundException(
               'Impact integration not found for commission update.',
             );
           }
+          // Kept: the preview found the program Manual, or it turned Manual
+          // before the pinned write.
+          const memberRateKept =
+            row.member_rate_kept === true ||
+            (pinned && !('commission_store' in written));
           // #4554: a member rate the import moved is a brand-terms version, as
           // a brand-page save is. The import writes no Max cap, so the cap
           // after the write is the cap it found. A version that cannot be
@@ -2005,8 +2062,8 @@ export class BrandService {
             {
               max_cap: replaced.max_cap,
               commission_store:
-                'commission_store' in patch
-                  ? patch.commission_store
+                'commission_store' in written
+                  ? written.commission_store
                   : replaced.commission_store,
             },
             auditActor,
@@ -2018,19 +2075,38 @@ export class BrandService {
               replaced._id,
               row.brand_id,
               'Updated affiliate integration commercial state',
-              { fields: Object.keys(patch).sort(), source: 'impact_bulk_csv' },
+              {
+                fields: Object.keys(written).sort(),
+                source: 'impact_bulk_csv',
+              },
             ),
           );
+          // #4969: a new partner rate above a Manual program's typed rate is
+          // flagged for ops. It never throws, so the row stands.
+          await flagManualMemberRateAfterPartnerSync(this.adminActivity, {
+            actor: {
+              type: 'admin',
+              id: auditActor.id,
+              label: auditActor.label,
+            },
+            before: replaced as unknown as Record<string, unknown>,
+            afterPatch: written,
+            feePercent: manualFeePercent,
+            now: new Date(),
+            trigger: 'impact_bulk_csv',
+          });
           commission_updated.push({
             brand_id: row.brand_id,
             brand_name: row.brand_name,
             integration_id: integrationId,
             commission_type: row.commission_type,
-            ...(row.proposed_commission_store !== undefined
+            ...(row.proposed_commission_store !== undefined &&
+            'commission_store' in written
               ? { commission_store: row.proposed_commission_store }
               : {}),
             commissions: row.proposed_commissions,
             ...(row.commission_note ? { note: row.commission_note } : {}),
+            ...(memberRateKept ? { member_rate_kept: true as const } : {}),
           });
         }
 
@@ -2111,6 +2187,9 @@ export class BrandService {
     const slug_conflict: BulkAttachTrackingPreviewRow[] = [];
     const allowVisibleSlug = Boolean(dto.confirm_visible_slug_overwrite);
     const feePercent = await this.loadBulkPlatformFeePercent();
+    // #4969: with PROGRAM_MANUAL_FEE_ENABLED=1 a re-run on a Manual program
+    // proposes the partner rate only and keeps its typed member rate.
+    const keepManualRate = isProgramManualFeeEnabled();
 
     const names = [
       ...new Set(dto.rows.map((row) => row.brand_name.trim()).filter(Boolean)),
@@ -2138,7 +2217,9 @@ export class BrandService {
               brand_id: { $in: brandIds },
               source: 'impact',
             })
-            .select('_id brand_id tracking_link provider_external_id offer_id')
+            .select(
+              '_id brand_id tracking_link provider_external_id offer_id fee_mode',
+            )
             .lean();
 
     const proposedSlugsInBatch = new Map<string, number>();
@@ -2201,7 +2282,7 @@ export class BrandService {
         continue;
       }
       const commissionIntent = parsedCommission.intent;
-      const commissionPatch = commissionFields(commissionIntent);
+      let commissionPatch = commissionFields(commissionIntent);
 
       if (!trackingLink && !proposedSlugRaw && !commissionIntent) {
         invalid.push({
@@ -2253,6 +2334,7 @@ export class BrandService {
       let willUpdateSlug = false;
       let status: BulkAttachTrackingRowStatus = 'matched';
       let existingIntegrationId: string | undefined;
+      let existingFeeMode: unknown;
 
       if (trackingLink) {
         const existing = existingImpact.find((offer) => {
@@ -2265,6 +2347,7 @@ export class BrandService {
         });
         if (existing) {
           existingIntegrationId = String(existing._id);
+          existingFeeMode = existing.fee_mode;
           status = 'already-has-link';
         } else {
           willAttach = true;
@@ -2280,8 +2363,20 @@ export class BrandService {
         });
         if (existing) {
           existingIntegrationId = String(existing._id);
+          existingFeeMode = existing.fee_mode;
           status = 'already-has-link';
         }
+      }
+      // #4969: a Manual program keeps the member rate its admin typed; the
+      // re-run writes the partner rate only.
+      if (
+        keepManualRate &&
+        existingFeeMode === 'manual' &&
+        commissionPatch.proposed_commission_store !== undefined
+      ) {
+        const { proposed_commission_store: _typedRateKept, ...partnerOnly } =
+          commissionPatch;
+        commissionPatch = { ...partnerOnly, member_rate_kept: true };
       }
 
       if (proposedSlug && proposedSlug !== currentShopSlug) {
@@ -2692,15 +2787,39 @@ export class BrandService {
           'provider_no_confirmed_commercial_data',
         );
       }
-      return this.persistIntegrationSyncOutcome(
+      const commercialPatch = buildManagedAffiliateRefreshPatch(refreshed);
+      // #4969: the Manual fee flag compares with the program as this write
+      // finds it, read by the write's own filter just before the write, not
+      // the copy loaded before the partner call: a scheduled sync or a
+      // second click may have saved the same partner rate meanwhile, or an
+      // admin set it to Manual. Both reads happen only while the switch is
+      // on, and neither throws, so neither can fail this sync.
+      const manualFeePercent = await manualFeeFlagPercent(this.feeRateModel);
+      const manualBefore = await manualFeeFlagBefore(
+        this.offerModel,
+        { _id: integrationId, brand_id: brandId, sync_mode: 'managed' },
+        manualFeePercent,
+      );
+      const outcome = await this.persistIntegrationSyncOutcome(
         brandId,
         integrationId,
         source,
         auditActor,
         'succeeded',
         null,
-        buildManagedAffiliateRefreshPatch(refreshed),
+        commercialPatch,
       );
+      // #4969: a new partner rate above a Manual program's typed rate is
+      // flagged for ops, as a scheduled resync flags it. It never throws, so
+      // the flag cannot turn this sync into a failed one.
+      await flagManualMemberRateAfterPartnerSync(this.adminActivity, {
+        actor: { type: 'admin', id: auditActor.id, label: auditActor.label },
+        before: manualBefore,
+        afterPatch: commercialPatch,
+        feePercent: manualFeePercent,
+        now: new Date(),
+      });
+      return outcome;
     } catch {
       // Provider adapters already keep upstream credentials out of errors. Do
       // not retain even a sanitized transport object in Mongo/audit metadata.
@@ -3367,7 +3486,10 @@ export class BrandService {
     const brandId = requireObjectId(id, 'brand id');
     assertNoDirectBrandMedia(dto);
     const needsExistingForSlug =
-      dto.brand_slug !== undefined || dto.shop_slug !== undefined;
+      dto.brand_slug !== undefined ||
+      dto.shop_slug !== undefined ||
+      // #4365: categories the brand already has are kept as stored.
+      (dto.categories?.length ?? 0) > 0;
     const needsExistingForScope =
       !isHqCountrySet(access.countrySet) &&
       (dto.is_global !== undefined || dto.default_country !== undefined);
@@ -3424,7 +3546,14 @@ export class BrandService {
     if (dto.logo_circle !== undefined) patch.logo_circle = dto.logo_circle;
     if (dto.banner !== undefined) patch.banner = dto.banner;
     if (dto.description !== undefined) patch.description = dto.description;
-    if (dto.categories !== undefined) patch.categories = dto.categories;
+    if (dto.categories !== undefined) {
+      patch.categories = await this.categoryResolver.resolveForWrite(
+        dto.categories,
+        (existing?.categories ?? []).filter(
+          (value): value is string => typeof value === 'string',
+        ),
+      );
+    }
     if (dto.shop_slug !== undefined) {
       const raw = dto.shop_slug.trim();
       const current = (existing?.shop_slug ?? '').trim();

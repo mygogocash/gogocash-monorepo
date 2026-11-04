@@ -159,6 +159,23 @@ describe('GET /admin/customer-inbox/summary over HTTP (#4361)', () => {
     );
   });
 
+  it("takes the list's search, trimmed, and refuses a blank one before counting (#4273)", async () => {
+    await request(app.getHttpServer())
+      .get(ADMIN_V2_SUMMARY_PATHS.customerInbox)
+      .query({ search: '  Ploy  ', channel: 'in_app' })
+      .expect(200);
+    expect(inbox.summarizeThreads).toHaveBeenCalledWith(
+      { channel: 'in_app', unanswered: false, search: 'Ploy' },
+      TH_ONLY,
+    );
+    inbox.summarizeThreads.mockClear();
+    await request(app.getHttpServer())
+      .get(ADMIN_V2_SUMMARY_PATHS.customerInbox)
+      .query({ search: '   ' })
+      .expect(400);
+    expect(inbox.summarizeThreads).not.toHaveBeenCalled();
+  });
+
   it.each([
     [
       'a channel the list does not have',

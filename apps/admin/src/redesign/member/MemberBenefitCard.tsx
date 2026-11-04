@@ -7,6 +7,7 @@ import toast from "react-hot-toast";
 
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 
+import ConfirmDialog from "../ui/ConfirmDialog";
 import StatusPill from "../ui/StatusPill";
 
 import type { BenefitCardModel } from "./memberBenefits";
@@ -56,7 +57,9 @@ function Rows({
 /**
  * One plan card on board 3A: the plan, its state, dates and terms, a link to
  * its admin page and the Actions the classic card runs. Add days picks the new
- * billing date and sends the difference in days.
+ * billing date and sends the difference in days. Cancel asks first in the kit
+ * ConfirmDialog, never the browser's own confirm (#5457): a refusal stays in
+ * it in the server's words, and focus goes back to Actions once it closes.
  */
 export default function MemberBenefitCard({
   card,
@@ -78,6 +81,9 @@ export default function MemberBenefitCard({
 }) {
   const queryClient = useQueryClient();
   const [moving, setMoving] = useState<string | null>(null);
+  const [asking, setAsking] = useState(false);
+  const [refusal, setRefusal] = useState<string | null>(null);
+  const plan = noun.toLowerCase();
   const mutation = useMutation({
     mutationFn: ({ action, days }: { action: Action; days?: number }) =>
       run(actionId ?? "", action, action === "extend" ? { days } : undefined),
@@ -85,10 +91,12 @@ export default function MemberBenefitCard({
       toast.success(`${noun} updated`);
       void queryClient.invalidateQueries({ queryKey: refreshKey });
     },
-    onError: (error) =>
-      toast.error(
-        getApiErrorMessage(error, `Couldn't update the ${noun.toLowerCase()}.`),
-      ),
+    onError: (error, { action }) => {
+      const words = getApiErrorMessage(error, `Couldn't update the ${plan}.`);
+      // A refused cancel stays in its question, where the admin is looking.
+      if (action === "cancel") setRefusal(words);
+      else toast.error(words);
+    },
   });
 
   const pick = (action: string) => {
@@ -96,9 +104,8 @@ export default function MemberBenefitCard({
     if (action === "extend") {
       setMoving(card.nextBilling.slice(0, 10));
     } else if (action === "cancel") {
-      if (window.confirm(`Cancel ${noun.toLowerCase()}?`)) {
-        mutation.mutate({ action: "cancel" });
-      }
+      setRefusal(null);
+      setAsking(true);
     } else if (action === "pause" || action === "resume") {
       mutation.mutate({ action });
     }
@@ -190,6 +197,25 @@ export default function MemberBenefitCard({
           </label>
         ) : null}
       </div>
+      <ConfirmDialog
+        open={asking}
+        title={`Cancel this ${plan}?`}
+        consequence={`The ${plan} is marked Cancelled now and does not renew.`}
+        confirmLabel={`Cancel ${plan}`}
+        tone="danger"
+        busy={mutation.isPending}
+        error={refusal}
+        onConfirm={() => {
+          setRefusal(null);
+          // Closed once the answer is in, when Actions is on again, so focus
+          // can go back to it.
+          mutation.mutate(
+            { action: "cancel" },
+            { onSuccess: () => setAsking(false) },
+          );
+        }}
+        onCancel={() => setAsking(false)}
+      />
     </div>
   );
 }

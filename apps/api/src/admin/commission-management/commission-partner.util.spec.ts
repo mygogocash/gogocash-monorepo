@@ -1,5 +1,8 @@
+import { memberCeiling } from 'src/offer/member-rate-rule';
+
 import {
   bestPercentFromPartnerRates,
+  bestRatePercentFromPartnerRates,
   buildSuggestedAppDeeplink,
   formatPartnerRateLabels,
 } from './commission-partner.util';
@@ -20,6 +23,83 @@ describe('commission-partner.util', () => {
         { 'Successful Sales (refer to offer description)': '0.49% - 1.47%' },
       ]),
     ).toBe(1.47);
+  });
+
+  // #5465: Get best rate answers with the partner rate cut to 2 decimals,
+  // never rounded (#3106). The admin's Auto mode takes the fee off the answer
+  // and saves the result as the member rate. A rounded answer can sit above
+  // the partner's own rate: 4.2857% went out as 4.29, and Auto saved 3.00
+  // against a 2.99 limit at a 30% fee.
+  describe('bestRatePercentFromPartnerRates (#5465)', () => {
+    it('cuts a partner rate with more decimals to 2, never rounding it up', () => {
+      expect(bestRatePercentFromPartnerRates([{ Commission: '4.2857%' }])).toBe(
+        4.28,
+      );
+      expect(bestRatePercentFromPartnerRates([{ Commission: '9.999%' }])).toBe(
+        9.99,
+      );
+      expect(
+        bestRatePercentFromPartnerRates([
+          { 'Successful Sales (refer to offer description)': '0.49% - 1.479%' },
+        ]),
+      ).toBe(1.47);
+    });
+
+    it('keeps a 2-decimal rate as it is, where a float multiply would move it (4.35 stays 4.35)', () => {
+      expect(bestRatePercentFromPartnerRates([{ Commission: '4.35%' }])).toBe(
+        4.35,
+      );
+      expect(
+        bestRatePercentFromPartnerRates([
+          { Commission: '3.5%' },
+          { Commission: '8.25%' },
+        ]),
+      ).toBe(8.25);
+    });
+
+    it('answers 0 when no partner percent is on file (#5125)', () => {
+      expect(bestRatePercentFromPartnerRates([])).toBe(0);
+      expect(bestRatePercentFromPartnerRates(['Flat 10 THB'])).toBe(0);
+    });
+
+    // The Auto rate is partner x (1 - fee), cut to 2 decimals: the admin's
+    // `applyPlatformFee`, the same formula as the member-rate limit
+    // (`memberCeiling`). So the Auto rate of the answer is `memberCeiling` of
+    // the answer, and it must never be above `memberCeiling` of the partner's
+    // own rate. The admin's parity test runs its real Auto mode on this
+    // answer (autoCommissionFromPartner.parity.test.ts).
+    it.each([
+      [4.2857, 30],
+      [4.2857, 0],
+      [14.2857, 30],
+      [9.999, 45],
+      [2.857, 30],
+      [6.666, 10],
+      [0.715, 12.5],
+      [5.005, 12.5],
+      [4.35, 30],
+      [8.25, 30],
+    ])(
+      'a %p%% partner rate at a %p%% fee: the Auto rate of the answer is at or below the member-rate limit',
+      (partner, fee) => {
+        const answer = bestRatePercentFromPartnerRates([
+          { Commission: `${partner}%` },
+        ]);
+
+        expect(memberCeiling(answer, fee)).toBeLessThanOrEqual(
+          memberCeiling(partner, fee),
+        );
+      },
+    );
+
+    it('a 4.2857% partner rate at the 30% fee: Auto gives 2.99, the limit, not 3.00', () => {
+      const answer = bestRatePercentFromPartnerRates([
+        { Commission: '4.2857%' },
+      ]);
+
+      expect(memberCeiling(4.2857, 30)).toBe(2.99);
+      expect(memberCeiling(answer, 30)).toBe(2.99);
+    });
   });
 
   it('formatPartnerRateLabels > given mixed rows > flattens to display strings', () => {

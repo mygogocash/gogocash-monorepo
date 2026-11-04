@@ -1,8 +1,8 @@
 ---
 name: gogocash-founder-decisions
 description: >
-  How the GoGoCash founder makes decisions, distilled from about 155 recorded
-  answers (Oct 2026). Use it BEFORE you ask the founder anything, before you
+  How the GoGoCash founder makes decisions, distilled from 155 catalogue
+  rows (Aug to Nov 2026). Use it BEFORE you ask the founder anything, before you
   recommend an option, and whenever you must work out whether a choice is
   yours to make or his. Triggers: options or tradeoffs, "which option should
   we pick", writing a Decision Brief, a ticket that needs a product, money,
@@ -20,9 +20,9 @@ This skill does two jobs:
 - tells you which decisions are already made, or are yours under a standing rule;
 - shows how to put the rest to the founder so he can answer in one word.
 
-The evidence is in `references/precedents.md` (110 catalogued decisions, with sources). Read it when you need a precedent for a specific case.
+The evidence is in `references/precedents.md` (155 catalogue rows, with sources). Read it when you need a precedent for a specific case.
 
-He took the written recommendation in 76 of 82 recorded cases (93%). So the quality of your recommendation decides the outcome. Make it the one he would pick, and make it correct: he once adopted a recommendation whose analysis was wrong (R76).
+He took the written recommendation in 97 of 103 recorded cases (94%). So the quality of your recommendation decides the outcome. Make it the one he would pick, and make it correct: he once adopted a recommendation whose analysis was wrong (R76).
 
 ## Step 1. Is it yours, or his?
 
@@ -33,7 +33,11 @@ These are standing rules he set. Act, then report.
 - **Board.** Before any spec, build or fix, check the ticket on project 17. If it is free, set it "In progress". Set "In review" when the PR opens.
 - **After a merge.** On green CI plus a passing fresh review: merge, clean up the worktree, set the board Status, and post a short ticket note (what merged, when it goes live, what is left). Every time.
 - **P0 and P1 PRs** merge on a green `CI / CI gate` plus a fresh review with no Critical, High or Medium finding. Money PRs are included, and no per-PR "merge" is needed. A review with only LOW findings counts as approved; record the LOWs as follow-ups.
+- **Admin redesign v2 PRs** merge the same way (R143).
+- **Founder-locked paths** (the `founderLocked` globs in `scripts/risk-tier.config.json`) and PRs over 100 files: the lock no longer stops a merge that rule 3 (P0 and P1 PRs) or rule 24 (admin redesign v2 PRs) already allows, but only for the cap and for these 15 globs, the ones that cover what he was shown before his 3 Nov 08:48 ICT answer (R150): `**/withdraw/**`, `apps/api/src/point/**`, `apps/api/src/admin/wallets/**`, `apps/api/src/admin/payout*/**`, `apps/api/src/admin/rewards/**`, `**/referral/**`, `**/referral*/**`, `**/*referral*`, `apps/api/src/catalog/**`, `**/MemberDelete*`, `**/*delete*user*data*`, `**/admin-member-erasure*`, `**/flagged-programme-hold*`, `**/hold-release*` and `apps/api/src/brand/brand.service.ts`. `apps/api/src/catalog/**`, shown to him as "catalog stock", is the whole shop module: carts, orders, checkout and the Stripe payment provider too (section 6, item 11 of `references/precedents.md`). For an admin redesign v2 PR, his 19:17 ICT answer the same day, "Yes, merge them" (R151), also lifts the three other globs locked then: `**/multi-link*`, `**/link-suggestion*` and `apps/api/src/admin/activity/admin-activity.actor.ts`. A PR with a path that matches any other `founderLocked` glob still waits for his merge: `**/multi-link*`, `**/link-suggestion*` and `apps/api/src/admin/activity/admin-activity.actor.ts` in a PR that is not an admin redesign v2 PR, and, in every PR, any glob marked `founderLocked` after 3 Nov 19:17 ICT. This rule grants no merge on its own. His 08:48 ICT answer also covered the two PRs its question named, #5352 and #5318 (both merged that day), and nothing wider: any other PR the lock stops, outside the lifts above, still waits for his merge. Merge on a passing fresh review and a green `CI / CI gate`, on a head that includes current main. A PR that changes `.depot/**` or `scripts/risk-tier.*` (the two globs option C named: every file under `.depot/`, workflows and actions alike, and the lock's script, its config list and its tests) waits for his own merge, redesign v2 PRs included: bring it to review-passed and green, leave it Draft, and tell him. Check every PR, of any size, for those paths in its full file list, with both paths of each rename; check the same list for the globs that still wait. Prefer `git diff --name-only --no-renames origin/main...<head>`: it has no file limit and lists a renamed file under its old and its new path (with `--name-status --find-renames`, read both paths of every `R` line). To find the locked paths in a list of any length, run main's copy on it in chunks of 100, from a checkout of current `origin/main`: `git diff -z --name-only --no-renames origin/main...<head> | xargs -0 -n 100 node scripts/risk-tier.mjs --founder-locked --files`. It prints `founder-lock: ok` for a chunk with no locked path, and otherwise every locked path in the chunk, lifted or not: each printed path waits unless it matches a glob lifted above for that PR, and a `.depot/**` or `scripts/risk-tier.*` path always waits. `node scripts/risk-tier.mjs --founder-locked --pr <n> --repo mygogocash/gogocash-monorepo` also reads `previous_filename`, but stops at `too-many-files` above 100 paths and names no path; run as main's copy from a checkout of current `origin/main`, never the PR's own copy, which the PR can edit (automerge runs main's copy for this reason). `gh api repos/mygogocash/gogocash-monorepo/pulls/<n>/files --paginate` gives `filename` and `previous_filename`, but lists at most 3000 files. Never the script's `--base`/`--head` mode (its default without `--pr` or `--files`): its plain `git diff --name-only` drops a renamed file's old path, so it printed `founder-lock: ok` for a commit that moved `.depot/workflows/automerge.yml` out of `.depot`. Never `gh pr view --json files`, which lists only the first 100 (R150, R151, rule 26).
 - **Money, security and privacy PRs** open as Draft and stay Draft until their fresh review passes.
+- **Skills.** Create or patch `.claude/skills/*` when a task, review finding or recovery repeats, or a rule causes a deadlock or a mistake. Draft PR, then merge on a green `CI / CI gate` plus a fresh review with no Critical, High or Medium finding, then one line to him on what was added. Never plugins, user-settings hooks, permissions, new dependencies, recurring cost, credentials, a weaker safety gate, or a new or wider authority rule in this skill (R142).
+- **Three global settings** (the referral offer card, product access, the credit-score set-up) are head office only; region leads and country admins read them. The Fee structure page keeps its own rule, where a region lead counts as global, except its referral bonus (`referral_bonus_percent`), the rate the offer card falls back to: head office only since 3 Nov 2026 by R147 (#5366, PR #5414). The API refuses country admins since #5321 and region leads since #5326 (PR #5346), with the same 403 `GLOBAL_SETTING_COUNTRY_SCOPED`, which the Fee structure save also gives a region lead who changes the referral bonus; the three redesign pages hide the write controls from both (R130, R138).
 - **Work order.** P0 before the admin redesign. Do not push redesign decisions (D1 to D10) while P0 work is open. The deadline is P0 and P1 by Sun 1 Nov 2026.
 - **Agents.**
   - At most 3 subagents of any kind on the 8 GB Mac.
@@ -65,7 +69,10 @@ Never decide these yourself, even when the answer looks obvious:
   - closing tickets on agent evidence in bulk;
   - filing batches;
   - closing other people's PRs;
-  - committing new skills;
+  - merging a PR that changes `.depot/**` or `scripts/risk-tier.*` (the two globs option C named: every file under `.depot/`, workflows and actions alike, and the lock's script, its config list and its tests), even after its review passed and its gate is green, redesign v2 PRs included (R150, R151);
+  - merging a PR that weakens another check `CI / CI gate` runs (removes, skips or loosens it), until he answers item 12 of section 6 in `references/precedents.md`;
+  - merging a PR on a founder-locked path his 3 Nov answers did not cover: `**/multi-link*`, `**/link-suggestion*` or `apps/api/src/admin/activity/admin-activity.actor.ts` in a PR that is not an admin redesign v2 PR, or a glob marked `founderLocked` after 3 Nov 19:17 ICT in any PR, until he answers item 11 of section 6 in `references/precedents.md` (R150, R151, rule 26);
+  - skills work outside the Skills rule's limits (plugins, user-settings hooks, permissions, new dependencies, recurring cost, credentials, a weaker safety gate, or a new or wider authority rule in this skill);
   - re-landing a whole lost feature.
 - **Exceptions to agent authority.** He grants them one at a time, scoped. Do not widen a rule from one exception, and do not carry a sweep's permission over to the next sweep.
 
@@ -145,6 +152,7 @@ Framing rules:
 - **One recommendation, labelled options** (A, B, C). Put a default on every line.
 - **Number the questions** when you send several; he answers by number ("2 Yes").
 - **Money totals and counts go in front** of a money decision.
+- **Check a default against the code** before you offer it, when it describes what the server does. The #4212 default said "current members keep their price", but the server keeps no price per member.
 - **Say the app impact:** what old builds see, and whether it needs an OTA, a native build or the web deploy only.
 - **Plain words.** No file paths or code names in the question unless he asks for them.
 - **Keep heavy policy items small.** Split them from routine defaults.
@@ -178,6 +186,17 @@ Framing rules:
 - a sweep OK carried into a new sweep;
 - silence.
 
+## After he answers a batch
+
+Do these in order, before you start new work:
+
+1. **Record each decision on its card.** One comment per ticket: his words, the option they map to, and the date.
+2. **File the server tickets the defaults call for.** File only the tickets his chosen default explicitly says to file, in the house style (`gogocash-issue-style`); add each to Project 17 and set Status to Ready. Filing anything else stays his call: put any other gap in the next batch.
+3. **Fold the page changes in.** Push them to the open PR for that page. For pages already merged, open one follow-up PR for all of them, not one per page. It still follows the `gogocash-ship-pr` size rule (split it when it grows past that), opens as a Draft, and gets a fresh review.
+4. **Add precedent rows** to `references/precedents.md`, as in "Keep this skill true".
+
+Production steps in the batch still need their own go (pattern 2).
+
 ## Gaps: no precedent, so ask neutrally
 
 - **When he will override a recommendation.** Only 3 cases, all leaning toward keeping members served and revenue flowing.
@@ -186,7 +205,7 @@ Framing rules:
 - **Design and brand**, beyond white-on-mint.
 - **Vendor and recurring cost:** no threshold.
 - **What he cuts when a deadline slips.**
-- **Re-landing whole lost features, stale PR clean-up, and committing skills.**
+- **Re-landing whole lost features, and stale PR clean-up.**
 
 ## Decided invariants (build to them)
 

@@ -1,16 +1,9 @@
 "use client";
 
-import {
-  useEffect,
-  useId,
-  useRef,
-  useState,
-  useSyncExternalStore,
-  type KeyboardEvent as ReactKeyboardEvent,
-} from "react";
-import { createPortal } from "react-dom";
+import { useRef, useState } from "react";
 
-import Button, { IconButton } from "../ui/Button";
+import Button from "../ui/Button";
+import Dialog from "../ui/Dialog";
 import KeyValueList from "../ui/KeyValueList";
 import type { LiveAddress } from "./bulkAttachModel";
 
@@ -42,31 +35,22 @@ export type LiveAddressDialogProps = {
   onCancel: () => void;
 };
 
-const FOCUSABLE = "textarea, input, button, a[href]";
 const CHECKBOX =
   "accent-ggc-accent mt-px size-4.5 shrink-0 cursor-pointer disabled:cursor-not-allowed";
 
-// Client-only, as ConfirmDialog is: the server draws nothing here.
-const subscribeNoop = () => () => {};
-const clientSnapshot = () => true;
-const serverSnapshot = () => false;
-
 /**
- * Board 1B: live shop addresses would change. ConfirmDialog's look and
- * behaviour (focus in on open, Tab stays inside, Escape cancels, focus back
- * to the opener), with the list of addresses and a tick that is off by
- * default and optional: off links the brands and keeps the old addresses.
- * ConfirmDialog's own tick only unlocks its button, so it cannot carry this.
+ * Board 1B: live shop addresses would change. Drawn in the kit Dialog, 600px
+ * wide (#5210), which holds ConfirmDialog's rules (focus moves to the tick on
+ * open, Tab stays inside, Escape cancels, focus rests on the pop-up while the
+ * apply runs, focus back to the opener), with the list of addresses and a
+ * tick that is off by default and optional: off links the brands and keeps
+ * the old addresses. ConfirmDialog's own tick only unlocks its button, so it
+ * cannot carry this.
  */
 export default function LiveAddressDialog(props: LiveAddressDialogProps) {
-  const mounted = useSyncExternalStore(
-    subscribeNoop,
-    clientSnapshot,
-    serverSnapshot,
-  );
-  if (!props.open || !mounted) return null;
+  if (!props.open) return null;
   // Mounted only while open, so every opening starts with the tick off.
-  return createPortal(<OpenLiveAddressDialog {...props} />, document.body);
+  return <OpenLiveAddressDialog {...props} />;
 }
 
 function OpenLiveAddressDialog({
@@ -80,62 +64,8 @@ function OpenLiveAddressDialog({
   onConfirm,
   onCancel,
 }: LiveAddressDialogProps) {
-  const titleId = useId();
-  const textId = useId();
-  const dialogRef = useRef<HTMLDivElement>(null);
+  const tickRef = useRef<HTMLInputElement>(null);
   const [changeAddresses, setChangeAddresses] = useState(false);
-
-  useEffect(() => {
-    const opener =
-      document.activeElement instanceof HTMLElement
-        ? document.activeElement
-        : null;
-    dialogRef.current?.querySelector<HTMLElement>("input")?.focus();
-    return () => {
-      if (opener && opener !== document.body && opener.isConnected) {
-        opener.focus();
-      }
-    };
-  }, []);
-
-  useEffect(() => {
-    if (busy) dialogRef.current?.focus();
-  }, [busy]);
-
-  // Capture phase, as ConfirmDialog: runs before the page's own handlers.
-  useEffect(() => {
-    function onKeyDown(event: KeyboardEvent) {
-      if (event.key !== "Escape") return;
-      event.preventDefault();
-      if (!busy) onCancel();
-    }
-    document.addEventListener("keydown", onKeyDown, true);
-    return () => document.removeEventListener("keydown", onKeyDown, true);
-  }, [busy, onCancel]);
-
-  function onTrapKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
-    if (event.key !== "Tab") return;
-    const nodes = Array.from(
-      dialogRef.current?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? [],
-    ).filter((node) => !(node as HTMLButtonElement).disabled);
-    if (nodes.length === 0) {
-      event.preventDefault();
-      return;
-    }
-    const first = nodes[0];
-    const last = nodes[nodes.length - 1];
-    const onDialog = document.activeElement === dialogRef.current;
-    if (event.shiftKey && (onDialog || document.activeElement === first)) {
-      event.preventDefault();
-      last.focus();
-    } else if (
-      !event.shiftKey &&
-      (onDialog || document.activeElement === last)
-    ) {
-      event.preventDefault();
-      first.focus();
-    }
-  }
 
   const count = addresses.length;
   // With the tick on, the button waits for the server's own count: its
@@ -155,106 +85,15 @@ function OpenLiveAddressDialog({
     count === 1 ? "this shop address" : `these ${count} shop addresses`;
 
   return (
-    <div
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) event.preventDefault();
-      }}
-      className="bg-ggc-ink/55 fixed inset-0 z-50 flex items-center justify-center p-4"
-    >
-      <div
-        ref={dialogRef}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        aria-describedby={textId}
-        aria-busy={busy || undefined}
-        tabIndex={-1}
-        onKeyDown={onTrapKeyDown}
-        className="rounded-ggc-2xl bg-ggc-surface shadow-ggc-dialog font-ggc flex max-h-full w-full max-w-[600px] flex-col overflow-y-auto outline-none"
-      >
-        <div className="border-ggc-line flex items-start gap-3 border-b px-6 py-4">
-          <div className="flex min-w-0 flex-auto flex-col gap-1">
-            <h2
-              id={titleId}
-              className="text-ggc-card-title text-ggc-ink m-0 font-bold"
-            >
-              {`${count} live shop ${count === 1 ? "address" : "addresses"} would change`}
-            </h2>
-            <p id={textId} className="text-ggc-body text-ggc-ink-muted m-0">
-              These brands are live; members may have their shop page saved.
-            </p>
-          </div>
-          <IconButton
-            label="Close"
-            icon="close"
-            size={36}
-            disabled={busy}
-            onClick={onCancel}
-          />
-        </div>
-        <div className="flex flex-col gap-3 px-6 py-4">
-          <KeyValueList
-            labelWidth={140}
-            parts={[
-              {
-                items: addresses.map((address) => ({
-                  label: address.name,
-                  value: `${address.from} → ${address.to}`,
-                  mono: true,
-                })),
-              },
-            ]}
-          />
-          <label className="flex cursor-pointer items-start gap-2.5">
-            <input
-              type="checkbox"
-              checked={changeAddresses}
-              disabled={busy}
-              onChange={(event) => setChangeAddresses(event.target.checked)}
-              className={CHECKBOX}
-            />
-            <span className="flex min-w-0 flex-col gap-0.5">
-              <span className="text-ggc-body text-ggc-ink">
-                {`Change ${these}${too}`}
-              </span>
-              <span className="text-ggc-caption text-ggc-ink-muted">
-                {caption}
-              </span>
-              {check.note ? (
-                <span className="text-ggc-caption text-ggc-warning">
-                  {check.note}
-                </span>
-              ) : null}
-            </span>
-          </label>
-          {checkFailed ? (
-            <div className="flex flex-wrap items-center gap-2">
-              <p role="alert" className="text-ggc-body text-ggc-danger m-0">
-                {`Could not check what the tick changes. ${check.error}`}
-              </p>
-              <Button
-                variant="secondary"
-                size="sm"
-                disabled={busy}
-                onClick={() => {
-                  // This button goes while the check runs: focus waits on the tick.
-                  dialogRef.current
-                    ?.querySelector<HTMLElement>("input")
-                    ?.focus();
-                  onCheckAgain();
-                }}
-              >
-                Check again
-              </Button>
-            </div>
-          ) : null}
-          {error ? (
-            <p role="alert" className="text-ggc-body text-ggc-danger m-0">
-              {error}
-            </p>
-          ) : null}
-        </div>
-        <div className="border-ggc-line flex flex-wrap justify-end gap-2 border-t px-6 py-4">
+    <Dialog
+      title={`${count} live shop ${count === 1 ? "address" : "addresses"} would change`}
+      subtitle="These brands are live; members may have their shop page saved."
+      width={600}
+      closeLabel="Close"
+      busy={busy}
+      onClose={onCancel}
+      footer={
+        <>
           <Button variant="secondary" disabled={busy} onClick={onCancel}>
             Cancel
           </Button>
@@ -267,8 +106,66 @@ function OpenLiveAddressDialog({
           >
             {confirmText}
           </Button>
+        </>
+      }
+    >
+      <KeyValueList
+        labelWidth={140}
+        parts={[
+          {
+            items: addresses.map((address) => ({
+              label: address.name,
+              value: `${address.from} → ${address.to}`,
+              mono: true,
+            })),
+          },
+        ]}
+      />
+      <label className="flex cursor-pointer items-start gap-2.5">
+        <input
+          ref={tickRef}
+          type="checkbox"
+          checked={changeAddresses}
+          disabled={busy}
+          onChange={(event) => setChangeAddresses(event.target.checked)}
+          className={CHECKBOX}
+        />
+        <span className="flex min-w-0 flex-col gap-0.5">
+          <span className="text-ggc-body text-ggc-ink">
+            {`Change ${these}${too}`}
+          </span>
+          <span className="text-ggc-caption text-ggc-ink-muted">{caption}</span>
+          {check.note ? (
+            <span className="text-ggc-caption text-ggc-warning">
+              {check.note}
+            </span>
+          ) : null}
+        </span>
+      </label>
+      {checkFailed ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <p role="alert" className="text-ggc-body text-ggc-danger m-0">
+            {`Could not check what the tick changes. ${check.error}`}
+          </p>
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={busy}
+            onClick={() => {
+              // This button goes while the check runs: focus waits on the tick.
+              tickRef.current?.focus();
+              onCheckAgain();
+            }}
+          >
+            Check again
+          </Button>
         </div>
-      </div>
-    </div>
+      ) : null}
+      {error ? (
+        <p role="alert" className="text-ggc-body text-ggc-danger m-0">
+          {error}
+        </p>
+      ) : null}
+    </Dialog>
   );
 }

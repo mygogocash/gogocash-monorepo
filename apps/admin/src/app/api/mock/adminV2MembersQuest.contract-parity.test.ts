@@ -16,11 +16,15 @@ import {
   ADMIN_V2_GOGOPASS_QUEST_BOOST_PERCENT,
   ADMIN_V2_GOGOPASS_WAIVER_CAP_THB,
   ADMIN_V2_GOGOPASS_WAIVERS_PER_MONTH,
+  ADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_CODE,
+  ADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_MESSAGE,
   ADMIN_V2_MEMBER_DELETION_CHANGED_MESSAGE,
   ADMIN_V2_MEMBER_DELETION_GRACE_DAYS,
   ADMIN_V2_MEMBER_DELETION_STATUSES,
   ADMIN_V2_POINT_GRANT_AMBIGUOUS_MESSAGE,
   ADMIN_V2_POINT_GRANT_CONTROL_MESSAGE,
+  ADMIN_V2_POINT_GRANT_DISABLED_CODE,
+  ADMIN_V2_POINT_GRANT_DISABLED_MESSAGE,
   ADMIN_V2_POINT_GRANT_DUPLICATE_MESSAGE,
   ADMIN_V2_POINT_GRANT_MAX_POINTS,
   ADMIN_V2_POINT_GRANT_NAME_MAX_LENGTH,
@@ -131,6 +135,10 @@ const API_MEMBERSHIP = readSource(
   "apps/api/src/admin/membership/membership.service.ts",
 );
 const API_GRANT = readSource("apps/api/src/point/admin-point-grant.ts");
+/** Where the grant's member refusals live (#5124, #5325). */
+const API_MEMBER_REFUSALS = readSource(
+  "apps/api/src/admin/wallets/frozen-wallet-refusal.ts",
+);
 /** The API joins long messages with `' +` line breaks; join them back. */
 const API_POINTS = readSource("apps/api/src/point/point.service.ts").replace(
   /'\s*\+\s*'/g,
@@ -219,6 +227,10 @@ describe("Admin v2 Phase 5 mock matches the contract (#4379)", () => {
     expect(fields(CONTRACT, "AdminV2MembersQuestErrorBody")).toEqual({
       required: ["message", "path", "statusCode", "timestamp"],
       optional: [],
+    });
+    expect(fields(CONTRACT, "AdminV2MembershipTierDeleteErrorBody")).toEqual({
+      required: ["message", "path", "statusCode", "timestamp"],
+      optional: ["code"],
     });
   });
 
@@ -316,11 +328,67 @@ describe("Admin v2 Phase 5 mock matches the contract (#4379)", () => {
       "tier delete",
     );
     expect(deleted.body).toEqual({ deleted: true });
-    const refused = await call("DELETE", "admin/membership/tiers/tier_plus");
+    const refused = await call("DELETE", "admin/membership/tiers/tier_basic");
     expect(refused.status).toBe(409);
     expect((refused.body as { message: string }).message).toBe(
-      adminV2MembershipTierInUseMessage(10),
+      adminV2MembershipTierInUseMessage(19),
     );
+  });
+
+  it("tier delete: the tier RevenueCat maps is the API's coded 409, after the 404 and before the count (#4367 OD1)", async () => {
+    // Bound to `deleteTier` itself: the same words elsewhere in the file prove nothing.
+    const block = captureOnce(
+      API_MEMBERSHIP,
+      /\n {2}async deleteTier\([\s\S]*?\n {2}\}\n/,
+    )[0];
+    const notFound = captureOnce(
+      block,
+      /if \(!tier\) \{\s*throw new NotFoundException\(`Tier \$\{id\} not found`\);\s*\}/,
+    ).index!;
+    const mapped = captureOnce(
+      block,
+      /if \(tierId\.toHexString\(\) === this\.revenueCatOptions\.tierId\) \{\s*throw new ConflictException\(\{\s*code: MEMBERSHIP_TIER_REVENUECAT_MAPPED,\s*message: ADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_MESSAGE,\s*\}\);\s*\}/,
+    ).index!;
+    const counted = captureOnce(block, /\.countDocuments\(/).index!;
+    expect(notFound).toBeLessThan(mapped);
+    expect(mapped).toBeLessThan(counted);
+    // The code the API sends is the contract's; the words are its import.
+    expect(
+      captureOnce(
+        API_MEMBERSHIP,
+        /\bconst MEMBERSHIP_TIER_REVENUECAT_MAPPED = '([A-Z_]+)';/,
+      )[1],
+    ).toBe(ADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_CODE);
+    expect(API_MEMBERSHIP).toMatch(
+      /import \{[^}]*\bADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_MESSAGE\b[^}]*\} from '@gogocash\/contracts';/,
+    );
+    // The API's filter passes the code to the admin only from its allowlist.
+    expect(
+      containsQuoted(
+        API_FEATURE_CODES,
+        ADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_CODE,
+      ),
+    ).toBe(true);
+
+    // The mock's GoGoPass Plus stands for the tier RevenueCat maps; it has
+    // members, and the refusal still comes first.
+    const blocked = await call("DELETE", "admin/membership/tiers/tier_plus");
+    expect(blocked.status).toBe(409);
+    expectShape(
+      blocked.body,
+      fields(CONTRACT, "AdminV2MembershipTierDeleteErrorBody"),
+      "tier delete refusal",
+    );
+    expect(blocked.body).toMatchObject({
+      statusCode: 409,
+      code: ADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_CODE,
+      message: ADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_MESSAGE,
+      path: "/admin/membership/tiers/tier_plus",
+    });
+    // An unknown tier is still the 404 first.
+    expect(
+      (await call("DELETE", "admin/membership/tiers/tier_nope")).status,
+    ).toBe(404);
   });
 
   it("points grant: the API's limits, words and answer", async () => {
@@ -357,6 +425,39 @@ describe("Admin v2 Phase 5 mock matches the contract (#4379)", () => {
       fields(CONTRACT, "AdminV2PointGrantResponse"),
       "grant",
     );
+  });
+
+  it("points grant: a disabled account is the API's 403, its code and words (#5325)", async () => {
+    expect(API_MEMBER_REFUSALS).toContain(
+      `'${ADMIN_V2_POINT_GRANT_DISABLED_CODE}'`,
+    );
+    expect(API_MEMBER_REFUSALS).toContain(
+      `"${ADMIN_V2_POINT_GRANT_DISABLED_MESSAGE}"`,
+    );
+    // The lookup fixture's disabled member (noname@example.com), by the ID
+    // the lookup found, as the page sends it.
+    const refused = await call("POST", "point/admin-create-point", {
+      ...GRANT,
+      user: "665f0c0ffee00000000000a3",
+    });
+    expect(refused.status).toBe(403);
+    expectShape(
+      refused.body,
+      fields(CONTRACT, "AdminV2PointGrantErrorBody"),
+      "grant refusal",
+    );
+    expect(refused.body).toMatchObject({
+      statusCode: 403,
+      code: ADMIN_V2_POINT_GRANT_DISABLED_CODE,
+      message: ADMIN_V2_POINT_GRANT_DISABLED_MESSAGE,
+      path: "/point/admin-create-point",
+    });
+    // An enabled lookup member is still given the points.
+    const given = await call("POST", "point/admin-create-point", {
+      ...GRANT,
+      user: "665f0c0ffee00000000000a1",
+    });
+    expect(given.status).toBe(201);
   });
 
   it("every route refuses in the API's envelope", async () => {
@@ -398,6 +499,7 @@ const PRIZE = {
   user: "mcb1",
   expected_amount: 1200,
   expected_currency: "THB",
+  reason: "Paid by hand after the board fix",
 };
 const SLICE_2_ROUTES: [string, string, unknown][] = [
   ["POST", "withdraw/delete-user-data", { userId: "u5" }],
@@ -405,6 +507,11 @@ const SLICE_2_ROUTES: [string, string, unknown][] = [
 ];
 const API_WITHDRAW_CONTROLLER = readSource(
   "apps/api/src/withdraw/withdraw.controller.ts",
+);
+// #3504 S1 moved the reviewed-actor check, unchanged, out of the controller so
+// the reward list shares it.
+const API_ACTOR_CHECK = readSource(
+  "apps/api/src/admin/activity/admin-activity.actor.ts",
 );
 const API_ERASURE = readSource(
   "apps/api/src/withdraw/admin-member-erasure.service.ts",
@@ -491,6 +598,7 @@ describe("Admin v2 Phase 5 slice 2 mock matches the contract (#4379)", () => {
     expect(fields(CONTRACT, "AdminV2MemberDeletionResponse").required).toEqual([
       "anonymizedAt",
       "deletionScheduledFor",
+      "mergedAccountIds",
       "status",
     ]);
     expect(fields(CONTRACT, "AdminV2MemberDeletionState").required).toEqual([
@@ -504,9 +612,10 @@ describe("Admin v2 Phase 5 slice 2 mock matches the contract (#4379)", () => {
         "expected_currency",
         "quest_id",
         "rank",
+        "reason",
         "user",
       ],
-      optional: ["reason"],
+      optional: [],
     });
     expect(fields(CONTRACT, "AdminV2QuestPrizeResponse").required).toEqual([
       "_id",
@@ -705,10 +814,40 @@ describe("Admin v2 Phase 5 slice 2 mock matches the contract (#4379)", () => {
       API_PRIZE_DTO,
       /export class RequestDistributeQuestRank \{([\s\S]*?)\n\}/,
     )[1];
-    // #4368 adds `reason`. This fails on purpose when it lands: make `reason`
-    // required in the contract and update this pin in the same change.
+    // #4368: `reason` is required on both sides. The API trims it, then
+    // checks not empty and at most REWARD_REASON_MAX, so a missing reason
+    // gets the pipe's three words, which the mock answers too. The API keeps
+    // it on the prize's own activity event.
     expect(keysOf(dto, /^ {2}([a-z_]+)[?!]?: /gm)).toEqual(
       fields(CONTRACT, "AdminV2QuestPrizeRequest").required,
+    );
+    expect(dto).toContain(
+      "  @IsString()\n  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))\n  @IsNotEmpty()\n  @MaxCodeUnits(REWARD_REASON_MAX)\n  reason: string;",
+    );
+    expect(API_PRIZE_DTO).toContain(
+      "import { REWARD_REASON_MAX } from 'src/admin/rewards/reward-record';",
+    );
+    // The pipe, the service and this mock all count UTF-16 code units (an
+    // emoji is 2), so the mock's words for a long reason are the API's.
+    expect(API_PRIZE_DTO).toContain(
+      "import { MaxCodeUnits } from 'src/common/max-code-units';",
+    );
+    const codeUnits = readSource("apps/api/src/common/max-code-units.ts");
+    expect(codeUnits).toContain("name: 'maxLength',");
+    expect(codeUnits).toContain(
+      "typeof value === 'string' && value.length <= maximum",
+    );
+    expect(
+      readSource("apps/admin/src/lib/mockAdminV2MembersQuest.ts"),
+    ).toContain('if (!(typeof value === "string" && value.length <= max)) {');
+    expect(API_WITHDRAWALS).toContain("reason: questRank.reason,");
+    const unreasoned = await call("POST", "withdraw/distribute-quest-rank", {
+      ...PRIZE,
+      reason: undefined,
+    });
+    expect(unreasoned.status).toBe(400);
+    expect(messageOf(unreasoned.body)).toBe(
+      "reason must be shorter than or equal to 500 characters, reason should not be empty, reason must be a string",
     );
     expect(dto).toContain(`@Max(${ADMIN_V2_QUEST_PRIZE_MAX_RANK})`);
     expect(dto).toContain(
@@ -746,11 +885,23 @@ describe("Admin v2 Phase 5 slice 2 mock matches the contract (#4379)", () => {
     expect(route).toContain(
       `name: '${ADMIN_V2_QUEST_PRIZE_ACTOR_HEADER}',\n    required: true,`,
     );
-    expect(API_WITHDRAW_CONTROLLER).toContain(
+    expect(API_ACTOR_CHECK).toContain(
       `const ADMIN_ACTOR_PRECONDITION_FAILED = '${ADMIN_V2_QUEST_PRIZE_ACTOR_CODE}';`,
     );
-    expect(API_WITHDRAW_CONTROLLER).toContain(
+    expect(API_ACTOR_CHECK).toContain(
       `'${ADMIN_V2_QUEST_PRIZE_ACTOR_MESSAGE}'`,
+    );
+    // #3504 S2 C0 (S1 round 2 INFO-1): read the import's names, so another
+    // name first or a one-line import still passes, and refuse a local copy.
+    const actorImport = captureOnce(
+      API_WITHDRAW_CONTROLLER,
+      /import \{([^}]*)\} from 'src\/admin\/activity\/admin-activity\.actor';/,
+    )[1];
+    expect(actorImport.split(",").map((name) => name.trim())).toContain(
+      "assertExpectedAdminActor",
+    );
+    expect(API_WITHDRAW_CONTROLLER).not.toMatch(
+      /function assertExpectedAdminActor\(/,
     );
     // Item 4: the handler checks the actor before the service call, and the
     // helper refuses an id longer than 128 characters.
@@ -762,7 +913,7 @@ describe("Admin v2 Phase 5 slice 2 mock matches the contract (#4379)", () => {
       /assertExpectedAdminActor\(expectedAdminId, actor\.id\);\s*return this\.withdrawService\.distributeQuestRank\(/,
     );
     const actorCheck = captureOnce(
-      API_WITHDRAW_CONTROLLER,
+      API_ACTOR_CHECK,
       /function assertExpectedAdminActor\([\s\S]*?\n\}\n/,
     )[0];
     expect(actorCheck).toContain("expectedActorId.length > 128");
@@ -959,6 +1110,7 @@ describe("Admin v2 Phase 5 slice 2 mock matches the contract (#4379)", () => {
       user: second.user_id,
       expected_amount: second.reward,
       expected_currency: second.currency,
+      reason: PRIZE.reason,
     });
     expect(credited.status).toBe(201);
     const paid = (await board()).find((row) => row.rank === 2)!;

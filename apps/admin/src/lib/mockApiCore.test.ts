@@ -1590,9 +1590,28 @@ describe("withdraw detail user", () => {
       "list-check-admin",
       userId,
     ]);
-    expect((updated.body as { user: { fullName: string } }).user.fullName).toBe(
+    // As the API does (#5314): a saved `fullName` is the member's username.
+    expect((updated.body as { user: { username: string } }).user.username).toBe(
       "Spread Regression",
     );
+  });
+
+  // #5314: as the API does, a profile save's `fullName` is stored as the
+  // username, and a blank one leaves the username as it is.
+  it("stores a profile save's fullName as the username, and ignores a blank one (#5314)", async () => {
+    type DetailUser = { user: { username?: string; gender?: string } };
+    await call("POST", ["withdraw", "update-withdraw-user"], {
+      body: { userId: "u1", fullName: "   ", gender: "Female" },
+    });
+    const blank = await call("POST", ["withdraw", "list-check-admin", "u1"]);
+    expect((blank.body as DetailUser).user.username).toBe("alice_smith_1");
+    expect((blank.body as DetailUser).user.gender).toBe("Female");
+
+    await call("POST", ["withdraw", "update-withdraw-user"], {
+      body: { userId: "u1", fullName: " alice.s " },
+    });
+    const renamed = await call("POST", ["withdraw", "list-check-admin", "u1"]);
+    expect((renamed.body as DetailUser).user.username).toBe("alice.s");
   });
 });
 
@@ -1613,6 +1632,231 @@ describe("update-offer competitor_rates", () => {
     const body = res.body as { competitor_rates?: unknown };
     expect(body.competitor_rates).toEqual(rates);
   });
+});
+
+describe("update-offer upsize Max cap currency (#4365)", () => {
+  type UpsizeCap = {
+    upsize_max_cap?: number | null;
+    upsize_max_cap_currency?: string | null;
+  };
+
+  /** Runs `work` with mock offer `id` set to `currency`, then restores it. */
+  async function withProgramCurrency(
+    id: string,
+    currency: string,
+    work: () => Promise<void>,
+  ) {
+    const { mockOffers } = await import("@/app/api/mock/data");
+    const target = mockOffers.find((offer) => offer._id === id) as
+      { currency?: string; upsize_max_cap?: number | null } | undefined;
+    expect(target).toBeTruthy();
+    const previous = {
+      currency: target!.currency,
+      cap: target!.upsize_max_cap,
+    };
+    target!.currency = currency;
+    try {
+      await work();
+    } finally {
+      target!.currency = previous.currency;
+      target!.upsize_max_cap = previous.cap;
+    }
+  }
+
+  it("takes the cap with THB on a THB program and stores no currency, as the API does", async () => {
+    // o6 is a THB program in the mock data.
+    const res = await call("PATCH", ["admin", "update-offer", "o6"], {
+      body: { upsize_max_cap: "500", upsize_max_cap_currency: "thb" },
+    });
+    expect(res.status).toBe(200);
+    const offer = (await call("GET", ["offer", "o6"])).body as UpsizeCap;
+    expect(offer.upsize_max_cap).toBe(500);
+    expect(offer).not.toHaveProperty("upsize_max_cap_currency");
+  });
+
+  // Review round 2, finding 1: a VND purchase is paid out in USD.
+  it("takes USD on a VND program and refuses VND, as the API does", async () => {
+    await withProgramCurrency("o4", "VND", async () => {
+      const refused = await call("PATCH", ["admin", "update-offer", "o4"], {
+        body: { upsize_max_cap: "100000", upsize_max_cap_currency: "VND" },
+      });
+      expect(refused.status).toBe(400);
+      expect(JSON.stringify(refused.body)).toContain(
+        "Use USD for this program's upsize Max cap: its purchases are paid out in USD.",
+      );
+      const saved = await call("PATCH", ["admin", "update-offer", "o4"], {
+        body: { upsize_max_cap: "100000", upsize_max_cap_currency: "USD" },
+      });
+      expect(saved.status).toBe(200);
+      const offer = (await call("GET", ["offer", "o4"])).body as UpsizeCap;
+      expect(offer.upsize_max_cap).toBe(100000);
+      expect(offer).not.toHaveProperty("upsize_max_cap_currency");
+    });
+  });
+
+  it("refuses USD on a THB program and changes nothing, as the API does", async () => {
+    const before = (await call("GET", ["offer", "o6"])).body as UpsizeCap;
+    const res = await call("PATCH", ["admin", "update-offer", "o6"], {
+      body: { upsize_max_cap: "10", upsize_max_cap_currency: "USD" },
+    });
+    expect(res.status).toBe(400);
+    expect(JSON.stringify(res.body)).toContain(
+      "Use THB for this program's upsize Max cap: its purchases are paid out in THB.",
+    );
+    const after = (await call("GET", ["offer", "o6"])).body as UpsizeCap;
+    expect(after.upsize_max_cap).not.toBe(10);
+    expect(after.upsize_max_cap).toEqual(before.upsize_max_cap);
+  });
+
+  it("refuses a currency that is not three letters and changes nothing", async () => {
+    await call("PATCH", ["admin", "update-offer", "o5"], {
+      body: { upsize_max_cap: "800", upsize_max_cap_currency: "THB" },
+    });
+    const res = await call("PATCH", ["admin", "update-offer", "o5"], {
+      body: { upsize_max_cap: "900", upsize_max_cap_currency: "TH1" },
+    });
+    expect(res.status).toBe(400);
+    expect(JSON.stringify(res.body)).toContain(
+      "Pick a currency for the upsize Max cap, e.g. THB.",
+    );
+    const offer = (await call("GET", ["offer", "o5"])).body as UpsizeCap;
+    expect(offer.upsize_max_cap).toBe(800);
+  });
+
+  // Review round 5, finding L1: a positive cap sent with no currency comes
+  // from a page loaded before both upsize saves sent one, so its number may
+  // be in the wrong currency. Refused with the API's code and words.
+  it("refuses a positive cap sent with no currency, with the API's code and reload words, and changes nothing", async () => {
+    await withProgramCurrency("o4", "VND", async () => {
+      await call("PATCH", ["admin", "update-offer", "o4"], {
+        body: { upsize_max_cap: "25", upsize_max_cap_currency: "USD" },
+      });
+      const res = await call("PATCH", ["admin", "update-offer", "o4"], {
+        body: { upsize_max_cap: "140000" },
+      });
+      expect(res.status).toBe(400);
+      expect(res.body).toEqual({
+        code: "UPSIZE_MAX_CAP_CURRENCY_REQUIRED",
+        message:
+          "This page is out of date. Reload it, check the upsize Max cap against the currency it shows, then save again.",
+      });
+      const offer = (await call("GET", ["offer", "o4"])).body as UpsizeCap;
+      expect(offer.upsize_max_cap).toBe(25);
+    });
+  });
+
+  it.each([
+    ["0", 0],
+    ["", null],
+  ])(
+    "takes a cap of %j with no currency, as no upsize cap needs none",
+    async (sent, stored) => {
+      await withProgramCurrency("o4", "VND", async () => {
+        const res = await call("PATCH", ["admin", "update-offer", "o4"], {
+          body: { upsize_max_cap: sent },
+        });
+        expect(res.status).toBe(200);
+        const offer = (await call("GET", ["offer", "o4"])).body as UpsizeCap;
+        expect(offer.upsize_max_cap).toBe(stored);
+      });
+    },
+  );
+
+  // Review round 5, finding L4 (mutant R5-17): a currency sent alone is
+  // checked against the stored cap, as the API does.
+  it("refuses VND sent alone against the stored positive cap of a VND program, and names USD", async () => {
+    await withProgramCurrency("o4", "VND", async () => {
+      const saved = await call("PATCH", ["admin", "update-offer", "o4"], {
+        body: { upsize_max_cap: "500", upsize_max_cap_currency: "USD" },
+      });
+      expect(saved.status).toBe(200);
+
+      const refused = await call("PATCH", ["admin", "update-offer", "o4"], {
+        body: { upsize_max_cap_currency: "VND" },
+      });
+      expect(refused.status).toBe(400);
+      expect(JSON.stringify(refused.body)).toContain(
+        "Use USD for this program's upsize Max cap: its purchases are paid out in USD.",
+      );
+    });
+  });
+});
+
+// #4969 review round 1, finding 7: the parent card's "same shape" rule. The
+// mock takes the GoGoCash fee mode as the API does: auto or manual is stored
+// and comes back on the program read, a save that sends none leaves it, and
+// any other value (null too) is the API's 400 and changes nothing.
+describe("update-offer GoGoCash fee mode (#4969)", () => {
+  type FeeModeRead = { fee_mode?: unknown; commission_store?: unknown };
+  const PROGRAM = "o3";
+  let snapshot: Record<string, unknown> = {};
+
+  const stored = async () => {
+    const { mockOffers } = await import("@/app/api/mock/data");
+    const target = mockOffers.find((offer) => offer._id === PROGRAM);
+    expect(target).toBeTruthy();
+    return target as unknown as Record<string, unknown>;
+  };
+  const read = async () =>
+    (await call("GET", ["offer", "admin", PROGRAM])).body as FeeModeRead;
+
+  beforeEach(async () => {
+    snapshot = { ...(await stored()) };
+  });
+  afterEach(async () => {
+    const target = await stored();
+    for (const key of Object.keys(target)) delete target[key];
+    Object.assign(target, snapshot);
+  });
+
+  it("stores Manual with the Cashback save and returns it on the program read", async () => {
+    expect(await read()).not.toHaveProperty("fee_mode");
+
+    const res = await call("PATCH", ["admin", "update-offer", PROGRAM], {
+      body: { commission_store: "3", fee_mode: "manual" },
+    });
+
+    expect(res.status).toBe(200);
+    expect(await read()).toMatchObject({
+      fee_mode: "manual",
+      commission_store: 3,
+    });
+  });
+
+  it("leaves the stored mode alone on a save that sends none, and takes Auto back", async () => {
+    await call("PATCH", ["admin", "update-offer", PROGRAM], {
+      body: { fee_mode: "manual" },
+    });
+    await call("PATCH", ["admin", "update-offer", PROGRAM], {
+      body: { max_cap: "25" },
+    });
+    expect((await read()).fee_mode).toBe("manual");
+
+    await call("PATCH", ["admin", "update-offer", PROGRAM], {
+      body: { fee_mode: "auto" },
+    });
+    expect((await read()).fee_mode).toBe("auto");
+  });
+
+  it.each([null, "", "Manual", "fixed", 7])(
+    "refuses a mode of %j with the API's 400 and changes nothing",
+    async (mode) => {
+      const before = await read();
+
+      const res = await call("PATCH", ["admin", "update-offer", PROGRAM], {
+        body: { commission_store: "9", fee_mode: mode },
+      });
+
+      expect(res.status).toBe(400);
+      expect(res.body).toEqual({
+        statusCode: 400,
+        message: "fee_mode must be one of the following values: auto, manual",
+      });
+      const after = await read();
+      expect(after.fee_mode).toBe(before.fee_mode);
+      expect(after.commission_store).toBe(before.commission_store);
+    },
+  );
 });
 
 describe("update-offer numeric guard", () => {

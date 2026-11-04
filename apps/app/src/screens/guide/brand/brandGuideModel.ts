@@ -56,3 +56,41 @@ export function brandGuideSampleCoupons(now: Date): ShopCoupon[] {
     guideSampleCoupon("sample:hotels", "โรงแรมทั่วโลก", 8, "percent", guideDaysFrom(now, 12)),
   ];
 }
+
+/**
+ * The brand, not GoGoCash, confirms or rejects cashback (owner 2026-11-04), so
+ * every line that says who decides names the brand. Each string is English and
+ * the `tc()` key, with `{brand}` filled by the shop's name.
+ */
+export const BRAND_DECIDES_COPY = {
+  confirmStep: "{brand} confirms",
+  decides: "{brand} confirms or rejects your cashback",
+  // The brand's legal reservation, worded on the owner's Traveloka model (2026-11-04).
+  reserve: "{brand} reserves the right to change cashback rates, terms and conditions, or suspend promotions without prior notice.",
+} as const;
+
+/** The tracking step's label as the page says it: the confirm step names the brand. */
+export function brandTrackingStepLabel(label: string): string {
+  return label === "Confirm" ? BRAND_DECIDES_COPY.confirmStep : label;
+}
+
+/** "ข้อควรทราบ" on Rates and terms, split before paying and after ordering (owner 2026-11-04). */
+export const BRAND_SHEET_TIP_GROUPS = [
+  {
+    title: "Before you pay",
+    tips: [
+      "Always start from GoGoCash. One click earns cashback on one order.",
+      "Don't use ad blockers or click another affiliate's link",
+      "A discount code from elsewhere may mean no cashback",
+      "No cashback: items from Live/Videos, bill and credit card payments",
+    ],
+  },
+  {
+    title: "After you order",
+    tips: [
+      "Cancelled or returned orders don't earn cashback. A partial return lowers the amount.",
+      "{brand} can take cashback back even after confirming it",
+      "You can withdraw once {brand} finishes processing the payment",
+    ],
+  },
+] as const;

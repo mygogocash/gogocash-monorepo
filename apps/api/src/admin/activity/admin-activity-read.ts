@@ -45,6 +45,10 @@ export const ADMIN_READ_ACTIONS = [
   'wallet.list_viewed',
   'referral.list_viewed',
   'product_access.grant_list_viewed',
+  // #5392: one invited friend's journey on the classic Referral Management
+  // page. The entry names the friend, never the invite code, the device or
+  // a time.
+  'referral.friend_journey_viewed',
   // #5041: the missing-order claims list and one claim (each claimant's email
   // and phone), and the credit score counts (a search makes a count an
   // existence check).
@@ -61,6 +65,29 @@ export const ADMIN_READ_ACTIONS = [
   // #4364 BE-23: who exported the conversion list as CSV (each row names a
   // member's User ID), how many rows, and the kind of search, never the term.
   'conversion.list_exported',
+  // #5303: a Transactions search by a member's whole User ID (founder
+  // decision, 2 Nov 2026). The entry names the member, never their rows.
+  // #5341 (3 Nov 2026): also a search whose returned rows are found by part
+  // of a MyCashback phone sub or an account name; that entry names the
+  // people of those rows (members and MyCashback accounts), never the search.
+  'transaction.member_searched',
+  // #5341: a Transactions export searched either way, one entry per file:
+  // the member, or the people of the file's rows found that way, and the
+  // number of rows, never a row.
+  'transaction.member_exported',
+  // #5423: one transaction opened whose stored row holds a MyCashback phone
+  // sub or a withdrawal's payout account. The entry names the row's member
+  // and the people the row names, never the phone, the name or the number.
+  'transaction.detail_viewed',
+  // #3478 BE-25: one member's sign-ins on the member page (time, IP, and the
+  // app build when sent). The entry holds the page numbers, never the IP
+  // searched.
+  'member.sign_ins_viewed',
+  // #4971 BE-19: an invite code search on the Invite funnel (page 46), the
+  // friends who opened it before joining, with their steps. The entry names
+  // the friends shown, the inviter whose invite was searched and the kind
+  // and length typed, never the code.
+  'referral.invite_code_searched',
 ] as const;
 
 export type AdminReadAction = (typeof ADMIN_READ_ACTIONS)[number];

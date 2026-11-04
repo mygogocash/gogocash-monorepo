@@ -27,6 +27,7 @@ import {
   Max,
   MaxLength,
   Min,
+  ValidateIf,
   ValidateNested,
 } from 'class-validator';
 import {
@@ -37,6 +38,12 @@ import { MAX_TOP_BRANDS } from 'src/offer/top-brand.contract';
 import { MAX_LANDING_RAILS } from 'src/offer/landing-rail.contract';
 import { IsNotPartnerTrackingUrl } from 'src/affiliate/partner-tracking-url';
 import { NotNegativeMaxCap } from 'src/offer/negative-max-cap';
+import {
+  ADMIN_V2_PROGRAM_FEE_MODES,
+  ADMIN_V2_UPSIZE_MAX_CAP_CURRENCY_MAX_LENGTH,
+  ADMIN_V2_UPSIZE_MAX_CAP_CURRENCY_MESSAGE,
+  type AdminV2ProgramFeeMode,
+} from '@gogocash/contracts';
 import {
   MAX_CUSTOM_TERMS_LENGTH,
   MAX_NOTE_TO_USER_LENGTH,
@@ -397,6 +404,19 @@ export class UpdateOfferAdminDto {
   commission_store: number;
 
   /**
+   * #4969 (BE-26 fee): the program's GoGoCash fee mode, sent with the
+   * Cashback save. `manual` means members get exactly `commission_store` as
+   * typed; `auto` means it was the partner's rate after Fee Structure's fee.
+   * Absent leaves the stored mode alone. Any other value is 400, null too
+   * (review round 1, finding 2): `@IsOptional()` would let a JSON null
+   * through, and a stored null reads as Auto.
+   */
+  @ApiProperty({ required: false, enum: ADMIN_V2_PROGRAM_FEE_MODES })
+  @ValidateIf((_object, value) => value !== undefined)
+  @IsIn([...ADMIN_V2_PROGRAM_FEE_MODES])
+  fee_mode?: AdminV2ProgramFeeMode;
+
+  /**
    * Admin GoGoCompare competitor nets (JSON string via multipart FormData).
    * Compare-only; never returned on public GET /offer.
    */
@@ -535,6 +555,24 @@ export class UpdateOfferAdminDto {
   @IsOptional()
   @NotNegativeMaxCap()
   upsize_max_cap?: number | string;
+
+  /**
+   * #4365: ISO-4217 currency of `upsize_max_cap`, e.g. THB. Trimmed, then
+   * checked by the service and never stored: required with a positive cap
+   * (absent is 400 UPSIZE_MAX_CAP_CURRENCY_REQUIRED, empty is refused), and
+   * it must be the currency the payout counts the cap in (THB on a THB
+   * program, USD on any other).
+   */
+  @ApiProperty({ required: false, example: 'THB', nullable: true })
+  @IsOptional()
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' ? value.trim() : value,
+  )
+  @IsString()
+  @MaxLength(ADMIN_V2_UPSIZE_MAX_CAP_CURRENCY_MAX_LENGTH, {
+    message: ADMIN_V2_UPSIZE_MAX_CAP_CURRENCY_MESSAGE,
+  })
+  upsize_max_cap_currency?: string | null;
 
   @ApiProperty({ required: false })
   @IsOptional()

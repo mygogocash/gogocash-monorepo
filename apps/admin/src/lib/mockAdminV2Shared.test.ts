@@ -640,6 +640,17 @@ describe("GET admin/feature-status", () => {
     expect(byKey.auto_brand_card_tags).toBe(false);
   });
 
+  it("words the partner re-read as the API does: nightly, quest and admin (#5211)", () => {
+    const reread = (features(call("admin/feature-status")) ?? []).find(
+      (f) => f.key === "partner_reread",
+    );
+    expect(reread).toMatchObject({
+      label: "Partner re-read (nightly, quest and admin)",
+      when_off:
+        "Until it is back on, the nightly re-read and its manual runs are skipped, the quest-score re-read stops (the 12-hour pull still updates quest scores), and the admin re-reads are refused. The 12-hour pull and the month previews still read the partner.",
+    });
+  });
+
   it("answers every role", () => {
     for (const role of [
       "viewer",

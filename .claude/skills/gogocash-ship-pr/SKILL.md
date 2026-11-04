@@ -60,9 +60,15 @@ gh api repos/mygogocash/gogocash-monorepo --jq .permissions.push   # true
   7. `Part of #N`.
 - **Push:** `git push -u origin <branch>` in the background. The pre-push gate
   takes 7-13 minutes for `apps/app` and tests the *working tree*, so do not edit
-  while it runs. If a different workspace fails on each try, the machine is
-  overloaded: wait for `uptime` load below half the core count. No
-  `--no-verify` unless the founder says so.
+  while it runs. Do not wait for the load to drop: many agents share this
+  machine, so it rarely does, and agents that waited for it deadlocked.
+- **Gate fails on a timeout or a flaky test** (one that passes when run alone,
+  or a different workspace failing on each try): push at most 3 times in
+  total, 2 minutes apart. Then stop. A subagent hands the branch, the SHA, the
+  failing step and the failing test names to the main session; the main
+  session reports the same to the founder. A test that also fails when run
+  alone is a bug to fix, not a retry. No `--no-verify` unless the founder says
+  so.
 - **Confirm it landed.** Exit codes lie here:
   `git fetch origin <branch> && test "$(git rev-parse HEAD)" = "$(git rev-parse origin/<branch>)"`
 

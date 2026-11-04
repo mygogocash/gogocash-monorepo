@@ -73,6 +73,20 @@ async function fillRewardForm() {
   return user;
 }
 
+function storedCommand(): { key?: unknown; status?: unknown } | null {
+  const raw = window.localStorage.getItem(
+    "gogocash.admin.pendingRewardGrant.v1",
+  );
+  return raw ? (JSON.parse(raw) as { key?: unknown; status?: unknown }) : null;
+}
+
+function refusal(status: number, code?: string): Error {
+  return Object.assign(
+    new Error(`Refused ${status} ${code ?? "without a code"}`),
+    code === undefined ? { status } : { status, code },
+  );
+}
+
 describe("CreateRewardForm reward command lifecycle", () => {
   beforeEach(() => {
     mocks.createConversionReward.mockReset();
@@ -286,6 +300,118 @@ describe("CreateRewardForm reward command lifecycle", () => {
       ),
     ).toEqual(expect.objectContaining({ status: "pending" }));
   });
+
+  // #5358: a retry follows a send whose answer was lost, and that send may
+  // have paid. A refusal that can come before the route reads the key says
+  // nothing about it, so the key is kept and the next Give replays it.
+  // #5410: a coded 403 (a frozen wallet, a closed account) depends on the
+  // member's state, which can change while the earlier send still runs, so
+  // it keeps the key too.
+  it.each([
+    { label: "401", status: 401, code: undefined },
+    { label: "403 without a code", status: 403, code: undefined },
+    {
+      label: "403 MEMBER_WALLET_FROZEN",
+      status: 403,
+      code: "MEMBER_WALLET_FROZEN",
+    },
+    {
+      label: "403 MEMBER_ACCOUNT_CLOSED",
+      status: 403,
+      code: "MEMBER_ACCOUNT_CLOSED",
+    },
+    { label: "404", status: 404, code: undefined },
+    {
+      label: "409 ADMIN_ACTOR_PRECONDITION_FAILED",
+      status: 409,
+      code: "ADMIN_ACTOR_PRECONDITION_FAILED",
+    },
+    {
+      label: "409 MEMBER_ACCOUNT_MERGED",
+      status: 409,
+      code: "MEMBER_ACCOUNT_MERGED",
+    },
+  ])(
+    "keeps the key when a retry after a lost answer is refused $label, and the next Give replays it (#5358)",
+    async ({ status, code }) => {
+      mocks.createConversionReward
+        .mockRejectedValueOnce(new Error("network response lost"))
+        .mockRejectedValueOnce(refusal(status, code))
+        .mockImplementationOnce(resolveAuthoritatively());
+      render(<CreateRewardForm />);
+      const user = await fillRewardForm();
+
+      await user.click(screen.getByRole("button", { name: /give reward/i }));
+      await screen.findByText(/network response lost/i);
+      const firstKey = mocks.createConversionReward.mock.calls[0][1];
+
+      await user.click(screen.getByRole("button", { name: /give reward/i }));
+      await screen.findByText(new RegExp(`Refused ${status} `));
+      expect(mocks.createConversionReward.mock.calls[1][1]).toBe(firstKey);
+      expect(storedCommand()).toEqual(
+        expect.objectContaining({ key: firstKey, status: "pending" }),
+      );
+
+      await user.click(screen.getByRole("button", { name: /give reward/i }));
+      await screen.findByText(/reward given/i);
+      expect(mocks.createConversionReward).toHaveBeenCalledTimes(3);
+      expect(mocks.createConversionReward.mock.calls[2][1]).toBe(firstKey);
+    },
+  );
+
+  it.each([
+    { label: "400", status: 400, code: undefined },
+    { label: "422", status: 422, code: undefined },
+  ])(
+    "releases the key when a retry is refused $label, which proves the reward was not paid, and the next Give starts a new key (#5358)",
+    async ({ status, code }) => {
+      mocks.createConversionReward
+        .mockRejectedValueOnce(new Error("network response lost"))
+        .mockRejectedValueOnce(refusal(status, code))
+        .mockImplementationOnce(resolveAuthoritatively());
+      render(<CreateRewardForm />);
+      const user = await fillRewardForm();
+
+      await user.click(screen.getByRole("button", { name: /give reward/i }));
+      await screen.findByText(/network response lost/i);
+      const firstKey = mocks.createConversionReward.mock.calls[0][1];
+
+      await user.click(screen.getByRole("button", { name: /give reward/i }));
+      await screen.findByText(new RegExp(`Refused ${status} `));
+      expect(storedCommand()).toBeNull();
+
+      await user.click(screen.getByRole("button", { name: /give reward/i }));
+      await screen.findByText(/reward given/i);
+      expect(mocks.createConversionReward.mock.calls[2][1]).not.toBe(firstKey);
+    },
+  );
+
+  it.each([
+    { label: "401", status: 401, code: undefined },
+    {
+      label: "409 MEMBER_ACCOUNT_MERGED",
+      status: 409,
+      code: "MEMBER_ACCOUNT_MERGED",
+    },
+  ])(
+    "releases a first send's key when it is refused $label: a key sent once and refused cannot have paid (#5358)",
+    async ({ status, code }) => {
+      mocks.createConversionReward
+        .mockRejectedValueOnce(refusal(status, code))
+        .mockImplementationOnce(resolveAuthoritatively());
+      render(<CreateRewardForm />);
+      const user = await fillRewardForm();
+
+      await user.click(screen.getByRole("button", { name: /give reward/i }));
+      await screen.findByText(new RegExp(`Refused ${status} `));
+      expect(storedCommand()).toBeNull();
+      const firstKey = mocks.createConversionReward.mock.calls[0][1];
+
+      await user.click(screen.getByRole("button", { name: /give reward/i }));
+      await screen.findByText(/reward given/i);
+      expect(mocks.createConversionReward.mock.calls[1][1]).not.toBe(firstKey);
+    },
+  );
 
   it("reuses the same key after an unmount and remount", async () => {
     mocks.createConversionReward

@@ -1,6 +1,9 @@
 import type { Permission } from "@/lib/rbac/permissions";
 import type { AdminCountrySet, AdminGeoScope } from "@/lib/rbac/geoScope";
-import type { WithdrawRejectionCode } from "@gogocash/contracts";
+import type {
+  AdminV2ProgramFeeMode,
+  WithdrawRejectionCode,
+} from "@gogocash/contracts";
 
 // API Types
 export interface LoginRequest {
@@ -1004,6 +1007,13 @@ export interface Offer {
   disabled: boolean;
   offer_name_display: string;
   commission_store: number | null;
+  /**
+   * #4969 (BE-26 fee): the program's GoGoCash fee mode, on the admin program
+   * read and the `PATCH /admin/update-offer/:id` save. `manual`: members get
+   * exactly `commission_store` as typed. Absent means `auto` (a program that
+   * never saved one); `adminV2ProgramFeeModeOf` reads it.
+   */
+  fee_mode?: AdminV2ProgramFeeMode;
   /** Admin-entered competitor nets for GoGoCompare. Absent on public GET /offer. */
   competitor_rates?: OfferCompetitorRate[];
   /** Admin-configured cap (editable in this form). */

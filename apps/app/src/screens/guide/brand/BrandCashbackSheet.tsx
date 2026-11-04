@@ -9,23 +9,18 @@ import { GText } from "@mobile/design/guide/GuideText";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { translateTrackingDetail } from "@mobile/screens/customerShopDetail/ShopTrackingPeriod";
 import type { ShopDetail } from "@mobile/screens/customerShopDetail/shopDetailModel";
+import { BRAND_DECIDES_COPY, BRAND_SHEET_TIP_GROUPS, brandTrackingStepLabel } from "@mobile/screens/guide/brand/brandGuideModel";
 import { resolveShopV2ProductRates } from "@mobile/screens/v2/shop/shopDetailV2Model";
 import { ChevronRight, Info } from "@mobile/theme/icons";
 import { useGuide } from "@mobile/design/guide/useGuide";
 
 /** The drawing's sheet stands 132 from the top of the screen. */
 const SHEET_TOP = 132;
-/** "ข้อควรทราบ" as drawn: the three shopping tips that matter most. */
-const TIPS = [
-  "Start every shop from GoGoCash so your cashback can be tracked",
-  "Don't use ad blockers or click other affiliate links while shopping",
-  "No cashback for items added from Live/Videos",
-] as const;
-/** Same wording as the live brand page's footer. */
-const DISCLAIMER =
-  "Cashback rates, tracking windows, exclusions, and availability can change. Final approval remains subject to the merchant and partner network.";
-
-/** "เงินคืนและเงื่อนไข": top rate, per-type rates (5, then more), the two waits, three tips, small print. */
+/**
+ * "เงินคืนและเงื่อนไข": top rate, per-type rates (5, then more), the brand's own
+ * waits and that it decides, the tips before paying and after ordering, and the
+ * brand's right to change its terms.
+ */
 export function BrandCashbackSheet({ onClose, shop, visible }: { onClose: () => void; shop: ShopDetail; visible: boolean }) {
   const g = useGuide();
   const tc = useCopy();
@@ -93,46 +88,74 @@ export function BrandCashbackSheet({ onClose, shop, visible }: { onClose: () => 
         ) : null}
       </View>
       {waits.length > 0 ? (
-        <View style={{ flexDirection: "row", gap: 8 }}>
-          {waits.map((step) => (
-            <View key={step.label} style={{ backgroundColor: g.surface, borderRadius: 12, flex: 1, padding: 12 }}>
-              <GText color={g.ink2} size={12}>
-                {tc(step.label)}
-              </GText>
-              <GText bold size={16}>
-                {translateTrackingDetail(step.detail, tc)}
-              </GText>
-              {step.subtitle ? (
-                <GText color={g.ink3} size={12}>
-                  {tc(step.subtitle)}
+        <View style={{ gap: 8 }}>
+          <View style={{ flexDirection: "row", gap: 8 }}>
+            {waits.map((step) => (
+              <View
+                key={step.label}
+                style={{
+                  backgroundColor: g.surface,
+                  borderRadius: 12,
+                  flex: 1,
+                  padding: 12,
+                }}
+              >
+                <GText color={g.ink2} size={12}>
+                  {tc(brandTrackingStepLabel(step.label), {
+                    brand: shop.brand,
+                  })}
                 </GText>
-              ) : null}
-            </View>
-          ))}
+                <GText bold size={16}>
+                  {translateTrackingDetail(step.detail, tc)}
+                </GText>
+                {step.subtitle ? (
+                  <GText color={g.ink3} size={12}>
+                    {tc(step.subtitle)}
+                  </GText>
+                ) : null}
+              </View>
+            ))}
+          </View>
+          <GText bold size={14}>
+            {tc(BRAND_DECIDES_COPY.decides, { brand: shop.brand })}
+          </GText>
         </View>
       ) : null}
-      <View style={{ backgroundColor: g.surface, borderRadius: 12, paddingHorizontal: 16, paddingVertical: 12 }}>
+      <View
+        style={{
+          backgroundColor: g.surface,
+          borderRadius: 12,
+          paddingHorizontal: 16,
+          paddingVertical: 12,
+        }}
+        testID="guide-brand-sheet-tips"
+      >
         <View style={{ alignItems: "center", flexDirection: "row", gap: 8 }}>
           <Info color={g.ink} size={16} />
           <GText bold size={14}>
             {tc("Good to know")}
           </GText>
         </View>
-        <View style={{ marginTop: 4 }}>
-          {TIPS.map((tip) => (
-            <View key={tip} style={{ flexDirection: "row", marginTop: 4 }}>
-              <GText color={g.ink} size={16} style={{ paddingRight: 6, textAlign: "right", width: 20 }}>
-                •
-              </GText>
-              <GText color={g.ink2} size={14} style={{ flex: 1 }}>
-                {tc(tip)}
-              </GText>
-            </View>
-          ))}
-        </View>
+        {BRAND_SHEET_TIP_GROUPS.map((group) => (
+          <View key={group.title}>
+            <GText bold color={g.ink2} size={12} style={{ marginTop: 10 }}>
+              {tc(group.title)}
+            </GText>
+            {group.tips.map((tip) => (
+              <View key={tip} style={{ flexDirection: "row", marginTop: 4 }}>
+                <GText color={g.ink} size={16} style={{ paddingRight: 6, textAlign: "right", width: 20 }}>
+                  •
+                </GText>
+                <GText color={g.ink2} size={14} style={{ flex: 1 }}>
+                  {tc(tip, { brand: shop.brand })}
+                </GText>
+              </View>
+            ))}
+          </View>
+        ))}
       </View>
-      <GText color={g.ink3} size={12}>
-        {tc(DISCLAIMER)}
+      <GText color={g.ink2} size={12}>
+        {tc(BRAND_DECIDES_COPY.reserve, { brand: shop.brand })}
       </GText>
     </GuideSheet>
   );

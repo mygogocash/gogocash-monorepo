@@ -1,6 +1,6 @@
 import { Global, Module } from '@nestjs/common';
 import { MODULE_METADATA } from '@nestjs/common/constants';
-import { getConnectionToken } from '@nestjs/mongoose';
+import { getConnectionToken, getModelToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { ImpactAffiliateProvider } from 'src/impact/impact.provider';
@@ -17,6 +17,7 @@ import { CatalogueAutoReturnService } from './catalogue-auto-return.service';
 import { CatalogueDailyRunCron } from './catalogue-daily-run.cron';
 import { AdminActivityModule } from 'src/admin/activity/admin-activity.module';
 import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
+import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
 
 /** The Mongo connection the app's `MongooseModule.forRoot` makes global. */
 @Global()
@@ -163,5 +164,50 @@ describe('AffiliateModule', () => {
     expect(
       providers.find((provider) => provider.source === 'impact'),
     ).toBeInstanceOf(ImpactAffiliateProvider);
+  });
+
+  /**
+   * #4969: the multi-link rate refresh and the Impact catalogue refresh inject
+   * the activity log and Fee Structure @Optional() for the Manual fee flag. A
+   * dropped import or model registration would leave the flag silent on every
+   * run, so both must resolve in the compiled module.
+   */
+  it('#4969 > resolves the Manual fee flag dependencies for both refreshes', async () => {
+    let builder = Test.createTestingModule({
+      imports: [
+        FakeConnectionModule,
+        FakeGlobalServicesModule,
+        AffiliateModule,
+      ],
+    });
+    const stubs = new Map<string, object>();
+    for (const token of modelTokensOf(AffiliateModule)) {
+      const stub = { token };
+      stubs.set(token, stub);
+      builder = builder.overrideProvider(token).useValue(stub);
+    }
+    const moduleRef = await builder.compile();
+    const feeRateStub = stubs.get(getModelToken(FeeRate.name));
+    expect(feeRateStub).toBeDefined();
+
+    const refresh = moduleRef.get(MultiLinkRateRefreshService) as unknown as {
+      adminActivity?: unknown;
+      feeRateModel?: unknown;
+    };
+    expect(refresh.feeRateModel).toBe(feeRateStub);
+    expect(refresh.adminActivity?.constructor?.name).toBe(
+      'AdminActivityService',
+    );
+
+    const impact = moduleRef
+      .get<AffiliateNetworkProvider[]>(AFFILIATE_PROVIDERS)
+      .find((provider) => provider.source === 'impact') as unknown as {
+      adminActivity?: unknown;
+      feeRateModel?: unknown;
+    };
+    expect(impact.feeRateModel).toBe(feeRateStub);
+    expect(impact.adminActivity?.constructor?.name).toBe(
+      'AdminActivityService',
+    );
   });
 });

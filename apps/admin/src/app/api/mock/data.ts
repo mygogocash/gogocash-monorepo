@@ -1497,15 +1497,6 @@ export const mockWithdrawDetail = {
     creditScoreType: 0,
     totalCashback: 2300,
     totalCashbackCurrency: "THB",
-    userLog: [
-      { action: "Login", at: "2026-03-14T10:30:00Z", ip: "192.168.1.1" },
-      {
-        action: "Withdraw requested",
-        at: "2026-03-13T15:00:00Z",
-        ip: "192.168.1.1",
-      },
-      { action: "Login", at: "2026-03-12T09:15:00Z", ip: "192.168.1.2" },
-    ],
   },
   withdrawSumByCurrency: {
     approved: { THB: { netAmount: 1425, count: 1 } },

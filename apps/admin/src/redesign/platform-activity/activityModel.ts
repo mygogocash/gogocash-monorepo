@@ -53,6 +53,7 @@ const ACTION_LABELS: Record<string, string> = {
   "brand.grouping.undone": "Brand group undone",
   "member.activity_viewed": "Viewed a member's activity",
   "member.billing_viewed": "Viewed a member's billing",
+  "member.sign_ins_viewed": "Viewed a member's sign-ins",
   "member.lookup_viewed": "Looked up a member",
   "gogopass.members_viewed": "Viewed GoGoPass members",
   "gogopass.member_viewed": "Viewed a member's GoGoPass",
@@ -92,6 +93,10 @@ const ACTION_LABELS: Record<string, string> = {
   "discover_item.reordered": "Discover items reordered",
   "quest.created": "Quest created",
   "quest.updated": "Quest updated",
+  // #4367: written by MembershipService (the delete only when no member is on the tier).
+  "membership_tier.created": "Membership tier created",
+  "membership_tier.updated": "Membership tier updated",
+  "membership_tier.deleted": "Membership tier deleted",
 };
 
 /** Plain name for a raw action code; falls back to the summary or the code. */
@@ -109,6 +114,7 @@ const AREA_BY_PREFIX: { prefix: string; area: ActivityArea }[] = [
   { prefix: "user.", area: "Members" },
   { prefix: "usermycashback.", area: "Members" },
   { prefix: "credit_score.", area: "Members" },
+  { prefix: "membership_tier.", area: "Members" },
   { prefix: "brand.", area: "Brands" },
   { prefix: "top_brands.", area: "Brands" },
   { prefix: "flash_sale.", area: "Brands" },
@@ -163,6 +169,11 @@ export const ACTIVITY_ACTION_FILTERS: ReadonlyArray<{
     area: "Members",
     action: "user.list_viewed",
     label: "Viewed the member list",
+  },
+  {
+    area: "Members",
+    action: "membership_tier.deleted",
+    label: "Membership tier deleted",
   },
   { area: "Brands", action: "top_brands.saved", label: "Top brands saved" },
   {
@@ -251,6 +262,7 @@ function dayHeading(dayKey: string): string {
   const [y, m, d] = dayKey.split("-").map(Number);
   if (!y || !m || !d) return dayKey;
   const date = new Date(Date.UTC(y, m - 1, d));
+  // guard-ok: viewer-zone-date a label for a Bangkok day key, built at UTC midnight and read back in UTC.
   return new Intl.DateTimeFormat("en-GB", {
     weekday: "long",
     day: "numeric",

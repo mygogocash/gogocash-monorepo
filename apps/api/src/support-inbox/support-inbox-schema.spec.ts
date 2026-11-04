@@ -18,6 +18,7 @@ import {
   SUPPORT_MESSAGE_INDEXES,
   SUPPORT_THREAD_INDEXES,
 } from './support-inbox-indexes';
+import { SupportInboxService } from './support-inbox.service';
 
 /**
  * S4 §5.8 — expand-only schema: contract enums are the single source, legacy
@@ -136,6 +137,132 @@ describe('support inbox schema (S4, expand-only)', () => {
         unique: Boolean(spec.options?.unique),
       });
     }
+  });
+});
+
+/**
+ * #4273: the behaviour specs run on in-memory fakes that store any `$set`.
+ * Mongoose (strict, the default) silently drops a `$set` path the schema does
+ * not declare, so without these pins a block could answer 200 and log its
+ * event while nothing is stored and the member can still send. Each write is
+ * the real service's own update, cast as Mongoose casts it before MongoDB.
+ */
+describe('support thread chat state survives the Mongoose cast (#4273)', () => {
+  type Update = Record<string, Record<string, unknown> | undefined>;
+  type CastableUpdate = {
+    getUpdate: () => Update;
+    _castUpdate: (update: Update) => Update | undefined;
+  };
+  const modelName = 'SupportThreadChatStateStrictProbe';
+  const Thread =
+    mongoose.models[modelName] ??
+    mongoose.model(modelName, SupportThreadSchema);
+  const AT = new Date('2026-10-30T03:00:00.000Z');
+  const ADMIN = { id: 'admin-1', label: 'agent' };
+
+  /** The thread updates `run` sends, and what Mongoose makes of each. */
+  async function castWritesOf(
+    run: (inbox: SupportInboxService, id: string) => Promise<unknown>,
+  ) {
+    const id = new mongoose.Types.ObjectId();
+    const sent: Update[] = [];
+    const threads = {
+      findById: async () => ({
+        _id: id,
+        channel: 'in_app',
+        gogocash_user_id: null,
+      }),
+      updateOne: async (_filter: unknown, update: Update) => {
+        sent.push(update);
+        return { matchedCount: 1, modifiedCount: 1 };
+      },
+      countDocuments: async () => 1,
+    };
+    const inbox = new SupportInboxService(
+      threads as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    );
+    await run(inbox, String(id));
+    expect(sent).toHaveLength(1);
+    const query = Thread.updateOne(
+      { _id: id },
+      sent[0],
+    ) as unknown as CastableUpdate;
+    return { sent: sent[0], cast: query._castUpdate(query.getUpdate()) };
+  }
+
+  it('declares the block and the three team flags', () => {
+    for (const path of [
+      'support_block',
+      'support_block.reason',
+      'support_block.at',
+      'support_block.by_admin_id',
+      'support_block.by_label',
+      'staff_marked_unread',
+      'staff_following',
+      'staff_alerts_muted',
+    ]) {
+      expect([path, SupportThreadSchema.pathType(path)]).toEqual([
+        path,
+        'real',
+      ]);
+    }
+  });
+
+  it('keeps the whole block of POST block: the reason, when and which admin', async () => {
+    const { cast } = await castWritesOf((inbox, id) =>
+      inbox.blockThread(id, 'Abusive language', ADMIN, { now: AT }),
+    );
+    const block = cast?.$set?.support_block as { toObject?: () => unknown };
+    expect(
+      typeof block?.toObject === 'function' ? block.toObject() : block,
+    ).toEqual({
+      reason: 'Abusive language',
+      at: AT,
+      by_admin_id: 'admin-1',
+      by_label: 'agent',
+    });
+  });
+
+  it.each([
+    [
+      'DELETE block',
+      (inbox: SupportInboxService, id: string) => inbox.unblockThread(id),
+      { $set: { support_block: null } },
+    ],
+    [
+      'POST unread',
+      (inbox: SupportInboxService, id: string) => inbox.markThreadUnread(id),
+      { $set: { staff_marked_unread: true } },
+    ],
+    [
+      'POST following',
+      (inbox: SupportInboxService, id: string) =>
+        inbox.setThreadFollowing(id, true),
+      { $set: { staff_following: true } },
+    ],
+    [
+      'POST alerts',
+      (inbox: SupportInboxService, id: string) =>
+        inbox.setThreadAlertsMuted(id, true),
+      { $set: { staff_alerts_muted: true } },
+    ],
+    [
+      'opening the chat',
+      (inbox: SupportInboxService, id: string) =>
+        inbox.markThreadRead(id, { now: AT }),
+      {
+        $max: { staff_last_read_at: AT },
+        $set: { staff_marked_unread: false },
+      },
+    ],
+  ])('keeps every field %s writes', async (_label, run, expected) => {
+    const { sent, cast } = await castWritesOf(run);
+    expect(sent).toEqual(expected);
+    expect(cast).toEqual(expected);
   });
 });
 

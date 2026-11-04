@@ -3,7 +3,7 @@
  * Page 61 · Winners (#4251): boards 1A to 1E, who may pay a prize, and the
  * credit's request.
  */
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import {
   ADMIN_V2_QUEST_PRIZE_ALREADY_PAID_MESSAGE,
   ADMIN_V2_QUEST_PRIZE_CHANGED_MESSAGE,
@@ -100,6 +100,7 @@ import {
   questLeaderboardQueryKey,
   questListQueryKey,
 } from "@/lib/query/questQueries";
+import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
 import type { QuestLeaderboardResponse } from "@/types/quest";
 
 import { EMPTY_VALUE, formatDateTimeLine } from "../format";
@@ -160,12 +161,21 @@ function withKrit(overrides: Partial<(typeof FIXTURE_ROWS)[number]>) {
 const PAY_PANEL = { name: "Pay a prize into the wallet" } as const;
 const LIST_CHANGED =
   "The list changed since you opened this prize. Close this panel and pick the row again.";
+/** The reason the pay tests give (#4368): without one the tick stays off. */
+const PAY_REASON = "Paid by hand after the board fix";
 
-function renderPage(
-  client = new QueryClient({
-    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-  }),
+async function giveReason(
+  user: ReturnType<typeof userEvent.setup>,
+  panel: HTMLElement,
+  text = PAY_REASON,
 ) {
+  await user.type(
+    within(panel).getByLabelText(/Reason/, { selector: "textarea" }),
+    text,
+  );
+}
+
+function renderPage(client = makeTestQueryClient()) {
   return render(
     <QueryClientProvider client={client}>
       <QuestWinnersPage />
@@ -447,18 +457,24 @@ describe("1B Not final yet", () => {
 });
 
 describe("1C Pay a prize into the wallet", () => {
-  async function openPanel(user: ReturnType<typeof userEvent.setup>) {
+  /** Opens Krit's prize and gives the reason, unless `reason` is null. */
+  async function openPanel(
+    user: ReturnType<typeof userEvent.setup>,
+    reason: string | null = PAY_REASON,
+  ) {
     renderPage();
     await table();
     await user.click(
       screen.getByRole("button", { name: "Pay into wallet for rank 2, Krit" }),
     );
-    return screen.getByRole("dialog", { name: "Pay a prize into the wallet" });
+    const panel = screen.getByRole("dialog", PAY_PANEL);
+    if (reason !== null) await giveReason(user, panel, reason);
+    return panel;
   }
 
-  it("draws the prize, the reason box greyed Waiting on the server, and pays with the classic key and the admin header", async () => {
+  it("draws the prize and the reason box, keeps Pay off until a reason is given, and pays with the classic key, the admin header and the trimmed reason (#4368)", async () => {
     const user = userEvent.setup();
-    const panel = await openPanel(user);
+    const panel = await openPanel(user, null);
 
     expect(within(panel).getByText("GGQ September 2026")).toBeTruthy();
     expect(within(panel).getByText(FIXTURE_ROWS[1].user_id)).toBeTruthy();
@@ -472,22 +488,28 @@ describe("1C Pay a prize into the wallet", () => {
         "This writes an approved quest conversion into the member's wallet. It cannot be undone from this page.",
       ),
     ).toBeTruthy();
-    expect(within(panel).getByText("Waiting on the server")).toBeTruthy();
+    expect(within(panel).queryByText("Waiting on the server")).toBeNull();
+    expect(within(panel).getByText("Saved to Platform activity")).toBeTruthy();
     const reason = within(panel).getByLabelText(/Reason/, {
       selector: "textarea",
     }) as HTMLTextAreaElement;
-    expect(reason.disabled).toBe(true);
-    expect(reason.closest("[inert]")).not.toBeNull();
+    expect(reason.disabled).toBe(false);
+    expect(reason.closest("[inert]")).toBeNull();
 
+    const tick = within(panel).getByRole("checkbox", {
+      name: "I checked that Krit holds rank 2 and the prize is 800.00 THB",
+    }) as HTMLInputElement;
     const pay = within(panel).getByRole("button", {
       name: "Pay 800.00 THB into the wallet",
     }) as HTMLButtonElement;
+    expect(tick.disabled).toBe(true);
     expect(pay.disabled).toBe(true);
-    await user.click(
-      within(panel).getByRole("checkbox", {
-        name: "I checked that Krit holds rank 2 and the prize is 800.00 THB",
-      }),
-    );
+    // Only spaces is no reason.
+    await giveReason(user, panel, "   ");
+    expect(tick.disabled).toBe(true);
+    await giveReason(user, panel, ` ${PAY_REASON} `);
+    expect(tick.disabled).toBe(false);
+    await user.click(tick);
     await user.click(pay);
 
     await waitFor(() => expect(api.post).toHaveBeenCalledTimes(1));
@@ -499,8 +521,8 @@ describe("1C Pay a prize into the wallet", () => {
       user: FIXTURE_ROWS[1].user_id,
       expected_amount: 800,
       expected_currency: "THB",
+      reason: PAY_REASON,
     });
-    expect(body).not.toHaveProperty("reason");
     expect(config).toEqual({
       headers: {
         "Idempotency-Key": `legacy:quest:q_sep_2026:rank:2:user:${FIXTURE_ROWS[1].user_id}`,
@@ -517,6 +539,62 @@ describe("1C Pay a prize into the wallet", () => {
     await waitFor(() =>
       expect(api.fetchQuestLeaderboard).toHaveBeenCalledTimes(2),
     );
+  });
+
+  it("given a reason typed for Krit > then Nok's prize opens with an empty reason and the tick off, so no reason carries over to another winner (#4368)", async () => {
+    const user = userEvent.setup();
+    const krit = await openPanel(user, "Reason typed for Krit, rank 2");
+    await user.click(
+      within(krit).getByRole("checkbox", {
+        name: "I checked that Krit holds rank 2 and the prize is 800.00 THB",
+      }),
+    );
+
+    await user.click(
+      screen.getByRole("button", { name: "Pay into wallet for rank 3, Nok" }),
+    );
+
+    const nok = screen.getByRole("dialog", PAY_PANEL);
+    const reason = within(nok).getByLabelText(/Reason/, {
+      selector: "textarea",
+    }) as HTMLTextAreaElement;
+    const tick = within(nok).getByRole("checkbox", {
+      name: "I checked that Nok holds rank 3 and the prize is 500.00 THB",
+    }) as HTMLInputElement;
+    expect(reason.value).toBe("");
+    expect(tick.checked).toBe(false);
+    expect(tick.disabled).toBe(true);
+    expect(
+      (
+        within(nok).getByRole("button", {
+          name: "Pay 500.00 THB into the wallet",
+        }) as HTMLButtonElement
+      ).disabled,
+    ).toBe(true);
+  });
+
+  it("caps the reason at 500 UTF-16 code units, the API's count, and sends an emoji-heavy reason at the limit whole (#4368)", async () => {
+    const user = userEvent.setup();
+    const panel = await openPanel(user, null);
+    const reason = within(panel).getByLabelText(/Reason/, {
+      selector: "textarea",
+    }) as HTMLTextAreaElement;
+    expect(reason.maxLength).toBe(500);
+
+    await user.click(reason);
+    await user.paste("\u{1F600}".repeat(251));
+    expect(reason.value).toBe("\u{1F600}".repeat(250));
+    await user.click(within(panel).getByRole("checkbox"));
+    await user.click(
+      within(panel).getByRole("button", {
+        name: "Pay 800.00 THB into the wallet",
+      }),
+    );
+
+    await waitFor(() => expect(api.post).toHaveBeenCalledTimes(1));
+    expect(api.post.mock.calls[0][1]).toMatchObject({
+      reason: "\u{1F600}".repeat(250),
+    });
   });
 
   it("given the rank changed hands > then the server's words and the list reloads", async () => {
@@ -970,6 +1048,7 @@ describe("1E Could not load", () => {
       refusal(500, "Internal server error"),
     );
 
+    await giveReason(user, panel);
     await user.click(within(panel).getByRole("checkbox"));
     await user.click(
       within(panel).getByRole("button", {
@@ -1132,6 +1211,7 @@ describe("who may pay a prize", () => {
       }),
     );
     const panel = screen.getByRole("dialog", PAY_PANEL);
+    await giveReason(user, panel);
     await user.click(within(panel).getByRole("checkbox"));
     await user.click(
       within(panel).getByRole("button", {
@@ -1218,13 +1298,8 @@ describe("the page's clock", () => {
 
   it("given a list cached before the lock and the admin returns after it > then the page reads it again before any email shows", async () => {
     const lockMs = FIXTURE_SETTLING_LOCKS_AT.getTime();
-    // The admin client: no refetch on mount, two minute stale time.
-    const client = new QueryClient({
-      defaultOptions: {
-        queries: { retry: false, refetchOnMount: false, staleTime: 120_000 },
-        mutations: { retry: false },
-      },
-    });
+    // The admin client (makeQueryClient): no refetch on mount, two minute stale time.
+    const client = makeTestQueryClient();
     client.setQueryData(questListQueryKey, [FIXTURE_SETTLING_QUEST], {
       updatedAt: lockMs - 10 * 60_000,
     });
@@ -1263,12 +1338,7 @@ describe("the page's clock", () => {
   it("given the quest cached before its pay date was stored and the admin returns > then the page reads the quest again and the emails wait for that date", async () => {
     // 10:00 on 7 Nov: past the cached 7-day lock, before the stored date.
     const now = FIXTURE_SETTLING_LOCKS_AT.getTime() + 60 * 60_000;
-    const client = new QueryClient({
-      defaultOptions: {
-        queries: { retry: false, refetchOnMount: false, staleTime: 120_000 },
-        mutations: { retry: false },
-      },
-    });
+    const client = makeTestQueryClient();
     client.setQueryData(questListQueryKey, [FIXTURE_SETTLING_QUEST], {
       updatedAt: now - 5 * 60_000,
     });
@@ -1383,5 +1453,124 @@ describe("Refresh", () => {
     expect(
       within(rowFor(await table(), "Krit")).getByText("Paid"),
     ).toBeTruthy();
+  });
+});
+
+describe("D3 (#3667): a winner is named by username, else the user ID", () => {
+  /** Rank 2's user ID: the name a winner with no username goes by. */
+  const KRIT_ID = FIXTURE_ROWS[1].user_id;
+
+  it.each([
+    ["an empty username", ""],
+    ["a username of only spaces", "   "],
+  ])(
+    "given %s > then the Member cell is the user ID alone with Copy user ID, and the row's buttons name the user ID, never the email",
+    async (_label, username) => {
+      api.fetchQuestLeaderboard.mockResolvedValue(
+        leaderboardFor(FIXTURE_FINAL_QUEST, withKrit({ username })),
+      );
+      renderPage();
+      const row = rowFor(await table(), KRIT_ID);
+
+      expect(within(row).getAllByText(KRIT_ID)).toHaveLength(1);
+      expect(
+        within(row).getByRole("button", { name: "Copy user ID" }),
+      ).toBeTruthy();
+      expect(
+        within(row).queryByRole("button", { name: /^Copy user ID of / }),
+      ).toBeNull();
+      expect(within(row).queryByText(/Unknown member/)).toBeNull();
+      // The email shows once, in its own column, and names nobody.
+      expect(within(row).getAllByText(/@/)).toHaveLength(1);
+      expect(
+        within(row).getByRole("button", { name: `Copy email of ${KRIT_ID}` }),
+      ).toBeTruthy();
+      expect(
+        within(row).getByRole("button", {
+          name: `Pay into wallet for rank 2, ${KRIT_ID}`,
+        }),
+      ).toBeTruthy();
+    },
+  );
+
+  it.each([
+    ["an empty username", ""],
+    ["a username of only spaces", "   "],
+  ])(
+    "given %s > then the pay panel has no Member line, its sentences name the user ID, and the confirmation does too",
+    async (_label, username) => {
+      const user = userEvent.setup();
+      api.fetchQuestLeaderboard.mockResolvedValue(
+        leaderboardFor(FIXTURE_FINAL_QUEST, withKrit({ username })),
+      );
+      renderPage();
+      await table();
+      await user.click(
+        screen.getByRole("button", {
+          name: `Pay into wallet for rank 2, ${KRIT_ID}`,
+        }),
+      );
+      const panel = screen.getByRole("dialog", PAY_PANEL);
+
+      expect(within(panel).queryByText("Member")).toBeNull();
+      expect(within(panel).queryByText(/Unknown member/)).toBeNull();
+      expect(within(panel).getAllByText(KRIT_ID)).toHaveLength(1);
+      expect(
+        within(panel).getByRole("button", { name: "Copy user ID" }),
+      ).toBeTruthy();
+      await giveReason(user, panel);
+      await user.click(
+        within(panel).getByRole("checkbox", {
+          name: `I checked that ${KRIT_ID} holds rank 2 and the prize is 800.00 THB`,
+        }),
+      );
+      await user.click(
+        within(panel).getByRole("button", {
+          name: "Pay 800.00 THB into the wallet",
+        }),
+      );
+
+      expect(
+        await screen.findByText(
+          `Paid 800.00 THB into ${KRIT_ID}'s wallet for rank 2.`,
+        ),
+      ).toBeTruthy();
+    },
+  );
+
+  it("given a username with spaces around it > then the cell, the panel and the confirmation use it trimmed", async () => {
+    const user = userEvent.setup();
+    api.fetchQuestLeaderboard.mockResolvedValue(
+      leaderboardFor(FIXTURE_FINAL_QUEST, withKrit({ username: "  Krit  " })),
+    );
+    renderPage();
+    const row = rowFor(await table(), "Krit");
+    expect(
+      within(row).getByRole("button", { name: "Copy user ID of Krit" }),
+    ).toBeTruthy();
+    await user.click(
+      within(row).getByRole("button", {
+        name: "Pay into wallet for rank 2, Krit",
+      }),
+    );
+    const panel = screen.getByRole("dialog", PAY_PANEL);
+    expect(within(panel).getByText("Member")).toBeTruthy();
+    expect(
+      within(panel).getByRole("button", { name: "Copy user ID of Krit" }),
+    ).toBeTruthy();
+    await giveReason(user, panel);
+    await user.click(within(panel).getByRole("checkbox"));
+    await user.click(
+      within(panel).getByRole("button", {
+        name: "Pay 800.00 THB into the wallet",
+      }),
+    );
+
+    const done = await screen.findByText(
+      "Paid 800.00 THB into Krit's wallet for rank 2.",
+    );
+    expect(done.textContent).toBe(
+      "Paid 800.00 THB into Krit's wallet for rank 2.",
+    );
   });
 });

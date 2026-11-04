@@ -148,4 +148,27 @@ describe('serializeReferralJourney', () => {
 
     expect(payload[0].steps[0].reached_at).toBeNull();
   });
+
+  /*
+   * #5392: times on the way in need the friend's agreement. A row without it
+   * still carries its landing times, and can carry a trail made while the
+   * friend agreed, so this is where they stop. The join still shows.
+   */
+  it('given a visit without consent > then no landing or step time leaves, and the join does', () => {
+    const [payload] = serializeReferralJourney(
+      buildReferralJourney([visit({ consent_granted: false })]),
+    );
+
+    expect(payload.first_seen_at).toBeNull();
+    expect(payload.last_seen_at).toBeNull();
+    expect(payload.steps.map((step) => step.reached_at)).toEqual(
+      payload.steps.map(() => null),
+    );
+    expect(payload.steps[0]).toEqual({
+      reached: true,
+      reached_at: null,
+      step: 'link_opened',
+    });
+    expect(payload.converted_at).toBe(JOINED.toISOString());
+  });
 });

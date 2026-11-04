@@ -45,18 +45,20 @@ Not for:
 
 - A modal dialog named by its question and described by the consequence.
 - Tab and Shift+Tab stay inside, also while busy. Escape cancels, and it is handled before the page sees it, so a side panel behind the dialog stays open. Closing returns focus to the control that opened it.
+- Cmd+K or Ctrl+K, which moves focus to the top bar's search box, cannot take focus out of the dialog: it comes back to the control that had it, so a typed reason goes on in the dialog (#5309).
 - Clicking the dimmed page does nothing: the dialog stays open and focus stays where it was, so a typed reason is never lost by a stray click and Tab cannot reach the page behind.
 
 ## Do / Don't
 
 - Do name the result on the button, with the object: "Switch off Shopee TH".
 - Do say the consequence once, in the body.
+- Don't ask with the browser's own `confirm()`: it has none of these rules, and `apps/admin/src/lib/redesignPortalsGate.test.ts` fails on it under `src/redesign` (#5457).
 - Don't add a close icon; Cancel and Escape close it.
 - Don't reword the server's refusal.
 - Don't use this dialog to gate a money step; use the inline tick.
-- Don't open it, or a Toast, from inside the legacy `Modal` (`components/ui/modal`, a native `<dialog>` that `MemberReferralsPage` still uses). `showModal()` makes everything outside that dialog inert and draws it on top, so a dialog drawn at the body would sit under it and ignore clicks.
+- Don't open it, or a Toast, from inside the legacy `Modal` (`components/ui/modal`, a native `<dialog>`; no redesign page uses it since #5457). `showModal()` makes everything outside that dialog inert and draws it on top, so a dialog drawn at the body would sit under it and ignore clicks.
 
 ## Source
 
-- `apps/admin/src/redesign/ui/ConfirmDialog.tsx` and its test.
+- `apps/admin/src/redesign/ui/ConfirmDialog.tsx` and its test. It is drawn in the kit Dialog (`Dialog/README.md`), which holds the portal, the scrim and the focus and key rules.
 - The modal look follows `apps/admin/src/redesign/ui/ProofPhoto.tsx` (scrim and dialog) and Brands' dialog in `apps/admin/src/redesign/brands/parts.tsx` (520px).

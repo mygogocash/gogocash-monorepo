@@ -36,6 +36,23 @@ export const DRAWN_STEPS = [
   "signup_completed",
 ] as const;
 
+/**
+ * The seven steps a friend reaches as a visitor, Said no included: the first
+ * seven of the API's REFERRAL_VISIT_STEPS (apps/api/src/user/referral-visit.ts).
+ * The three after them (phone verified, first activation, first approved
+ * purchase) are written against the friend's account, often in a later period
+ * than the visit, and this page does not draw them.
+ */
+const VISITOR_STEPS: readonly string[] = [
+  "link_opened",
+  "inviter_shown",
+  "consent_shown",
+  "consent_declined",
+  "consent_accepted",
+  "signup_started",
+  "signup_completed",
+];
+
 export type FunnelBar = {
   step: (typeof DRAWN_STEPS)[number];
   label: string;
@@ -100,13 +117,18 @@ export function funnelBars(funnel: ReferralFunnel): FunnelBar[] {
 }
 
 /**
- * Board 1C, "No visits in this period": every count of the period is 0. The
- * records held are not a count of the period (they run 90 days from each
- * friend's last click), so they never decide 1C.
+ * Board 1C, "No visits in this period": every visitor step, device and dead
+ * link of the period is 0. The steps after an account exists never end 1C: a
+ * late purchase approval for a friend who visited earlier is not a visit, and
+ * the page does not draw those steps. The records held are not a count of the
+ * period (they run 90 days from each friend's last click), so they never
+ * decide 1C either.
  */
 export function isQuietPeriod(funnel: ReferralFunnel): boolean {
   return (
-    funnel.steps.every((row) => row.reached === 0) &&
+    funnel.steps
+      .filter((row) => VISITOR_STEPS.includes(row.step))
+      .every((row) => row.reached === 0) &&
     funnel.devices.every((row) => row.opened === 0 && row.joined === 0) &&
     funnel.deadLinks.length === 0
   );

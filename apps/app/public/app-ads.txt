@@ -6,5 +6,9 @@
 # will not fully serve ads until it finds the publisher line below (the app
 # sits in "Limited ad serving" until then).
 #
+# Meta Audience Network (mediated through AdMob) checks the facebook.com line
+# below before it reviews the app. The id is the GoGoCash Meta business.
+#
 # Fields: <ad system domain>, <publisher id>, <relationship>, <certification authority id>
 google.com, pub-5764948750549562, DIRECT, f08c47fec0942fa0
+facebook.com, 2396281177134952, DIRECT, c3e20eee3f780d68
