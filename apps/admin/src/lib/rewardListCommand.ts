@@ -17,10 +17,23 @@
  * intent, saved with its key, so a retry sends the same text; one that pays
  * now sends none. `scheduled` proves a row only when that row sent `pay_at`,
  * at that instant.
+ *
+ * #5421, Pay now instead: a later reward that was sent, is not done, and
+ * whose time is more than 5 minutes past can never be sent again with its
+ * `pay_at` (the server refuses that window for a key that holds nothing).
+ * Pay now sends that row alone, under the SAME key and with NO `pay_at`,
+ * marked `payNow` before the request leaves; every later send of the row
+ * (Pay now or Give) sends no `pay_at` either. `pay_at` is in the key's effect
+ * hash, so a key the earlier send kept answers `key_conflict` and writes
+ * nothing: the row is "kept earlier", done, and never sent again or
+ * re-keyed. A key that held nothing pays once; one an earlier Pay now paid
+ * replays. A row sent again (`sent`) that is not done may have paid, so it
+ * is never removed, cleared or dropped by a new list (the #5410 review).
  */
 import {
   ADMIN_V2_REWARD_LIST_MAX_ROWS,
   ADMIN_V2_REWARD_NOT_GIVEN_CODES,
+  ADMIN_V2_REWARD_PAY_AT_GRACE_MS,
   adminV2RewardAmountMinor,
   adminV2RewardListProblem,
   adminV2RewardPayAtMs,
@@ -79,11 +92,17 @@ const CHANGE_NOT_SAVED = "This browser could not save the change.";
 const UNPROVEN =
   "The server's answer did not prove every reward in the list. Each keeps its key.";
 const MAY_HAVE_PAID =
-  "This reward may have been given: give the list again to get its answer. It cannot be removed.";
+  "This reward may have been given by an earlier send, so it cannot be removed. Send it again with the same key, or check Given rewards.";
 const GIVEN_STAYS =
   "A given reward stays in the list until you start a new list.";
 const STILL_UNRESOLVED =
-  "Some rewards have no clear answer yet. Give the list again to get their answers before you close it.";
+  "Some rewards may have been given by an earlier send. Send each again with the same key, or check Given rewards, before you close the list.";
+const NOT_PAYABLE =
+  "Pay now instead is only for a later reward sent with no clear answer whose paid time passed more than 5 minutes ago. Nothing was sent.";
+const PAY_NOW_NOT_SAVED =
+  "This browser could not save Pay now, so nothing was sent.";
+const PAY_NOW_UNPROVEN =
+  "The server's answer did not prove this reward's outcome. It keeps its key.";
 
 /** One reward as Review pinned it. Never changed once it has a key. */
 export type RewardListIntent = Readonly<{
@@ -120,6 +139,12 @@ export type RewardListRow = Readonly<{
   key: string | null;
   /** True while a send of this key may have written on the server: a retry. */
   sent: boolean;
+  /**
+   * #5421: Pay now instead was pressed for this later reward, so from then on
+   * it is sent with no `pay_at`, under the same key. Only ever set on a later
+   * reward that was sent; a list saved before #5421 reads as false.
+   */
+  payNow: boolean;
   answer: RewardListAnswer | null;
 }>;
 
@@ -182,17 +207,55 @@ function errorWords(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-/** Paid, or kept as a later payout: the server proved it. */
+/**
+ * #5421: a Pay now answered `key_conflict`. The key already holds this
+ * reward as the earlier send kept it (its later payout, or a record it paid
+ * at once), so nothing was written: done, and never sent again or re-keyed.
+ */
+export function isRewardListRowKeptEarlier(row: RewardListRow): boolean {
+  return (
+    row.payNow &&
+    row.answer?.outcome === "not_given" &&
+    row.answer.code === "key_conflict"
+  );
+}
+
+/** Paid, kept as a later payout, or kept earlier: the server proved it. */
 export function isRewardListRowDone(row: RewardListRow): boolean {
-  return row.answer?.outcome === "paid" || row.answer?.outcome === "scheduled";
+  return (
+    row.answer?.outcome === "paid" ||
+    row.answer?.outcome === "scheduled" ||
+    isRewardListRowKeptEarlier(row)
+  );
 }
 
 /**
- * Sent with no proven answer for it, so it may have paid: it can only be
- * sent again with the same key, never removed.
+ * Sent with no answer that proves it given or never kept, so it may have
+ * paid: it can only be sent again with the same key, never removed, cleared
+ * or dropped by a new list. A retry answered not given, with any code, is
+ * one: the earlier send of its key may still be running on the server (the
+ * #5410 review, LOW-2).
  */
 export function isRewardListRowUnresolved(row: RewardListRow): boolean {
-  return row.sent && row.answer === null;
+  return row.sent && !isRewardListRowDone(row);
+}
+
+/**
+ * Whether Pay now instead may send this row at `nowMs`, the browser's clock:
+ * a later reward that was sent, is not done, and whose paid time is more
+ * than 5 minutes past, so the server would refuse its `pay_at` again. The
+ * clock only decides when the button shows; the key decides what pays.
+ */
+export function canPayRewardListRowNow(
+  row: RewardListRow,
+  nowMs: number,
+): boolean {
+  if (row.intent.pay_at === null || !row.sent || row.key === null) {
+    return false;
+  }
+  if (isRewardListRowDone(row)) return false;
+  const payAtMs = adminV2RewardPayAtMs(row.intent.pay_at);
+  return payAtMs !== null && nowMs > payAtMs + ADMIN_V2_REWARD_PAY_AT_GRACE_MS;
 }
 
 function parseIntent(value: unknown): RewardListIntent {
@@ -267,13 +330,22 @@ function parseRow(value: unknown): RewardListRow {
   }
   // A row with no key was never sent, or was released: it is never "sent".
   if (key === null && value.sent) throw new Error("invalid row");
-  return {
-    id: value.id,
-    intent: parseIntent(value.intent),
-    key,
-    sent: value.sent,
-    answer: parseAnswer(value.answer),
-  };
+  // #5421: a list saved before Pay now has no mark; any mark is a boolean.
+  if (value.payNow !== undefined && typeof value.payNow !== "boolean") {
+    throw new Error("invalid row");
+  }
+  const payNow = value.payNow === true;
+  const intent = parseIntent(value.intent);
+  const answer = parseAnswer(value.answer);
+  // The mark is only ever saved on a later reward that was sent, and a send
+  // with no pay_at is never proven scheduled.
+  if (
+    payNow &&
+    (intent.pay_at === null || !value.sent || answer?.outcome === "scheduled")
+  ) {
+    throw new Error("invalid row");
+  }
+  return { id: value.id, intent, key, sent: value.sent, payNow, answer };
 }
 
 /**
@@ -338,6 +410,7 @@ function canonicalRow(row: RewardListRow): RewardListRow {
     intent: { user, reward_kind, reason, reference, amount, currency, pay_at },
     key: row.key,
     sent: row.sent,
+    payNow: row.payNow,
     answer: canonicalAnswer(row.answer),
   };
 }
@@ -374,7 +447,8 @@ function save(storage: RewardCommandStorage, command: RewardListCommand) {
 }
 
 /** The row as `POST /admin/rewards/give` takes it. */
-function giveRow(key: string, intent: RewardListIntent): AdminV2RewardGiveRow {
+function giveRow(row: RewardListRow, key: string): AdminV2RewardGiveRow {
+  const { intent } = row;
   return {
     key,
     user: intent.user,
@@ -385,8 +459,9 @@ function giveRow(key: string, intent: RewardListIntent): AdminV2RewardGiveRow {
     currency: intent.currency,
     // A row that pays now sends no pay_at: a browser clock ahead of the
     // server's would make "now" a later payout, and a "now" read again on a
-    // retry would be another effect (#3504 S1 review INFO-3).
-    ...(intent.pay_at !== null ? { pay_at: intent.pay_at } : {}),
+    // retry would be another effect (#3504 S1 review INFO-3). A row marked
+    // Pay now instead sends none either, on every send (#5421).
+    ...(intent.pay_at !== null && !row.payNow ? { pay_at: intent.pay_at } : {}),
   };
 }
 
@@ -560,7 +635,8 @@ export function sendRewardList(
         words: single.ownerId === ownerId ? SINGLE_PENDING : SINGLE_OTHER_ADMIN,
       };
     }
-    // A list whose every reward is done gives way to the next one.
+    // A list whose every reward is done gives way to the next one; a row
+    // that may have paid is never dropped (isRewardListRowUnresolved).
     const base =
       current && !current.rows.every(isRewardListRowDone) ? current.rows : [];
     const members = new Set(base.map((row) => row.intent.user));
@@ -570,7 +646,13 @@ export function sendRewardList(
         return { kind: "blocked", words: TAKEN };
       }
       members.add(draft.intent.user);
-      rows.push({ ...draft, key: null, sent: false, answer: null });
+      rows.push({
+        ...draft,
+        key: null,
+        sent: false,
+        payNow: false,
+        answer: null,
+      });
     }
     if (rows.length > ADMIN_V2_REWARD_LIST_MAX_ROWS) {
       return { kind: "blocked", words: TOO_MANY };
@@ -598,12 +680,13 @@ export function sendRewardList(
         used.add(fresh);
         key = fresh;
       }
-      // Marked as possibly sent before the request leaves.
+      // Marked as possibly sent before the request leaves; a Pay now mark
+      // stays, so the row is sent with no pay_at (#5421).
       const next: RewardListRow = { ...row, key, sent: true, answer: null };
       staged.push(next);
       sending.push({
         id: row.id,
-        give: giveRow(key, row.intent),
+        give: giveRow(next, key),
         retry: row.sent,
         earlier: row.answer,
       });
@@ -677,6 +760,101 @@ export function sendRewardList(
   });
 }
 
+/**
+ * Pay now instead (#5421), inside the browser-wide lock: sends the one saved
+ * row the page showed, under its own key and with no `pay_at`, one request
+ * per call, and only while `canPayRewardListRowNow` holds at `nowMs`. The
+ * row is saved as `payNow`, possibly sent, before the request leaves. Waits
+ * like `sendRewardList` for a single reward with no clear answer, another
+ * admin's list, or a list that changed in another tab.
+ *
+ * - A refusal before any write puts the list back as it was.
+ * - No answer, or one that does not prove the row, keeps the key and the
+ *   mark, so the next Pay now or Give sends the same key with no `pay_at`.
+ * - A Pay now is always a retry (the row was sent), so its key is kept for
+ *   every answer (`rowReleased`). `key_conflict` is kept earlier (done);
+ *   another not-given code leaves it unresolved.
+ */
+export function payRewardListRowNow(
+  input: LockedInput & {
+    rowId: string;
+    /** The browser's clock when Pay now was pressed. */
+    nowMs: number;
+    request: (rows: AdminV2RewardGiveRow[]) => Promise<unknown>;
+  },
+): Promise<RewardListSendResult> {
+  return withRewardGrantCommandLock(async (): Promise<RewardListSendResult> => {
+    let single: ReturnType<typeof readDurableRewardGrantCommand>;
+    try {
+      single = readDurableRewardGrantCommand(input.storage);
+    } catch (error) {
+      return { kind: "blocked", words: errorWords(error) };
+    }
+    const opened = openList(input);
+    if (!opened.ok) return { kind: "blocked", words: opened.words };
+    const { ownerId, current } = opened;
+    if (single?.status === "pending") {
+      return {
+        kind: "blocked",
+        words: single.ownerId === ownerId ? SINGLE_PENDING : SINGLE_OTHER_ADMIN,
+      };
+    }
+    const row = current?.rows.find((item) => item.id === input.rowId);
+    if (!current || !row) return { kind: "blocked", words: LIST_CHANGED };
+    if (row.key === null || !canPayRewardListRowNow(row, input.nowMs)) {
+      return { kind: "blocked", words: NOT_PAYABLE };
+    }
+    const staged: RewardListRow = {
+      ...row,
+      sent: true,
+      payNow: true,
+      answer: null,
+    };
+    const give = giveRow(staged, row.key);
+    const problem = adminV2RewardListProblem([give]);
+    if (problem) return { kind: "blocked", words: problem.message };
+    const withRow = (next: RewardListRow): RewardListCommand => ({
+      ownerId,
+      rows: current.rows.map((item) => (item.id === row.id ? next : item)),
+    });
+    const inFlight = withRow(staged);
+    if (!save(input.storage, inFlight)) {
+      return { kind: "blocked", words: PAY_NOW_NOT_SAVED };
+    }
+    let response: unknown;
+    try {
+      response = await input.request([give]);
+    } catch (error) {
+      if (!isDefiniteListRefusal(error)) {
+        return { kind: "unsure", command: inFlight, error };
+      }
+      // Refused before any row was written: nothing changed on the server,
+      // so the list goes back to what it was, mark and answer included.
+      if (!save(input.storage, current)) {
+        return { kind: "unsure", command: inFlight, error };
+      }
+      return { kind: "refused", command: current, error };
+    }
+    const answer = proveAnswer(response, [give])?.[0];
+    if (answer === undefined) {
+      return {
+        kind: "unsure",
+        command: inFlight,
+        error: new Error(PAY_NOW_UNPROVEN),
+      };
+    }
+    const answered = withRow({ ...staged, answer });
+    if (!save(input.storage, answered)) {
+      return {
+        kind: "unsure",
+        command: inFlight,
+        error: new Error(PAY_NOW_UNPROVEN),
+      };
+    }
+    return { kind: "answered", command: answered };
+  });
+}
+
 function removeRow(input: LockedInput & { rowId: string }): RewardListChange {
   const opened = openList(input);
   if (!opened.ok) return { kind: "blocked", words: opened.words };
@@ -699,7 +877,10 @@ function removeRow(input: LockedInput & { rowId: string }): RewardListChange {
   return { kind: "saved", command: next.rows.length > 0 ? next : null };
 }
 
-/** Removes a reward the page may drop: never sent, or answered not given. */
+/**
+ * Removes a reward the page may drop: never sent, or a first send answered
+ * not given. One sent again may have paid, so it is never removed.
+ */
 export function removeRewardListRow(
   input: LockedInput & { rowId: string },
 ): Promise<RewardListChange> {
@@ -719,8 +900,10 @@ function closeList(input: LockedInput): RewardListChange {
 }
 
 /**
- * Closes the saved list once every reward has an answer: given ones are
- * done, and those not given are not sent again.
+ * Closes the saved list once no reward may have paid unseen: given ones are
+ * done, and first sends not given are not sent again. A retry answered not
+ * given holds the list open until a later send proves it given (#5421,
+ * decision 2).
  */
 export function closeRewardList(input: LockedInput): Promise<RewardListChange> {
   return withRewardGrantCommandLock(() => Promise.resolve(closeList(input)));

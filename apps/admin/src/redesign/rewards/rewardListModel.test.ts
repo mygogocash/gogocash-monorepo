@@ -10,15 +10,26 @@ import {
   listDoneWords,
   listGiveLabel,
   listPayAt,
+  listRefusedWords,
   listRowProblem,
   listSummaryWords,
   listTickText,
   paidDateText,
+  payNowRefusedWords,
+  payNowUnsureWords,
   rewardListSwitch,
   rewardScheduleOn,
   rowOutcomeWords,
 } from "./rewardListModel";
 import { MEMBER_A, MEMBER_B } from "./rewardsFixtures";
+
+/** A later reward's paid time: 20 Nov 2026, 10:00 in Bangkok. */
+const LATER = "2026-11-20T10:00:00+07:00";
+const LATER_MS = Date.parse("2026-11-20T03:00:00.000Z");
+/** 5 minutes and 1 ms after that time: Pay now instead is offered. */
+const PAST_DUE = LATER_MS + 5 * 60_000 + 1;
+const NO_ANSWER =
+  "No clear answer yet, so it may have been given. Give the list again: it is sent with the same key and never pays twice.";
 
 function intentOf(
   user: string,
@@ -45,9 +56,18 @@ function row(
     intent: intentOf(user),
     key: "admin-reward:k1",
     sent: true,
+    payNow: false,
     answer: null,
     ...overrides,
   };
+}
+
+/** Member A's later reward, sent, in the state given. */
+function laterRow(overrides: Partial<RewardListRow> = {}): RewardListRow {
+  return row(MEMBER_A, {
+    intent: intentOf(MEMBER_A, { pay_at: LATER }),
+    ...overrides,
+  });
 }
 
 function listFeature(enabled: boolean): AdminFeatureStatus[] {
@@ -194,7 +214,7 @@ describe("rewardListModel (#4373 slice 2a)", () => {
         }),
       ),
     ).toBe(
-      "Not given: the account is closed (anonymized, being deleted, or merged into another account). An earlier send had no clear answer: if you remove it, check Given rewards before you give this reward again.",
+      "Not given: the account is closed (anonymized, being deleted, or merged into another account). An earlier send had no clear answer, so it stays in the list: give the list again to send it with the same key, or check Given rewards.",
     );
     expect(
       rowOutcomeWords(
@@ -231,7 +251,9 @@ describe("rewardListModel (#4373 slice 2a)", () => {
           answer: { outcome: "not_given", code: "wallet_frozen" },
         }),
       ]),
-    ).toBe("1 given, 1 not given. Each reward's answer is on its card below.");
+    ).toBe(
+      "1 given now, 1 not given. Each reward's answer is on its card below.",
+    );
   });
 
   it("pins a later paid time in the viewer's zone, pays now with both fields empty, and keeps Review off for a time not later than now, more than 90 days ahead, half set, or skipped by the clocks", () => {
@@ -377,6 +399,158 @@ describe("rewardListModel (#4373 slice 2a)", () => {
     );
     expect(listDoneWords([later(MEMBER_A, at, true)], "admin.ad")).toBe(
       "1 reward was already scheduled by an earlier send and not scheduled again. Logged as given by admin.ad.",
+    );
+  });
+});
+
+describe("rewardListModel: Pay now instead and stuck rows (#5421)", () => {
+  it("a later reward that can be paid now says so, with its time, once that time is more than 5 minutes past", () => {
+    const when = formatDateTimeLine(LATER_MS);
+    expect(rowOutcomeWords(laterRow(), PAST_DUE)).toBe(
+      `No clear answer yet, so it may have been given. Its paid time, ${when}, has passed: press Pay now instead to send it with the same key and no paid time. It never pays twice.`,
+    );
+    expect(rowOutcomeWords(laterRow(), LATER_MS + 5 * 60_000)).toBe(NO_ANSWER);
+    expect(rowOutcomeWords(laterRow())).toBe(NO_ANSWER);
+    expect(rowOutcomeWords(row(MEMBER_A), PAST_DUE)).toBe(NO_ANSWER);
+  });
+
+  it("a retried later reward not given, whose time passed, says to pay it now instead", () => {
+    const when = formatDateTimeLine(LATER_MS);
+    expect(
+      rowOutcomeWords(
+        laterRow({ answer: { outcome: "not_given", code: "wallet_frozen" } }),
+        PAST_DUE,
+      ),
+    ).toBe(
+      `Not given: the member's wallet is frozen. Unfreeze it, then give the list again. Its paid time, ${when}, has passed: press Pay now instead to send it with the same key and no paid time. It never pays twice.`,
+    );
+  });
+
+  it.each<[string, Partial<RewardListRow>, string]>([
+    [
+      "sent with no answer yet",
+      { payNow: true },
+      "Sent to pay now with no clear answer yet, so it may have been given. Give the list again or press Pay now instead: it is sent with the same key and no paid time, and never pays twice.",
+    ],
+    [
+      "paid now instead",
+      {
+        payNow: true,
+        answer: { outcome: "paid", record_id: "rec-1", replayed: false },
+      },
+      "Given now instead of at its paid time. In the member's wallet now.",
+    ],
+    [
+      "kept earlier",
+      {
+        payNow: true,
+        answer: { outcome: "not_given", code: "key_conflict" },
+      },
+      "Kept earlier: an earlier send already holds this reward under its key, so it was not paid now and is never sent again. Check Given rewards for it.",
+    ],
+    [
+      "not given, the wallet frozen",
+      {
+        payNow: true,
+        answer: { outcome: "not_given", code: "wallet_frozen" },
+      },
+      "Not given: the member's wallet is frozen. Unfreeze it, then give the list again. An earlier send had no clear answer, so it stays in the list: give the list again to send it with the same key, or check Given rewards.",
+    ],
+    [
+      "already paid by an earlier Pay now",
+      {
+        payNow: true,
+        answer: { outcome: "paid", record_id: "rec-1", replayed: true },
+      },
+      "Already given by an earlier send. Not paid again.",
+    ],
+    [
+      "not given, the server could not write it",
+      { payNow: true, answer: { outcome: "not_given", code: "failed" } },
+      "Not given: the server could not write it. Give the list again: it is sent with the same key and never pays twice.",
+    ],
+  ])("words a pay-now reward %s", (_name, overrides, words) => {
+    expect(rowOutcomeWords(laterRow(overrides), PAST_DUE)).toBe(words);
+  });
+
+  it("the summary counts given now, scheduled, kept earlier and not given apart (the 2b-1 review, INFO-2)", () => {
+    const paid = row(MEMBER_A, {
+      answer: { outcome: "paid", record_id: "rec-1", replayed: false },
+    });
+    const scheduled = row(MEMBER_B, {
+      intent: intentOf(MEMBER_B, { pay_at: LATER }),
+      answer: {
+        outcome: "scheduled",
+        scheduled_id: "sch-1",
+        pay_at: "2026-11-20T03:00:00.000Z",
+        replayed: false,
+      },
+    });
+    const kept = laterRow({
+      id: "row-kept",
+      payNow: true,
+      answer: { outcome: "not_given", code: "key_conflict" },
+    });
+    const notGiven = row(MEMBER_A, {
+      id: "row-not-given",
+      key: null,
+      sent: false,
+      answer: { outcome: "not_given", code: "wallet_frozen" },
+    });
+    expect(listSummaryWords([paid, scheduled, kept, notGiven])).toBe(
+      "1 given now, 1 scheduled, 1 kept earlier, 1 not given. Each reward's answer is on its card below.",
+    );
+    expect(listSummaryWords([scheduled, notGiven])).toBe(
+      "1 scheduled, 1 not given. Each reward's answer is on its card below.",
+    );
+    expect(listSummaryWords([paid, row(MEMBER_B, { id: "row-waiting" })])).toBe(
+      "1 given now, 1 with no clear answer yet. Each reward's answer is on its card below.",
+    );
+  });
+
+  it("done counts a reward paid now instead as given now, and one kept earlier apart", () => {
+    const paidNow = laterRow({
+      payNow: true,
+      answer: { outcome: "paid", record_id: "rec-1", replayed: false },
+    });
+    const kept = row(MEMBER_B, {
+      intent: intentOf(MEMBER_B, { pay_at: LATER }),
+      payNow: true,
+      answer: { outcome: "not_given", code: "key_conflict" },
+    });
+    expect(listDoneWords([paidNow, kept], "admin.ad")).toBe(
+      "Given. 1 reward (30.00 THB) is in the member's wallet now. 1 reward was kept earlier by an earlier send and not paid now: check Given rewards. Logged as given by admin.ad.",
+    );
+    expect(listDoneWords([kept], "admin.ad")).toBe(
+      "1 reward was kept earlier by an earlier send and not paid now: check Given rewards. Logged as given by admin.ad.",
+    );
+  });
+
+  it("a refused list names each member whose paid time passed instead of the server's Row N, and points at Pay now instead or Given rewards (the 2b-1 review, LOW-3)", () => {
+    const rowWords =
+      "Row 1: pay_at must be now or later. Nothing in the list was given.";
+    expect(listRefusedWords(rowWords, ["somchai.k"])).toBe(
+      "Nothing in the list was given. The paid time for somchai.k has passed: press Pay now instead on its card, or check Given rewards. Every reward keeps its key.",
+    );
+    expect(listRefusedWords(rowWords, ["somchai.k", "twin.a"])).toBe(
+      "Nothing in the list was given. The paid times for somchai.k and twin.a have passed: press Pay now instead on each card, or check Given rewards. Every reward keeps its key.",
+    );
+    const off = "Giving a list of rewards is switched off. Nothing was given.";
+    expect(listRefusedWords(off, ["somchai.k", "twin.a", "twin.b"])).toBe(
+      `${off} The paid times for somchai.k, twin.a and twin.b have passed: press Pay now instead on each card, or check Given rewards. Every reward keeps its key.`,
+    );
+    expect(listRefusedWords(off)).toBe(
+      `${off} Every reward keeps its key. Fix the cause or remove rewards, then give the list again.`,
+    );
+  });
+
+  it("words a refused or unclear Pay now: the reward keeps its key, and pressing it again never pays twice", () => {
+    const off = "Giving a list of rewards is switched off. Nothing was given.";
+    expect(payNowRefusedWords(off)).toBe(
+      `${off} Nothing was paid, and the reward keeps its key. Press Pay now instead again once the cause is fixed, or check Given rewards.`,
+    );
+    expect(payNowUnsureWords("Couldn't reach the server.")).toBe(
+      "Couldn't reach the server. It may have been paid. Press Pay now instead again: it is sent with the same key and no paid time, and never pays twice.",
     );
   });
 });

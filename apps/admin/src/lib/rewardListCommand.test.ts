@@ -3,13 +3,19 @@
  * The durable list command (#4373 slice 2a): one key per reward, saved
  * before the request leaves and kept until the server proves that reward's
  * outcome; the per-row release table; whole-list refusals keeping every key.
+ * #5421: Pay now instead, and a retried reward not given that may have paid.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { AdminV2RewardGiveRow } from "@gogocash/contracts";
 
 import {
+  canPayRewardListRowNow,
   closeRewardList,
+  isRewardListRowDone,
+  isRewardListRowKeptEarlier,
+  isRewardListRowUnresolved,
+  payRewardListRowNow,
   readRewardListCommand,
   removeRewardListRow,
   rewardListFingerprint,
@@ -17,6 +23,7 @@ import {
   type RewardListCommand,
   type RewardListDraft,
   type RewardListIntent,
+  type RewardListRow,
 } from "./rewardListCommand";
 
 const OWNER = "admin-1";
@@ -26,6 +33,28 @@ const MEMBER_A = "665f0c0ffee00000000000a1";
 const MEMBER_B = "665f0c0ffee00000000000a4";
 const CHANGED =
   "This list changed in another tab. Check it below, then press Give again.";
+const MAY_HAVE_PAID =
+  "This reward may have been given by an earlier send, so it cannot be removed. Send it again with the same key, or check Given rewards.";
+const STILL_UNRESOLVED =
+  "Some rewards may have been given by an earlier send. Send each again with the same key, or check Given rewards, before you close the list.";
+const NOT_PAYABLE =
+  "Pay now instead is only for a later reward sent with no clear answer whose paid time passed more than 5 minutes ago. Nothing was sent.";
+const NOT_VERIFIED =
+  "The saved reward list could not be verified. Reconcile it before giving another reward.";
+/** A later reward's paid time: 20 Nov 2026, 10:00 in Bangkok, 03:00 UTC. */
+const LATER = "2026-11-20T10:00:00+07:00";
+const LATER_MS = Date.parse("2026-11-20T03:00:00.000Z");
+/** The browser's clock 5 minutes and 1 ms after that time: Pay now may send it. */
+const PAST_DUE = LATER_MS + 5 * 60_000 + 1;
+/** What Pay now sends for member A's later reward: its key, and no pay_at. */
+const PAID_NOW_ROW = {
+  key: "admin-reward:k1",
+  user: MEMBER_A,
+  reward_kind: "giveaway",
+  reason: "Quiz winner",
+  amount: "30",
+  currency: "THB",
+};
 
 type MemoryStorage = ReturnType<typeof memoryStorage>;
 type ListRequest = (rows: AdminV2RewardGiveRow[]) => Promise<unknown>;
@@ -142,6 +171,78 @@ function send(
 
 const lost: ListRequest = () =>
   Promise.reject(new Error("Couldn't reach the server."));
+
+/** Member A's later reward sent with no answer: its key k1 may have been kept. */
+async function stuckLater(storage: MemoryStorage, createKey = keys()) {
+  await send(
+    storage,
+    [draft("r1", MEMBER_A, { pay_at: LATER })],
+    lost,
+    createKey,
+  );
+  return createKey;
+}
+
+/** Pay now instead, pressed on the list this page shows. */
+function payNow(
+  storage: MemoryStorage,
+  rowId: string,
+  request: ListRequest,
+  nowMs = PAST_DUE,
+) {
+  return payRewardListRowNow({
+    storage,
+    ownerId: OWNER,
+    shown: rewardListFingerprint(readRewardListCommand(storage)),
+    rowId,
+    nowMs,
+    request,
+  });
+}
+
+/** Member A's reward retried: its first send lost, then answered not given with `code`. */
+async function retriedNotGiven(
+  storage: MemoryStorage,
+  code: string,
+  createKey = keys(),
+) {
+  await send(storage, [draft("r1", MEMBER_A)], lost, createKey);
+  await send(
+    storage,
+    [],
+    async (rows) =>
+      answer(rows, { [MEMBER_A]: { outcome: "not_given", code } }),
+    createKey,
+  );
+  return createKey;
+}
+
+/** A saved list of one reward to member A, as raw text, with the fields given. */
+function oneRowList(fields: Record<string, unknown>): string {
+  return JSON.stringify({
+    version: 1,
+    ownerId: OWNER,
+    rows: [
+      {
+        id: "r1",
+        intent: intent(MEMBER_A, { pay_at: LATER }),
+        key: "admin-reward:k1",
+        sent: true,
+        answer: null,
+        ...fields,
+      },
+    ],
+  });
+}
+
+/** Every not-given code: [code] */
+const NOT_GIVEN_CODES: ReadonlyArray<[string]> = [
+  ["wallet_frozen"],
+  ["member_not_found"],
+  ["account_closed"],
+  ["key_conflict"],
+  ["failed"],
+];
 
 const PRE_WRITE: ReadonlyArray<[string, unknown]> = [
   ["400 REWARD_OVER_CAP", refused(400, "REWARD_OVER_CAP")],
@@ -274,6 +375,28 @@ const BAD_SAVES: ReadonlyArray<[string, string]> = [
           answer: null,
         },
       ],
+    }),
+  ],
+  // #5421: the pay-now mark reads back exactly, or the list is refused.
+  ["a pay-now mark that is not true or false", oneRowList({ payNow: "yes" })],
+  [
+    "a pay-now mark on a reward that pays now",
+    oneRowList({ intent: intent(MEMBER_A), payNow: true }),
+  ],
+  [
+    "a pay-now mark on a reward never sent",
+    oneRowList({ sent: false, payNow: true }),
+  ],
+  [
+    "a pay-now mark with a scheduled answer",
+    oneRowList({
+      payNow: true,
+      answer: {
+        outcome: "scheduled",
+        scheduled_id: "sch-1",
+        pay_at: "2026-11-20T03:00:00.000Z",
+        replayed: false,
+      },
     }),
   ],
 ];
@@ -631,17 +754,13 @@ describe("rewardListCommand (#4373 slice 2a)", () => {
         shown: rewardListFingerprint(saved(unclear)),
         rowId: "r3",
       }),
-    ).toEqual({
-      kind: "blocked",
-      words:
-        "This reward may have been given: give the list again to get its answer. It cannot be removed.",
-    });
+    ).toEqual({ kind: "blocked", words: MAY_HAVE_PAID });
     expect(saved(unclear)?.rows.map((row) => row.key)).toEqual([
       "admin-reward:k1",
     ]);
   });
 
-  it("closes a list only once every reward has an answer", async () => {
+  it("closes a list only once every reward has an answer that proves it was given or never kept", async () => {
     const storage = memoryStorage();
     const createKey = keys();
     await send(storage, [draft("r1", MEMBER_A)], lost, createKey);
@@ -651,20 +770,10 @@ describe("rewardListCommand (#4373 slice 2a)", () => {
         ownerId: OWNER,
         shown: rewardListFingerprint(saved(storage)),
       });
-    expect(await close()).toEqual({
-      kind: "blocked",
-      words:
-        "Some rewards have no clear answer yet. Give the list again to get their answers before you close it.",
-    });
-    await send(
-      storage,
-      [],
-      async (rows) =>
-        answer(rows, {
-          [MEMBER_A]: { outcome: "not_given", code: "account_closed" },
-        }),
-      createKey,
-    );
+    expect(await close()).toEqual({ kind: "blocked", words: STILL_UNRESOLVED });
+    // #5421 (decision 2): a retry answered not given may still have paid, so
+    // only a proven given answer closes this list.
+    await send(storage, [], async (rows) => answer(rows), createKey);
     expect(await close()).toEqual({ kind: "saved", command: null });
     expect(storage.getItem(LIST_KEY)).toBeNull();
   });
@@ -846,7 +955,7 @@ describe("rewardListCommand (#4373 slice 2a)", () => {
     ).toEqual([["admin-reward:k1", true, null]]);
   });
 
-  it("a re-send refused before any write gives each row back its earlier answer, so a retried not given reward can still be removed", async () => {
+  it("a re-send refused before any write gives each row back its earlier answer, and a retried not given reward still cannot be removed", async () => {
     const storage = memoryStorage();
     const createKey = keys();
     await send(storage, [draft("r1", MEMBER_A)], lost, createKey);
@@ -871,14 +980,638 @@ describe("rewardListCommand (#4373 slice 2a)", () => {
       intent: intent(MEMBER_A),
       key: "admin-reward:k1",
       sent: true,
+      payNow: false,
       answer: { outcome: "not_given", code: "wallet_frozen" },
     });
+    // #5421 (the #5410 review, LOW-2): it was sent again, so it may have paid.
     const removed = await removeRewardListRow({
       storage,
       ownerId: OWNER,
       shown: rewardListFingerprint(saved(storage)),
       rowId: "r1",
     });
-    expect(removed.kind).toBe("saved");
+    expect(removed).toEqual({ kind: "blocked", words: MAY_HAVE_PAID });
+  });
+});
+
+describe("a retried reward not given may have paid (#5421, the #5410 review LOW-2)", () => {
+  beforeEach(() => {
+    Object.defineProperty(window.navigator, "locks", {
+      configurable: true,
+      value: {
+        request: (
+          _name: string,
+          _options: unknown,
+          task: () => Promise<unknown>,
+        ) => task(),
+      },
+    });
+  });
+
+  it.each(NOT_GIVEN_CODES)(
+    "a retry answered not given %s stays unresolved: Remove refuses it and its key stays",
+    async (code) => {
+      const storage = memoryStorage();
+      await retriedNotGiven(storage, code);
+      const row = saved(storage)?.rows[0];
+      expect(row && isRewardListRowDone(row)).toBe(false);
+      expect(row && isRewardListRowUnresolved(row)).toBe(true);
+      expect(
+        await removeRewardListRow({
+          storage,
+          ownerId: OWNER,
+          shown: rewardListFingerprint(saved(storage)),
+          rowId: "r1",
+        }),
+      ).toEqual({ kind: "blocked", words: MAY_HAVE_PAID });
+      expect(saved(storage)?.rows.map((item) => [item.id, item.key])).toEqual([
+        ["r1", "admin-reward:k1"],
+      ]);
+    },
+  );
+
+  it("a retry refused for good holds the list open: Clear is refused and its key stays", async () => {
+    const storage = memoryStorage();
+    await retriedNotGiven(storage, "account_closed");
+    expect(
+      await closeRewardList({
+        storage,
+        ownerId: OWNER,
+        shown: rewardListFingerprint(saved(storage)),
+      }),
+    ).toEqual({ kind: "blocked", words: STILL_UNRESOLVED });
+    expect(saved(storage)?.rows[0]?.key).toBe("admin-reward:k1");
+  });
+
+  it("a new list never drops or re-keys it: the next Give sends it again under the same key, with the new reward", async () => {
+    const storage = memoryStorage();
+    const createKey = await retriedNotGiven(storage, "wallet_frozen");
+    const request = vi.fn(async (rows: AdminV2RewardGiveRow[]) => answer(rows));
+    await send(storage, [draft("r2", MEMBER_B)], request, createKey);
+    expect(sentRows(request).map((row) => [row.user, row.key])).toEqual([
+      [MEMBER_A, "admin-reward:k1"],
+      [MEMBER_B, "admin-reward:k2"],
+    ]);
+  });
+
+  it("a first send answered not given was never kept, so it stays removable", async () => {
+    const storage = memoryStorage();
+    await send(storage, [draft("r1", MEMBER_A)], async (rows) =>
+      answer(rows, {
+        [MEMBER_A]: { outcome: "not_given", code: "account_closed" },
+      }),
+    );
+    const row = saved(storage)?.rows[0];
+    expect(row && isRewardListRowUnresolved(row)).toBe(false);
+    expect(
+      (
+        await removeRewardListRow({
+          storage,
+          ownerId: OWNER,
+          shown: rewardListFingerprint(saved(storage)),
+          rowId: "r1",
+        })
+      ).kind,
+    ).toBe("saved");
+  });
+
+  it("an answer at the same instant, written another way, proves nothing (the 2b-1 review, INFO-1)", async () => {
+    const storage = memoryStorage();
+    const result = await send(
+      storage,
+      [draft("r1", MEMBER_A, { pay_at: LATER })],
+      async (rows) =>
+        answer(rows, {
+          [MEMBER_A]: {
+            outcome: "scheduled",
+            scheduled_id: "sch-1",
+            pay_at: LATER,
+          },
+        }),
+    );
+    expect(result.kind).toBe("unsure");
+    expect(
+      saved(storage)?.rows.map((row) => [row.key, row.sent, row.answer]),
+    ).toEqual([["admin-reward:k1", true, null]]);
+  });
+});
+
+describe("Pay now instead (#5421)", () => {
+  beforeEach(() => {
+    Object.defineProperty(window.navigator, "locks", {
+      configurable: true,
+      value: {
+        request: (
+          _name: string,
+          _options: unknown,
+          task: () => Promise<unknown>,
+        ) => task(),
+      },
+    });
+  });
+
+  it("sends that reward alone, under its own key and with no pay_at, saved as pay now before the request leaves", async () => {
+    const storage = memoryStorage();
+    await send(
+      storage,
+      [draft("r1", MEMBER_A, { pay_at: LATER }), draft("r2", MEMBER_B)],
+      lost,
+    );
+    const seen: { list: RewardListCommand | null } = { list: null };
+    const request = vi.fn(async (rows: AdminV2RewardGiveRow[]) => {
+      seen.list = saved(storage);
+      return answer(rows);
+    });
+    const result = await payNow(storage, "r1", request);
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(sentRows(request)).toEqual([PAID_NOW_ROW]);
+    expect(
+      seen.list?.rows.map((row) => [
+        row.id,
+        row.key,
+        row.sent,
+        row.payNow,
+        row.answer,
+      ]),
+    ).toEqual([
+      ["r1", "admin-reward:k1", true, true, null],
+      ["r2", "admin-reward:k2", true, false, null],
+    ]);
+    expect(result.kind).toBe("answered");
+    expect(saved(storage)?.rows[0]).toEqual({
+      id: "r1",
+      intent: intent(MEMBER_A, { pay_at: LATER }),
+      key: "admin-reward:k1",
+      sent: true,
+      payNow: true,
+      answer: { outcome: "paid", record_id: "rec-1", replayed: false },
+    });
+  });
+
+  it("a key never kept pays once, then neither Give nor Pay now sends it again", async () => {
+    const storage = memoryStorage();
+    const createKey = await stuckLater(storage);
+    await payNow(storage, "r1", async (rows) => answer(rows));
+    const row = saved(storage)?.rows[0];
+    expect(row && isRewardListRowDone(row)).toBe(true);
+    const request = vi.fn(async (rows: AdminV2RewardGiveRow[]) => answer(rows));
+    expect(await send(storage, [], request, createKey)).toEqual({
+      kind: "blocked",
+      words: "Add a reward to the list first.",
+    });
+    expect(await payNow(storage, "r1", request)).toEqual({
+      kind: "blocked",
+      words: NOT_PAYABLE,
+    });
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it("key_conflict on a pay-now reward is kept earlier: done, its key kept, never sent again or re-keyed", async () => {
+    const storage = memoryStorage();
+    const createKey = await stuckLater(storage);
+    await payNow(storage, "r1", async (rows) =>
+      answer(rows, {
+        [MEMBER_A]: { outcome: "not_given", code: "key_conflict" },
+      }),
+    );
+    const row = saved(storage)?.rows[0];
+    expect(row).toMatchObject({
+      key: "admin-reward:k1",
+      sent: true,
+      payNow: true,
+      answer: { outcome: "not_given", code: "key_conflict" },
+    });
+    expect(row && isRewardListRowKeptEarlier(row)).toBe(true);
+    expect(row && isRewardListRowDone(row)).toBe(true);
+    expect(row && isRewardListRowUnresolved(row)).toBe(false);
+    const request = vi.fn(async (rows: AdminV2RewardGiveRow[]) => answer(rows));
+    expect((await send(storage, [], request, createKey)).kind).toBe("blocked");
+    expect((await payNow(storage, "r1", request)).kind).toBe("blocked");
+    expect(request).not.toHaveBeenCalled();
+    expect(saved(storage)?.rows[0]?.key).toBe("admin-reward:k1");
+  });
+
+  it("a key_conflict on a retried reward that does not pay now is not kept earlier: it stays unresolved", async () => {
+    const storage = memoryStorage();
+    await retriedNotGiven(storage, "key_conflict");
+    const row = saved(storage)?.rows[0];
+    expect(row && isRewardListRowKeptEarlier(row)).toBe(false);
+    expect(row && isRewardListRowDone(row)).toBe(false);
+  });
+
+  it("kept earlier counts as done: a list whose rewards are all done or kept earlier gives way to the next list", async () => {
+    const storage = memoryStorage();
+    const createKey = await stuckLater(storage);
+    await payNow(storage, "r1", async (rows) =>
+      answer(rows, {
+        [MEMBER_A]: { outcome: "not_given", code: "key_conflict" },
+      }),
+    );
+    const request = vi.fn(async (rows: AdminV2RewardGiveRow[]) => answer(rows));
+    await send(storage, [draft("r2", MEMBER_B)], request, createKey);
+    expect(sentRows(request).map((row) => [row.user, row.key])).toEqual([
+      [MEMBER_B, "admin-reward:k2"],
+    ]);
+    expect(saved(storage)?.rows.map((row) => row.id)).toEqual(["r2"]);
+  });
+
+  it.each([
+    ["wallet_frozen"],
+    ["account_closed"],
+    ["member_not_found"],
+    ["failed"],
+  ])(
+    "a pay-now reward answered %s keeps its key, unresolved, and the next Give sends it again with no pay_at",
+    async (code) => {
+      const storage = memoryStorage();
+      const createKey = await stuckLater(storage);
+      await payNow(storage, "r1", async (rows) =>
+        answer(rows, { [MEMBER_A]: { outcome: "not_given", code } }),
+      );
+      const row = saved(storage)?.rows[0];
+      expect(row).toMatchObject({
+        key: "admin-reward:k1",
+        sent: true,
+        payNow: true,
+        answer: { outcome: "not_given", code },
+      });
+      expect(row && isRewardListRowUnresolved(row)).toBe(true);
+      const request = vi.fn(async (rows: AdminV2RewardGiveRow[]) =>
+        answer(rows),
+      );
+      await send(storage, [], request, createKey);
+      expect(sentRows(request)).toEqual([PAID_NOW_ROW]);
+    },
+  );
+
+  it("a lost Pay now answer keeps the mark: the next Give and the next Pay now both send the same key with no pay_at", async () => {
+    const storage = memoryStorage();
+    const createKey = await stuckLater(storage);
+    expect((await payNow(storage, "r1", lost)).kind).toBe("unsure");
+    expect(saved(storage)?.rows[0]).toMatchObject({
+      key: "admin-reward:k1",
+      sent: true,
+      payNow: true,
+      answer: null,
+    });
+    const give = vi.fn(lost);
+    await send(storage, [], give, createKey);
+    const again = vi.fn(async (rows: AdminV2RewardGiveRow[]) => answer(rows));
+    await payNow(storage, "r1", again);
+    expect(sentRows(give)).toEqual([PAID_NOW_ROW]);
+    expect(sentRows(again)).toEqual([PAID_NOW_ROW]);
+  });
+
+  it("a Pay now an earlier Pay now already wrote is done: already given by an earlier send", async () => {
+    const storage = memoryStorage();
+    await stuckLater(storage);
+    await payNow(storage, "r1", lost);
+    await payNow(storage, "r1", async (rows) =>
+      answer(rows, { [MEMBER_A]: { replayed: true } }),
+    );
+    const row = saved(storage)?.rows[0];
+    expect(row?.answer).toEqual({
+      outcome: "paid",
+      record_id: "rec-1",
+      replayed: true,
+    });
+    expect(row && isRewardListRowDone(row)).toBe(true);
+  });
+
+  it.each(PRE_WRITE)(
+    "a Pay now refused %s before any write changes nothing",
+    async (_name, error) => {
+      const storage = memoryStorage();
+      await stuckLater(storage);
+      const before = storage.getItem(LIST_KEY);
+      const result = await payNow(storage, "r1", () => Promise.reject(error));
+      expect(result.kind).toBe("refused");
+      expect(storage.getItem(LIST_KEY)).toBe(before);
+      expect(saved(storage)?.rows[0]?.payNow).toBe(false);
+    },
+  );
+
+  it.each(MAY_HAVE_WRITTEN)(
+    "a Pay now answered with %s keeps its key and its mark, marked as possibly sent",
+    async (_name, error) => {
+      const storage = memoryStorage();
+      await stuckLater(storage);
+      const result = await payNow(storage, "r1", () => Promise.reject(error));
+      expect(result.kind).toBe("unsure");
+      expect(saved(storage)?.rows[0]).toMatchObject({
+        key: "admin-reward:k1",
+        sent: true,
+        payNow: true,
+        answer: null,
+      });
+    },
+  );
+
+  it("scheduled never proves a pay-now send, even at the reward's own paid time", async () => {
+    const storage = memoryStorage();
+    await stuckLater(storage);
+    const result = await payNow(storage, "r1", async (rows) =>
+      answer(rows, {
+        [MEMBER_A]: {
+          outcome: "scheduled",
+          scheduled_id: "sch-1",
+          pay_at: "2026-11-20T03:00:00.000Z",
+        },
+      }),
+    );
+    expect(result.kind).toBe("unsure");
+    expect(saved(storage)?.rows[0]).toMatchObject({
+      key: "admin-reward:k1",
+      sent: true,
+      payNow: true,
+      answer: null,
+    });
+  });
+
+  it.each<[string, (storage: MemoryStorage) => Promise<unknown>, number]>([
+    [
+      "a reward that pays now",
+      (storage) => send(storage, [draft("r1", MEMBER_A)], lost),
+      PAST_DUE,
+    ],
+    [
+      "a later reward never sent",
+      (storage) =>
+        send(storage, [draft("r1", MEMBER_A, { pay_at: LATER })], () =>
+          Promise.reject(refused(503, "REWARD_SCHEDULE_DISABLED")),
+        ),
+      PAST_DUE,
+    ],
+    [
+      "a later reward whose paid time passed only 5 minutes ago",
+      (storage) => stuckLater(storage),
+      LATER_MS + 5 * 60_000,
+    ],
+    [
+      "a later reward whose paid time has not come",
+      (storage) => stuckLater(storage),
+      LATER_MS - 1,
+    ],
+    [
+      "a later reward the server kept",
+      (storage) =>
+        send(
+          storage,
+          [draft("r1", MEMBER_A, { pay_at: LATER })],
+          async (rows) =>
+            answer(rows, {
+              [MEMBER_A]: {
+                outcome: "scheduled",
+                scheduled_id: "sch-1",
+                pay_at: "2026-11-20T03:00:00.000Z",
+              },
+            }),
+        ),
+      PAST_DUE,
+    ],
+  ])("Pay now is never sent for %s", async (_name, setUp, nowMs) => {
+    const storage = memoryStorage();
+    await setUp(storage);
+    const before = storage.getItem(LIST_KEY);
+    const request = vi.fn(async (rows: AdminV2RewardGiveRow[]) => answer(rows));
+    expect(await payNow(storage, "r1", request, nowMs)).toEqual({
+      kind: "blocked",
+      words: NOT_PAYABLE,
+    });
+    expect(request).not.toHaveBeenCalled();
+    expect(storage.getItem(LIST_KEY)).toBe(before);
+  });
+
+  it("offers Pay now only for a later reward sent and not done, once its paid time is more than 5 minutes past by this clock", () => {
+    const base: RewardListRow = {
+      id: "r1",
+      intent: intent(MEMBER_A, { pay_at: LATER }),
+      key: "admin-reward:k1",
+      sent: true,
+      payNow: false,
+      answer: null,
+    };
+    expect(canPayRewardListRowNow(base, PAST_DUE)).toBe(true);
+    expect(canPayRewardListRowNow(base, LATER_MS + 5 * 60_000)).toBe(false);
+    expect(
+      canPayRewardListRowNow(
+        { ...base, answer: { outcome: "not_given", code: "wallet_frozen" } },
+        PAST_DUE,
+      ),
+    ).toBe(true);
+    expect(canPayRewardListRowNow({ ...base, sent: false }, PAST_DUE)).toBe(
+      false,
+    );
+    expect(
+      canPayRewardListRowNow({ ...base, intent: intent(MEMBER_A) }, PAST_DUE),
+    ).toBe(false);
+    expect(
+      canPayRewardListRowNow(
+        {
+          ...base,
+          payNow: true,
+          answer: { outcome: "not_given", code: "key_conflict" },
+        },
+        PAST_DUE,
+      ),
+    ).toBe(false);
+  });
+
+  it("two Pay now presses at once, as from two tabs, send one request", async () => {
+    let chain: Promise<unknown> = Promise.resolve();
+    Object.defineProperty(window.navigator, "locks", {
+      configurable: true,
+      value: {
+        request: (
+          _name: string,
+          _options: unknown,
+          task: () => Promise<unknown>,
+        ) => {
+          const run = chain.then(task);
+          chain = run.catch(() => undefined);
+          return run;
+        },
+      },
+    });
+    const storage = memoryStorage();
+    await stuckLater(storage);
+    const shown = rewardListFingerprint(saved(storage));
+    const request = vi.fn(async (rows: AdminV2RewardGiveRow[]) => answer(rows));
+    const press = () =>
+      payRewardListRowNow({
+        storage,
+        ownerId: OWNER,
+        shown,
+        rowId: "r1",
+        nowMs: PAST_DUE,
+        request,
+      });
+    const [one, two] = await Promise.all([press(), press()]);
+    expect(one.kind).toBe("answered");
+    expect(two).toEqual({ kind: "blocked", words: CHANGED });
+    expect(request).toHaveBeenCalledTimes(1);
+  });
+
+  it("waits, sending nothing, for a single reward with no clear answer, another admin's list, or a list that changed in another tab", async () => {
+    const request = vi.fn(async (rows: AdminV2RewardGiveRow[]) => answer(rows));
+    const single = memoryStorage();
+    await stuckLater(single);
+    single.setItem(
+      SINGLE_KEY,
+      JSON.stringify({
+        ownerId: OWNER,
+        intent: "{}",
+        key: "admin-reward:single",
+        status: "pending",
+      }),
+    );
+    expect(await payNow(single, "r1", request)).toEqual({
+      kind: "blocked",
+      words:
+        "A reward sent from this browser has no clear answer yet. Retry that exact reward before giving a list.",
+    });
+    const other = memoryStorage();
+    await sendRewardList({
+      storage: other,
+      ownerId: "admin-2",
+      shown: "",
+      drafts: [draft("r1", MEMBER_A, { pay_at: LATER })],
+      request: lost,
+      createKey: keys(),
+    });
+    expect(await payNow(other, "r1", request)).toEqual({
+      kind: "blocked",
+      words:
+        "Another admin has a saved reward list in this browser. Reconcile it under that account first.",
+    });
+    const changed = memoryStorage();
+    await stuckLater(changed);
+    expect(
+      await payRewardListRowNow({
+        storage: changed,
+        ownerId: OWNER,
+        shown: "",
+        rowId: "r1",
+        nowMs: PAST_DUE,
+        request,
+      }),
+    ).toEqual({ kind: "blocked", words: CHANGED });
+    expect(await payNow(changed, "r9", request)).toEqual({
+      kind: "blocked",
+      words: CHANGED,
+    });
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it("the pay-now mark reads back exactly, and a list saved before it reads with none", async () => {
+    const storage = memoryStorage();
+    await stuckLater(storage);
+    const before = rewardListFingerprint(saved(storage));
+    await payNow(storage, "r1", lost);
+    const raw: unknown = JSON.parse(storage.getItem(LIST_KEY) ?? "null");
+    expect(raw).toMatchObject({ rows: [{ id: "r1", payNow: true }] });
+    expect(saved(storage)?.rows[0]?.payNow).toBe(true);
+    expect(rewardListFingerprint(saved(storage))).not.toBe(before);
+    const older = memoryStorage();
+    older.setItem(LIST_KEY, oneRowList({}));
+    expect(saved(older)?.rows[0]?.payNow).toBe(false);
+  });
+
+  it("a saved list whose pay-now mark does not read back refuses Give and Pay now, sending nothing", async () => {
+    const storage = memoryStorage();
+    storage.setItem(LIST_KEY, oneRowList({ payNow: 1 }));
+    const request = vi.fn(async (rows: AdminV2RewardGiveRow[]) => answer(rows));
+    expect(
+      await sendRewardList({
+        storage,
+        ownerId: OWNER,
+        shown: "",
+        drafts: [draft("r2", MEMBER_B)],
+        request,
+        createKey: keys(),
+      }),
+    ).toEqual({ kind: "blocked", words: NOT_VERIFIED });
+    expect(
+      await payRewardListRowNow({
+        storage,
+        ownerId: OWNER,
+        shown: "",
+        rowId: "r1",
+        nowMs: PAST_DUE,
+        request,
+      }),
+    ).toEqual({ kind: "blocked", words: NOT_VERIFIED });
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it("nothing is sent when this browser cannot save Pay now", async () => {
+    const storage = memoryStorage();
+    await stuckLater(storage);
+    const shown = rewardListFingerprint(saved(storage));
+    const full = {
+      ...storage,
+      setItem: () => {
+        throw new Error("QuotaExceededError");
+      },
+    };
+    const request = vi.fn(async (rows: AdminV2RewardGiveRow[]) => answer(rows));
+    expect(
+      await payRewardListRowNow({
+        storage: full,
+        ownerId: OWNER,
+        shown,
+        rowId: "r1",
+        nowMs: PAST_DUE,
+        request,
+      }),
+    ).toEqual({
+      kind: "blocked",
+      words: "This browser could not save Pay now, so nothing was sent.",
+    });
+    expect(request).not.toHaveBeenCalled();
+    expect(saved(storage)?.rows[0]?.payNow).toBe(false);
+  });
+
+  it("a Give refused before any write keeps a reward's pay-now mark, so the next send still has no pay_at", async () => {
+    const storage = memoryStorage();
+    const createKey = await stuckLater(storage);
+    await payNow(storage, "r1", lost);
+    const refusedGive = await send(
+      storage,
+      [],
+      () => Promise.reject(refused(503, "REWARD_BATCH_DISABLED")),
+      createKey,
+    );
+    expect(refusedGive.kind).toBe("refused");
+    expect(saved(storage)?.rows[0]).toMatchObject({
+      key: "admin-reward:k1",
+      sent: true,
+      payNow: true,
+      answer: null,
+    });
+    const request = vi.fn(async (rows: AdminV2RewardGiveRow[]) => answer(rows));
+    await send(storage, [], request, createKey);
+    expect(sentRows(request)).toEqual([PAID_NOW_ROW]);
+  });
+
+  it("after a lost Pay now, a Give answered key_conflict is kept earlier too: done, and never sent again", async () => {
+    const storage = memoryStorage();
+    const createKey = await stuckLater(storage);
+    await payNow(storage, "r1", lost);
+    await send(
+      storage,
+      [],
+      async (rows) =>
+        answer(rows, {
+          [MEMBER_A]: { outcome: "not_given", code: "key_conflict" },
+        }),
+      createKey,
+    );
+    const row = saved(storage)?.rows[0];
+    expect(row && isRewardListRowKeptEarlier(row)).toBe(true);
+    const request = vi.fn(async (rows: AdminV2RewardGiveRow[]) => answer(rows));
+    expect((await send(storage, [], request, createKey)).kind).toBe("blocked");
+    expect(request).not.toHaveBeenCalled();
+    expect(saved(storage)?.rows[0]?.key).toBe("admin-reward:k1");
   });
 });
