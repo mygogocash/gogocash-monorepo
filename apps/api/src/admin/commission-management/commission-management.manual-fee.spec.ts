@@ -28,11 +28,19 @@ function storedProgram(feeMode: 'manual' | 'auto') {
   };
 }
 
-function setup(feeMode: 'manual' | 'auto') {
+function setup(
+  feeMode: 'manual' | 'auto',
+  /** The program as the write finds it; by default, as Fetch best loaded it. */
+  current: Record<string, unknown> = storedProgram(feeMode),
+) {
   const offerModel = {
     find: jest.fn(),
     findById: jest.fn(() => ({
       lean: jest.fn().mockResolvedValue(storedProgram(feeMode)),
+    })),
+    // Review round 1, finding 3: the flag's read just before the write.
+    findOne: jest.fn(() => ({
+      select: () => ({ lean: () => Promise.resolve(current) }),
     })),
     updateOne: jest.fn().mockResolvedValue({}),
   };
@@ -134,11 +142,47 @@ describe('Fetch best and the Manual GoGoCash fee (#4969)', () => {
 
       expect(flags(adminActivity)).toEqual([]);
     });
+
+    // Review round 1, finding 3: Fetch best loads the program, then waits on
+    // the partner. A scheduled sync or another Fetch best may save the same
+    // partner rate meanwhile, so the write is judged against the program as
+    // it is just before the write.
+    it('does not flag again a partner rate saved while it waited on the partner', async () => {
+      const { service, offerModel, adminActivity } = setup('manual', {
+        ...storedProgram('manual'),
+        commissions: [{ Commission: '4%' }],
+      });
+
+      await service.fetchBest(
+        { offerId: OFFER_ID, affiliateNetworkId: 'involve_asia' },
+        ADMIN,
+      );
+
+      expect(offerModel.findOne).toHaveBeenCalledWith({ _id: OFFER_ID });
+      expect(offerModel.findOne.mock.invocationCallOrder[0]).toBeLessThan(
+        offerModel.updateOne.mock.invocationCallOrder[0],
+      );
+      expect(flags(adminActivity)).toEqual([]);
+    });
+
+    it('flags a program set to Manual while it waited on the partner', async () => {
+      const { service, adminActivity } = setup('auto', storedProgram('manual'));
+
+      await service.fetchBest(
+        { offerId: OFFER_ID, affiliateNetworkId: 'involve_asia' },
+        ADMIN,
+      );
+
+      expect(flags(adminActivity)).toEqual([
+        expect.objectContaining({ entity_id: OFFER_ID }),
+      ]);
+    });
   });
 
-  it('with the switch off, reads no fee and flags nothing', async () => {
+  it('with the switch off, reads no fee, no program before the write, and flags nothing', async () => {
     delete process.env[SWITCH];
-    const { service, adminActivity, feeRateModel } = setup('manual');
+    const { service, offerModel, adminActivity, feeRateModel } =
+      setup('manual');
 
     await service.fetchBest(
       { offerId: OFFER_ID, affiliateNetworkId: 'involve_asia' },
@@ -146,6 +190,7 @@ describe('Fetch best and the Manual GoGoCash fee (#4969)', () => {
     );
 
     expect(feeRateModel.findOne).not.toHaveBeenCalled();
+    expect(offerModel.findOne).not.toHaveBeenCalled();
     expect(flags(adminActivity)).toEqual([]);
   });
 

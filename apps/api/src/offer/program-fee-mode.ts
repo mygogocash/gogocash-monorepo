@@ -1,6 +1,11 @@
 import { Logger } from '@nestjs/common';
 
 import type { AdminV2ProgramFeeMode } from '@gogocash/contracts';
+import {
+  activityGeoMetadata,
+  HQ_ACCESS,
+  tokensFromOffer,
+} from 'src/admin/scope/admin-geo-scope';
 
 import {
   type MemberRateCheck,
@@ -59,8 +64,9 @@ function isManualFeeProgram(
 }
 
 /**
- * The stored fields the resync flag reads: the mode, the typed member rates
- * and the partner rate. A sync's before-read selects them.
+ * The stored fields the resync flag reads: the mode, the typed member rates,
+ * the partner rate, and the program's markets (the entry's market, so an
+ * admin limited to that country sees it). A sync's before-read selects them.
  */
 export const PROGRAM_FEE_FLAG_FIELDS = [
   'fee_mode',
@@ -69,6 +75,8 @@ export const PROGRAM_FEE_FLAG_FIELDS = [
   'product_type',
   'upsize_special_commission',
   'upsize_product_types',
+  'countries_iso',
+  'countries',
 ] as const;
 
 /**
@@ -168,6 +176,79 @@ export async function manualFeeFlagPercent(
   }
 }
 
+/** The program read the flag's before needs; a Mongoose Offer model fits. */
+type ManualFeeFlagProgramReader = {
+  findOne(filter: Record<string, unknown>): {
+    select(fields: string): { lean(): PromiseLike<unknown> };
+  };
+};
+
+/** Who the program is, and every field the flag reads. */
+const PROGRAM_FEE_FLAG_BEFORE_SELECT = [
+  '_id',
+  'brand_id',
+  'source',
+  'offer_id',
+  ...PROGRAM_FEE_FLAG_FIELDS,
+].join(' ');
+
+/**
+ * The program a partner write is about to replace, read by the write's own
+ * filter just before the write, as the flag's before. A copy loaded when a
+ * run began goes stale while the run works through its programs: the
+ * multi-link refresh and the daily catalogue run both start at 05:00
+ * Bangkok, and an admin can set a program to Manual mid-run, so a stale
+ * copy flags one partner change twice, or never. Null while the switch is
+ * off (no fee: nothing is read), without a model, for a program that is
+ * gone, or when the read fails: that logs and never throws, so the write
+ * goes on.
+ */
+export async function manualFeeFlagBefore(
+  offers: ManualFeeFlagProgramReader | undefined,
+  filter: Record<string, unknown>,
+  feePercent: number | undefined,
+): Promise<Record<string, unknown> | null> {
+  if (!offers || feePercent === undefined) return null;
+  try {
+    const row = await offers
+      .findOne(filter)
+      .select(PROGRAM_FEE_FLAG_BEFORE_SELECT)
+      .lean();
+    return (row as Record<string, unknown> | null) ?? null;
+  } catch (error) {
+    logger.error(
+      `manual_fee_flag_skipped reason=before_read_failed (${
+        error instanceof Error ? error.name : 'UnknownError'
+      })`,
+    );
+    return null;
+  }
+}
+
+/**
+ * The entry's `metadata.market`: the program's markets, read as the
+ * admin-save flag reads them (`activityGeoMetadata`), one code or a list. A
+ * country-scoped admin sees an activity row only when it carries their
+ * market; a worldwide program carries none and stays HQ only. No
+ * `scope_kind`: a partner write has no admin scope of its own.
+ */
+function flagMarketMetadata(
+  before: Record<string, unknown>,
+): Record<string, unknown> {
+  const { scope_kind: _noAdminScope, ...market } = activityGeoMetadata(
+    tokensFromOffer({
+      countries_iso: Array.isArray(before.countries_iso)
+        ? before.countries_iso.filter(
+            (code): code is string => typeof code === 'string',
+          )
+        : null,
+      countries: typeof before.countries === 'string' ? before.countries : null,
+    }),
+    HQ_ACCESS,
+  );
+  return market;
+}
+
 /**
  * Which write brought the partner's new rate: a partner sync or refresh
  * (scheduled, or an admin's Sync now or Fetch best), or the Impact CSV import.
@@ -226,6 +307,7 @@ export async function flagManualMemberRateAfterPartnerSync(
         fee_mode: 'manual',
         source: before.source ?? null,
         offer_id: before.offer_id ?? null,
+        ...flagMarketMetadata(before),
         ...(brandId ? { brand_id: brandId, subject_ids: [brandId] } : {}),
         fee_percent: check.fee_percent,
         status: check.status,

@@ -46,11 +46,22 @@ function setup(
     commissions: [{ Commission: '4%' }],
     commission_store: 2.8,
   }),
+  /** Each link as its write finds it; by default, as the run loaded it. */
+  current: Record<string, unknown>[] = rows,
 ) {
   const offerModel = {
     find: jest.fn().mockReturnValue({
       lean: () => ({ exec: jest.fn().mockResolvedValue(rows) }),
     }),
+    // Review round 1, finding 3: the flag's read just before each write.
+    findOne: jest.fn((filter: { _id?: unknown }) => ({
+      select: () => ({
+        lean: () =>
+          Promise.resolve(
+            current.find((row) => row._id === filter._id) ?? null,
+          ),
+      }),
+    })),
     updateOne: jest.fn().mockReturnValue({
       exec: jest.fn().mockResolvedValue({ matchedCount: 1 }),
     }),
@@ -151,15 +162,50 @@ describe('multi-link rate refresh and the Manual GoGoCash fee (#4969)', () => {
 
       expect(flags(adminActivity)).toEqual([]);
     });
+
+    // Review round 1, finding 3: the run loads its links at 05:00 and works
+    // through them one partner lookup at a time, while the 05:00 catalogue
+    // sync writes the same programs. Each write is judged against the link
+    // as it is just before that write, by the write's own id.
+    it('does not flag again a partner rate the catalogue sync already saved and flagged during the run', async () => {
+      const [cps, kol] = links('manual');
+      const { service, offerModel, adminActivity } = setup(
+        links('manual'),
+        undefined,
+        [{ ...cps, commissions: [{ Commission: '4%' }] }, kol],
+      );
+
+      await service.refreshAll(NOW);
+
+      expect(offerModel.findOne).toHaveBeenCalledWith({ _id: 'cps-5031' });
+      expect(flags(adminActivity)).toEqual([]);
+    });
+
+    it('flags a link an admin set to Manual after the run loaded it', async () => {
+      const { service, adminActivity } = setup(
+        links('auto'),
+        undefined,
+        links('manual'),
+      );
+
+      await service.refreshAll(NOW);
+
+      expect(flags(adminActivity)).toEqual([
+        expect.objectContaining({ entity_id: 'cps-5031' }),
+      ]);
+    });
   });
 
-  it('with the switch off, reads no fee and flags nothing', async () => {
+  it('with the switch off, reads no fee, no link before its write, and flags nothing', async () => {
     delete process.env[SWITCH];
-    const { service, adminActivity, feeRateModel } = setup(links('manual'));
+    const { service, offerModel, adminActivity, feeRateModel } = setup(
+      links('manual'),
+    );
 
     await service.refreshAll(NOW);
 
     expect(feeRateModel.findOne).not.toHaveBeenCalled();
+    expect(offerModel.findOne).not.toHaveBeenCalled();
     expect(flags(adminActivity)).toEqual([]);
   });
 });

@@ -101,6 +101,7 @@ function setup() {
     adminActivity,
     affiliateProviders,
     feeRateModel,
+    brandTermsVersionModel,
   };
 }
 
@@ -275,9 +276,8 @@ describe('BrandService and the Manual GoGoCash fee (#4969)', () => {
       it('keeps the typed rate of a program set to Manual while the import runs', async () => {
         // The preview read it as Auto; by the write it is Manual, so the
         // pinned write matches nothing and the partner rate goes on alone.
-        const { service, offerModel, adminActivity } = given(
-          storedImpact('auto'),
-        );
+        const { service, offerModel, adminActivity, brandTermsVersionModel } =
+          given(storedImpact('auto'));
         offerModel.findOneAndUpdate
           .mockReturnValueOnce(leanResult(null))
           .mockReturnValueOnce(leanResult(storedImpact('manual')));
@@ -300,6 +300,72 @@ describe('BrandService and the Manual GoGoCash fee (#4969)', () => {
           'commission_store',
         );
         expect(flags(adminActivity)).toHaveLength(1);
+        // Review round 1, finding 6 (mutants B and C): the record says what
+        // the import wrote, not what it meant to write. The member rate did
+        // not move, so there is no brand-terms version, and the integration
+        // entry lists the partner rate alone.
+        expect(brandTermsVersionModel.create).not.toHaveBeenCalled();
+        expect(
+          adminActivity.append.mock.calls
+            .map(([entry]) => entry)
+            .filter((entry) => entry.action === 'brand.integration.updated')
+            .map((entry) => entry.metadata),
+        ).toEqual([
+          expect.objectContaining({
+            fields: ['commissions'],
+            source: 'impact_bulk_csv',
+          }),
+        ]);
+      });
+
+      // Review round 1, finding 6 (mutant K): the usual re-run is a CSV of
+      // rates only, with no tracking link, matched to the attached program by
+      // its campaign id. It keeps a Manual program's typed rate too.
+      const RATES_ONLY_CSV = {
+        rows: [
+          {
+            brand_name: 'OPPO',
+            campaign_id: 50849,
+            commission_type: 'percent' as const,
+            default_rate: 4,
+          },
+        ],
+      };
+
+      it('previews the partner rate only on a Manual program a rates-only row matches by campaign id', async () => {
+        const { service } = given(storedImpact('manual'));
+
+        const preview = await service.previewBulkImpactAttach(RATES_ONLY_CSV);
+
+        expect(preview.commission_update).toHaveLength(1);
+        const row = preview.commission_update[0];
+        expect(row.proposed_commissions).toEqual([{ Commission: '4%' }]);
+        expect(row).not.toHaveProperty('proposed_commission_store');
+        expect(row.member_rate_kept).toBe(true);
+      });
+
+      it('writes the partner rate only on a Manual program a rates-only row matches by campaign id', async () => {
+        const { service, offerModel } = given(storedImpact('manual'));
+        offerModel.findOneAndUpdate.mockReturnValue(
+          leanResult(storedImpact('manual')),
+        );
+
+        const result = await service.commitBulkImpactAttach(
+          RATES_ONLY_CSV,
+          ADMIN,
+        );
+
+        expect(offerModel.findOneAndUpdate).toHaveBeenCalledTimes(1);
+        expect(offerModel.findOneAndUpdate.mock.calls[0][1]).toEqual({
+          $set: { commissions: [{ Commission: '4%' }] },
+        });
+        expect(result.errors).toEqual([]);
+        expect(result.commission_updated).toEqual([
+          expect.objectContaining({ member_rate_kept: true }),
+        ]);
+        expect(result.commission_updated[0]).not.toHaveProperty(
+          'commission_store',
+        );
       });
 
       it('still reports a program that is gone as not found', async () => {
@@ -351,7 +417,24 @@ describe('BrandService and the Manual GoGoCash fee (#4969)', () => {
     const brandId = new Types.ObjectId();
     const integrationId = new Types.ObjectId();
 
-    function given(feeMode: 'manual' | 'auto') {
+    function integration(feeMode: 'manual' | 'auto') {
+      return {
+        _id: integrationId,
+        brand_id: brandId,
+        source: 'involve',
+        offer_id: 4969,
+        sync_mode: 'managed',
+        fee_mode: feeMode,
+        commission_store: 3,
+        commissions: [{ Commission: '5%' }],
+      };
+    }
+
+    function given(
+      feeMode: 'manual' | 'auto',
+      /** The program as the write finds it; by default, as the sync loaded it. */
+      current: Record<string, unknown> = integration(feeMode),
+    ) {
       const ctx = setup();
       const provider = {
         isEnabled: jest.fn(() => true),
@@ -362,18 +445,11 @@ describe('BrandService and the Manual GoGoCash fee (#4969)', () => {
         }),
       };
       ctx.affiliateProviders.providerFor.mockReturnValue(provider);
-      ctx.offerModel.findOne.mockReturnValue(
-        makeLeanQuery({
-          _id: integrationId,
-          brand_id: brandId,
-          source: 'involve',
-          offer_id: 4969,
-          sync_mode: 'managed',
-          fee_mode: feeMode,
-          commission_store: 3,
-          commissions: [{ Commission: '5%' }],
-        }),
-      );
+      // The sync's own load, then (review round 1, finding 3) the flag's read
+      // just before the write.
+      ctx.offerModel.findOne
+        .mockReturnValueOnce(makeLeanQuery(integration(feeMode)))
+        .mockReturnValue(makeLeanQuery(current));
       ctx.offerModel.findOneAndUpdate.mockResolvedValue({
         _id: integrationId,
         partner_availability: 'available',
@@ -427,9 +503,53 @@ describe('BrandService and the Manual GoGoCash fee (#4969)', () => {
       expect(flags(adminActivity)).toEqual([]);
     });
 
-    it('with the switch off, reads no fee and flags nothing', async () => {
+    // Review round 1, finding 3: Sync now loads the program, then waits on
+    // the partner. A scheduled sync or a second click may save the same
+    // partner rate meanwhile, so the write is judged against the program as
+    // it is just before the write, read by the write's own filter.
+    it('with the switch on, does not flag again a partner rate saved while it waited on the partner', async () => {
+      process.env[SWITCH] = '1';
+      const { service, offerModel, adminActivity } = given('manual', {
+        ...integration('manual'),
+        commissions: [{ Commission: '4%' }],
+      });
+
+      await service.syncIntegration(
+        String(brandId),
+        String(integrationId),
+        ADMIN,
+      );
+
+      expect(offerModel.findOne).toHaveBeenLastCalledWith({
+        _id: integrationId,
+        brand_id: brandId,
+        sync_mode: 'managed',
+      });
+      expect(offerModel.findOne.mock.invocationCallOrder[1]).toBeLessThan(
+        offerModel.findOneAndUpdate.mock.invocationCallOrder[0],
+      );
+      expect(flags(adminActivity)).toEqual([]);
+    });
+
+    it('with the switch on, flags a program set to Manual while it waited on the partner', async () => {
+      process.env[SWITCH] = '1';
+      const { service, adminActivity } = given('auto', integration('manual'));
+
+      await service.syncIntegration(
+        String(brandId),
+        String(integrationId),
+        ADMIN,
+      );
+
+      expect(flags(adminActivity)).toEqual([
+        expect.objectContaining({ entity_id: String(integrationId) }),
+      ]);
+    });
+
+    it('with the switch off, reads no fee, no program before the write, and flags nothing', async () => {
       delete process.env[SWITCH];
-      const { service, adminActivity, feeRateModel } = given('manual');
+      const { service, offerModel, adminActivity, feeRateModel } =
+        given('manual');
 
       await service.syncIntegration(
         String(brandId),
@@ -438,6 +558,7 @@ describe('BrandService and the Manual GoGoCash fee (#4969)', () => {
       );
 
       expect(feeRateModel.findOne).not.toHaveBeenCalled();
+      expect(offerModel.findOne).toHaveBeenCalledTimes(1);
       expect(flags(adminActivity)).toEqual([]);
     });
   });

@@ -1,6 +1,7 @@
 import {
   flagManualMemberRateAfterPartnerSync,
   isProgramManualFeeEnabled,
+  manualFeeFlagBefore,
   manualFeeFlagPercent,
   manualMemberRateAfterPartnerSync,
   programFeeModePatch,
@@ -120,9 +121,12 @@ describe('manualMemberRateAfterPartnerSync (#4969)', () => {
   });
 
   it('does not flag a write that carries no partner rate', () => {
+    // Review round 1, finding 6 (mutant E): already above the limit (typed
+    // 3.00% on a 4% partner rate, limit 2.80), so only the "no partner rate"
+    // guard keeps every unrelated write from flagging it again.
     expect(
       manualMemberRateAfterPartnerSync({
-        before: manualProgram(),
+        before: manualProgram({ commissions: [{ Commission: '4%' }] }),
         afterPatch: { currency: 'THB', tracking_days: 30 },
         feePercent: 30,
       }),
@@ -362,6 +366,57 @@ describe('flagManualMemberRateAfterPartnerSync (#4969)', () => {
     );
   });
 
+  // Review round 1, finding 4: the activity log shows an admin limited to
+  // some countries only the rows that carry their market.
+  it("puts the program's market on the entry, so an admin limited to its country sees it", async () => {
+    const activity = { append: jest.fn().mockResolvedValue(undefined) };
+
+    await flagManualMemberRateAfterPartnerSync(activity, {
+      actor: SYNC_ACTOR,
+      before: manualProgram({ countries_iso: ['TH'] }),
+      afterPatch: { commissions: [{ Commission: '4%' }] },
+      feePercent: 30,
+      now: NOW,
+    });
+    await flagManualMemberRateAfterPartnerSync(activity, {
+      actor: SYNC_ACTOR,
+      before: manualProgram({ countries: 'Thailand, Vietnam' }),
+      afterPatch: { commissions: [{ Commission: '4%' }] },
+      feePercent: 30,
+      now: NOW,
+    });
+
+    expect(
+      activity.append.mock.calls.map(([entry]) => entry.metadata.market),
+    ).toEqual(['TH', ['TH', 'VN']]);
+    // A partner write's flag has no admin scope of its own.
+    expect(activity.append.mock.calls[0][0].metadata).not.toHaveProperty(
+      'scope_kind',
+    );
+  });
+
+  // Review round 1, finding 6 (mutant D): a value with no partner rate to
+  // compare with is not above a limit, so the flag does not list it.
+  it('lists only the values above a limit, not one with no partner rate to compare with', async () => {
+    const activity = { append: jest.fn().mockResolvedValue(undefined) };
+
+    await flagManualMemberRateAfterPartnerSync(activity, {
+      actor: SYNC_ACTOR,
+      before: manualProgram({
+        product_type: [
+          { name: 'Gift card', pay_in: 'cash', amount: 50, currency: 'THB' },
+        ],
+      }),
+      afterPatch: { commissions: [{ Commission: '4%' }] },
+      feePercent: 30,
+      now: NOW,
+    });
+
+    expect(activity.append.mock.calls[0][0].metadata.findings).toEqual([
+      { field: 'commission_store', member: '3%', ceiling: '2.8%' },
+    ]);
+  });
+
   it('never fails the write it follows, even on a stored row it cannot read', async () => {
     // A BigInt cannot be compared as JSON: the check itself throws. The sync
     // or import that called the flag must still go on.
@@ -432,5 +487,78 @@ describe('manualFeeFlagPercent (#4969)', () => {
     };
 
     await expect(manualFeeFlagPercent(failing)).resolves.toBeUndefined();
+  });
+});
+
+// Review round 1, finding 3: a partner writer reads the program it is about
+// to replace just before its write, not from a copy loaded when its run
+// began, so the flag compares against what the write replaces.
+describe('manualFeeFlagBefore (#4969)', () => {
+  function offers(row: unknown) {
+    const lean = jest.fn().mockResolvedValue(row);
+    const select = jest.fn((_fields: string) => ({ lean }));
+    return { findOne: jest.fn(() => ({ select })), select };
+  }
+
+  it("reads the program by the write's own filter, with every field the flag reads", async () => {
+    const stored = { _id: 'p1', fee_mode: 'manual' };
+    const reader = offers(stored);
+
+    await expect(
+      manualFeeFlagBefore(reader, { source: 'impact', offer_id: 7 }, 30),
+    ).resolves.toEqual(stored);
+
+    expect(reader.findOne).toHaveBeenCalledWith({
+      source: 'impact',
+      offer_id: 7,
+    });
+    expect(String(reader.select.mock.calls[0][0]).split(' ')).toEqual(
+      expect.arrayContaining([
+        '_id',
+        'brand_id',
+        'source',
+        'offer_id',
+        'fee_mode',
+        'commission_store',
+        'commissions',
+        'product_type',
+        'upsize_special_commission',
+        'upsize_product_types',
+        'countries_iso',
+        'countries',
+      ]),
+    );
+  });
+
+  it('reads nothing without a fee (the switch is off) or a model', async () => {
+    const reader = offers({ _id: 'p1' });
+
+    await expect(
+      manualFeeFlagBefore(reader, { _id: 'p1' }, undefined),
+    ).resolves.toBeNull();
+    await expect(
+      manualFeeFlagBefore(undefined, { _id: 'p1' }, 30),
+    ).resolves.toBeNull();
+    expect(reader.findOne).not.toHaveBeenCalled();
+  });
+
+  it('answers null for a program that is gone', async () => {
+    await expect(
+      manualFeeFlagBefore(offers(null), { _id: 'p1' }, 30),
+    ).resolves.toBeNull();
+  });
+
+  it('never throws: a failed read flags nothing and the write goes on', async () => {
+    const failing = {
+      findOne: jest.fn(() => ({
+        select: jest.fn(() => ({
+          lean: jest.fn().mockRejectedValue(new Error('mongo down')),
+        })),
+      })),
+    };
+
+    await expect(
+      manualFeeFlagBefore(failing, { _id: 'p1' }, 30),
+    ).resolves.toBeNull();
   });
 });

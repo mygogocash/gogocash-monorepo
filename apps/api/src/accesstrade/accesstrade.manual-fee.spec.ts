@@ -30,9 +30,14 @@ const CAMPAIGN = {
 };
 
 function makeService(manualStored: Record<string, unknown> | null) {
+  /** What each before-read selects. */
+  const selected: unknown[] = [];
   const findOne = jest.fn(() => {
     const query = {
-      select: jest.fn(() => query),
+      select: jest.fn((fields: unknown) => {
+        selected.push(fields);
+        return query;
+      }),
       lean: jest.fn(() => ({ exec: () => Promise.resolve(manualStored) })),
     };
     return query;
@@ -64,7 +69,7 @@ function makeService(manualStored: Record<string, unknown> | null) {
       'fetchAllCampaigns' as never,
     )
     .mockResolvedValue([CAMPAIGN] as never);
-  return { service, offerModel, adminActivity, feeRateModel };
+  return { service, offerModel, adminActivity, feeRateModel, selected };
 }
 
 function flags(adminActivity: { append: jest.Mock }) {
@@ -81,7 +86,8 @@ describe('AccessTrade catalogue sync and the Manual GoGoCash fee (#4969)', () =>
 
   it('with the switch on, never writes the member rate and flags the Manual program the new partner rate puts above the limit', async () => {
     process.env.PROGRAM_MANUAL_FEE_ENABLED = '1';
-    const { service, offerModel, adminActivity } = makeService(MANUAL_PROGRAM);
+    const { service, offerModel, adminActivity, selected } =
+      makeService(MANUAL_PROGRAM);
 
     await service.syncOffers();
 
@@ -91,6 +97,25 @@ describe('AccessTrade catalogue sync and the Manual GoGoCash fee (#4969)', () =>
       offer_id: 4971,
       fee_mode: 'manual',
     });
+    // Review round 1, finding 6 (mutant A): the read selects every field the
+    // flag reads. A stored program read without its mode is never Manual, so
+    // a narrower read would silence the flag.
+    expect(String(selected[0]).split(' ')).toEqual(
+      expect.arrayContaining([
+        '_id',
+        'brand_id',
+        'source',
+        'offer_id',
+        'fee_mode',
+        'commission_store',
+        'commissions',
+        'product_type',
+        'upsize_special_commission',
+        'upsize_product_types',
+        'countries_iso',
+        'countries',
+      ]),
+    );
     const write = offerModel.updateOne.mock.calls[0][1] as {
       $set: Record<string, unknown>;
     };

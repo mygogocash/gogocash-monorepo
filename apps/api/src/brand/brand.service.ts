@@ -51,6 +51,7 @@ import {
 import {
   flagManualMemberRateAfterPartnerSync,
   isProgramManualFeeEnabled,
+  manualFeeFlagBefore,
   manualFeeFlagPercent,
 } from '../offer/program-fee-mode';
 import { ProgrammeRulesService } from '../programme-rules/programme-rules.service';
@@ -2787,6 +2788,18 @@ export class BrandService {
         );
       }
       const commercialPatch = buildManagedAffiliateRefreshPatch(refreshed);
+      // #4969: the Manual fee flag compares with the program as this write
+      // finds it, read by the write's own filter just before the write, not
+      // the copy loaded before the partner call: a scheduled sync or a
+      // second click may have saved the same partner rate meanwhile, or an
+      // admin set it to Manual. Both reads happen only while the switch is
+      // on, and neither throws, so neither can fail this sync.
+      const manualFeePercent = await manualFeeFlagPercent(this.feeRateModel);
+      const manualBefore = await manualFeeFlagBefore(
+        this.offerModel,
+        { _id: integrationId, brand_id: brandId, sync_mode: 'managed' },
+        manualFeePercent,
+      );
       const outcome = await this.persistIntegrationSyncOutcome(
         brandId,
         integrationId,
@@ -2797,13 +2810,13 @@ export class BrandService {
         commercialPatch,
       );
       // #4969: a new partner rate above a Manual program's typed rate is
-      // flagged for ops, as a scheduled resync flags it. Neither call
-      // throws, so the flag cannot turn this sync into a failed one.
+      // flagged for ops, as a scheduled resync flags it. It never throws, so
+      // the flag cannot turn this sync into a failed one.
       await flagManualMemberRateAfterPartnerSync(this.adminActivity, {
         actor: { type: 'admin', id: auditActor.id, label: auditActor.label },
-        before: integration as unknown as Record<string, unknown>,
+        before: manualBefore,
         afterPatch: commercialPatch,
-        feePercent: await manualFeeFlagPercent(this.feeRateModel),
+        feePercent: manualFeePercent,
         now: new Date(),
       });
       return outcome;

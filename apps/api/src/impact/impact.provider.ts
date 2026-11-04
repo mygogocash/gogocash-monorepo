@@ -19,8 +19,8 @@ import { Deeplink } from 'src/involve/schemas/deeplink.schema';
 import { Offer, OfferDocument } from 'src/offer/schemas/offer.schema';
 import {
   flagManualMemberRateAfterPartnerSync,
+  manualFeeFlagBefore,
   manualFeeFlagPercent,
-  PROGRAM_FEE_FLAG_FIELDS,
 } from 'src/offer/program-fee-mode';
 import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
 import { ImpactService } from './impact.service';
@@ -165,29 +165,16 @@ export class ImpactAffiliateProvider implements AffiliateNetworkProvider {
         'Impact catalogue refresh is not available',
       );
     }
-    // #4969: with PROGRAM_MANUAL_FEE_ENABLED=1 (and only then) the read also
-    // carries what the Manual fee flag checks: the mode and the typed rates.
+    // #4969: Fee Structure's fee for the Manual fee flag, once per run, and
+    // only while PROGRAM_MANUAL_FEE_ENABLED=1 on an applying run.
     const manualFeePercent =
       mode === 'apply'
         ? await manualFeeFlagPercent(this.feeRateModel)
         : undefined;
-    const select =
-      manualFeePercent === undefined
-        ? 'offer_id commissions'
-        : [
-            ...new Set([
-              '_id',
-              'brand_id',
-              'source',
-              'offer_id',
-              'commissions',
-              ...PROGRAM_FEE_FLAG_FIELDS,
-            ]),
-          ].join(' ');
     // An admin-set manual row keeps the terms its admin entered.
     const stored = (await this.offerModel
       .find(IMPACT_REFRESH_STORED_FILTER)
-      .select(select)
+      .select('offer_id commissions')
       .limit(IMPACT_REFRESH_MAX_STORED + 1)
       .lean()
       .exec()) as unknown as StoredImpactProgramme[];
@@ -204,31 +191,30 @@ export class ImpactAffiliateProvider implements AffiliateNetworkProvider {
     let written = 0;
     let saveFailed = 0;
     let unmatched = 0;
-    // #4969: the stored row each write replaces, for the Manual fee flag.
-    const storedById = new Map(
-      manualFeePercent === undefined
-        ? []
-        : stored.map(
-            (row) =>
-              [
-                Number(row.offer_id),
-                row as unknown as Record<string, unknown>,
-              ] as const,
-          ),
-    );
     if (mode === 'apply') {
       for (const update of plan.updates) {
         try {
+          const writeFilter = {
+            source: 'impact' as const,
+            offer_id: update.offer_id,
+            sync_mode: { $ne: 'manual' as const },
+          };
+          // #4969: the Manual fee flag compares with the program as this
+          // write finds it, read just before the write by its own filter,
+          // not the copy this run read before calling Impact: another writer
+          // may have saved the same terms since, or an admin set the program
+          // to Manual. Read only while the switch is on.
+          const manualBefore = await manualFeeFlagBefore(
+            this.offerModel,
+            writeFilter,
+            manualFeePercent,
+          );
           // No upsert: only a row the store already holds is matched. The
           // refresh's own clock is partner_last_synced_at, so updatedAt stays
           // the row's edit clock (the ops daily report and the merchant-domain
           // backfill read it).
           const result = await this.offerModel.updateOne(
-            {
-              source: 'impact',
-              offer_id: update.offer_id,
-              sync_mode: { $ne: 'manual' },
-            },
+            writeFilter,
             { $set: update.$set },
             { timestamps: false },
           );
@@ -242,7 +228,7 @@ export class ImpactAffiliateProvider implements AffiliateNetworkProvider {
             // flagged for ops. Never throws, so the run goes on.
             await flagManualMemberRateAfterPartnerSync(this.adminActivity, {
               actor: IMPACT_REFRESH_ACTOR,
-              before: storedById.get(update.offer_id),
+              before: manualBefore,
               afterPatch: update.$set as unknown as Record<string, unknown>,
               feePercent: manualFeePercent,
               now: update.$set.partner_last_synced_at,

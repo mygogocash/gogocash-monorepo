@@ -30,6 +30,7 @@ import {
   PAYOUT_PARITY_FEE,
   payoutNewOf,
 } from 'src/test-support/payout-new-evaluator';
+import { AdminController } from './admin.controller';
 import { AdminService } from './admin.service';
 import { ROLE_GRANT_FORBIDDEN_MESSAGE } from './admin-role-grant';
 import { SELF_APPROVAL_FORBIDDEN_MESSAGE } from './two-person-approval';
@@ -7012,6 +7013,97 @@ describe('AdminService', () => {
           ([entry]) => entry.action === 'offer.updated',
         ),
       ).toEqual([]);
+    });
+
+    // Review round 1, finding 1: the admin page saves one section at a time,
+    // and the controller passes every field the save did not send as
+    // undefined. Only a field the save sends is a change: a Max cap save on a
+    // Manual program said "GoGoCash fee: manual → auto" and "cashback rate:
+    // 2.94 → none" while neither changed.
+    it('updateOffer > given a partial save with unsent fields as undefined on a Manual program > records only the field it changed', async () => {
+      routeWritesThrough('legacy');
+      offerModel.findById.mockReturnValue(
+        makeQuery({ ...program, fee_mode: 'manual', max_cap: 10 }),
+      );
+      offerModel.findByIdAndUpdate.mockReturnValue(
+        makeQuery({ ...program, fee_mode: 'manual', max_cap: 25 }),
+      );
+
+      await service.updateOffer(
+        offerId,
+        {
+          max_cap: 25,
+          fee_mode: undefined,
+          commission_store: undefined,
+          competitor_rates: undefined,
+          disabled: undefined,
+          tracking_link: undefined,
+        },
+        HQ_ACCESS,
+        ADMIN,
+      );
+
+      const updated = adminActivity.append.mock.calls
+        .map(([entry]) => entry)
+        .filter((entry) => entry.action === 'offer.updated');
+      expect(updated).toEqual([
+        expect.objectContaining({
+          summary: 'Changed max cap on Shopee TH - CPS: 10.00 → 25.00',
+          metadata: expect.objectContaining({
+            changes: [{ field: 'max_cap', from: 10, to: 25 }],
+          }),
+        }),
+      ]);
+      const persisted = offerModel.findByIdAndUpdate.mock.calls[0][1].$set;
+      expect(persisted).not.toHaveProperty('fee_mode');
+    });
+
+    // Review round 1, finding 1, end to end (the review's probe): the real
+    // controller turns a section save into the request this service gets.
+    // The Live toggle sends only `disabled`; on a Manual program the brand
+    // change history records the switch alone, and the stored mode and rate
+    // stay as they were.
+    it('updateOffer > given the Live toggle through the real controller on a Manual program > records only the switch', async () => {
+      routeWritesThrough('legacy');
+      const stored = {
+        ...program,
+        fee_mode: 'manual',
+        max_cap: 10,
+        disabled: false,
+      };
+      offerModel.findById.mockReturnValue(makeQuery(stored));
+      offerModel.findByIdAndUpdate.mockReturnValue(
+        makeQuery({ ...stored, disabled: true }),
+      );
+      // Only the service is used by this route; no scope service is HQ.
+      const controller = new AdminController(
+        service,
+        {} as never,
+        {} as never,
+        {} as never,
+        {} as never,
+        undefined as never,
+        {} as never,
+        {} as never,
+      );
+
+      await controller.updateOffer(offerId, { disabled: 'true' } as never, {}, {
+        user: { sub: ADMIN.id, username: ADMIN.label },
+      } as never);
+
+      const updated = adminActivity.append.mock.calls
+        .map(([entry]) => entry)
+        .filter((entry) => entry.action === 'offer.updated');
+      expect(updated.map((entry) => entry.metadata.changes)).toEqual([
+        [{ field: 'disabled', from: false, to: true }],
+      ]);
+      const persisted = offerModel.findByIdAndUpdate.mock.calls[0][1].$set;
+      expect(persisted).not.toHaveProperty('fee_mode');
+      expect(persisted).toMatchObject({
+        disabled: true,
+        commission_store: 2.94,
+        max_cap: 10,
+      });
     });
   });
 

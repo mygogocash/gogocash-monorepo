@@ -37,15 +37,28 @@ const CONTRACT = {
   },
 };
 
-function setup(stored: Record<string, unknown>[]) {
+function setup(
+  stored: Record<string, unknown>[],
+  /** Each program as its write finds it; by default, as the run read it. */
+  current: Record<string, unknown>[] = stored,
+) {
   const findChain = {
     select: jest.fn().mockReturnThis(),
     limit: jest.fn().mockReturnThis(),
     lean: jest.fn().mockReturnThis(),
     exec: jest.fn().mockResolvedValue(stored),
   };
+  // Review round 1, finding 3: the flag's read just before each write.
+  let found: Record<string, unknown> | null = null;
+  const flagSelect = jest.fn((_fields: string) => ({
+    lean: () => Promise.resolve(found),
+  }));
   const offerModel = {
     find: jest.fn().mockReturnValue(findChain),
+    findOne: jest.fn((filter: { offer_id?: unknown }) => {
+      found = current.find((row) => row.offer_id === filter.offer_id) ?? null;
+      return { select: flagSelect };
+    }),
     updateOne: jest
       .fn()
       .mockResolvedValue({ matchedCount: 1, modifiedCount: 1 }),
@@ -66,7 +79,14 @@ function setup(stored: Record<string, unknown>[]) {
     adminActivity as never,
     feeRateModel as never,
   );
-  return { provider, offerModel, findChain, adminActivity, feeRateModel };
+  return {
+    provider,
+    offerModel,
+    findChain,
+    flagSelect,
+    adminActivity,
+    feeRateModel,
+  };
 }
 
 function flags(adminActivity: { append: jest.Mock }) {
@@ -94,14 +114,21 @@ describe('Impact catalogue refresh and the Manual GoGoCash fee (#4969)', () => {
       process.env[SWITCH] = '1';
     });
 
-    it('reads the mode and typed rates, and flags the Manual program the new terms put above the limit', async () => {
-      const { provider, offerModel, findChain, adminActivity } = setup([
-        storedProgram('manual'),
-      ]);
+    it('reads the program just before its write, with the mode and typed rates, and flags the Manual program the new terms put above the limit', async () => {
+      const { provider, offerModel, findChain, flagSelect, adminActivity } =
+        setup([storedProgram('manual')]);
 
       await expect(provider.syncOffers()).resolves.toEqual({ upserted: 1 });
 
-      expect(String(findChain.select.mock.calls[0][0]).split(' ')).toEqual(
+      // The plan's read is as before; the flag reads the program by the
+      // write's own filter, just before the write.
+      expect(findChain.select).toHaveBeenCalledWith('offer_id commissions');
+      const writeFilter = offerModel.updateOne.mock.calls[0][0];
+      expect(offerModel.findOne).toHaveBeenCalledWith(writeFilter);
+      expect(offerModel.findOne.mock.invocationCallOrder[0]).toBeLessThan(
+        offerModel.updateOne.mock.invocationCallOrder[0],
+      );
+      expect(String(flagSelect.mock.calls[0][0]).split(' ')).toEqual(
         expect.arrayContaining([
           '_id',
           'brand_id',
@@ -110,6 +137,8 @@ describe('Impact catalogue refresh and the Manual GoGoCash fee (#4969)', () => {
           'fee_mode',
           'commission_store',
           'product_type',
+          'countries_iso',
+          'countries',
         ]),
       );
       // The refresh still writes the partner terms only.
@@ -142,6 +171,34 @@ describe('Impact catalogue refresh and the Manual GoGoCash fee (#4969)', () => {
       expect(flags(adminActivity)).toEqual([]);
     });
 
+    // Review round 1, finding 3: the run reads its programs once, then
+    // writes them one by one, while another writer (a Sync now, a second
+    // run) may save the same terms. Each write is judged against the
+    // program as it is just before that write.
+    it('does not flag again new terms another writer already saved during the run', async () => {
+      const { provider, adminActivity } = setup(
+        [storedProgram('manual')],
+        [{ ...storedProgram('manual'), commissions: [{ Commission: '4%' }] }],
+      );
+
+      await provider.syncOffers();
+
+      expect(flags(adminActivity)).toEqual([]);
+    });
+
+    it('flags a program an admin set to Manual after the run read it', async () => {
+      const { provider, adminActivity } = setup(
+        [storedProgram('auto')],
+        [storedProgram('manual')],
+      );
+
+      await provider.syncOffers();
+
+      expect(flags(adminActivity)).toEqual([
+        expect.objectContaining({ entity_id: STORED_ID }),
+      ]);
+    });
+
     it('flags nothing when the write matched no program (set to manual sync since the read)', async () => {
       const { provider, offerModel, adminActivity } = setup([
         storedProgram('manual'),
@@ -171,13 +228,13 @@ describe('Impact catalogue refresh and the Manual GoGoCash fee (#4969)', () => {
 
   it('with the switch off, reads exactly as before, no fee, and flags nothing', async () => {
     delete process.env[SWITCH];
-    const { provider, findChain, adminActivity, feeRateModel } = setup([
-      storedProgram('manual'),
-    ]);
+    const { provider, offerModel, findChain, adminActivity, feeRateModel } =
+      setup([storedProgram('manual')]);
 
     await provider.syncOffers();
 
     expect(findChain.select).toHaveBeenCalledWith('offer_id commissions');
+    expect(offerModel.findOne).not.toHaveBeenCalled();
     expect(feeRateModel.findOne).not.toHaveBeenCalled();
     expect(flags(adminActivity)).toEqual([]);
   });

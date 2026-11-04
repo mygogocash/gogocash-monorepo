@@ -1782,6 +1782,83 @@ describe("update-offer upsize Max cap currency (#4365)", () => {
   });
 });
 
+// #4969 review round 1, finding 7: the parent card's "same shape" rule. The
+// mock takes the GoGoCash fee mode as the API does: auto or manual is stored
+// and comes back on the program read, a save that sends none leaves it, and
+// any other value (null too) is the API's 400 and changes nothing.
+describe("update-offer GoGoCash fee mode (#4969)", () => {
+  type FeeModeRead = { fee_mode?: unknown; commission_store?: unknown };
+  const PROGRAM = "o3";
+  let snapshot: Record<string, unknown> = {};
+
+  const stored = async () => {
+    const { mockOffers } = await import("@/app/api/mock/data");
+    const target = mockOffers.find((offer) => offer._id === PROGRAM);
+    expect(target).toBeTruthy();
+    return target as unknown as Record<string, unknown>;
+  };
+  const read = async () =>
+    (await call("GET", ["offer", "admin", PROGRAM])).body as FeeModeRead;
+
+  beforeEach(async () => {
+    snapshot = { ...(await stored()) };
+  });
+  afterEach(async () => {
+    const target = await stored();
+    for (const key of Object.keys(target)) delete target[key];
+    Object.assign(target, snapshot);
+  });
+
+  it("stores Manual with the Cashback save and returns it on the program read", async () => {
+    expect(await read()).not.toHaveProperty("fee_mode");
+
+    const res = await call("PATCH", ["admin", "update-offer", PROGRAM], {
+      body: { commission_store: "3", fee_mode: "manual" },
+    });
+
+    expect(res.status).toBe(200);
+    expect(await read()).toMatchObject({
+      fee_mode: "manual",
+      commission_store: 3,
+    });
+  });
+
+  it("leaves the stored mode alone on a save that sends none, and takes Auto back", async () => {
+    await call("PATCH", ["admin", "update-offer", PROGRAM], {
+      body: { fee_mode: "manual" },
+    });
+    await call("PATCH", ["admin", "update-offer", PROGRAM], {
+      body: { max_cap: "25" },
+    });
+    expect((await read()).fee_mode).toBe("manual");
+
+    await call("PATCH", ["admin", "update-offer", PROGRAM], {
+      body: { fee_mode: "auto" },
+    });
+    expect((await read()).fee_mode).toBe("auto");
+  });
+
+  it.each([null, "", "Manual", "fixed", 7])(
+    "refuses a mode of %j with the API's 400 and changes nothing",
+    async (mode) => {
+      const before = await read();
+
+      const res = await call("PATCH", ["admin", "update-offer", PROGRAM], {
+        body: { commission_store: "9", fee_mode: mode },
+      });
+
+      expect(res.status).toBe(400);
+      expect(res.body).toEqual({
+        statusCode: 400,
+        message: "fee_mode must be one of the following values: auto, manual",
+      });
+      const after = await read();
+      expect(after.fee_mode).toBe(before.fee_mode);
+      expect(after.commission_store).toBe(before.commission_store);
+    },
+  );
+});
+
 describe("update-offer numeric guard", () => {
   it("ignores a non-numeric commission_store instead of storing NaN", async () => {
     await call("PATCH", ["admin", "update-offer", "o1"], {

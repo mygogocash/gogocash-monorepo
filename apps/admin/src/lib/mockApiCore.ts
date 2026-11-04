@@ -145,6 +145,8 @@ import {
   isSettledWithdrawStatus,
   checkAdminV2UpsizeMaxCapCurrency,
   sumMoneyLines,
+  ADMIN_V2_PROGRAM_FEE_MODES,
+  type AdminV2ProgramFeeMode,
 } from "@gogocash/contracts";
 import { resolveWithdrawAmountBreakdown } from "@/components/withdraw/withdrawAmountBreakdown";
 import type { OfferTermsHistoryResponse, WithdrawSummary } from "@/types/api";
@@ -550,6 +552,10 @@ const jsonErr = (status: number, body: unknown): MockApiResult => ({
   status,
   body,
 });
+
+/** #4969: a GoGoCash fee mode the API takes (`auto` or `manual`). */
+const isProgramFeeMode = (value: unknown): value is AdminV2ProgramFeeMode =>
+  (ADMIN_V2_PROGRAM_FEE_MODES as readonly unknown[]).includes(value);
 
 const MAX_TOP_BRANDS = 30;
 
@@ -5926,6 +5932,18 @@ async function handleMockPATCH(
   }
 
   if (path[0] === "admin" && path[1] === "update-offer" && path[2]) {
+    // #4969 (BE-26 fee): the GoGoCash fee mode, checked first, as the API's
+    // DTO checks it before the program is read: `auto` or `manual` is stored,
+    // a save that sends none leaves the stored one, and any other value
+    // (null too) is the API's 400 and changes nothing.
+    const sentFeeMode = (body as Record<string, unknown> | null | undefined)
+      ?.fee_mode;
+    if (sentFeeMode !== undefined && !isProgramFeeMode(sentFeeMode)) {
+      return jsonErr(400, {
+        statusCode: 400,
+        message: `fee_mode must be one of the following values: ${ADMIN_V2_PROGRAM_FEE_MODES.join(", ")}`,
+      });
+    }
     const offerId = path[2];
     const offer = mockOffers.find((o) => o._id === offerId) as
       Offer | undefined;
@@ -5968,6 +5986,9 @@ async function handleMockPATCH(
     if (b.commission_store != null && b.commission_store !== "") {
       const n = Number(b.commission_store);
       if (Number.isFinite(n)) offer.commission_store = n;
+    }
+    if (isProgramFeeMode(sentFeeMode)) {
+      offer.fee_mode = sentFeeMode;
     }
     if (b.competitor_rates != null && b.competitor_rates !== "") {
       try {

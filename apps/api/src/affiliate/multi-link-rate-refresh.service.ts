@@ -5,6 +5,7 @@ import { AdminActivityService } from 'src/admin/activity/admin-activity.service'
 import { Offer, OfferDocument } from 'src/offer/schemas/offer.schema';
 import {
   flagManualMemberRateAfterPartnerSync,
+  manualFeeFlagBefore,
   manualFeeFlagPercent,
 } from 'src/offer/program-fee-mode';
 import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
@@ -160,6 +161,19 @@ export class MultiLinkRateRefreshService {
             partner_last_sync_state: 'failed',
             partner_last_sync_error: outcome.failure,
           };
+    // #4969: the Manual fee flag compares with the link as this write finds
+    // it, read just before the write, not the copy loaded when the run began:
+    // the 05:00 catalogue run may have saved and flagged the same partner
+    // rate since, or an admin set the link to Manual. Read only while the
+    // switch is on, and only for a write that brings a partner rate.
+    const manualBefore =
+      'patch' in outcome
+        ? await manualFeeFlagBefore(
+            this.offerModel,
+            { _id: link._id },
+            manualFeePercent,
+          )
+        : null;
     try {
       await this.offerModel
         .updateOne({ _id: link._id }, { $set: patch })
@@ -173,11 +187,11 @@ export class MultiLinkRateRefreshService {
     }
     // #4969: a new partner rate above a Manual link's typed rate is flagged
     // for ops; the catalogue sync later sees no change, so it is now or
-    // never. The link is the row as loaded, with every field. Never throws.
+    // never. Never throws.
     if ('patch' in outcome) {
       await flagManualMemberRateAfterPartnerSync(this.adminActivity, {
         actor: MULTI_LINK_REFRESH_ACTOR,
-        before: link as unknown as Record<string, unknown>,
+        before: manualBefore,
         afterPatch: outcome.patch,
         feePercent: manualFeePercent,
         now,

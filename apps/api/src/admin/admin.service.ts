@@ -3245,8 +3245,13 @@ export class AdminService {
 
   /**
    * #3982 — one activity row for programme field changes on an admin save.
-   * Only fields present on the PATCH are compared, so media-only saves and
-   * incomplete after-snapshots cannot invent false before→null diffs.
+   * Only fields the PATCH sends are compared, so media-only saves and
+   * incomplete after-snapshots cannot invent false before→null diffs. The
+   * controller passes every field a save did not send as undefined (#4969
+   * review round 1), and the write leaves those alone, so an undefined field
+   * is not sent: a section save of a Manual program wrote "GoGoCash fee:
+   * manual → auto" and "cashback rate: 2.94 → none" while neither changed.
+   * A null is sent: it clears the field.
    */
   private async recordOfferProgrammeActivity(input: {
     offerId: string;
@@ -3256,8 +3261,8 @@ export class AdminService {
     actor: AdminActor;
     access: AdminGeoAccess;
   }): Promise<void> {
-    const fields = OFFER_PROGRAMME_AUDIT_FIELDS.filter((field) =>
-      Object.prototype.hasOwnProperty.call(input.patch, field),
+    const fields = OFFER_PROGRAMME_AUDIT_FIELDS.filter(
+      (field) => input.patch[field] !== undefined,
     );
     if (fields.length === 0) return;
     // Diff the intended patch values against the before snapshot — not the

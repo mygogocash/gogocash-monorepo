@@ -14,6 +14,7 @@ import { AdminSessionService } from './session/admin-session.service';
 import { AdminScopeService } from './scope/admin-scope.service';
 import { AdminMyCashbackClaimService } from './mycashback-claim/admin-mycashback-claim.service';
 import { AdminActivityService } from './activity/admin-activity.service';
+import { OFFER_PROGRAMME_AUDIT_FIELDS } from './activity/offer-programme-activity';
 import { HQ_ACCESS } from './scope/admin-geo-scope';
 import {
   ADMIN_READ_OPERATION_KEY,
@@ -1123,7 +1124,6 @@ describe('AdminController', () => {
     it.each([
       ['manual', 'manual'],
       ['auto', 'auto'],
-      [undefined, undefined],
     ])(
       'updateOffer > given fee_mode %j > then it forwards %j',
       async (sent, forwarded) => {
@@ -1139,6 +1139,53 @@ describe('AdminController', () => {
         expect(arg).toHaveProperty('fee_mode', forwarded);
       },
     );
+
+    // #4969 review round 1, finding 1: a save that sends no mode forwards no
+    // mode key at all, so nothing downstream can read it as a change to Auto.
+    it('updateOffer > given no fee_mode > then it forwards no fee_mode key', async () => {
+      await controller.updateOffer(
+        'offer-1',
+        { commission_store: '3' } as never,
+        {},
+        { user: { sub: 'admin-7', username: 'ops' } } as never,
+      );
+
+      const arg = adminService.updateOffer.mock.calls[0][1];
+      expect(arg.commission_store).toBe(3);
+      expect(arg).not.toHaveProperty('fee_mode');
+    });
+
+    // #4969 review round 1, finding 1: the brand change history compares only
+    // the fields a save sends, and "not sent" reaches the service as
+    // undefined. A section save (here the Live toggle) must not forward an
+    // unsent programme field as null, or the history reads it as cleared.
+    it('updateOffer > given a Live toggle save > then every other programme history field is forwarded as undefined, never null', async () => {
+      await controller.updateOffer(
+        'offer-1',
+        { disabled: 'true' } as never,
+        {},
+        { user: { sub: 'admin-7', username: 'ops' } } as never,
+      );
+
+      const arg = adminService.updateOffer.mock.calls[0][1];
+      expect(arg.disabled).toBe(true);
+      const sentOtherwise = OFFER_PROGRAMME_AUDIT_FIELDS.filter(
+        (field) => field !== 'disabled' && arg[field] !== undefined,
+      );
+      expect(sentOtherwise).toEqual([]);
+    });
+
+    // #4969 review round 1, finding 5: a mode change is written to the brand
+    // change history with who saved it, so a save that sends one needs the
+    // admin's identity, like a rate or a cashback answer.
+    it('updateOffer > given a fee_mode from a session with no identity > then it is refused before any save', async () => {
+      await expect(
+        controller.updateOffer('offer-1', { fee_mode: 'manual' } as never, {}, {
+          user: {},
+        } as never),
+      ).rejects.toThrow('missing an identity');
+      expect(adminService.updateOffer).not.toHaveBeenCalled();
+    });
 
     it('updateOffer > given a cashback answer from a session with no identity > then it is refused before any save (#3112)', async () => {
       await expect(

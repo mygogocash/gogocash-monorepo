@@ -11,6 +11,7 @@ import { AffiliateProviderRegistry } from 'src/affiliate/affiliate-provider.regi
 import { fenceAffiliateSyncPatch } from 'src/affiliate/affiliate-commercial-sync';
 import {
   flagManualMemberRateAfterPartnerSync,
+  manualFeeFlagBefore,
   manualFeeFlagPercent,
 } from 'src/offer/program-fee-mode';
 import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
@@ -263,6 +264,17 @@ export class CommissionManagementService {
       return offer;
     }
 
+    // #4969: the Manual fee flag compares with the program as this write
+    // finds it, read just before the write, not the copy loaded before the
+    // partner call: a scheduled sync or another Fetch best may have saved
+    // the same partner rate meanwhile, or an admin set it to Manual. Both
+    // reads happen only while the switch is on, and neither throws.
+    const manualFeePercent = await manualFeeFlagPercent(this.feeRateModel);
+    const manualBefore = await manualFeeFlagBefore(
+      this.offerModel,
+      { _id: offer._id },
+      manualFeePercent,
+    );
     await this.offerModel.updateOne({ _id: offer._id }, { $set: patch });
     // #4969: a new partner rate above a Manual program's typed rate is
     // flagged for ops, as a scheduled resync flags it. It never throws.
@@ -270,9 +282,9 @@ export class CommissionManagementService {
       actor: actor
         ? { type: 'admin', id: actor.id, label: actor.label }
         : FETCH_BEST_ACTOR,
-      before: offer,
+      before: manualBefore,
       afterPatch: patch,
-      feePercent: await manualFeeFlagPercent(this.feeRateModel),
+      feePercent: manualFeePercent,
       now: new Date(),
     });
     return { ...offer, ...patch };
