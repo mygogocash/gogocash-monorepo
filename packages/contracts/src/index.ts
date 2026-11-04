@@ -1516,3 +1516,12 @@ export type {
   AdminV2RewardScheduleNotGivenCode,
   AdminV2RewardScheduleStatus,
 } from "./admin-v2-rewards.ts";
+// BE-26 fee (#4969): a program's GoGoCash fee mode, Auto or Manual.
+export {
+  ADMIN_V2_PROGRAM_FEE_MODES,
+  adminV2ProgramFeeModeOf,
+} from "./admin-v2-brands-marketing.ts";
+export type {
+  AdminV2ProgramFeeMode,
+  AdminV2ProgramFeeModeFields,
+} from "./admin-v2-brands-marketing.ts";

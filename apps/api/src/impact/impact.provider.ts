@@ -3,10 +3,12 @@ import {
   BadRequestException,
   Injectable,
   Logger,
+  Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
+import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import {
   AffiliateNetworkProvider,
   NetworkSource,
@@ -15,6 +17,12 @@ import { memberTagUnavailable } from 'src/affiliate/member-tag';
 import { isTrustedImpactTrackingLink } from 'src/affiliate/tracking-link-authority';
 import { Deeplink } from 'src/involve/schemas/deeplink.schema';
 import { Offer, OfferDocument } from 'src/offer/schemas/offer.schema';
+import {
+  flagManualMemberRateAfterPartnerSync,
+  manualFeeFlagPercent,
+  PROGRAM_FEE_FLAG_FIELDS,
+} from 'src/offer/program-fee-mode';
+import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
 import { ImpactService } from './impact.service';
 import {
   IMPACT_REFRESH_STORED_FILTER,
@@ -30,6 +38,12 @@ const MEMBER_ID = /^[a-f0-9]{24}$/i;
 const IMPACT_REFRESH_MAX_STORED = 2_000;
 /** Log lines naming programmes, per kind, per run. */
 const IMPACT_REFRESH_MAX_LOG_IDS = 200;
+/** #4969: who the Manual fee flag names when this refresh raises it. */
+const IMPACT_REFRESH_ACTOR = {
+  type: 'system' as const,
+  id: 'catalogue-sync:impact',
+  label: 'Impact catalogue sync',
+};
 
 /**
  * Impact.com affiliate network adapter.
@@ -116,6 +130,12 @@ export class ImpactAffiliateProvider implements AffiliateNetworkProvider {
     private readonly deeplinkModel?: Model<Deeplink>,
     // #3111 slice 3: the Partner API contracts read the catalogue refresh uses.
     private readonly impactService?: ImpactService,
+    // #4969: the Manual fee flag's activity log and Fee Structure. Optional
+    // only for hand-built specs; affiliate.module.spec asserts both resolve.
+    @Optional() private readonly adminActivity?: AdminActivityService,
+    @Optional()
+    @InjectModel(FeeRate.name)
+    private readonly feeRateModel?: Model<FeeRate>,
   ) {}
 
   isEnabled(): boolean {
@@ -145,10 +165,29 @@ export class ImpactAffiliateProvider implements AffiliateNetworkProvider {
         'Impact catalogue refresh is not available',
       );
     }
+    // #4969: with PROGRAM_MANUAL_FEE_ENABLED=1 (and only then) the read also
+    // carries what the Manual fee flag checks: the mode and the typed rates.
+    const manualFeePercent =
+      mode === 'apply'
+        ? await manualFeeFlagPercent(this.feeRateModel)
+        : undefined;
+    const select =
+      manualFeePercent === undefined
+        ? 'offer_id commissions'
+        : [
+            ...new Set([
+              '_id',
+              'brand_id',
+              'source',
+              'offer_id',
+              'commissions',
+              ...PROGRAM_FEE_FLAG_FIELDS,
+            ]),
+          ].join(' ');
     // An admin-set manual row keeps the terms its admin entered.
     const stored = (await this.offerModel
       .find(IMPACT_REFRESH_STORED_FILTER)
-      .select('offer_id commissions')
+      .select(select)
       .limit(IMPACT_REFRESH_MAX_STORED + 1)
       .lean()
       .exec()) as unknown as StoredImpactProgramme[];
@@ -165,6 +204,18 @@ export class ImpactAffiliateProvider implements AffiliateNetworkProvider {
     let written = 0;
     let saveFailed = 0;
     let unmatched = 0;
+    // #4969: the stored row each write replaces, for the Manual fee flag.
+    const storedById = new Map(
+      manualFeePercent === undefined
+        ? []
+        : stored.map(
+            (row) =>
+              [
+                Number(row.offer_id),
+                row as unknown as Record<string, unknown>,
+              ] as const,
+          ),
+    );
     if (mode === 'apply') {
       for (const update of plan.updates) {
         try {
@@ -187,6 +238,15 @@ export class ImpactAffiliateProvider implements AffiliateNetworkProvider {
           if (result.modifiedCount === 1) {
             written += 1;
             if (update.changed) this.logTermsChange(mode, update);
+            // #4969: new terms above a Manual program's typed rate are
+            // flagged for ops. Never throws, so the run goes on.
+            await flagManualMemberRateAfterPartnerSync(this.adminActivity, {
+              actor: IMPACT_REFRESH_ACTOR,
+              before: storedById.get(update.offer_id),
+              afterPatch: update.$set as unknown as Record<string, unknown>,
+              feePercent: manualFeePercent,
+              now: update.$set.partner_last_synced_at,
+            });
           } else if (result.matchedCount === 0) {
             unmatched += 1;
           }

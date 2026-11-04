@@ -1270,6 +1270,8 @@ export class AdminController {
       // #3112: "Partner allows cashback"; only a clear yes/no is forwarded.
       cashback_allowed: coerceOptionalBoolean(updateAdminDto.cashback_allowed),
       commission_store: coerceOptionalNumber(updateAdminDto.commission_store),
+      // #4969: the GoGoCash fee mode; the DTO takes only auto or manual.
+      fee_mode: updateAdminDto.fee_mode,
       competitor_rates: parseCompetitorRatesField(
         updateAdminDto.competitor_rates,
       ),

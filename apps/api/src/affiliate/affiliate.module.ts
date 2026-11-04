@@ -19,6 +19,7 @@ import { AffiliateController } from './affiliate.controller';
 import { AffiliateTrackingService } from './affiliate-tracking.service';
 import { TrackingTapModule } from 'src/tracking-tap/tracking-tap.module';
 import { Brand, BrandSchema } from 'src/brand/schemas/brand.schema';
+import { FeeRate, FeeRateSchema } from 'src/withdraw/schemas/feeRate.schema';
 import { BackupPartnerResolver } from './backup-partner';
 import { MultiLinkRateRefreshCron } from './multi-link-rate-refresh.cron';
 import { MultiLinkRateRefreshService } from './multi-link-rate-refresh.service';
@@ -62,6 +63,9 @@ import { ProgrammeAutoLiveService } from './programme-auto-live.service';
       { name: User.name, schema: UserSchema },
       // #2880: the backup partner reads the brand's main links.
       { name: Brand.name, schema: BrandSchema },
+      // #4969: Fee Structure's fee for the Manual fee flag, read @Optional()
+      // by the multi-link rate refresh and the Impact provider declared here.
+      { name: FeeRate.name, schema: FeeRateSchema },
     ]),
   ],
   controllers: [AffiliateController],

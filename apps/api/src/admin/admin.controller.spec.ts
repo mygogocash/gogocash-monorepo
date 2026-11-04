@@ -1118,6 +1118,28 @@ describe('AdminController', () => {
       },
     );
 
+    // #4969 (BE-26 fee): the GoGoCash fee mode reaches the service with the
+    // Cashback save; a save that sends none leaves the stored mode alone.
+    it.each([
+      ['manual', 'manual'],
+      ['auto', 'auto'],
+      [undefined, undefined],
+    ])(
+      'updateOffer > given fee_mode %j > then it forwards %j',
+      async (sent, forwarded) => {
+        await controller.updateOffer(
+          'offer-1',
+          { commission_store: '3', fee_mode: sent } as never,
+          {},
+          { user: { sub: 'admin-7', username: 'ops' } } as never,
+        );
+
+        const arg = adminService.updateOffer.mock.calls[0][1];
+        expect(arg.commission_store).toBe(3);
+        expect(arg).toHaveProperty('fee_mode', forwarded);
+      },
+    );
+
     it('updateOffer > given a cashback answer from a session with no identity > then it is refused before any save (#3112)', async () => {
       await expect(
         controller.updateOffer(

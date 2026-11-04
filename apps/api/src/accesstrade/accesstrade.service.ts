@@ -1,9 +1,22 @@
-import { BadGatewayException, Injectable, Logger } from '@nestjs/common';
+import {
+  BadGatewayException,
+  Injectable,
+  Logger,
+  Optional,
+} from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { createHash } from 'node:crypto';
 import axios from 'axios';
 import { Model, Types } from 'mongoose';
+import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
+import type { CatalogueActor } from 'src/affiliate/catalogue-visibility';
 import { Offer } from 'src/offer/schemas/offer.schema';
+import {
+  flagManualMemberRateAfterPartnerSync,
+  manualFeeFlagPercent,
+  PROGRAM_FEE_FLAG_FIELDS,
+} from 'src/offer/program-fee-mode';
+import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
 import {
   buildManagedAffiliateSyncUpdate,
   keepStoredPayoutCap,
@@ -32,6 +45,13 @@ import {
   mapAccesstradeCampaignToOffer,
   mapAccesstradeConversionToConversionPayload,
 } from './accesstrade.mappers';
+
+/** #4969: who the Manual fee flag names when this catalogue sync raises it. */
+const ACCESSTRADE_SYNC_ACTOR: CatalogueActor = {
+  type: 'system',
+  id: 'catalogue-sync:accesstrade',
+  label: 'AccessTrade catalogue sync',
+};
 
 const ACCESSTRADE_TIMEOUT_MS = 10_000;
 const ACCESSTRADE_PAGE_LIMIT = 20;
@@ -78,6 +98,12 @@ export class AccesstradeService {
   constructor(
     @InjectModel(Offer.name) private readonly offerModel: Model<Offer>,
     @InjectModel(Deeplink.name) private readonly deeplinkModel: Model<Deeplink>,
+    // #4969: the Manual fee flag's activity log and Fee Structure. Optional
+    // only for hand-built specs; accesstrade.module.spec asserts both.
+    @Optional() private readonly adminActivity?: AdminActivityService,
+    @Optional()
+    @InjectModel(FeeRate.name)
+    private readonly feeRateModel?: Model<FeeRate>,
   ) {}
 
   private base(): string {
@@ -268,25 +294,49 @@ export class AccesstradeService {
           affiliated: true,
         }));
     const ids: number[] = [];
+    // #4969: once per run, and only while PROGRAM_MANUAL_FEE_ENABLED=1.
+    const manualFeePercent = await manualFeeFlagPercent(this.feeRateModel);
     for (const { item: campaign, affiliated } of campaigns) {
       const mapped = mapAccesstradeCampaignToOffer(campaign);
       const offerId = mapped.offer_id as number;
       if (!Number.isFinite(offerId) || offerId === 0) continue;
+      const now = new Date();
       const built = buildManagedAffiliateSyncUpdate(
         'accesstrade',
         mapped,
-        new Date(),
+        now,
         resolveConfiguredSyncMarket(process.env.ACCESSTRADE_MARKET),
       );
       if (!built) continue;
       // #3112 S3: the daily run keeps each stored programme's max_cap.
       const update = options.keepPayoutCap ? keepStoredPayoutCap(built) : built;
       ids.push(offerId);
-      await this.offerModel.updateOne(
-        { source: 'accesstrade', offer_id: offerId },
-        update,
-        { upsert: accesstradeProgrammeIntake(affiliated).insert },
-      );
+      const filter = { source: 'accesstrade' as const, offer_id: offerId };
+      // #4969: the Manual program this write refreshes, read only while the
+      // switch is on, so an off run reads nothing more than before.
+      const manualBefore =
+        manualFeePercent === undefined
+          ? null
+          : await this.offerModel
+              .findOne({ ...filter, fee_mode: 'manual' })
+              .select(
+                ['_id', 'brand_id', 'source', 'offer_id']
+                  .concat(PROGRAM_FEE_FLAG_FIELDS)
+                  .join(' '),
+              )
+              .lean()
+              .exec();
+      await this.offerModel.updateOne(filter, update, {
+        upsert: accesstradeProgrammeIntake(affiliated).insert,
+      });
+      // #4969: a new partner rate above a Manual rate is flagged for ops.
+      await flagManualMemberRateAfterPartnerSync(this.adminActivity, {
+        actor: ACCESSTRADE_SYNC_ACTOR,
+        before: manualBefore as unknown as Record<string, unknown> | null,
+        afterPatch: update.$set,
+        feePercent: manualFeePercent,
+        now,
+      });
     }
     await this.hideEndedProgrammes(ids);
     return { upserted: ids.length };

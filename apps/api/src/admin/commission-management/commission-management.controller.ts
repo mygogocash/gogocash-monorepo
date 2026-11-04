@@ -20,6 +20,7 @@ import { FetchBestCommissionDto } from './dto/fetch-best.dto';
 import { UpdateCommissionDeeplinkDto } from './dto/update-deeplink.dto';
 import { AdminScopeService } from '../scope/admin-scope.service';
 import { HQ_ACCESS } from '../scope/admin-geo-scope';
+import { optionalAdminActor } from '../activity/admin-activity.actor';
 
 @ApiTags('Commission Management')
 @Controller('admin/commission-management')
@@ -57,8 +58,12 @@ export class CommissionManagementController {
 
   @Post('fetch-best')
   @Roles('approver')
-  fetchBest(@Body() body: FetchBestCommissionDto) {
-    return this.commissionManagementService.fetchBest(body);
+  fetchBest(@Body() body: FetchBestCommissionDto, @Req() req?: Request) {
+    // #4969: the Manual fee flag names the admin who fetched.
+    return this.commissionManagementService.fetchBest(
+      body,
+      optionalAdminActor(req),
+    );
   }
 
   @Patch('deeplink')

@@ -12,7 +12,8 @@
  *   rule clash check (page 35). Discover item fields moved to #4972 (parked).
  * - BE-26 (#4365): brand countries, countries-with-regions, Create brand
  *   category refusal, shop slug check while typing, upsize Max cap currency.
- *   The Manual fee is #4969; Add program is #3983.
+ *   Add program is #3983.
+ * - BE-26 fee (#4969): a program's GoGoCash fee mode, Auto or Manual.
  * - #3890: Find campaign from a pasted tracking link.
  * - BE-18 (#4232): Send back with a note on notification campaigns. The BE-07
  *   remainder report is covered by `GET /admin/referral-unpaid?reason=rounded_away`
@@ -817,6 +818,41 @@ export function checkAdminV2UpsizeMaxCapCurrency(input: {
         ok: false,
         message: adminV2UpsizeMaxCapCurrencyMismatchMessage(currency),
       };
+}
+
+/* ---------- BE-26 fee (#4969): a program's GoGoCash fee mode ---------- */
+
+/**
+ * NEW field on today's program write (`PATCH /admin/update-offer/:id`) and
+ * on the program read (`GET /offer/admin/:id`): how the program's member
+ * rate (Cashback, `commission_store`) relates to the partner's rate.
+ *
+ * - `auto`: the admin types the partner's rate, and members get it after
+ *   Fee Structure's fee (partner x (1 - fee), cut to 2 decimals).
+ * - `manual`: members get exactly the rate the admin types (founder
+ *   decision, 1 Nov 2026, option A). With PROGRAM_MANUAL_FEE_ENABLED=1 on
+ *   the API, no partner resync ever writes that rate, and the activity log
+ *   flags the program when the partner's new rate puts it above the
+ *   member-rate limit (`offer.member_rate.above_partner`).
+ *
+ * A program that never saved a mode reads as `auto`
+ * (`adminV2ProgramFeeModeOf`). Any other value on the write is 400. The mode
+ * never changes what a purchase pays: that stays the partner's payout x
+ * (1 - fee), capped and cut (#3106).
+ */
+export const ADMIN_V2_PROGRAM_FEE_MODES = ["auto", "manual"] as const;
+export type AdminV2ProgramFeeMode = (typeof ADMIN_V2_PROGRAM_FEE_MODES)[number];
+
+/** The program read and write field. Absent on the read means `auto`. */
+export interface AdminV2ProgramFeeModeFields {
+  fee_mode?: AdminV2ProgramFeeMode;
+}
+
+/** A program's fee mode as stored: `manual` only when saved so, else `auto`. */
+export function adminV2ProgramFeeModeOf(program: {
+  fee_mode?: unknown;
+}): AdminV2ProgramFeeMode {
+  return program.fee_mode === "manual" ? "manual" : "auto";
 }
 
 /* ---------- BE-18 (#4232): Send back with a note (page 50) ---------- */

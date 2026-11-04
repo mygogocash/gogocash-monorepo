@@ -280,6 +280,19 @@ export class Offer {
   commission_store: number;
 
   /**
+   * #4969 (BE-26 fee): the program's GoGoCash fee mode, saved with the admin
+   * Cashback save. `auto`: the admin typed the partner's rate and members get
+   * it after Fee Structure's fee. `manual`: members get exactly the rate the
+   * admin typed (`commission_store`); with PROGRAM_MANUAL_FEE_ENABLED=1 no
+   * partner resync writes it, and a resync whose new partner rate puts it
+   * above the member-rate limit is flagged (`program-fee-mode.ts`).
+   * Intentionally NO default: absent means `auto`, so no stored program
+   * changes until an admin saves a mode. It never changes a payout.
+   */
+  @Prop({ type: String, enum: ['auto', 'manual'], required: false })
+  fee_mode?: 'auto' | 'manual';
+
+  /**
    * Admin-entered customer-facing competitor nets for GoGoCompare.
    * Compare-only — never projected on public GET /offer list or detail.
    */

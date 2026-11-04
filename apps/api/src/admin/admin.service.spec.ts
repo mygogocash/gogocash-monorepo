@@ -6876,6 +6876,145 @@ describe('AdminService', () => {
     });
   });
 
+  // #4969 (BE-26 fee): the program page's GoGoCash fee mode rides the Cashback
+  // save. Both write paths store it; a save that sends none leaves it alone.
+  describe('updateOffer > GoGoCash fee mode (#4969)', () => {
+    const offerId = new Types.ObjectId().toHexString();
+    const program = {
+      _id: offerId,
+      brand_id: new Types.ObjectId().toHexString(),
+      source: 'involve',
+      offer_id: 4969,
+      offer_name_display: 'Shopee TH - CPS',
+      commission_store: 2.94,
+      commissions: [{ Commission: '4.2%' }],
+    };
+    const ADMIN = { id: 'admin-7', label: 'ploy.k', role: 'superadmin' };
+
+    function routeWritesThrough(writePath: 'legacy' | 'enforced') {
+      categoryIntegrity.withNormalWrite.mockImplementation(
+        ({ legacy, enforced }) =>
+          writePath === 'legacy' ? legacy() : enforced(),
+      );
+    }
+
+    beforeEach(() => {
+      // A save that sends rates reads Fee Structure for the member-rate flag.
+      feeRateModel.findOne.mockReturnValue(makeQuery({ system: 30 }));
+    });
+
+    it.each(['legacy', 'enforced'] as const)(
+      'updateOffer > given Manual with the typed rate > stores both on the %s path',
+      async (writePath) => {
+        routeWritesThrough(writePath);
+        offerModel.findById.mockReturnValue(makeQuery(program));
+        offerModel.findByIdAndUpdate.mockReturnValue(
+          makeQuery({ ...program, commission_store: 3, fee_mode: 'manual' }),
+        );
+
+        await service.updateOffer(
+          offerId,
+          { commission_store: 3, fee_mode: 'manual' },
+          HQ_ACCESS,
+          ADMIN,
+        );
+
+        const persisted = offerModel.findByIdAndUpdate.mock.calls[0][1].$set;
+        expect(persisted).toMatchObject({
+          commission_store: 3,
+          fee_mode: 'manual',
+        });
+      },
+    );
+
+    it.each(['legacy', 'enforced'] as const)(
+      'updateOffer > given Auto > stores it on the %s path, so a program can leave Manual',
+      async (writePath) => {
+        routeWritesThrough(writePath);
+        offerModel.findById.mockReturnValue(
+          makeQuery({ ...program, fee_mode: 'manual' }),
+        );
+        offerModel.findByIdAndUpdate.mockReturnValue(
+          makeQuery({ ...program, fee_mode: 'auto' }),
+        );
+
+        await service.updateOffer(offerId, { fee_mode: 'auto' });
+
+        const persisted = offerModel.findByIdAndUpdate.mock.calls[0][1].$set;
+        expect(persisted).toHaveProperty('fee_mode', 'auto');
+      },
+    );
+
+    it.each(['legacy', 'enforced'] as const)(
+      'updateOffer > given a save that sends no mode > leaves the stored mode alone on the %s path',
+      async (writePath) => {
+        routeWritesThrough(writePath);
+        offerModel.findById.mockReturnValue(
+          makeQuery({ ...program, fee_mode: 'manual' }),
+        );
+        offerModel.findByIdAndUpdate.mockReturnValue(
+          makeQuery({ ...program, fee_mode: 'manual' }),
+        );
+
+        await service.updateOffer(offerId, { max_cap: 25 });
+
+        const persisted = offerModel.findByIdAndUpdate.mock.calls[0][1].$set;
+        expect(persisted).not.toHaveProperty('fee_mode');
+      },
+    );
+
+    it('updateOffer > given Manual on an Auto program > records the change in its brand history with who saved it', async () => {
+      routeWritesThrough('legacy');
+      offerModel.findById.mockReturnValue(makeQuery(program));
+      offerModel.findByIdAndUpdate.mockReturnValue(
+        makeQuery({ ...program, fee_mode: 'manual' }),
+      );
+
+      await service.updateOffer(
+        offerId,
+        { fee_mode: 'manual' },
+        HQ_ACCESS,
+        ADMIN,
+      );
+
+      const updated = adminActivity.append.mock.calls
+        .map(([entry]) => entry)
+        .filter((entry) => entry.action === 'offer.updated');
+      expect(updated).toEqual([
+        expect.objectContaining({
+          actor_id: 'admin-7',
+          entity_id: offerId,
+          summary: 'Changed GoGoCash fee on Shopee TH - CPS: auto → manual',
+          metadata: expect.objectContaining({
+            brand_id: program.brand_id,
+            changes: [{ field: 'fee_mode', from: 'auto', to: 'manual' }],
+          }),
+        }),
+      ]);
+    });
+
+    it('updateOffer > given Auto on a program that never saved a mode > records no change (no mode reads as Auto)', async () => {
+      routeWritesThrough('legacy');
+      offerModel.findById.mockReturnValue(makeQuery(program));
+      offerModel.findByIdAndUpdate.mockReturnValue(
+        makeQuery({ ...program, fee_mode: 'auto' }),
+      );
+
+      await service.updateOffer(
+        offerId,
+        { fee_mode: 'auto' },
+        HQ_ACCESS,
+        ADMIN,
+      );
+
+      expect(
+        adminActivity.append.mock.calls.filter(
+          ([entry]) => entry.action === 'offer.updated',
+        ),
+      ).toEqual([]);
+    });
+  });
+
   describe('updateOffer', () => {
     const offerId = new Types.ObjectId().toHexString();
 

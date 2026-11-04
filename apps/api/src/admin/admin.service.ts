@@ -310,6 +310,7 @@ import {
   type MemberRateRefuseMode,
   refusesAboveLimit,
 } from 'src/offer/member-rate-refusal';
+import { programFeeModePatch } from 'src/offer/program-fee-mode';
 import {
   INVOLVE_SHOP_SOURCE,
   InvolveShop,
@@ -324,6 +325,7 @@ import type {
   AdminV2ConversionListSummary,
   AdminV2MyCashbackUsersCounts,
   AdminV2MyCashbackUsersSummary,
+  AdminV2ProgramFeeMode,
   AdminV2SummaryResponse,
 } from '@gogocash/contracts';
 import {
@@ -348,6 +350,8 @@ type AdminOfferUpdateData = {
    */
   cashback_allowed?: boolean;
   commission_store?: number;
+  /** #4969: the GoGoCash fee mode; absent leaves the stored one. */
+  fee_mode?: AdminV2ProgramFeeMode;
   competitor_rates?: CompetitorRate[];
   max_cap?: number;
   extra_store?: boolean;
@@ -3807,6 +3811,8 @@ export class AdminService {
             : {}),
           commission_store:
             updateData.commission_store ?? offer.commission_store ?? 0,
+          // #4969: the GoGoCash fee mode; absent leaves the stored one.
+          ...programFeeModePatch(updateData),
           ...(updateData.competitor_rates !== undefined
             ? { competitor_rates: updateData.competitor_rates }
             : {}),
@@ -3965,6 +3971,8 @@ export class AdminService {
           : {}),
         commission_store:
           updateData.commission_store ?? offer.commission_store ?? 0,
+        // Mirrors updateOfferLegacy (#4969).
+        ...programFeeModePatch(updateData),
         ...(updateData.competitor_rates !== undefined
           ? { competitor_rates: updateData.competitor_rates }
           : {}),
