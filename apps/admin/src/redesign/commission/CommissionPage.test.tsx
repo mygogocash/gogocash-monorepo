@@ -1465,6 +1465,11 @@ describe("CommissionPage > what members get follows Fee Structure (#5538)", () =
     const { client, unmount } = renderPage();
     const dialog = await openBestRate();
     await within(dialog).findByText("Members get 9.5% after the fee");
+    // The entry keeps Fee Structure's own answer, the shape every reader of
+    // the key expects, never a number the page worked out.
+    expect(client.getQueryData(["admin", "system-fee-percent"])).toEqual([
+      { system: 5 },
+    ]);
     unmount();
 
     render(

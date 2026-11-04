@@ -41,18 +41,23 @@ export function resolveSystemFeePercent(
  * `ResponseFee[]` answer (#5538: the Commission page once kept a bare number
  * there, and each screen then read the other's entry as no fee).
  *
- * Returns the 30% fallback (`isFallback: true`) while loading or when the
- * fetch fails. `isPending` is true until Fee Structure has answered this
- * screen's own read, so a screen can wait for the real fee instead of working
- * on the fallback (#5512: the redesign program page's Cashback Edit) or on a
- * fee cached before it changed (#5538).
+ * Returns the 30% fallback (`isFallback: true`) while no answer has come yet
+ * or when Fee Structure has never answered. `isPending` is true until Fee
+ * Structure has answered this screen's own read, so a screen can wait for the
+ * real fee instead of working on the fallback (#5512: the redesign program
+ * page's Cashback Edit) or on a fee cached before it changed (#5538).
+ *
+ * When a read again fails after an earlier answer, the fee stays the one read
+ * last, never the fallback (#5538 review): the classic editor reconciles its
+ * rates whenever the fee changes, and a switch to 30% would have recomputed a
+ * partner rate the admin had just typed and saved it at 30%.
  */
 export function useSystemFeePercent(): SystemFeePercent {
-  const { data, isError, isPending, isFetchedAfterMount } = useQuery<
-    ResponseFee[]
-  >({
+  const { data, isPending, isFetchedAfterMount } = useQuery<ResponseFee[]>({
     queryKey: SYSTEM_FEE_PERCENT_QUERY_KEY,
     queryFn: () => apiClient.getFee(),
+    // Mount always reads again (below); this only spares a reconnect within
+    // a minute of a read.
     staleTime: 60_000,
     // #5538: `makeQueryClient()` never refetches on mount and keeps an entry
     // for 30 minutes, and Fee Structure's save cannot refetch a key nobody is
@@ -62,7 +67,9 @@ export function useSystemFeePercent(): SystemFeePercent {
     refetchOnMount: "always",
   });
   return {
-    ...resolveSystemFeePercent(isError ? undefined : data),
+    // A failed read keeps the answer cached before it (React Query keeps
+    // `data` on a failed refetch); with no answer at all it is undefined.
+    ...resolveSystemFeePercent(data),
     isPending: isPending || !isFetchedAfterMount,
   };
 }

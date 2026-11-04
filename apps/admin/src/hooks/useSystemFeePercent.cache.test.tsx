@@ -91,17 +91,46 @@ describe("useSystemFeePercent on the app's query client (#5538)", () => {
     );
   });
 
-  it("given a fee cached by an earlier screen and the read again fails > then the next screen names the fallback, not the cached fee as configured", async () => {
+  it("given a fee cached by an earlier screen and the read again fails > then the next screen keeps the fee read last and never switches to the 30% fallback", async () => {
     const client = makeTestQueryClient();
     await visitedEarlier(client, 5);
 
     const fee = feeOnItsWay();
-    const next = mountOn(client);
+    const seen: number[] = [];
+    const next = renderHook(
+      () => {
+        const answer = useSystemFeePercent();
+        seen.push(answer.feePercent);
+        return answer;
+      },
+      {
+        wrapper: ({ children }: { children: ReactNode }) =>
+          createElement(QueryClientProvider, { client }, children),
+      },
+    );
     expect(next.result.current.isPending).toBe(true);
 
     fee.fail();
+    await waitFor(() => expect(next.result.current.isPending).toBe(false));
+    expect(next.result.current).toEqual({
+      feePercent: 5,
+      isFallback: false,
+      isPending: false,
+    });
+    // The classic editor reconciles its rates on every fee change: a switch
+    // to 30 would have recomputed a partner rate the admin had typed.
+    expect(seen).not.toContain(30);
+  });
+
+  it("given Fee Structure never answered > then the fee is the named 30% fallback", async () => {
+    const client = makeTestQueryClient();
+    const fee = feeOnItsWay();
+    const first = mountOn(client);
+    expect(first.result.current.isPending).toBe(true);
+
+    fee.fail();
     await waitFor(() =>
-      expect(next.result.current).toEqual({
+      expect(first.result.current).toEqual({
         feePercent: 30,
         isFallback: true,
         isPending: false,

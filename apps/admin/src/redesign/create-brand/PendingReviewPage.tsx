@@ -5,7 +5,7 @@ import { useState } from "react";
 
 import { useSystemFeePercent } from "@/hooks/useSystemFeePercent";
 import { usePermissions } from "@/hooks/usePermissions";
-import { FEE_STRUCTURE_LOADING, feeFallbackText } from "@/lib/commissionFee";
+import { FEE_STRUCTURE_LOADING } from "@/lib/commissionFee";
 import { meetsApiRoleFloor } from "@/lib/rbac/roles";
 import { fetcher } from "@/lib/axios/client";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
@@ -170,12 +170,13 @@ export default function PendingReviewPage({ offerId }: { offerId: string }) {
   const whenLive: KeyValueItem[] = [
     {
       label: "Members' rate",
-      // #5538: no fee named while Fee Structure loads, and the 30% fallback
-      // named as one after it failed (as on the program page, #5527).
+      // #5538: no fee named while Fee Structure loads, nor the 30% fallback
+      // as if configured after it failed. This page works no rate itself:
+      // Approve works the member rate with the server's own Fee Structure.
       value: fee.isPending
         ? `The partner rate after GoGoCash's fee. ${FEE_STRUCTURE_LOADING}`
         : fee.isFallback
-          ? `The partner rate after GoGoCash's fee. ${feeFallbackText(fee.feePercent)}`
+          ? "The partner rate after GoGoCash's fee. The fee could not be read here; the configured fee applies."
           : `The partner rate after GoGoCash's ${fee.feePercent}% fee`,
     },
     { label: "Main link", value: "Auto-pick decides" },

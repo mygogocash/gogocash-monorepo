@@ -48,9 +48,6 @@ vi.mock("@/hooks/usePermissions", () => ({
     can: (permission: string) => permission === "brands:manage",
   }),
 }));
-vi.mock("@/hooks/useSystemFeePercent", () => ({
-  useSystemFeePercent: () => ({ feePercent: 30, isFallback: true }),
-}));
 vi.mock("@/hooks/useObjectUrl", () => ({
   useObjectUrl: () => null,
 }));
