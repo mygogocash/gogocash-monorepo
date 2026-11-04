@@ -52,6 +52,7 @@ Not for:
 
 - Do name the result on the button, with the object: "Switch off Shopee TH".
 - Do say the consequence once, in the body.
+- Don't ask with the browser's own `confirm()`: it has none of these rules, and `apps/admin/src/lib/redesignPortalsGate.test.ts` fails on it under `src/redesign` (#5457).
 - Don't add a close icon; Cancel and Escape close it.
 - Don't reword the server's refusal.
 - Don't use this dialog to gate a money step; use the inline tick.

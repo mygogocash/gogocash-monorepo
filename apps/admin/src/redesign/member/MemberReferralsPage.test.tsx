@@ -530,7 +530,7 @@ describe("MemberReferralsPage: the referral receipt is drawn in the kit Dialog (
     expect(scrim.classList.contains("bg-ggc-ink/55")).toBe(true);
   });
 
-  it("each state of the receipt is drawn inside the pop-up: Loading…, the lines, and a read that failed", async () => {
+  it("each state of the receipt is drawn inside the pop-up: Loading…, the lines, and a friend with no paying purchase yet", async () => {
     const user = userEvent.setup();
     renderPage();
     const { dialog } = await openReceipt(user);
@@ -549,14 +549,69 @@ describe("MemberReferralsPage: the referral receipt is drawn in the kit Dialog (
     ).toHaveLength(2);
     cleanup();
 
-    h.getReferralReceipt.mockRejectedValue(new Error("Network Error"));
+    h.getReferralReceipt.mockResolvedValue({
+      ...RECEIPT,
+      lines: [],
+      totals: { slots: 0, conversions: 0, friendReceived: 0, earned: 0 },
+    });
     renderPage();
-    const failed = await openReceipt(user);
+    const empty = await openReceipt(user);
     expect(
-      await within(failed.dialog).findByText(
-        "Could not load this referral's conversions.",
+      await within(empty.dialog).findByText(
+        "This friend has not made a purchase that paid the inviter yet.",
       ),
     ).toBeTruthy();
+    expect(
+      within(empty.dialog).queryByRole("button", {
+        name: "Copy conversion ID",
+      }),
+    ).toBeNull();
+  });
+
+  it("a read that failed is announced inside the pop-up; Try again shows Loading… while it reads, a second failure is a new alert, and a read that works draws the receipt, with focus kept in the pop-up", async () => {
+    const user = userEvent.setup();
+    let failAgain: (error: Error) => void = () => {};
+    h.getReferralReceipt
+      .mockRejectedValueOnce(new Error("Network Error"))
+      .mockReturnValueOnce(
+        new Promise<ReferralReceipt>((_resolve, reject) => {
+          failAgain = reject;
+        }),
+      )
+      .mockResolvedValue(RECEIPT);
+    renderPage();
+    const { dialog } = await openReceipt(user);
+    const first = await within(dialog).findByRole("alert");
+    expect(first).toHaveTextContent(
+      "Could not load this referral's conversions.",
+    );
+
+    await user.click(within(dialog).getByRole("button", { name: "Try again" }));
+    expect(within(dialog).getByText("Loading…")).toBeTruthy();
+    expect(within(dialog).queryByRole("alert")).toBeNull();
+    // Try again has gone with the error; focus waits on the pop-up, never the page.
+    expect(dialog).toHaveFocus();
+
+    failAgain(new Error("Network Error"));
+    const second = await within(dialog).findByRole("alert");
+    // Drawn anew, so a screen reader hears the second failure too.
+    expect(second).not.toBe(first);
+
+    await user.click(within(dialog).getByRole("button", { name: "Try again" }));
+    await receiptShown(dialog);
+    expect(h.getReferralReceipt).toHaveBeenCalledTimes(3);
+    expect(h.getReferralReceipt).toHaveBeenLastCalledWith(
+      "670a8b13c2d94e5f6a7b8c90",
+    );
+    expect(within(dialog).queryByRole("alert")).toBeNull();
+    expect(dialog).toHaveFocus();
+  });
+
+  it("the pop-up is the kit's 760px width, so the receipt's six columns fit", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const { dialog } = await openReceipt(user);
+    expect(dialog.classList.contains("max-w-[760px]")).toBe(true);
   });
 
   it("focus moves in on open: onto the pop-up while the receipt loads", async () => {
@@ -567,7 +622,23 @@ describe("MemberReferralsPage: the referral receipt is drawn in the kit Dialog (
     expect(dialog).toHaveFocus();
   });
 
-  it("focus moves in on open: onto the receipt's first control once it has loaded, never the close icon", async () => {
+  it("focus moves in on open: on a first open it stays on the pop-up when the receipt lands, so nothing moves under the reader", async () => {
+    const user = userEvent.setup();
+    let land: (receipt: ReferralReceipt) => void = () => {};
+    h.getReferralReceipt.mockReturnValue(
+      new Promise<ReferralReceipt>((resolve) => {
+        land = resolve;
+      }),
+    );
+    renderPage();
+    const { dialog } = await openReceipt(user);
+    expect(dialog).toHaveFocus();
+    land(RECEIPT);
+    await receiptShown(dialog);
+    expect(dialog).toHaveFocus();
+  });
+
+  it("focus moves in on open: onto the receipt's first control when the app's client already holds it (a reopen), never the close icon", async () => {
     const user = userEvent.setup();
     h.getReferralReceipt.mockResolvedValue(RECEIPT);
     renderPage();
@@ -608,6 +679,37 @@ describe("MemberReferralsPage: the referral receipt is drawn in the kit Dialog (
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(view).toHaveFocus();
+  });
+
+  it("when View has left the page by the time the pop-up closes (a search typed just before it), focus goes to the friends search box, never the page body", async () => {
+    const user = userEvent.setup();
+    let answer: (summary: typeof SUMMARY) => void = () => {};
+    h.getUserReferralSummary.mockImplementation(
+      (_id: string, params: { search?: string }) =>
+        params.search
+          ? new Promise((resolve) => {
+              answer = resolve;
+            })
+          : Promise.resolve(SUMMARY),
+    );
+    renderPage();
+    const table = await screen.findByRole("table", { name: "Invited friends" });
+    const view = within(table).getByRole("button", { name: "View" });
+    const search = screen.getByRole("searchbox", {
+      name: "Search invited friends",
+    });
+    fireEvent.change(search, { target: { value: "nic" } });
+    await user.click(view);
+    await screen.findByRole("dialog", { name: "Referral receipt" });
+    // The search lands 300 ms after the typing, with the receipt open: the
+    // friends read goes out again and the table makes way for "Loading…".
+    await waitFor(() => expect(view.isConnected).toBe(false), {
+      timeout: 2000,
+    });
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(search).toHaveFocus();
+    answer(SUMMARY);
   });
 
   it("the close icon closes the pop-up and gives focus back to View", async () => {

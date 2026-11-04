@@ -2,7 +2,7 @@
 
 import { cutMoney2 } from "@gogocash/contracts";
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import InviteQrMark from "@/components/referral/InviteQrMark";
 import ReferralReceiptPanel from "@/components/referral/ReferralReceiptPanel";
@@ -140,7 +140,10 @@ const MONO = "font-ggc-mono text-ggc-id-body [overflow-wrap:anywhere]";
  * id (#4067), and the inviter repair (#2608). View opens the friend's
  * referral receipt in the kit Dialog (#5457), 760px wide so its six columns
  * fit: focus moves in, Tab stays inside, Escape and the close icon close it, a
- * focus move behind it (Cmd/Ctrl+K) comes back, and focus goes back to View.
+ * focus move behind it (Cmd/Ctrl+K) comes back, and focus goes back to View,
+ * or to the friends search box when a search that landed while it was open
+ * has taken View off the page. A read that failed is announced, with Try
+ * again.
  */
 export default function MemberReferralsPage({
   userId,
@@ -159,6 +162,7 @@ export default function MemberReferralsPage({
   const [conversions, setConversions] = useState("");
   const [joined, setJoined] = useState("");
   const [openFriend, setOpenFriend] = useState<string | null>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
   const search = useDebounced(searchInput.trim());
   const params = friendsQuery(
     { search, conversions, joined },
@@ -363,6 +367,7 @@ export default function MemberReferralsPage({
           <MemberFilters
             searchLabel="Search invited friends"
             placeholder="Friend name or user ID…"
+            searchRef={searchRef}
             search={searchInput}
             onSearch={(value) => {
               setSearchInput(value);
@@ -405,11 +410,32 @@ export default function MemberReferralsPage({
           width={760}
           closeLabel="Close referral receipt"
           onClose={() => setOpenFriend(null)}
+          // A search typed just before View lands while the receipt is open,
+          // and the table makes way for "Loading…", View with it.
+          returnFocus={() => searchRef.current}
         >
+          {/* Try again puts a read with no receipt back to pending, so
+              "Loading…" shows while it runs and a second failure is a new alert. */}
           {receiptQ.isError ? (
-            <p className="text-ggc-body text-ggc-danger m-0">
-              Could not load this referral&apos;s conversions.
-            </p>
+            <div className="flex flex-col items-start gap-3">
+              <p role="alert" className="text-ggc-body text-ggc-danger m-0">
+                Could not load this referral&apos;s conversions.
+              </p>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={(event) => {
+                  // Try again goes while the receipt is read: focus waits on
+                  // the pop-up, never the page.
+                  event.currentTarget
+                    .closest<HTMLElement>('[role="dialog"]')
+                    ?.focus();
+                  void receiptQ.refetch();
+                }}
+              >
+                Try again
+              </Button>
+            </div>
           ) : receiptQ.data ? (
             <ReferralReceiptPanel receipt={receiptQ.data} />
           ) : (
