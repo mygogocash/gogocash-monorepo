@@ -398,6 +398,44 @@ describe('CommissionManagementService', () => {
       expect(update.$set).not.toHaveProperty('merchant_domains');
     });
 
+    // #5465 (the card's note on #4969): the GoGoCash fee mode is the admin's
+    // choice, saved with the Cashback save (#5445). Get best rate saves the
+    // partner's refresh, and a refresh never changes the mode.
+    it('fetchBest > never lets a provider refresh change the GoGoCash fee mode', async () => {
+      const provider = {
+        source: 'involve',
+        isEnabled: jest.fn().mockReturnValue(true),
+        refreshOffer: jest.fn().mockResolvedValue({
+          commissions: [{ Commission: '9%' }],
+          fee_mode: 'auto',
+        }),
+      };
+      registry.providerFor.mockReturnValue(provider);
+      offerModel.findById.mockReturnValue({
+        lean: jest.fn().mockResolvedValue({
+          _id: '507f1f77bcf86cd799439011',
+          offer_id: 1001,
+          offer_name: 'Shop A',
+          source: 'involve',
+          fee_mode: 'manual',
+          commissions: [{ Commission: '5%' }],
+          currency: 'THB',
+        }),
+      });
+
+      await seamService.fetchBest(
+        {
+          offerId: '507f1f77bcf86cd799439011',
+          affiliateNetworkId: 'involve_asia',
+        },
+        HQ_ACCESS,
+      );
+
+      const [, update] = offerModel.updateOne.mock.calls[0];
+      expect(update.$set).toEqual({ commissions: [{ Commission: '9%' }] });
+      expect(update.$set).not.toHaveProperty('fee_mode');
+    });
+
     it('fetchBest > given optimise (no provider registered yet) > then it falls through to the unsupported path and never persists', async () => {
       registry.providerFor.mockReturnValue(null);
       offerModel.findById.mockReturnValue({

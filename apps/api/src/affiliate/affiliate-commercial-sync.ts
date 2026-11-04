@@ -137,6 +137,10 @@ export const AFFILIATE_SYNC_FORBIDDEN_FIELDS = [
   'partner_hidden_by_label',
   // #4108 N1: whether the row was live before its hide, written by the hide too.
   'partner_hidden_was_live',
+  // #4969: the GoGoCash fee mode is the admin's choice, saved with the
+  // Cashback save. No partner feed or refresh (Get best rate included, #5465)
+  // ever writes it.
+  'fee_mode',
 ] as const;
 
 /**
