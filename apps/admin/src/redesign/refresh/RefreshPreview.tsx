@@ -19,6 +19,7 @@ import {
   previewFrames,
   quietLine,
   statusWords,
+  unknownWords,
   type ChangeRow,
 } from "./refreshModel";
 
@@ -80,7 +81,7 @@ function ChangeCell({ row }: { row: ChangeRow }) {
         className="text-ggc-ink-faint"
       />
       <span className="sr-only"> to </span>
-      <StatusPill label={to.label} tone={to.tone} />
+      <StatusPill label={to.label} tone={to.tone} sub={row.toNote} />
     </span>
   );
 }
@@ -110,7 +111,12 @@ export default function RefreshPreview({ summary, readAt }: Props) {
         ? "Nothing in those rows becomes approved"
         : "Nothing becomes approved");
   } else {
-    approvedFoot = `Commission ${frames.approvedMoney}${capped ? " in those rows" : ""}; ${WITHDRAW_WHEN}${held ? `. ${held}` : ""}`;
+    // #5211 round 2: approved rows whose commission the server could not read.
+    const unknown =
+      frames.approvedUnknown > 0
+        ? `, ${unknownWords(frames.approvedUnknown)}`
+        : "";
+    approvedFoot = `Commission ${frames.approvedMoney}${capped ? " in those rows" : ""}${unknown}; ${WITHDRAW_WHEN}${held ? `. ${held}` : ""}`;
   }
   const totals: SummaryTotal[] = [
     {

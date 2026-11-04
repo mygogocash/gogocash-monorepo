@@ -7,6 +7,10 @@ import {
 import { Types } from 'mongoose';
 
 import { ConversionIngestService } from 'src/involve/conversion-ingest.service';
+import {
+  applyPostbackIntegrityQuarantine,
+  OUT_OF_RANGE_AMOUNT_QUARANTINE_REASON,
+} from 'src/involve/postback-attribution';
 import { JobService } from 'src/withdraw/cronjob/job.service';
 
 import { HQ_ACCESS, type AdminGeoAccess } from '../scope/admin-geo-scope';
@@ -2354,6 +2358,333 @@ describe('AdminMoneyOperationsService — Involve refresh from partner', () => {
     expect(preview.summary.new_rows).toBe(2);
   });
 
+  // #5211 round 2 review M1: every payout shape the review found to fail the
+  // whole month preview, on a pending and on a rejected row. Each is read as
+  // the ingest's own amount guard reads it: no amount, an exact amount, or held
+  // as out of range, so not known. R1 and R1b are the review's own probes.
+  const PAYOUT_SHAPES: ReadonlyArray<{
+    shape: string;
+    payout: unknown;
+    money: Record<string, unknown>;
+  }> = [
+    { shape: "''", payout: '', money: { payout_by_currency: {} } },
+    { shape: "'   '", payout: '   ', money: { payout_by_currency: {} } },
+    {
+      shape: "'1,234.50'",
+      payout: '1,234.50',
+      money: { payout_by_currency: {}, payout_unknown: 1 },
+    },
+    {
+      shape: "'abc'",
+      payout: 'abc',
+      money: { payout_by_currency: {}, payout_unknown: 1 },
+    },
+    {
+      shape: "'.5'",
+      payout: '.5',
+      money: { payout_by_currency: { THB: '0.5' } },
+    },
+    {
+      shape: "'5.'",
+      payout: '5.',
+      money: { payout_by_currency: { THB: '5' } },
+    },
+    {
+      shape: "'+5'",
+      payout: '+5',
+      money: { payout_by_currency: { THB: '5' } },
+    },
+    {
+      shape: '1e-7',
+      payout: 1e-7,
+      money: { payout_by_currency: { THB: '0.0000001' } },
+    },
+    {
+      shape: '1e21',
+      payout: 1e21,
+      money: { payout_by_currency: {}, payout_unknown: 1 },
+    },
+  ];
+  const REVIEW_PROBES: Record<string, string> = {
+    "pending ''": ' (review R1)',
+    "rejected '1,234.50'": ' (review R1b)',
+  };
+  it.each(
+    ['pending', 'rejected'].flatMap((status) =>
+      PAYOUT_SHAPES.map(
+        (entry) =>
+          [
+            `${status}, payout ${entry.shape}${REVIEW_PROBES[`${status} ${entry.shape}`] ?? ''}`,
+            { ...entry, status },
+          ] as const,
+      ),
+    ),
+  )(
+    'a never-stored row, %s: the month preview answers, and the payout is read as the ingest reads it (#5211 round 2 review M1)',
+    async (_name, { status, payout, money }) => {
+      const ctx = build({
+        partnerPages: [
+          {
+            rows: [
+              {
+                conversion_id: 310,
+                conversion_status: status,
+                payout,
+                currency: 'THB',
+              },
+            ],
+          },
+        ],
+      });
+      const preview = await ctx.service.previewInvolveRefresh(
+        { cohort: '2026-08' },
+        ADMIN,
+        HQ_ACCESS,
+      );
+      expect(preview.summary).toMatchObject({ new_rows: 1 });
+      expect(preview.summary.new_rows_by_status).toEqual({
+        [status]: { count: 1, ...money },
+      });
+      // The commission is not known exactly when the ingest's own guard holds
+      // the row as out of range.
+      expect(
+        applyPostbackIntegrityQuarantine({ conversion_status: status, payout })
+          .flag_reason === OUT_OF_RANGE_AMOUNT_QUARANTINE_REASON,
+      ).toBe('payout_unknown' in money);
+    },
+  );
+
+  it('a never-stored approved row whose payout is not known: newly_approved counts it, adds none of its money and says how many are not known (#5211 round 2 review M1)', async () => {
+    const ctx = build({
+      partnerPages: [
+        {
+          rows: [
+            {
+              conversion_id: 321,
+              conversion_status: 'approved',
+              payout: '',
+              currency: 'THB',
+            },
+            {
+              conversion_id: 322,
+              conversion_status: 'approved',
+              payout: 'abc',
+              currency: 'THB',
+            },
+            // Neither a number nor text: not known either.
+            {
+              conversion_id: 323,
+              conversion_status: 'approved',
+              payout: true,
+              currency: 'THB',
+            },
+            {
+              conversion_id: 324,
+              conversion_status: 'approved',
+              payout: 2.5,
+              currency: 'THB',
+            },
+            // A stored row that moves keeps its payout as sent, as before.
+            {
+              conversion_id: 325,
+              conversion_status: 'approved',
+              payout: 100,
+              currency: 'THB',
+            },
+          ],
+        },
+      ],
+      storedStatuses: { 325: 'pending' },
+    });
+    const preview = await ctx.service.previewInvolveRefresh(
+      { cohort: '2026-08' },
+      ADMIN,
+      HQ_ACCESS,
+    );
+    expect(preview.summary.new_rows_by_status).toEqual({
+      approved: {
+        count: 4,
+        payout_by_currency: { THB: '2.5' },
+        payout_unknown: 2,
+      },
+    });
+    expect(preview.summary.newly_approved).toEqual({
+      count: 5,
+      payout_by_currency: { THB: '102.5' },
+      payout_unknown: 2,
+    });
+    expect(Object.values(preview.summary.transitions)).toEqual([
+      { count: 1, payout_by_currency: { THB: '100' } },
+    ]);
+  });
+
+  it('counts a never-stored conversion ID read more than once as one row: the later read, unless it would move a final status back to an open one (#5211 round 2 review L1)', async () => {
+    const ctx = build({
+      partnerPages: [
+        {
+          rows: [
+            {
+              conversion_id: 77,
+              conversion_status: 'pending',
+              payout: 10,
+              currency: 'THB',
+            },
+            {
+              conversion_id: 78,
+              conversion_status: 'approved',
+              payout: 20,
+              currency: 'THB',
+            },
+            {
+              conversion_id: 79,
+              conversion_status: 'rejected',
+              payout: 30,
+              currency: 'THB',
+            },
+            {
+              conversion_id: ' 080',
+              conversion_status: 'pending',
+              payout: 1,
+              currency: 'THB',
+            },
+            { conversion_status: 'pending', payout: 2, currency: 'THB' },
+          ],
+          nextPage: true,
+        },
+        {
+          rows: [
+            {
+              conversion_id: 77,
+              conversion_status: 'approved',
+              payout: 11,
+              currency: 'THB',
+            },
+            {
+              conversion_id: 78,
+              conversion_status: 'pending',
+              payout: 21,
+              currency: 'THB',
+            },
+            {
+              conversion_id: 79,
+              conversion_status: 'approved',
+              payout: 31,
+              currency: 'THB',
+            },
+            {
+              conversion_id: 80,
+              conversion_status: 'approved',
+              payout: 3,
+              currency: 'THB',
+            },
+            { conversion_status: 'pending', payout: 4, currency: 'THB' },
+          ],
+        },
+      ],
+    });
+    const preview = await ctx.service.previewInvolveRefresh(
+      { cohort: '2026-08' },
+      ADMIN,
+      HQ_ACCESS,
+    );
+    // 77: pending, then approved, a forward move: the later read. 78:
+    // approved, then pending, a move back the ingest refuses: the earlier
+    // read. 79: rejected, then approved, final to final: the later read.
+    // ' 080' and 80 are one ID, as the stored-row read matches them. The two
+    // rows with no ID are two rows.
+    expect(preview.summary).toMatchObject({ partner_rows: 10, new_rows: 6 });
+    expect(preview.summary.new_rows_by_status).toEqual({
+      approved: { count: 4, payout_by_currency: { THB: '65' } },
+      pending: { count: 2, payout_by_currency: { THB: '6' } },
+    });
+    expect(preview.summary.newly_approved).toEqual({
+      count: 4,
+      payout_by_currency: { THB: '65' },
+    });
+  });
+
+  it('groups a never-stored row whose status is not text as pending, and an empty or blank status as an empty one, as the ingest stores them (#5211 round 2 review L2)', async () => {
+    const ctx = build({
+      partnerPages: [
+        {
+          rows: [
+            {
+              conversion_id: 91,
+              conversion_status: 7,
+              payout: 1,
+              currency: 'THB',
+            },
+            {
+              conversion_id: 92,
+              conversion_status: null,
+              payout: 2,
+              currency: 'THB',
+            },
+            {
+              conversion_id: 93,
+              conversion_status: '',
+              payout: 4,
+              currency: 'THB',
+            },
+            {
+              conversion_id: 94,
+              conversion_status: '   ',
+              payout: 8,
+              currency: 'THB',
+            },
+          ],
+        },
+      ],
+    });
+    const preview = await ctx.service.previewInvolveRefresh(
+      { cohort: '2026-08' },
+      ADMIN,
+      HQ_ACCESS,
+    );
+    expect(preview.summary.new_rows_by_status).toEqual({
+      '': { count: 2, payout_by_currency: { THB: '12' } },
+      pending: { count: 2, payout_by_currency: { THB: '3' } },
+    });
+  });
+
+  it("sums a never-stored row's fractional satang and a negative payout exactly, never rounded or left out (#5211 round 2 review L2)", async () => {
+    const ctx = build({
+      partnerPages: [
+        {
+          rows: [
+            {
+              conversion_id: 95,
+              conversion_status: 'pending',
+              payout: 0.105,
+              currency: 'THB',
+            },
+            {
+              conversion_id: 96,
+              conversion_status: 'pending',
+              payout: -3.25,
+              currency: 'THB',
+            },
+            {
+              conversion_id: 97,
+              conversion_status: 'rejected',
+              payout: '100.005',
+              currency: 'THB',
+            },
+          ],
+        },
+      ],
+    });
+    const preview = await ctx.service.previewInvolveRefresh(
+      { cohort: '2026-08' },
+      ADMIN,
+      HQ_ACCESS,
+    );
+    expect(preview.summary.new_rows_by_status).toEqual({
+      pending: { count: 2, payout_by_currency: { THB: '-3.145' } },
+      rejected: { count: 1, payout_by_currency: { THB: '100.005' } },
+    });
+  });
+
   it('in an older month, previews only rows still open, like the re-read', async () => {
     const ctx = build({
       partnerPages: [
@@ -2751,5 +3082,52 @@ describe('AdminMoneyOperationsService — partner refresh (#4955)', () => {
       apply_enabled: false,
     });
     expect(ctx.reconcile).not.toHaveBeenCalled();
+  });
+
+  it('its Involve month preview sends new_rows_by_status too, for the offer it is filtered to (#5211 round 2 review L2)', async () => {
+    const ctx = build({
+      partnerPages: [
+        {
+          rows: [
+            {
+              conversion_id: 1,
+              offer_id: 10,
+              conversion_status: 'pending',
+              payout: '1.5',
+              currency: 'THB',
+            },
+            {
+              conversion_id: 2,
+              offer_id: 99,
+              conversion_status: 'approved',
+              payout: '7',
+              currency: 'THB',
+            },
+            {
+              conversion_id: 3,
+              offer_id: 10,
+              conversion_status: 'paid',
+              payout: 2,
+              currency: 'THB',
+            },
+          ],
+        },
+      ],
+    });
+    const preview = await ctx.service.previewPartnerRefresh(
+      { partner: 'involve', cohort: '2026-08', offer_id: 10 },
+      ADMIN,
+      HQ_ACCESS,
+    );
+    expect(preview.summary).toMatchObject({
+      partner: 'involve',
+      mode: 'cohort',
+      offer_id: 10,
+      new_rows: 2,
+    });
+    expect(preview.summary.new_rows_by_status).toEqual({
+      approved: { count: 1, payout_by_currency: { THB: '2' } },
+      pending: { count: 1, payout_by_currency: { THB: '1.5' } },
+    });
   });
 });

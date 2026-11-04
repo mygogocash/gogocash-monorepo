@@ -172,6 +172,18 @@ export type MyCashbackPreviewSummary = {
   verdict?: MyCashbackVerdict;
 };
 
+/**
+ * A count of conversions and their commission per currency, as exact decimal
+ * strings. #5211 round 2: `payout_unknown`, sent only when above 0, counts
+ * those whose commission the server could not read; none of it is in the
+ * totals.
+ */
+export type CountAndCommission = {
+  count: number;
+  payout_by_currency: MoneyAmounts;
+  payout_unknown?: number;
+};
+
 export type PartnerRefreshSummary = {
   cohort: string;
   range: { start_date: string; end_date: string };
@@ -187,14 +199,12 @@ export type PartnerRefreshSummary = {
   unchanged: number;
   new_rows: number;
   /**
-   * #5211: the rows in `new_rows` by the status Involve gives them, each with
-   * its count and commission per currency, the shape of `transitions`. A
-   * server before #5211 PR 3 does not send it.
+   * #5211: the rows in `new_rows` by the status Involve gives them, before our
+   * checks (the ingest may still hold some), each with its count and
+   * commission per currency, the shape of `transitions`. A server before
+   * #5211 PR 3 does not send it.
    */
-  new_rows_by_status?: Record<
-    string,
-    { count: number; payout_by_currency: MoneyAmounts }
-  >;
+  new_rows_by_status?: Record<string, CountAndCommission>;
   held_rows: number;
   /** Would move a final row back to open; the re-read never passes these on. */
   skipped_backwards: number;
@@ -208,7 +218,7 @@ export type PartnerRefreshSummary = {
     string,
     { count: number; payout_by_currency: MoneyAmounts }
   >;
-  newly_approved: { count: number; payout_by_currency: MoneyAmounts };
+  newly_approved: CountAndCommission;
   samples: Array<{
     conversion_id: string;
     from: string;

@@ -5,6 +5,7 @@
  * are added up here.
  */
 import type {
+  CountAndCommission,
   MoneyAmounts,
   PartnerRefreshResult,
   PartnerRefreshSummary,
@@ -110,13 +111,45 @@ function cutToSatang(amount: string): string {
   return /^-0(?:\.0*)?$/.test(cut) ? cut.slice(1) : cut;
 }
 
-/** "1,920.00 THB · 7.50 USD": each currency as it came, cut, never summed. */
+/** The server's key for an amount that came with no currency (#5211 round 2). */
+const NO_CURRENCY = "unknown";
+
+/**
+ * "1,920.00 THB · 7.50 USD": each currency as it came, cut, never summed. An
+ * amount that came with no currency prints with no code, never as THB or as
+ * "unknown" (#5211 round 2 review L4).
+ */
 export function moneyWords(amounts: MoneyAmounts | undefined): string {
   const entries = Object.entries(amounts ?? {});
   if (entries.length === 0) return EMPTY_VALUE;
   return entries
-    .map(([currency, amount]) => formatMoney(cutToSatang(amount), currency))
+    .map(([currency, amount]) =>
+      formatMoney(
+        cutToSatang(amount),
+        currency === NO_CURRENCY ? "" : currency,
+      ).trimEnd(),
+    )
     .join(" · ");
+}
+
+/** "not known for 2": rows whose commission the server could not read (#5211 round 2). */
+export function unknownWords(count: number): string {
+  return `not known for ${countWords(count)}`;
+}
+
+/**
+ * A status's commission: each currency as `moneyWords` gives it, and (#5211
+ * round 2 review M1) how many rows' commission the server could not read:
+ * "588.20 THB; not known for 2", or "Not known for 1" when no amount is
+ * known. An unknown amount is never drawn as 0 or a guess.
+ */
+function commissionWords(total: CountAndCommission): string {
+  const known = moneyWords(total.payout_by_currency);
+  const unknown = total.payout_unknown ?? 0;
+  if (unknown <= 0) return known;
+  if (known !== EMPTY_VALUE) return `${known}; ${unknownWords(unknown)}`;
+  const words = unknownWords(unknown);
+  return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
 const STATUS_WORDS: Record<string, { label: string; tone: StatusTone }> = {
@@ -136,9 +169,11 @@ export function statusWords(status: string): {
 } {
   const key = status.trim().toLowerCase();
   if (key === "") return { label: "No status", tone: "neutral" };
-  const known = STATUS_WORDS[key];
+  // #5211 round 2 review L3: own keys only, so a word such as "constructor"
+  // or "__proto__" gets its own words, never an empty pill.
+  const known = Object.hasOwn(STATUS_WORDS, key) ? STATUS_WORDS[key] : null;
   if (known) return known;
-  const words = key.replace(/_/g, " ");
+  const words = key.replace(/_/g, " ").trim() || key;
   return {
     label: words.charAt(0).toUpperCase() + words.slice(1),
     tone: "neutral",
@@ -153,10 +188,17 @@ export type ChangeRow = {
    * a server before #5211 PR 3.
    */
   to: string | null;
+  /**
+   * #5211 round 2 review L1: words under a row not stored yet that has a
+   * status: it is Involve's, before our checks, which may still hold the row.
+   */
+  toNote?: string;
   count: number;
   /** Null when the server does not send it: drawn "Waiting on the server". */
   money: string | null;
 };
+
+const NEW_STATUS_NOTE = "Involve's status, before our checks";
 
 /**
  * The changes table: one row per "from→to" the server counted, then the rows
@@ -185,8 +227,9 @@ export function changeRows(summary: PartnerRefreshSummary): ChangeRow[] {
         key: `new:${status}`,
         from: "new",
         to: status,
+        toNote: NEW_STATUS_NOTE,
         count: value.count,
-        money: moneyWords(value.payout_by_currency),
+        money: commissionWords(value),
       });
     }
   } else if (summary.new_rows > 0) {
@@ -240,6 +283,8 @@ function takeBacks(summary: PartnerRefreshSummary): TakeBack[] {
 export function previewFrames(summary: PartnerRefreshSummary): {
   approved: number;
   approvedMoney: string;
+  /** #5211 round 2: approved rows whose commission the server could not read. */
+  approvedUnknown: number;
   other: number;
   takenBack: number;
   read: number;
@@ -248,6 +293,7 @@ export function previewFrames(summary: PartnerRefreshSummary): {
   return {
     approved,
     approvedMoney: moneyWords(summary.newly_approved.payout_by_currency),
+    approvedUnknown: summary.newly_approved.payout_unknown ?? 0,
     other: Math.max(0, transitionTotal(summary) + summary.new_rows - approved),
     takenBack: takeBacks(summary).reduce(
       (total, back) => total + back.count,
@@ -333,12 +379,15 @@ export function heldFoot(summary: PartnerRefreshSummary): string | null {
  * them as approved.
  */
 export function confirmConsequence(summary: PartnerRefreshSummary): string {
-  const { approved, approvedMoney, other } = previewFrames(summary);
+  const { approved, approvedMoney, approvedUnknown, other } =
+    previewFrames(summary);
   const cap = previewCapWords(summary);
   const held = heldWords(summary);
   let approvedPart = "";
   if (approved > 0) {
-    approvedPart = `${countWords(approved)} ${plural(approved, "conversion becomes", "conversions become")} approved, with ${approvedMoney} commission; ${WITHDRAW_WHEN}.`;
+    const unknown =
+      approvedUnknown > 0 ? `, ${unknownWords(approvedUnknown)}` : "";
+    approvedPart = `${countWords(approved)} ${plural(approved, "conversion becomes", "conversions become")} approved, with ${approvedMoney} commission${unknown}; ${WITHDRAW_WHEN}.`;
   } else if (!held) {
     approvedPart = `${cap ? "no" : "No"} conversion becomes approved.`;
   }

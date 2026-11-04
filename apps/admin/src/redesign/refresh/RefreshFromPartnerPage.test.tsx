@@ -399,7 +399,7 @@ describe("RefreshFromPartnerPage: drawn states (#4207)", () => {
       "ChangeConversionsCommission",
       "Pending to Approved31214,880.40 THB",
       "Pending to Rejected411,920.00 THB",
-      "New to Pending12588.20 THB",
+      "New to PendingInvolve's status, before our checks12588.20 THB",
     ]);
     // #5211: the server sends the new rows by status with their commission,
     // so nothing in the table waits on the server.
@@ -445,6 +445,44 @@ describe("RefreshFromPartnerPage: drawn states (#4207)", () => {
     // Its commission is not in that answer: greyed, never 0 or a guess.
     expect(within(rows[3]).getByText("Waiting on the server").textContent).toBe(
       "Waiting on the server",
+    );
+  });
+
+  it("1A > given new rows whose commission the server could not read > then their row and the Will become approved frame say how many are not known (#5211 round 2 review M1)", async () => {
+    api.previewPartnerRefresh.mockResolvedValue({
+      ...FIXTURE_PREVIEW,
+      summary: {
+        ...FIXTURE_SUMMARY,
+        new_rows: 14,
+        new_rows_by_status: {
+          approved: {
+            count: 2,
+            payout_by_currency: { THB: "10" },
+            payout_unknown: 1,
+          },
+          pending: { count: 12, payout_by_currency: { THB: "588.2" } },
+        },
+        newly_approved: {
+          count: 314,
+          payout_by_currency: { THB: "14890.4" },
+          payout_unknown: 1,
+        },
+      },
+    });
+    const user = userEvent.setup();
+    renderPage();
+    await previewOctober(user);
+
+    const table = await screen.findByRole("table", { name: "Changes" });
+    const rows = within(table).getAllByRole("row");
+    expect(rows.slice(3).map((row) => row.textContent)).toEqual([
+      "New to ApprovedInvolve's status, before our checks210.00 THB; not known for 1",
+      "New to PendingInvolve's status, before our checks12588.20 THB",
+    ]);
+    expect(
+      screen.getByText("Will become approved").parentElement?.textContent,
+    ).toBe(
+      `Will become approved314conversionsCommission 14,890.40 THB, not known for 1; members can withdraw their share once it is payable. ${HELD_5_FOOT}`,
     );
   });
 

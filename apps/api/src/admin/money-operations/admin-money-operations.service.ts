@@ -24,6 +24,7 @@ import {
   canonicalConversionStatus,
   isReleasableOriginalConversionStatus,
   isReleasableQuarantineReason,
+  movesFinalConversionStatusBackwards,
   RELEASABLE_QUARANTINE_REASONS,
 } from 'src/common/conversion-status';
 import {
@@ -34,6 +35,7 @@ import { holdReleaseOf } from 'src/involve/hold-release-receipt';
 import { normalizeConversionStatus } from 'src/involve/involve-postback.mapper';
 import {
   applyPostbackIntegrityQuarantine,
+  OUT_OF_RANGE_AMOUNT_QUARANTINE_REASON,
   UNATTRIBUTED_LINK_REASON,
 } from 'src/involve/postback-attribution';
 import {
@@ -252,8 +254,25 @@ type ClaimFence =
       match: ClaimMatch | null;
     };
 
-/** One partner row's commission as Involve sent it, before it is summed. */
-type PreviewMoney = { amount: unknown; currency: unknown };
+/**
+ * One partner row's commission before it is summed. #5211 round 2 (review
+ * M1): `unreadable` marks a never-stored row whose payout the ingest would
+ * hold as out of range, so its amount is not known and is never added.
+ */
+type PreviewMoney = { amount: unknown; currency: unknown; unreadable?: true };
+
+/**
+ * A count and its exact commission per currency. `payout_unknown`, sent only
+ * when above 0, counts the rows whose commission is not known (round 2).
+ */
+type PreviewTotal = {
+  count: number;
+  payout_by_currency: Record<string, string>;
+  payout_unknown?: number;
+};
+
+/** A never-stored row of the month preview: its status and its commission. */
+type NewPreviewRow = { next: string; money: PreviewMoney };
 
 /**
  * #5211: adds one row's commission to its group in the month preview. The
@@ -272,28 +291,86 @@ function groupMoney(
 }
 
 /**
+ * #5211: one list's count and its exact commission per currency
+ * (`sumDecimalsByCurrency`, never binary floats). A row with no amount is
+ * counted and adds no money. Round 2 (review M1): neither does a row whose
+ * amount is not known, and `payout_unknown` says how many there are.
+ */
+function countAndPayout(money: readonly PreviewMoney[]): PreviewTotal {
+  const unknown = money.filter((row) => row.unreadable).length;
+  return {
+    count: money.length,
+    payout_by_currency: sumDecimalsByCurrency(money),
+    ...(unknown > 0 ? { payout_unknown: unknown } : {}),
+  };
+}
+
+/**
  * #5211: the month preview's shape per key, shared by `transitions` and
- * `new_rows_by_status`: each key in order, with its count and its exact
- * commission per currency (`sumDecimalsByCurrency`, never binary floats). A
- * row with no amount is counted and adds no money.
+ * `new_rows_by_status`: each key in order, with its `countAndPayout`.
  */
 function countsWithPayout(
   groups: ReadonlyMap<string, readonly PreviewMoney[]>,
-): Record<
-  string,
-  { count: number; payout_by_currency: Record<string, string> }
-> {
+): Record<string, PreviewTotal> {
   return Object.fromEntries(
     [...groups]
       .sort(([a], [b]) => (a < b ? -1 : 1))
-      .map(([key, money]) => [
-        key,
-        {
-          count: money.length,
-          payout_by_currency: sumDecimalsByCurrency(money),
-        },
-      ]),
+      .map(([key, money]) => [key, countAndPayout(money)]),
   );
+}
+
+/**
+ * #5211 round 2 (review M1): a never-stored row's commission, its payout read
+ * as the ingest reads it, so no payout can fail the preview. No payout, null
+ * or blank text is no amount. A payout the ingest's own amount guard holds as
+ * `amount_out_of_range` (text that is not a number, a number that is not
+ * finite, or more than MAX_CONVERSION_AMOUNT), or one that is neither a
+ * number nor text, is not known: it adds no money. Any other payout adds the
+ * number the ingest stores, written out exactly.
+ */
+function newRowMoney(row: Record<string, unknown>): PreviewMoney {
+  const { payout, currency } = row;
+  if (
+    payout === undefined ||
+    payout === null ||
+    (typeof payout === 'string' && payout.trim() === '')
+  ) {
+    return { amount: undefined, currency };
+  }
+  if (
+    (typeof payout !== 'number' && typeof payout !== 'string') ||
+    applyPostbackIntegrityQuarantine({ payout }).flag_reason ===
+      OUT_OF_RANGE_AMOUNT_QUARANTINE_REASON
+  ) {
+    return { amount: undefined, currency, unreadable: true };
+  }
+  return { amount: plainDecimalText(Number(payout)), currency };
+}
+
+/**
+ * A finite number as plain decimal text: the shortest digits that read back
+ * as the same number, as `String` gives them, with an exponent written out.
+ * An amount the guard lets through is at most MAX_CONVERSION_AMOUNT, so only
+ * one under 1e-6 prints with an exponent: 1e-7 is "0.0000001".
+ */
+function plainDecimalText(value: number): string {
+  const text = String(value);
+  const tiny = /^(-?)(\d)(?:\.(\d+))?e-(\d+)$/.exec(text);
+  if (!tiny) return text;
+  const [, sign, lead, rest = '', exponent] = tiny;
+  return `${sign}0.${'0'.repeat(Number(exponent) - 1)}${lead}${rest}`;
+}
+
+/**
+ * #5211 round 2 (review L1): what makes two reads of one Involve conversion
+ * one row: its ID as a whole number, so '77' and 77 are one ID, as the
+ * stored-row read matches them. Any other ID has no key.
+ */
+function conversionIdKey(id: unknown): string | null {
+  const text =
+    typeof id === 'number' || typeof id === 'string' ? String(id).trim() : '';
+  const value = text === '' ? Number.NaN : Number(text);
+  return Number.isSafeInteger(value) ? String(value) : null;
 }
 
 /** Stable JSON: object keys sorted, so equal inputs hash equally. */
@@ -2729,15 +2806,25 @@ export class AdminMoneyOperationsService {
    * (both fold paid to approved).
    *
    * #5211: a row we have never stored is counted in `new_rows`, and in
-   * `new_rows_by_status` under the status Involve gives it, with its
-   * commission: the shape of `transitions`, built by the same
-   * `countsWithPayout`. A row before the floor month is skipped, never new.
+   * `new_rows_by_status` under the status Involve gives it, before our checks
+   * (the ingest may still hold it), with its commission: the shape of
+   * `transitions`, built by the same `countsWithPayout`. A row before the
+   * floor month is skipped, never new.
+   *
+   * Round 2: its payout is read as the ingest reads it (`newRowMoney`, review
+   * M1), and a never-stored ID read more than once is one row (review L1).
+   * Stored rows keep their raw payouts, as before.
    */
   private summarizeCohortPreview(rows: readonly InvolveCohortPreviewRow[]) {
     const transitions = new Map<string, PreviewMoney[]>();
     const newByStatus = new Map<string, PreviewMoney[]>();
+    // Review L1: one entry per never-stored ID. The later read replaces the
+    // earlier one, unless it would move a final status back to an open one,
+    // which the ingest refuses: then the earlier read stays. A row with no
+    // usable ID is counted on its own.
+    const newById = new Map<string, NewPreviewRow>();
+    const newWithoutId: NewPreviewRow[] = [];
     let unchanged = 0;
-    let newRows = 0;
     let heldRows = 0;
     let skippedBackwards = 0;
     let skippedFinal = 0;
@@ -2764,13 +2851,21 @@ export class AdminMoneyOperationsService {
           ? row.conversion_status
           : undefined,
       );
-      const money = { amount: row.payout, currency: row.currency };
       if (storedStatus === undefined) {
-        newRows += 1;
-        groupMoney(newByStatus, next, money);
-        if (next === 'approved') newlyApproved.push(money);
+        const read = { next, money: newRowMoney(row) };
+        const key = conversionIdKey(row.conversion_id);
+        const earlier = key === null ? undefined : newById.get(key);
+        if (key === null) {
+          newWithoutId.push(read);
+        } else if (
+          !earlier ||
+          !movesFinalConversionStatusBackwards(earlier.next, next)
+        ) {
+          newById.set(key, read);
+        }
         continue;
       }
+      const money = { amount: row.payout, currency: row.currency };
       const current = canonicalConversionStatus(storedStatus);
       if (current === QUARANTINED) {
         heldRows += 1;
@@ -2793,21 +2888,23 @@ export class AdminMoneyOperationsService {
         });
       }
     }
+    const newRows = [...newById.values(), ...newWithoutId];
+    for (const { next, money } of newRows) {
+      groupMoney(newByStatus, next, money);
+      if (next === 'approved') newlyApproved.push(money);
+    }
 
     return {
       partner_rows: rows.length,
       unchanged,
-      new_rows: newRows,
+      new_rows: newRows.length,
       new_rows_by_status: countsWithPayout(newByStatus),
       held_rows: heldRows,
       skipped_backwards: skippedBackwards,
       skipped_final: skippedFinal,
       skipped_never_stored_before_floor: skippedNeverStoredBeforeFloor,
       transitions: countsWithPayout(transitions),
-      newly_approved: {
-        count: newlyApproved.length,
-        payout_by_currency: sumDecimalsByCurrency(newlyApproved),
-      },
+      newly_approved: countAndPayout(newlyApproved),
       samples,
     };
   }

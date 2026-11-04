@@ -89,15 +89,19 @@ function previewBlock(): string {
   );
 }
 
-/** The keys of the admin's `PartnerRefreshSummary` type. */
-function clientTypeKeys(): string[] {
-  const block = captureOnce(
+/** The body of one of the admin's exported object types. */
+function clientTypeBlock(name: string): string {
+  return captureOnce(
     source(CLIENT_PATH),
-    /\nexport type PartnerRefreshSummary = \{\n([\s\S]*?)\n\};/,
-    "PartnerRefreshSummary",
+    new RegExp(`\\nexport type ${name} = \\{\\n([\\s\\S]*?)\\n\\};`),
+    name,
     CLIENT_PATH,
   );
-  return keysAt(block, 2).sort();
+}
+
+/** The keys of one of the admin's exported object types. */
+function clientTypeKeys(name: string): string[] {
+  return keysAt(clientTypeBlock(name), 2).sort();
 }
 
 describe("the month preview: page 22's fixture and type against the API's source (#5211)", () => {
@@ -107,14 +111,14 @@ describe("the month preview: page 22's fixture and type against the API's source
     const apiKeys = [...keysAt(diffBlock(), 6), ...keysAt(preview, 6)].sort();
     expect(apiKeys).toContain("new_rows_by_status");
     expect(Object.keys(FIXTURE_SUMMARY).sort()).toEqual(apiKeys);
-    expect(clientTypeKeys()).toEqual(apiKeys);
+    expect(clientTypeKeys("PartnerRefreshSummary")).toEqual(apiKeys);
     // A server before #5211 PR 3 sends the same answer without the new field.
     expect(Object.keys(FIXTURE_PREVIEW_OLDER_SERVER.summary).sort()).toEqual(
       apiKeys.filter((key) => key !== "new_rows_by_status"),
     );
   });
 
-  it("the API builds new_rows_by_status as it builds transitions, a count and an exact payout_by_currency per key, and the fixture's entries carry those keys", () => {
+  it("the API builds new_rows_by_status as it builds transitions, and newly_approved with the same count and exact payout_by_currency; the admin's CountAndCommission carries exactly those keys (#5211 round 2)", () => {
     const diff = diffBlock();
     const builderOf = (key: string) =>
       captureOnce(
@@ -126,32 +130,47 @@ describe("the month preview: page 22's fixture and type against the API's source
         `${key}'s builder`,
         SERVICE_PATH,
       );
-    const builder = builderOf("new_rows_by_status");
-    expect(builderOf("transitions")).toBe(builder);
-    const body = captureOnce(
-      source(SERVICE_PATH),
-      new RegExp(`\\nfunction ${builder}\\(([\\s\\S]*?)\\n\\}\\n`),
-      `function ${builder}`,
+    const functionBody = (name: string) =>
+      captureOnce(
+        source(SERVICE_PATH),
+        new RegExp(`\\nfunction ${name}\\(([\\s\\S]*?)\\n\\}\\n`),
+        `function ${name}`,
+        SERVICE_PATH,
+      );
+    const perKey = builderOf("new_rows_by_status");
+    expect(builderOf("transitions")).toBe(perKey);
+    const entry = builderOf("newly_approved");
+    // The per-key builder gives every key the entry builder's answer.
+    expect(functionBody(perKey)).toMatch(
+      new RegExp(`\\[key, ${entry}\\(money\\)\\]`),
+    );
+    const answer = captureOnce(
+      functionBody(entry),
+      /\n {2}return \{\n([\s\S]*?)\n {2}\};/,
+      `${entry}'s answer`,
       SERVICE_PATH,
     );
-    const entry = captureOnce(
-      body,
-      /\n {8}\{\n([\s\S]*?)\n {8}\},\n/,
-      `${builder}'s entry`,
-      SERVICE_PATH,
+    expect(answer).toMatch(/^ {4}payout_by_currency: sumDecimalsByCurrency\(/m);
+    // Its keys: those it always sends, and the one it adds when needed.
+    const sometimes = [
+      ...answer.matchAll(/\{ ([A-Za-z_][A-Za-z0-9_]*): /g),
+    ].map((match) => match[1]);
+    const apiKeys = [...keysAt(answer, 4), ...sometimes].sort();
+    expect(apiKeys).toEqual(["count", "payout_by_currency", "payout_unknown"]);
+    expect(clientTypeKeys("CountAndCommission")).toEqual(apiKeys);
+    const summaryType = clientTypeBlock("PartnerRefreshSummary");
+    expect(summaryType).toMatch(
+      /^ {2}new_rows_by_status\?: Record<string, CountAndCommission>;$/m,
     );
-    expect(keysAt(entry, 10).sort()).toEqual(["count", "payout_by_currency"]);
-    expect(entry).toMatch(/^ {10}payout_by_currency: sumDecimalsByCurrency\(/m);
+    expect(summaryType).toMatch(/^ {2}newly_approved: CountAndCommission;$/m);
     const entries = [
       ...Object.values(FIXTURE_SUMMARY.transitions),
       ...Object.values(FIXTURE_SUMMARY.new_rows_by_status ?? {}),
+      FIXTURE_SUMMARY.newly_approved,
     ];
-    expect(entries).toHaveLength(3);
+    expect(entries).toHaveLength(4);
     for (const value of entries) {
-      expect(Object.keys(value).sort()).toEqual([
-        "count",
-        "payout_by_currency",
-      ]);
+      expect(apiKeys).toEqual(expect.arrayContaining(Object.keys(value)));
     }
   });
 });
