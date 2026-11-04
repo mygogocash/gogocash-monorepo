@@ -1493,13 +1493,19 @@ describe('DashboardService response contract', () => {
       const conversions = [
         { currency: 'THB', conversion_status: 'approved', payout: 24.958 },
         { currency: ' thb ', conversion_status: 'pending', payout: 0.999 },
+        // #5456: a travel booking before its stay is open money, like pending.
+        {
+          currency: 'THB',
+          conversion_status: ' Yet To Consume ',
+          payout: 3.336,
+        },
         // Not money on the dashboard: wrong status, wrong currency.
         { currency: 'THB', conversion_status: 'reversed', payout: 5 },
         { currency: 'USD', conversion_status: 'approved', payout: 7 },
       ];
       expect(
         sumAccumulator(facet.currentTotals[1].$group.totalPayout, conversions),
-      ).toBeCloseTo(25.94, 9);
+      ).toBeCloseTo(29.27, 9);
 
       const withdrawals = [
         { amount_total: 10.559, amount_net: 9.991 },

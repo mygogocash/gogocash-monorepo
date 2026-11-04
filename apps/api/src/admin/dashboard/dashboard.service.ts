@@ -764,8 +764,8 @@ function walletCashbackMinor() {
 }
 
 /**
- * The share read. The orders whose commission counts (approved, pending and
- * paid, the `nativeFinanciallyEligibleAmount` statuses) in this window and
+ * The share read. The orders whose commission counts (approved, pending,
+ * paid and yet to consume, the `nativeFinanciallyEligibleAmount` statuses) in this window and
  * the one before, in the commission's own scope (the main read's first
  * stage), each priced by the wallet's own offer join and `payoutNew` stages
  * (#2848) on the commission as the commission sum reads it. One row per
