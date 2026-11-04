@@ -30,8 +30,12 @@ export function inviteLink(
   return { shown: full.replace(/^https?:\/\//i, ""), full };
 }
 
-/** "40.00": the amount alone, its currency printed under it. */
-const amount = (value: number) =>
+/**
+ * "40.00": the amount alone, its currency printed under it. The friend's Earn
+ * column and the referral receipt (#5468) both print through this, so the two
+ * always agree: two decimals, cut, never rounded up.
+ */
+export const referralAmount = (value: number) =>
   formatMoney(cutMoney2(value).toFixed(2), "").trim();
 
 export type FriendLine = {
@@ -62,9 +66,9 @@ export function friendLines(
     conversions: String(row.conversions),
     of: cap > 0 ? `of ${cap}` : "no limit",
     atCap: cap > 0 && row.conversions >= cap,
-    earn: amount(row.earned),
+    earn: referralAmount(row.earned),
     earnMuted: row.earned <= 0,
-    pending: row.pending > 0 ? amount(row.pending) : "",
+    pending: row.pending > 0 ? referralAmount(row.pending) : "",
   }));
 }
 

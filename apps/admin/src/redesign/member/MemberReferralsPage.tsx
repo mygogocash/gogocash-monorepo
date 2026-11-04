@@ -5,7 +5,6 @@ import { useQuery } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 
 import InviteQrMark from "@/components/referral/InviteQrMark";
-import ReferralReceiptPanel from "@/components/referral/ReferralReceiptPanel";
 import {
   getReferralReceipt,
   getUserReferralSummary,
@@ -32,6 +31,7 @@ import {
   inviteLink,
   type FriendLine,
 } from "./memberReferrals";
+import MemberReferralReceipt from "./MemberReferralReceipt";
 import MemberRepairInviter from "./MemberRepairInviter";
 import MemberStat from "./MemberStat";
 import { useDebounced } from "./useDebounced";
@@ -437,7 +437,7 @@ export default function MemberReferralsPage({
               </Button>
             </div>
           ) : receiptQ.data ? (
-            <ReferralReceiptPanel receipt={receiptQ.data} />
+            <MemberReferralReceipt receipt={receiptQ.data} />
           ) : (
             <p className="text-ggc-body text-ggc-ink-muted m-0">Loading…</p>
           )}
