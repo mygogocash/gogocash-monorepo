@@ -21,7 +21,7 @@ import StatusPill from "../ui/StatusPill";
 import Toast, { type ToastMessage } from "../ui/Toast";
 
 /** The waiting list on the Brands page (#2263). */
-export const WAITING_LIST_HREF = "/brands?status=pending_review";
+const WAITING_LIST_HREF = "/brands?status=pending_review";
 
 const PARTNER_WORDS: Record<NonNullable<Offer["source"]>, string> = {
   involve: "Involve Asia",
