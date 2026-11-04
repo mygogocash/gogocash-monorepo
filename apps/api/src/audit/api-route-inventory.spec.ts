@@ -1008,6 +1008,14 @@ describe('API route inventory', () => {
       //   and country scope, access-logged as member.sign_ins_viewed (page
       //   numbers only, never the IP searched), not MCP-allowlisted. Read
       //   only: the member's sign-in log rows (MEMBER_SIGN_IN_LOG_ENABLED).
+      // +1 controller / +3 paths / +3 total / +3 role_gated 2026-11-02
+      //   (#4365 BE-26): AdminCountriesWithRegionsController with GET
+      //   /admin/countries-with-regions (`viewer` like GET /admin/countries;
+      //   country names by region), GET /brand/shop-slug-check (`viewer` like
+      //   the catalog shop slug check; reads one _id) and PUT
+      //   /brand/{id}/countries (`support` + brands:manage like PATCH
+      //   /brand/{id}, market-scoped, one Platform activity event per change).
+      //   Not MCP-allowlisted.
       // +1 controller / +1 path / +1 total / +1 role_gated 2026-11-03 (#3504 S1):
       //   RewardGiveController with POST /admin/rewards/give, `superadmin`
       //   with @MoneyApproval() like POST /withdraw/create-conversion-reward.
@@ -1027,12 +1035,20 @@ describe('API route inventory', () => {
       //   the count, the friends' ids and the inviter's, never the code), not
       //   MCP-allowlisted. Read only: the journeys of the friends who opened
       //   one code before joining.
-      total: 705,
-      controllers: 118,
-      paths: 612,
+      // +2 paths / +2 total / +2 role_gated 2026-11-03 (#5211 PR 2): POST
+      //   /admin/money-operations/involve-reread-ids/preview and .../apply on
+      //   AdminMoneyOperationsController (controllers unchanged). `approver` +
+      //   conversion:manage, the floor of the single-ID re-read page 22's IDs
+      //   box used before; head office only and off while
+      //   INVOLVE_RECONCILIATION_ENABLED=false, both in the service. The
+      //   apply re-reads up to 20 Involve IDs through runApply with a reason
+      //   and a request id. Not MCP-allowlisted.
+      total: 710,
+      controllers: 119,
+      paths: 617,
       public: 97,
       authenticated: 149,
-      role_gated: 446,
+      role_gated: 451,
       partner_scoped: 1,
       internal: 12,
     });
@@ -1207,6 +1223,13 @@ describe('API route inventory', () => {
       // #3103: changes who a held untagged Involve order is credited to.
       ['POST', '/admin/money-operations/claim-attach/preview', 'approver'],
       ['POST', '/admin/money-operations/claim-attach', 'approver'],
+      // #5211: page 22's IDs box, up to 20 Involve IDs with a reason.
+      [
+        'POST',
+        '/admin/money-operations/involve-reread-ids/preview',
+        'approver',
+      ],
+      ['POST', '/admin/money-operations/involve-reread-ids/apply', 'approver'],
     ] as const) {
       expect(findRoute(inventory, method, path)).toMatchObject({
         classification: 'role-gated',
@@ -1983,6 +2006,30 @@ describe('API route inventory', () => {
     expect(findRoute(inventory, 'GET', '/admin/brand-pages').roles).toEqual([
       'viewer',
     ]);
+    // #4365: the brand country list save has the brand save's bar; the
+    // picker and the shop slug check are reads like their neighbours.
+    expect(findRoute(inventory, 'PUT', '/brand/{id}/countries')).toMatchObject({
+      classification: 'role-gated',
+      guards: ['AuthAdminGuard', 'RolesGuard'],
+      roles: findRoute(inventory, 'PATCH', '/brand/{id}').roles,
+    });
+    expect(findRoute(inventory, 'PATCH', '/brand/{id}').roles).toEqual([
+      'support',
+    ]);
+    expect(findRoute(inventory, 'GET', '/brand/shop-slug-check')).toMatchObject(
+      {
+        classification: 'role-gated',
+        guards: ['AuthAdminGuard', 'RolesGuard'],
+        roles: ['viewer'],
+      },
+    );
+    expect(
+      findRoute(inventory, 'GET', '/admin/countries-with-regions'),
+    ).toMatchObject({
+      classification: 'role-gated',
+      guards: ['AuthAdminGuard', 'RolesGuard'],
+      roles: ['viewer'],
+    });
     // #4537: the program order save has the main-link save's roles.
     expect(
       findRoute(

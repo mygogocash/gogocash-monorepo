@@ -1093,6 +1093,31 @@ describe('AdminController', () => {
       },
     );
 
+    // #4365, review round 3, finding L1 (mutant R3-09): the upsize Max cap
+    // currency reaches the service, which checks it against the cap, so the
+    // check runs on the real route. "" is a sent empty currency (null), which
+    // the check refuses with a positive cap; absent or "undefined" sends none.
+    it.each([
+      [' usd ', 'usd'],
+      ['USD', 'USD'],
+      ['', null],
+      ['undefined', undefined],
+      [undefined, undefined],
+    ])(
+      'updateOffer > given upsize_max_cap_currency %j with a cap > then it forwards %j with the cap',
+      async (sent, forwarded) => {
+        await controller.updateOffer(
+          'offer-1',
+          { upsize_max_cap: '500', upsize_max_cap_currency: sent } as never,
+          {},
+        );
+
+        const arg = adminService.updateOffer.mock.calls[0][1];
+        expect(arg.upsize_max_cap).toBe(500);
+        expect(arg.upsize_max_cap_currency).toBe(forwarded);
+      },
+    );
+
     it('updateOffer > given a cashback answer from a session with no identity > then it is refused before any save (#3112)', async () => {
       await expect(
         controller.updateOffer(
@@ -1908,11 +1933,22 @@ describe('AdminController', () => {
       );
     });
 
-    it('updateConversionDataByConversionId > given an id > then it forwards the id', () => {
-      controller.updateConversionDataByConversionId('conv-1');
+    // #5211 (founder, 4 Nov 2026): the re-read is limited to the admin's own
+    // markets, so the service gets the caller's scope, never head office's.
+    it("updateConversionDataByConversionId > given an id > then it forwards the id with the caller's markets (#5211)", async () => {
+      const req = adminRequest();
+      adminScope.resolveFromRequest.mockResolvedValueOnce(TH_ACCESS);
+
+      const result = await controller.updateConversionDataByConversionId(
+        'conv-1',
+        req,
+      );
+
       expect(
         adminService.updateConversionDataByConversionId,
-      ).toHaveBeenCalledWith('conv-1');
+      ).toHaveBeenCalledWith('conv-1', TH_ACCESS);
+      expect(adminScope.resolveFromRequest).toHaveBeenCalledWith(req);
+      expect(result).toBe(RETURN);
     });
 
     it('updateConversionDataByConversionId > requires approver rank plus conversion:manage', () => {

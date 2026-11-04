@@ -6,7 +6,7 @@
  */
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import ConfirmDialog, { type ConfirmDialogProps } from "./ConfirmDialog";
@@ -102,6 +102,26 @@ function PanelPage({
       {dialog}
     </>
   );
+}
+
+/**
+ * The frame's search box: Cmd/Ctrl+K moves focus to it from anywhere, as the
+ * redesign top bar (`frame/FrameTopBar.tsx`) and the classic header
+ * (`layout/AppHeader.tsx`) do, from a bubble-phase listener on the document.
+ */
+function SearchBox() {
+  const ref = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if ((event.metaKey || event.ctrlKey) && event.key === "k") {
+        event.preventDefault();
+        ref.current?.focus();
+      }
+    }
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, []);
+  return <input ref={ref} type="search" aria-label="Search linked records" />;
 }
 
 /** A dialog whose action turns it busy, as a page's save does. */
@@ -365,5 +385,49 @@ describe("ConfirmDialog", () => {
     expect(
       screen.getByRole("textbox", { name: "Reason (optional)" }),
     ).toHaveValue("Partner paused");
+  });
+
+  it.each([
+    ["Cmd+K", "{Meta>}k{/Meta}"],
+    ["Ctrl+K", "{Control>}k{/Control}"],
+  ])(
+    "%s while the dialog is open > focus stays on the reason, so the next keys go to the dialog and never to the search box behind (#5309)",
+    async (_shortcut, keys) => {
+      const user = userEvent.setup();
+      render(
+        <>
+          <SearchBox />
+          <Page reason={{ required: true }} />
+        </>,
+      );
+      await user.click(screen.getByRole("button", { name: "Switch off" }));
+      const field = screen.getByRole("textbox", { name: "Reason" });
+      const search = screen.getByRole("searchbox", {
+        name: "Search linked records",
+      });
+      await user.type(field, "Partner paused");
+      await user.keyboard(keys);
+      expect(field).toHaveFocus();
+      await user.keyboard(" the program");
+      expect(field).toHaveValue("Partner paused the program");
+      expect(search).toHaveValue("");
+    },
+  );
+
+  it("Cmd+K after the dialog closed > the search box takes focus as before, because the guard left with the dialog", async () => {
+    const user = userEvent.setup();
+    render(
+      <>
+        <SearchBox />
+        <Page />
+      </>,
+    );
+    await user.click(screen.getByRole("button", { name: "Switch off" }));
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await user.keyboard("{Meta>}k{/Meta}");
+    expect(
+      screen.getByRole("searchbox", { name: "Search linked records" }),
+    ).toHaveFocus();
   });
 });

@@ -7,9 +7,10 @@ import {
   useQueryClient,
   type UseQueryResult,
 } from "@tanstack/react-query";
-import type {
-  AdminV2MembershipSummary,
-  AdminV2SummaryResponse,
+import {
+  ADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_CODE,
+  type AdminV2MembershipSummary,
+  type AdminV2SummaryResponse,
 } from "@gogocash/contracts";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
@@ -33,7 +34,9 @@ import FilterBar from "../ui/FilterBar";
 import Notice from "../ui/Notice";
 import StateBlock from "../ui/StateBlock";
 import SummaryFrames from "../ui/SummaryFrames";
-import DeleteBlockedDialog from "./DeleteBlockedDialog";
+import DeleteBlockedDialog, {
+  type DeleteBlockedKind,
+} from "./DeleteBlockedDialog";
 import MemberPanel, { type MemberChange } from "./MemberPanel";
 import MembersTable from "./MembersTable";
 import {
@@ -48,6 +51,7 @@ import {
   MEMBER_STATUS_OPTIONS,
   checkTierDraft,
   emptyTierDraft,
+  errorCode,
   errorStatus,
   memberFrames,
   memberName,
@@ -81,7 +85,12 @@ type TierEdit = {
   serverError: string | null;
 };
 
-type Blocked = { tier: TierRow; reason: string; error: string | null };
+type Blocked = {
+  tier: TierRow;
+  reason: string;
+  kind: DeleteBlockedKind;
+  error: string | null;
+};
 
 /**
  * Membership, redesign page 26 (#4212), behind
@@ -207,7 +216,16 @@ export default function MembershipPage() {
       const words = getApiErrorMessage(error, NO_ANSWER);
       if (errorStatus(error) === 409) {
         setDeleting(null);
-        setBlocked({ tier, reason: words, error: null });
+        setBlocked({
+          tier,
+          reason: words,
+          // #4367 OD1: RevenueCat maps this tier, so members are not the reason.
+          kind:
+            errorCode(error) === ADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_CODE
+              ? "revenuecat"
+              : "members",
+          error: null,
+        });
         return;
       }
       setDeleteError(words);
@@ -445,6 +463,7 @@ export default function MembershipPage() {
         <DeleteBlockedDialog
           tierName={blocked.tier.name}
           reason={blocked.reason}
+          kind={blocked.kind}
           canTurnOff={canChangeTiers && blocked.tier.isOn}
           busy={turnOff.isPending}
           error={blocked.error}

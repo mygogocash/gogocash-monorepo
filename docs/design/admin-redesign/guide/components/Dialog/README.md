@@ -1,0 +1,66 @@
+# Dialog
+
+The kit's one modal shell: a dialog over a dimmed page with a title, an optional subtitle and close icon, the body, and the footer's buttons. ConfirmDialog and KeyShownOnce are drawn in it, and a page puts its own form inside it instead of writing the shell again.
+
+## When to use
+
+- A page form that needs the admin's full attention before anything else on the page: edit a tier, edit the terms of a category, a plan.
+- A step with its own body that ConfirmDialog cannot hold: content side by side, several fields, a second step.
+
+Not for:
+
+- A yes or no question before a step. Use ConfirmDialog.
+- A new key shown once. Use KeyShownOnce.
+- One record beside its list. Use DetailPanel, which keeps the list usable.
+- A step that moves money. Its inline tick box unlocks the button on the page (`page-patterns.md`, "Ticks that confirm an action").
+
+## What you provide
+
+- `title`: the dialog's name in sentence case, "Edit tier: GoGoPass Plus". It is the `h2` and names the dialog.
+- `subtitle`: one line under the title. It describes the dialog, unless `describedBy` names another part.
+- `describedBy`: the id of the part that says what the dialog is about, when that is not the subtitle (ConfirmDialog's consequence, KeyShownOnce's warning).
+- `width`: 520 (the default), 560, 600, 640 or 760.
+- `closeLabel`: draws a close icon in the head with this name and tooltip, "Close". Leave it out when a footer button closes the dialog.
+- `busy`: an action is running. Escape and the close icon do nothing, and focus rests on the dialog while its controls are off. Turn your own controls off too.
+- `onClose`: Escape and the close icon, never while busy. Close the dialog by unmounting it.
+- `returnFocus`: where focus goes on close when the opener has left the page or is off, for example the page's heading.
+- `children`: the body. `footer`: the buttons.
+- Mount it while it is open: `{open ? <Dialog ... /> : null}`. Everything inside starts fresh on each opening.
+
+## Anatomy and sizes
+
+- Scrim: `ink` at 55% over the whole window, the dialog centred, 16px from the edges. It is drawn at the body through a portal, so a transformed page column (`PageTransition`) cannot pull it down. The server draws nothing.
+- Dialog: up to its width and no taller than the window less 32px; `surface`, `radius-2xl`, `shadow-dialog`. It scrolls inside itself, so the title and the buttons stay reachable at 200% zoom.
+- Head: padding 16px 24px over a `line` hairline; the title in `card-title` bold, the subtitle 4px under it in `body` `ink-muted`; the 36px close icon on the right.
+- Body: padding 16px 24px, its parts 12px apart.
+- Foot: padding 16px 24px under a `line` hairline, the buttons right aligned 8px apart, 36px.
+
+## States
+
+- Open: focus on the body's first control, else the footer's first, else the dialog itself. The close icon is never the first stop.
+- Busy: the controls are off and focus rests on the dialog, so Tab cannot leave it.
+- Closed: focus back on the opener, or on `returnFocus` when the opener has gone or is off, or when nothing had focus as the dialog opened (one shown when a reply lands). The opener is read as the dialog first draws, so a field inside that takes focus as it mounts does not replace it. A dialog drawn anew while it is open (a new `key`, as Markets does when a read changes the question) keeps the opener of the one it replaces.
+
+## Keyboard and screen readers
+
+- A modal dialog named by its title and described by its subtitle or `describedBy`.
+- Tab and Shift+Tab wrap inside and skip what the browser skips: controls that are off (their own `disabled`, or inside a `<fieldset disabled>` but not in its legend), hidden (`hidden`, `display: none`, `visibility: hidden`), inside an inert part, or out of the tab order. A radio group is one stop, its ticked radio when it has one. From the dialog itself, Tab enters at the first control and Shift+Tab at the last. If focus has dropped to the page body, Tab brings it back in; with every control off, it brings it to the dialog.
+- Escape closes the dialog before the page sees it, so a side panel behind stays open. While busy it does nothing.
+- A focus move behind the dialog comes back to the control that had it, so typing goes on in the dialog: Cmd+K or Ctrl+K (the top bar moves focus to its search box), or a script (#5309).
+- A dialog opened over another is the top one. Only the top one keeps focus and hears Tab and Escape; the one under it takes over again when the top one closes.
+- A press on the dimmed page does nothing and keeps focus where it was.
+
+## Do / Don't
+
+- Do turn the controls off while busy, and keep the server's refusal in the body as a `<p role="alert">`.
+- Do give `returnFocus` when the opener can leave the page or turn off while the dialog is open.
+- Don't write a portal, a Tab trap or an Escape listener in page code. Use this shell.
+- Don't use `autoFocus` inside it to choose the first stop: the dialog moves focus to the body's first control itself.
+- Don't close the dialog on a press outside it.
+- Don't put a money step behind a dialog; use the inline tick.
+- Don't open it, or a Toast, from inside the legacy `Modal` (`components/ui/modal`, a native `<dialog>`). `showModal()` makes everything outside that dialog inert and draws it on top, so a dialog drawn at the body would sit under it.
+
+## Source
+
+- `apps/admin/src/redesign/ui/Dialog.tsx` and its test (#5210).
+- ConfirmDialog and KeyShownOnce are drawn in it. Six page pop-ups still carry their own copy of the shell and move to it next: `commission/BestRateDialog.tsx`, `terms/TermsDialog.tsx`, `membership/PopUp.tsx`, `subscription/PlanDialog.tsx`, `bulk-attach/LiveAddressDialog.tsx` and `contested/WhoOwnsItDialog.tsx`.

@@ -53,6 +53,11 @@ export const FEATURE_ERROR_CODES = [
   // member-rate-refusal.ts): FormOffer and the v2 Cashback section show the
   // message, which carries the numbers.
   'MEMBER_RATE_ABOVE_PARTNER',
+  // A positive upsize Max cap saved with no currency (#4365, review round 5,
+  // src/admin/admin.service.ts): only a page loaded before both upsize saves
+  // sent the currency sends one. The admin shows the message, which says to
+  // reload the page and save again.
+  'UPSIZE_MAX_CAP_CURRENCY_REQUIRED',
   // A reward above 10,000.00 THB or 300.00 USD on Create Reward (#3504 S0,
   // src/admin/rewards/reward-cap.ts).
   'REWARD_OVER_CAP',
@@ -80,4 +85,8 @@ export const FEATURE_ERROR_CODES = [
   // reveal the member (#5342, src/product-access/product-access.service.ts).
   // The admin shows the message as written.
   'USER_NOT_FOUND',
+  // A membership tier delete refused because RevenueCat maps the tier, even
+  // with no member on it (#4367 OD1, src/admin/membership/membership.service.ts):
+  // the Membership page explains it and offers no "Turn tier off".
+  'MEMBERSHIP_TIER_REVENUECAT_MAPPED',
 ] as const;

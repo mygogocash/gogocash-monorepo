@@ -22,7 +22,11 @@ import {
   changeRows,
   confirmConsequence,
   heldFoot,
-  idFailureWords,
+  idsApplyFailure,
+  idsConfirm,
+  idsDoneWords,
+  idsPreviewFailure,
+  idsResultRows,
   monthOptions,
   monthWords,
   moneyWords,
@@ -33,6 +37,7 @@ import {
   quietLine,
   reasonProblem,
   refreshGates,
+  refusedAttempt,
   sameAsPartner,
   statusWords,
   switchOffReason,
@@ -582,24 +587,6 @@ describe("refreshModel: an apply that failed (#4207)", () => {
 });
 
 describe("refreshModel: Refresh these conversion IDs (#4207)", () => {
-  it("idFailureWords > given the 500 an unknown ID really gets > then the page's own words, not 'Internal server error'", () => {
-    expect(idFailureWords(apiFailure("Internal server error", 500))).toBe(
-      "Involve Asia has no such conversion, or could not read it.",
-    );
-  });
-
-  it("idFailureWords > given a refusal (4xx) > then the server's own words", () => {
-    expect(idFailureWords(apiFailure("Insufficient role", 403))).toBe(
-      "Insufficient role",
-    );
-  });
-
-  it("idFailureWords > given no answer > then the transport's own words", () => {
-    expect(idFailureWords(noAnswer())).toBe(
-      "Couldn't reach the server. Check your connection and try again.",
-    );
-  });
-
   it("parseConversionIds > then the IDs split on | , spaces or new lines, each once", () => {
     expect(parseConversionIds("670041412 | 671101377")).toEqual({
       ids: ["670041412", "671101377"],
@@ -625,6 +612,22 @@ describe("refreshModel: Refresh these conversion IDs (#4207)", () => {
     });
   });
 
+  it("parseConversionIds > given a letter, or more than 20 digits > then it names it, since an Involve conversion ID is digits only (#5211)", () => {
+    expect(parseConversionIds("670041412 67004141a")).toEqual({
+      ids: [],
+      error: "Not a conversion ID: 67004141a",
+    });
+    expect(parseConversionIds("670041412 A_1-b")).toEqual({
+      ids: [],
+      error: "Not a conversion ID: A_1-b",
+    });
+    expect(parseConversionIds("1".repeat(21))).toEqual({
+      ids: [],
+      error: `Not a conversion ID: ${"1".repeat(21)}`,
+    });
+    expect(parseConversionIds("1".repeat(20)).ids).toEqual(["1".repeat(20)]);
+  });
+
   it(`parseConversionIds > given more than ${MAX_REREAD_IDS} > then it asks for fewer`, () => {
     const many = Array.from({ length: MAX_REREAD_IDS + 1 }, (_, i) =>
       String(600000 + i),
@@ -633,6 +636,244 @@ describe("refreshModel: Refresh these conversion IDs (#4207)", () => {
       ids: [],
       error: `Up to ${MAX_REREAD_IDS} IDs at a time. You entered ${MAX_REREAD_IDS + 1}.`,
     });
+  });
+});
+
+describe("refreshModel: the IDs box as a money operation (#5211)", () => {
+  const SWITCH_WORDS =
+    "Involve reconciliation is switched off on this server (INVOLVE_RECONCILIATION_ENABLED=false).";
+  const NO_ANSWER_IDS =
+    "We did not hear back from the server. These IDs may already have been read again; check Platform activity before you send them again. Sending them again here is the same request, so nothing is read twice.";
+  const STILL_RUNNING_IDS =
+    "These IDs are still being read on the server. Press Read again when it finishes to see the result. It is the same request, so nothing is read twice.";
+
+  it("idsConfirm > then what it asks and what happens, for one ID and for many", () => {
+    expect(idsConfirm(1)).toEqual({
+      title: "Read 1 conversion again from Involve Asia?",
+      consequence:
+        "Involve Asia is asked again for this conversion, and our checks decide what is stored. Statuses move forward only, and members see the change at once.",
+    });
+    expect(idsConfirm(2)).toEqual({
+      title: "Read 2 conversions again from Involve Asia?",
+      consequence:
+        "Involve Asia is asked again for each of them, one at a time, and our checks decide what is stored. Statuses move forward only, and members see the change at once.",
+    });
+  });
+
+  it("idsResultRows > then one row per ID in the server's order, each failure in words", () => {
+    expect(
+      idsResultRows({
+        operation_status: "completed",
+        replayed: false,
+        results: [
+          {
+            conversion_id: "670041412",
+            ok: false,
+            outcome: "not_found",
+            before: null,
+            after: null,
+          },
+          { conversion_id: "671101377", ok: true },
+          {
+            conversion_id: "672000001",
+            ok: false,
+            outcome: "read_failed",
+            before: "pending",
+            after: "pending",
+          },
+          { conversion_id: "672000002", ok: false, outcome: "new_outcome" },
+        ],
+      }),
+    ).toEqual([
+      {
+        id: "670041412",
+        ok: false,
+        label: "Not read",
+        tone: "danger",
+        words: "Involve Asia has no conversion with this ID, or more than one.",
+      },
+      {
+        id: "671101377",
+        ok: true,
+        label: "Read again",
+        tone: "positive",
+        words: "",
+      },
+      {
+        id: "672000001",
+        ok: false,
+        label: "Not read",
+        tone: "danger",
+        words:
+          "Involve Asia could not be read for this conversion, or it could not be stored. Try it again later.",
+      },
+      {
+        id: "672000002",
+        ok: false,
+        label: "Not read",
+        tone: "danger",
+        words: "Involve Asia could not read this conversion.",
+      },
+    ]);
+    expect(
+      idsResultRows({ operation_status: "completed", replayed: false }),
+    ).toEqual([]);
+  });
+
+  it("idsResultRows > then what happened to the stored status: the move, a new row, no change, or not stored by our checks (#5211 review L3)", () => {
+    expect(
+      idsResultRows({
+        operation_status: "completed",
+        replayed: false,
+        results: [
+          {
+            conversion_id: "670041412",
+            ok: true,
+            outcome: "changed",
+            before: "pending",
+            after: "approved",
+          },
+          {
+            conversion_id: "671101377",
+            ok: true,
+            outcome: "changed",
+            before: null,
+            after: "pending",
+          },
+          {
+            conversion_id: "672000001",
+            ok: true,
+            outcome: "unchanged",
+            before: "rejected",
+            after: "rejected",
+          },
+          {
+            conversion_id: "672000002",
+            ok: true,
+            outcome: "not_stored",
+            before: null,
+            after: null,
+          },
+        ],
+      }),
+    ).toEqual([
+      {
+        id: "670041412",
+        ok: true,
+        label: "Changed",
+        tone: "positive",
+        words: "Pending to Approved",
+      },
+      {
+        id: "671101377",
+        ok: true,
+        label: "Changed",
+        tone: "positive",
+        words: "New: Pending",
+      },
+      {
+        id: "672000001",
+        ok: true,
+        label: "No status change",
+        tone: "neutral",
+        words: "Rejected",
+      },
+      {
+        id: "672000002",
+        ok: true,
+        label: "Not stored",
+        tone: "warning",
+        words: "Involve Asia sent it, but our checks did not store it.",
+      },
+    ]);
+  });
+
+  it("idsDoneWords > then how many were read again, which were not, and that Platform activity has it; a replay says so first", () => {
+    const answer = {
+      operation_status: "completed" as const,
+      replayed: false,
+      results: [
+        { conversion_id: "670041412", ok: false, reason: "not_found" },
+        { conversion_id: "671101377", ok: true },
+      ],
+    };
+    expect(idsDoneWords(answer)).toBe(
+      "Finished: 1 of 2 IDs read again. Not read: 670041412. Saved in Platform activity.",
+    );
+    expect(idsDoneWords({ ...answer, replayed: true })).toBe(
+      "This request ran before, so nothing ran twice. Finished: 1 of 2 IDs read again. Not read: 670041412. Saved in Platform activity.",
+    );
+  });
+
+  it("idsPreviewFailure > given a refusal > then the server's words; given no clear answer > then that nothing was read again", () => {
+    expect(idsPreviewFailure(apiFailure(SWITCH_WORDS, 403))).toBe(SWITCH_WORDS);
+    expect(idsPreviewFailure(apiFailure("Internal server error", 500))).toBe(
+      "Internal server error. Nothing was read again.",
+    );
+    expect(idsPreviewFailure(serverAnswer(504, "<html></html>"))).toBe(
+      "The server did not answer. Nothing was read again.",
+    );
+    expect(idsPreviewFailure(noAnswer())).toBe(
+      "Couldn't reach the server. Check your connection and try again. Nothing was read again.",
+    );
+  });
+
+  it("idsApplyFailure > never says nothing was read unless the server refused it", () => {
+    expect(idsApplyFailure(noAnswer())).toBe(NO_ANSWER_IDS);
+    expect(idsApplyFailure(serverAnswer(524, "<html></html>"))).toBe(
+      NO_ANSWER_IDS,
+    );
+    expect(idsApplyFailure(apiFailure("Internal server error", 500))).toBe(
+      "Internal server error. Some of these IDs may already have been read again; check Platform activity before you send them again.",
+    );
+    expect(
+      idsApplyFailure(
+        apiFailure(
+          "This change is still running. Refresh in a moment to see the result.",
+          409,
+        ),
+      ),
+    ).toBe(STILL_RUNNING_IDS);
+    expect(idsApplyFailure(apiFailure(SWITCH_WORDS, 403))).toBe(SWITCH_WORDS);
+    // #5211 review M1: a batch that stopped part-way, or failed.
+    expect(
+      idsApplyFailure(
+        apiFailure(
+          "This attempt failed earlier. Check the record, then preview it again.",
+          409,
+        ),
+      ),
+    ).toBe(
+      "This batch stopped before it finished, so some of these IDs may have been read again; check Platform activity. Cancel, then press Read these again: every ID is read again, and reading one twice is safe.",
+    );
+    expect(idsApplyFailure(serverAnswer(400, {}))).toBe(
+      "These IDs were not read again. Nothing was written.",
+    );
+  });
+
+  it("refusedAttempt > then only a refusal ends the request id, never no answer, a 5xx or 'still running'", () => {
+    expect(refusedAttempt(apiFailure(SWITCH_WORDS, 403))).toBe(true);
+    expect(
+      refusedAttempt(
+        apiFailure(
+          "This attempt failed earlier. Check the record, then preview it again.",
+          409,
+        ),
+      ),
+    ).toBe(true);
+    expect(refusedAttempt(noAnswer())).toBe(false);
+    expect(refusedAttempt(serverAnswer(504, "<html></html>"))).toBe(false);
+    expect(refusedAttempt(apiFailure("Internal server error", 500))).toBe(
+      false,
+    );
+    expect(
+      refusedAttempt(
+        apiFailure(
+          "This change is still running. Refresh in a moment to see the result.",
+          409,
+        ),
+      ),
+    ).toBe(false);
   });
 });
 

@@ -198,7 +198,7 @@ describe("Invite funnel, page 46 (#4235)", () => {
     expect(screen.getByText("Last 7 days · Thailand")).toBeInTheDocument();
   });
 
-  it("1B · Search an invite code opens One friend's journey, greyed with Waiting on the server, and nothing in it can be used", async () => {
+  it("1B · Search an invite code opens One friend's journey with the Invite code box and Search, ready to use and asking nothing yet (#5402)", async () => {
     answer({ data: boardFunnel() });
     const user = userEvent.setup();
     renderPage();
@@ -206,20 +206,20 @@ describe("Invite funnel, page 46 (#4235)", () => {
       screen.getByRole("button", { name: "Search an invite code" }),
     );
     const panel = screen.getByRole("dialog", { name: "One friend's journey" });
-    expect(
-      within(panel).getByText("Waiting on the server"),
-    ).toBeInTheDocument();
-    const box = within(panel).getByLabelText("Invite code", {
-      selector: "input",
-    });
-    expect(box.closest("[inert]")).not.toBeNull();
-    expect(within(panel).queryByRole("searchbox")).toBeNull();
+    // BE-19 is live (#4971): the panel is no longer greyed.
+    expect(within(panel).queryByText("Waiting on the server")).toBeNull();
+    const box = within(panel).getByRole("searchbox", { name: "Invite code" });
+    expect(box.closest("[inert]")).toBeNull();
     expect(
       within(panel)
         .getAllByRole("button")
-        .map((button) => button.getAttribute("aria-label")),
-    ).toEqual(["Close one friend's journey"]);
-    // No friend and no time is made up while the server is missing.
+        .map(
+          (button) =>
+            button.getAttribute("aria-label") ?? button.textContent?.trim(),
+        ),
+    ).toEqual(["Close one friend's journey", "Search"]);
+    // No friend and no time is drawn before a search.
+    expect(within(panel).queryByRole("table")).toBeNull();
     expect(within(panel).queryByText(/\d{2}\/\d{2}\/\d{4}/)).toBeNull();
   });
 
@@ -412,6 +412,7 @@ describe("permission: a viewer (analyst@gogocash.co)", () => {
     const controls = [
       ...screen.getAllByRole("button"),
       ...screen.getAllByRole("radio"),
+      ...screen.getAllByRole("searchbox"),
     ];
     expect(controls.length).toBeGreaterThan(0);
     for (const control of controls) expect(control).toHaveAccessibleName();

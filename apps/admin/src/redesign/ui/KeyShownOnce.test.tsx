@@ -241,6 +241,19 @@ describe("redesign KeyShownOnce", () => {
     expect(dialog.className).toContain("overflow-y-auto");
   });
 
+  it("given focus moved behind the dialog (Cmd/Ctrl+K to the search box) > then it comes back to the control that had it (#5309)", () => {
+    render(
+      <>
+        <input type="search" aria-label="Search linked records" />
+        <KeyShownOnce title={TITLE} secret={KEY} onDone={() => {}} />
+      </>,
+    );
+    const copy = screen.getByRole("button", { name: "Copy the key" });
+    expect(document.activeElement).toBe(copy);
+    screen.getByRole("searchbox", { name: "Search linked records" }).focus();
+    expect(document.activeElement).toBe(copy);
+  });
+
   it("given ten minutes with nothing pressed > then it is still open: it never closes by itself (lesson 4)", () => {
     vi.useFakeTimers();
     render(<KeyShownOnce title={TITLE} secret={KEY} onDone={() => {}} />);

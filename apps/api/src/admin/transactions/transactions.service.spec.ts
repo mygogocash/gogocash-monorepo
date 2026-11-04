@@ -4,6 +4,8 @@ import { NotFoundException } from '@nestjs/common';
 import { TransactionsService } from './transactions.service';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { Withdraw } from 'src/withdraw/schemas/withdraw.schema';
+import { UserMyCashback } from 'src/user/schemas/user-my-cashback.schema';
+import { User } from 'src/user/schemas/user.schema';
 import { Types } from 'mongoose';
 import { AdminActivityService } from '../activity/admin-activity.service';
 
@@ -54,6 +56,9 @@ describe('TransactionsService', () => {
         { provide: getModelToken(Conversion.name), useValue: conversionModel },
         { provide: getModelToken(Withdraw.name), useValue: withdrawModel },
         { provide: AdminActivityService, useValue: activityService },
+        // #5341 review round 1: who a MyCashback phone sub names.
+        { provide: getModelToken(UserMyCashback.name), useValue: {} },
+        { provide: getModelToken(User.name), useValue: {} },
       ],
     }).compile();
 
@@ -71,11 +76,13 @@ describe('TransactionsService', () => {
     });
   });
 
-  it('exports transactions as CSV format', async () => {
-    const csv = await service.exportCsv({});
+  it('exports transactions as CSV format, with the number of rows in the file and their ids (#5341)', async () => {
+    const { csv, rowCount, rows } = await service.exportCsv({});
     expect(csv).toContain(
       '_id,type,user_id,amount,currency,status,date,offer_name,flagged',
     );
+    expect(rowCount).toBe(0);
+    expect(rows).toEqual([]);
   });
 
   it('carries a withdrawal rejection code through the list, so the page can say Expired (#3473)', async () => {
@@ -136,7 +143,7 @@ describe('TransactionsService', () => {
       ],
     } as unknown as Awaited<ReturnType<TransactionsService['findAll']>>);
 
-    const [expired, rejected] = (await service.exportCsv({}))
+    const [expired, rejected] = (await service.exportCsv({})).csv
       .split('\n')
       .slice(1);
 
@@ -171,7 +178,7 @@ describe('TransactionsService', () => {
       jest.spyOn(service, 'findAll').mockResolvedValue({
         data: rows,
       } as unknown as Awaited<ReturnType<TransactionsService['findAll']>>);
-      return (await service.exportCsv({})).split('\n').slice(1);
+      return (await service.exportCsv({})).csv.split('\n').slice(1);
     };
 
     it.each([
