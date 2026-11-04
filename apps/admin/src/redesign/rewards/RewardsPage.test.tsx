@@ -1106,6 +1106,39 @@ describe("RewardsPage (#4373 slice 1)", () => {
     );
   });
 
+  // #5383 (review I2): retry is read from the staged command, so an owner
+  // value with surrounding spaces is still a retry and keeps its key.
+  it("a retry by an owner with surrounding spaces keeps the key on an uncoded 403", async () => {
+    mocks.createConversionReward
+      .mockRejectedValueOnce(refused(NO_ANSWER, 0))
+      .mockRejectedValueOnce(refused("Forbidden", 403));
+    const user = userEvent.setup();
+    const first = renderPage();
+    await readyToGive(user);
+    await user.click(giveButton());
+    await within(card()).findByRole("alert");
+    const before = JSON.parse(
+      window.localStorage.getItem("gogocash.admin.pendingRewardGrant.v1") ??
+        "null",
+    ) as { key: string } | null;
+    expect(before?.key).toBeTruthy();
+    first.unmount();
+
+    session.id = " admin-1 ";
+    renderPage();
+    await readyToGive(user);
+    await user.click(giveButton());
+    await waitFor(() =>
+      expect(mocks.createConversionReward).toHaveBeenCalledTimes(2),
+    );
+    expect(mocks.createConversionReward.mock.calls[1][1]).toBe(before?.key);
+    const after = JSON.parse(
+      window.localStorage.getItem("gogocash.admin.pendingRewardGrant.v1") ??
+        "null",
+    ) as { key: string; status: string } | null;
+    expect(after).toMatchObject({ key: before?.key, status: "pending" });
+  });
+
   it("a Review pressed before the same-reference check answers still warns on the card when the answer lands", async () => {
     const waiting: Array<() => void> = [];
     mocks.getRewardHistory.mockImplementation((params?: { user?: string }) =>
