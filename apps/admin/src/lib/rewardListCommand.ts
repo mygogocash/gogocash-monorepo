@@ -29,6 +29,13 @@
  * re-keyed. A key that held nothing pays once; one an earlier Pay now paid
  * replays. A row sent again (`sent`) that is not done may have paid, so it
  * is never removed, cleared or dropped by a new list (the #5410 review).
+ *
+ * #5421 review round 1, L4: such a row never stops the browser giving other
+ * rewards. While paying later is switched off, a row that would send its
+ * `pay_at` is held back (`isRewardListRowHeld`): saved as it is and not
+ * sent, since the server refuses the whole list for a later row whose key
+ * holds nothing. Clear list keeps each row that may have paid and clears
+ * the rest.
  */
 import {
   ADMIN_V2_REWARD_LIST_MAX_ROWS,
@@ -92,11 +99,13 @@ const CHANGE_NOT_SAVED = "This browser could not save the change.";
 const UNPROVEN =
   "The server's answer did not prove every reward in the list. Each keeps its key.";
 const MAY_HAVE_PAID =
-  "This reward may have been given by an earlier send, so it cannot be removed. Send it again with the same key, or check Given rewards.";
+  "This reward may have been given by an earlier send, so it cannot be removed. Send it again with the same key, or look for it in Given rewards under More filters, with Status set to All statuses.";
 const GIVEN_STAYS =
   "A given reward stays in the list until you start a new list.";
 const STILL_UNRESOLVED =
-  "Some rewards may have been given by an earlier send. Send each again with the same key, or check Given rewards, before you close the list.";
+  "Every reward in this list may have been given by an earlier send, so none can be cleared. Send each again with the same key, or look for it in Given rewards under More filters, with Status set to All statuses.";
+const HELD_ONLY =
+  "Paying later is switched off on the server, so no reward in this list can be sent now. Each keeps its key.";
 const NOT_PAYABLE =
   "Pay now instead is only for a later reward sent with no clear answer whose paid time passed more than 5 minutes ago. Nothing was sent.";
 const PAY_NOW_NOT_SAVED =
@@ -162,7 +171,13 @@ export type RewardListDraft = Readonly<{
 export type RewardListSendResult =
   | Readonly<{ kind: "blocked"; words: string }>
   | Readonly<{ kind: "answered"; command: RewardListCommand }>
-  | Readonly<{ kind: "refused"; command: RewardListCommand; error: unknown }>
+  | Readonly<{
+      kind: "refused";
+      command: RewardListCommand;
+      error: unknown;
+      /** The ids of the rows sent, in order: the server's "Row N" is the Nth. */
+      sent: readonly string[];
+    }>
   | Readonly<{ kind: "unsure"; command: RewardListCommand; error: unknown }>;
 
 export type RewardListChange =
@@ -238,6 +253,27 @@ export function isRewardListRowDone(row: RewardListRow): boolean {
  */
 export function isRewardListRowUnresolved(row: RewardListRow): boolean {
   return row.sent && !isRewardListRowDone(row);
+}
+
+/**
+ * #5421 review round 1, L4: whether Give holds this row back while the
+ * server does not report paying later on (`scheduleOff`). It is not done and
+ * would send its `pay_at`, and the server refuses the whole list (503
+ * `REWARD_SCHEDULE_DISABLED`) for a later row whose key holds nothing, so
+ * sending it would stop every other reward. It stays saved as it is (key,
+ * mark and answer), is never dropped or re-keyed, and is sent with the same
+ * key once paying later is back on; Pay now instead sends no `pay_at`.
+ */
+export function isRewardListRowHeld(
+  row: RewardListRow,
+  scheduleOff: boolean,
+): boolean {
+  return (
+    scheduleOff &&
+    row.intent.pay_at !== null &&
+    !row.payNow &&
+    !isRewardListRowDone(row)
+  );
 }
 
 /**
@@ -479,6 +515,14 @@ function failureOf(error: unknown): {
   };
 }
 
+/** A refused send's status and code, for the page's words (#5421 review round 1, L2). */
+export function rewardListRefusalOf(error: unknown): {
+  status: number | null;
+  code: string | null;
+} {
+  return failureOf(error);
+}
+
 /**
  * A refusal of the whole list answered before any row was written. Anything
  * else (no answer, a 5xx, a 503 without a list code) may follow rows that
@@ -610,13 +654,17 @@ export function createRewardListRowId(): string {
  * Sends the list inside the browser-wide lock: the saved rows that are not
  * done, plus the drafts, each with its key. Refuses, sending nothing, while
  * a single reward has no clear answer, while another admin's list is saved,
- * or when the saved list is not the one the page showed.
+ * or when the saved list is not the one the page showed. While `scheduleOff`,
+ * a row that would send its `pay_at` is held back, saved as it is and not
+ * sent (`isRewardListRowHeld`).
  */
 export function sendRewardList(
   input: LockedInput & {
     drafts: readonly RewardListDraft[];
     request: (rows: AdminV2RewardGiveRow[]) => Promise<unknown>;
     createKey?: () => string;
+    /** The server does not report paying later on (#5421 review round 1, L4). */
+    scheduleOff?: boolean;
   },
 ): Promise<RewardListSendResult> {
   return withRewardGrantCommandLock(async (): Promise<RewardListSendResult> => {
@@ -658,12 +706,20 @@ export function sendRewardList(
       return { kind: "blocked", words: TOO_MANY };
     }
     const createKey = input.createKey ?? createRewardIdempotencyKey;
+    const scheduleOff = input.scheduleOff === true;
     const used = new Set(rows.flatMap((row) => (row.key ? [row.key] : [])));
     const staged: RewardListRow[] = [];
     const sending: SendingRow[] = [];
+    let held = 0;
     for (const row of rows) {
       if (isRewardListRowDone(row)) {
         staged.push(row);
+        continue;
+      }
+      // Held back as it is: no new key, no mark, nothing sent (round 1, L4).
+      if (isRewardListRowHeld(row, scheduleOff)) {
+        staged.push(row);
+        held += 1;
         continue;
       }
       let key = row.key;
@@ -692,7 +748,7 @@ export function sendRewardList(
       });
     }
     if (sending.length === 0) {
-      return { kind: "blocked", words: NOTHING_TO_SEND };
+      return { kind: "blocked", words: held > 0 ? HELD_ONLY : NOTHING_TO_SEND };
     }
     const gives = sending.map((item) => item.give);
     // The contract's own check, the server's first problem, before anything
@@ -728,7 +784,12 @@ export function sendRewardList(
       if (!save(input.storage, refused)) {
         return { kind: "unsure", command: inFlight, error };
       }
-      return { kind: "refused", command: refused, error };
+      return {
+        kind: "refused",
+        command: refused,
+        error,
+        sent: sending.map((item) => item.id),
+      };
     }
     const answers = proveAnswer(response, gives);
     if (answers === null) {
@@ -833,7 +894,7 @@ export function payRewardListRowNow(
       if (!save(input.storage, current)) {
         return { kind: "unsure", command: inFlight, error };
       }
-      return { kind: "refused", command: current, error };
+      return { kind: "refused", command: current, error, sent: [row.id] };
     }
     const answer = proveAnswer(response, [give])?.[0];
     if (answer === undefined) {
@@ -890,20 +951,24 @@ export function removeRewardListRow(
 function closeList(input: LockedInput): RewardListChange {
   const opened = openList(input);
   if (!opened.ok) return { kind: "blocked", words: opened.words };
-  if (opened.current?.rows.some(isRewardListRowUnresolved)) {
+  const rows = opened.current?.rows ?? [];
+  const kept = rows.filter(isRewardListRowUnresolved);
+  if (kept.length > 0 && kept.length === rows.length) {
     return { kind: "blocked", words: STILL_UNRESOLVED };
   }
-  if (!save(input.storage, { ownerId: opened.ownerId, rows: [] })) {
+  const next: RewardListCommand = { ownerId: opened.ownerId, rows: kept };
+  if (!save(input.storage, next)) {
     return { kind: "blocked", words: CHANGE_NOT_SAVED };
   }
-  return { kind: "saved", command: null };
+  return { kind: "saved", command: kept.length > 0 ? next : null };
 }
 
 /**
- * Closes the saved list once no reward may have paid unseen: given ones are
- * done, and first sends not given are not sent again. A retry answered not
- * given holds the list open until a later send proves it given (#5421,
- * decision 2).
+ * Clear list: every reward that cannot have paid unseen goes (given ones are
+ * done, and first sends not given are not sent again). One sent again that
+ * is not done may have paid, so it stays with its key, mark and answer until
+ * a later send proves it (#5421, decision 2); the list closes once none is
+ * left. A list of only such rewards is refused as it is (round 1, L4).
  */
 export function closeRewardList(input: LockedInput): Promise<RewardListChange> {
   return withRewardGrantCommandLock(() => Promise.resolve(closeList(input)));

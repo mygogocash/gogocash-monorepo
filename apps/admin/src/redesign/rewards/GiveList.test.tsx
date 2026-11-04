@@ -206,10 +206,23 @@ const LATE_ISO = "2026-11-04T04:00:00.000Z";
 const JUST_PAST = "2026-11-04T11:55:00+07:00";
 const DONE_ONE_NOW =
   "Given. 1 reward (30.00 THB) is in the member's wallet now. Logged as given by admin.ad.";
-const STILL_UNRESOLVED =
-  "Some rewards may have been given by an earlier send. Send each again with the same key, or check Given rewards, before you close the list.";
+/** #5421 review round 1, L5: where Given rewards shows a reward an earlier send holds. */
+const FIND_IT =
+  "look for it in Given rewards under More filters, with Status set to All statuses";
+const DO_NOT_GIVE_AGAIN =
+  "Unless it shows Cancelled, Not given or Failed there, do not give it again by hand.";
+const STILL_UNRESOLVED = `Every reward in this list may have been given by an earlier send, so none can be cleared. Send each again with the same key, or ${FIND_IT}.`;
 const SINGLE_REFUSED =
   "The reward sent before was refused and not given. Check Given rewards before you give it again. This browser's saved list is below.";
+const KEPT_EARLIER_DONE = `1 reward was kept earlier by an earlier send and not paid now. It may still be scheduled, waiting to pay: ${FIND_IT}. ${DO_NOT_GIVE_AGAIN}`;
+/** #5421 review round 1, L4: a later reward held back while paying later is off. */
+const LIST_HELD =
+  "Paying later is switched off on the server, so a reward in this list that pays later is held back: it keeps its key and is not sent, and the other rewards can still be given. It is sent with the same key once paying later is back on.";
+const LIST_PENDING_HELD =
+  "Rewards in this list were sent from this browser with no clear answer, so they may have been given. Each stays in the list until its answer is clear: Clear list keeps it and clears the rest.";
+const HELD_SENT = `Paying later is switched off on the server, so it is held back with its key and not sent: the other rewards can still be given. Once paying later is back on, give the list again: it is sent with the same key and never pays twice. To see whether the earlier send kept it, ${FIND_IT}. ${DO_NOT_GIVE_AGAIN}`;
+const CLEARED_ONE =
+  "The other rewards were cleared. 1 reward that may have been given by an earlier send stays in the list with its key.";
 
 type KeptRow = {
   id: string;
@@ -378,13 +391,23 @@ function setPaid(date: string, time: string) {
   });
 }
 
-function renderPage() {
+function renderPage(client = makeTestQueryClient()) {
   return render(
-    <QueryClientProvider client={makeTestQueryClient()}>
+    <QueryClientProvider client={client}>
       <RewardsPage />
     </QueryClientProvider>,
   );
 }
+
+/** Member A's later reward, retried before its paid time (an hour after NOW) and answered not given. */
+const RETRIED_LATER: KeptRow = {
+  id: "row-retried",
+  user: MEMBER_A,
+  pay_at: "2026-11-04T13:00:00+07:00",
+  key: "admin-reward:kept-retried",
+  sent: true,
+  answer: { outcome: "not_given", code: "wallet_frozen" },
+};
 
 const form = () => screen.getByRole("region", { name: "Member and reward" });
 const ready = () => screen.getByRole("region", { name: "Ready to give" });
@@ -1011,6 +1034,79 @@ describe("GiveList (#4373 slice 2a)", () => {
     expect(screen.queryByText(LIST_AFTER_SINGLE)).toBeNull();
   });
 
+  it("the refused-single notice goes once the kept list closes (#5421 review round 1, L6)", async () => {
+    keepPendingSingle();
+    keepList({
+      key: null,
+      sent: false,
+      answer: { outcome: "not_given", code: "wallet_frozen" },
+    });
+    mocks.createConversionReward.mockRejectedValueOnce(
+      Object.assign(new Error("User not found"), { status: 400 }),
+    );
+    const user = userEvent.setup();
+    renderPage();
+    const pending = await screen.findByRole("region", {
+      name: "Waiting for an answer",
+    });
+    await user.click(
+      within(pending).getByRole("button", { name: "Retry that exact reward" }),
+    );
+    await user.click(tick());
+    await user.click(giveButton("Give 1 reward"));
+    expect(
+      await screen.findByText(SINGLE_REFUSED, {}, { timeout: 2500 }),
+    ).toBeInTheDocument();
+    await user.click(
+      within(ready()).getByRole("button", { name: "Clear list" }),
+    );
+    await waitFor(() =>
+      expect(window.localStorage.getItem(LIST_KEY)).toBeNull(),
+    );
+    await waitFor(() => expect(screen.queryByText(SINGLE_REFUSED)).toBeNull());
+    expect(form()).toBeInTheDocument();
+  });
+
+  it("the refused-single notice goes once a later single has its proven answer (#5421 review round 1, L6)", async () => {
+    keepPendingSingle();
+    keepList({ key: "admin-reward:kept-1", sent: true, answer: null });
+    mocks.createConversionReward
+      .mockRejectedValueOnce(
+        Object.assign(new Error("User not found"), { status: 400 }),
+      )
+      .mockImplementationOnce(async (_payload: unknown, key: string) =>
+        recordAnswer(key),
+      );
+    const user = userEvent.setup();
+    renderPage();
+    const first = await screen.findByRole("region", {
+      name: "Waiting for an answer",
+    });
+    await user.click(
+      within(first).getByRole("button", { name: "Retry that exact reward" }),
+    );
+    await user.click(tick());
+    await user.click(giveButton("Give 1 reward"));
+    expect(
+      await screen.findByText(SINGLE_REFUSED, {}, { timeout: 2500 }),
+    ).toBeInTheDocument();
+    // Another tab sends a single reward that gets no clear answer.
+    keepPendingSingle();
+    act(() => {
+      window.dispatchEvent(new Event("storage"));
+    });
+    const second = await screen.findByRole("region", {
+      name: "Waiting for an answer",
+    });
+    await user.click(
+      within(second).getByRole("button", { name: "Retry that exact reward" }),
+    );
+    await user.click(tick());
+    await user.click(giveButton("Give 1 reward"));
+    expect(await screen.findByText(LIST_AFTER_SINGLE)).toBeInTheDocument();
+    expect(screen.queryByText(SINGLE_REFUSED)).toBeNull();
+  });
+
   describe("the paid date and time (#4373 slice 2b)", () => {
     beforeEach(() => {
       vi.useFakeTimers({ toFake: ["Date"] });
@@ -1128,6 +1224,7 @@ describe("GiveList (#4373 slice 2a)", () => {
       [
         "503 REWARD_SCHEDULE_DISABLED",
         refusedList(SCHEDULE_OFF, 503, "REWARD_SCHEDULE_DISABLED"),
+        SCHEDULE_OFF,
       ],
       [
         "400 with the row's pay_at problem",
@@ -1135,10 +1232,12 @@ describe("GiveList (#4373 slice 2a)", () => {
           "Row 1: pay_at must be now or later. Nothing in the list was given.",
           400,
         ),
+        // #5421 review round 1, L2: the server's Row 1 named as its member.
+        "Nothing in the list was given. The paid time for somchai.k has passed.",
       ],
     ])(
       "a list refused %s shows the server's words, keeps every key and pay_at text, and the next Give sends them unchanged",
-      async (_name, error) => {
+      async (_name, error, words) => {
         mocks.giveRewardList
           .mockRejectedValueOnce(error)
           .mockImplementationOnce(async (rows: AdminV2RewardGiveRow[]) =>
@@ -1152,7 +1251,7 @@ describe("GiveList (#4373 slice 2a)", () => {
         await user.click(tick());
         await user.click(giveButton("Give 1 reward"));
         const alert = await screen.findByRole("alert");
-        expect(alert).toHaveTextContent(error.data.message);
+        expect(alert).toHaveTextContent(words);
         expect(alert).toHaveTextContent("Every reward keeps its key.");
         await user.click(tick());
         await user.click(giveButton("Give 1 reward"));
@@ -1342,6 +1441,10 @@ describe("GiveList (#4373 slice 2a)", () => {
       expect(await two.findByRole("alert")).toHaveTextContent(
         "This list changed in another tab. Check it below, then press Give again.",
       );
+      // #5421 review round 1, L6: the second tab reads the list again, so it
+      // shows the first tab's answer and no stale Pay now instead.
+      expect(await two.findByText(DONE_ONE_NOW)).toBeInTheDocument();
+      expect(two.queryByRole("button", { name })).toBeNull();
       expect(mocks.giveRewardList).toHaveBeenCalledTimes(1);
     });
 
@@ -1358,11 +1461,7 @@ describe("GiveList (#4373 slice 2a)", () => {
           name: `Pay now instead for ${MEMBER_A}`,
         }),
       );
-      expect(
-        await screen.findByText(
-          "1 reward was kept earlier by an earlier send and not paid now: check Given rewards. Logged as given by admin.ad.",
-        ),
-      ).toBeInTheDocument();
+      expect(await screen.findByText(KEPT_EARLIER_DONE)).toBeInTheDocument();
       expect(savedList()).toMatchObject({
         rows: [
           {
@@ -1422,7 +1521,7 @@ describe("GiveList (#4373 slice 2a)", () => {
       await user.click(giveButton("Give 1 reward"));
       await waitFor(() =>
         expect(screen.getByRole("alert")).toHaveTextContent(
-          "Nothing in the list was given. The paid time for somchai.k has passed: press Pay now instead on its card, or check Given rewards. Every reward keeps its key.",
+          `Nothing in the list was given. The paid time for somchai.k has passed: press Pay now instead on its card, or ${FIND_IT}. Every reward keeps its key.`,
         ),
       );
       expect(screen.getByRole("alert")).not.toHaveTextContent("Row 1");
@@ -1448,14 +1547,16 @@ describe("GiveList (#4373 slice 2a)", () => {
         refusedList(LIST_OFF, 503, "REWARD_BATCH_DISABLED"),
       );
       const user = userEvent.setup();
-      renderPage();
+      const client = makeTestQueryClient();
+      const invalidate = vi.spyOn(client, "invalidateQueries");
+      renderPage(client);
       await user.click(
         await screen.findByRole("button", {
           name: `Pay now instead for ${MEMBER_A}`,
         }),
       );
       expect(await screen.findByRole("alert")).toHaveTextContent(
-        `${LIST_OFF} Nothing was paid, and the reward keeps its key. Press Pay now instead again once the cause is fixed, or check Given rewards.`,
+        `${LIST_OFF} Nothing was paid, and the reward keeps its key. Press Pay now instead again once the cause is fixed, or ${FIND_IT}.`,
       );
       expect(savedList()).toMatchObject({
         rows: [
@@ -1468,6 +1569,10 @@ describe("GiveList (#4373 slice 2a)", () => {
         ],
       });
       expect(payNowButton(MEMBER_A)).toBeEnabled();
+      // A switch refusal reads the switches again (#5421 review round 1, L4).
+      expect(invalidate).toHaveBeenCalledWith({
+        queryKey: ["admin", "feature-status"],
+      });
     });
 
     it("a lost Pay now instead answer keeps the key and the mark: the card and the tick say it pays now, and the next Give sends the same key with no pay_at", async () => {
@@ -1493,6 +1598,10 @@ describe("GiveList (#4373 slice 2a)", () => {
           "Sent to pay now with no clear answer yet, so it may have been given. Give the list again or press Pay now instead: it is sent with the same key and no paid time, and never pays twice.",
         ),
       ).toBeInTheDocument();
+      // #5421 review round 1, L3: sent to pay now, so its Paid date is Now.
+      expect(list.getByText("Now")).toBeInTheDocument();
+      expect(list.queryByText("Scheduled")).toBeNull();
+      expect(list.queryByText(formatDateTimeLine(LATE_ISO))).toBeNull();
       expect(
         list.getByText(
           "I checked the member, the type, the amount and the reason. It goes into the member's wallet now, and this can't be undone here.",
@@ -1503,6 +1612,266 @@ describe("GiveList (#4373 slice 2a)", () => {
       expect(await screen.findByText(DONE_ONE_NOW)).toBeInTheDocument();
       expect(sentRows(0)).toEqual([STUCK_PAID_NOW]);
       expect(sentRows(1)).toEqual([STUCK_PAID_NOW]);
+    });
+
+    it("Pay now instead sends only its reward: a card not sent yet stays, and the next Give sends it (#5421 review round 1, L6)", async () => {
+      keepRows([STUCK]);
+      mocks.giveRewardList.mockImplementation(
+        async (rows: AdminV2RewardGiveRow[]) => answerFor(rows),
+      );
+      const user = userEvent.setup();
+      renderPage();
+      await screen.findByRole("region", { name: "Ready to give" });
+      await fillSettings(user);
+      await addReward(user, MEMBER_B);
+      await user.click(payNowButton(MEMBER_A));
+      expect(await screen.findByText(DONE_ONE_NOW)).toBeInTheDocument();
+      expect(sentRows(0)).toEqual([STUCK_PAID_NOW]);
+      expect(
+        within(ready()).getByRole("button", {
+          name: "Remove twin.a from the list",
+        }),
+      ).toBeEnabled();
+      await user.click(tick());
+      await user.click(giveButton("Give 1 reward"));
+      await waitFor(() =>
+        expect(mocks.giveRewardList).toHaveBeenCalledTimes(2),
+      );
+      expect(sentRows(1).map((row) => row.user)).toEqual([MEMBER_B]);
+      expect(sentRows(1)[0]?.key).not.toBe(STUCK_PAID_NOW.key);
+    });
+
+    it("a card kept earlier keeps its paid time with no pill, and says where Given rewards shows it, by the filter on this page (#5421 review round 1, L3 and L5)", async () => {
+      keepRows([
+        {
+          ...STUCK,
+          payNow: true,
+          answer: { outcome: "not_given", code: "key_conflict" },
+        },
+        {
+          id: "row-b",
+          user: MEMBER_B,
+          pay_at: null,
+          key: "admin-reward:kept-b",
+          sent: true,
+          answer: null,
+        },
+      ]);
+      const user = userEvent.setup();
+      renderPage();
+      const list = within(
+        await screen.findByRole("region", { name: "Ready to give" }),
+      );
+      expect(
+        list.getByText(
+          `Kept earlier: an earlier send already holds this reward under its key, so it was not paid now and is never sent again. It may still be scheduled, waiting to pay: ${FIND_IT}. ${DO_NOT_GIVE_AGAIN}`,
+        ),
+      ).toBeInTheDocument();
+      expect(list.getByText(formatDateTimeLine(LATE_ISO))).toBeInTheDocument();
+      expect(list.queryByText("Scheduled")).toBeNull();
+      expect(list.getAllByText("Now")).toHaveLength(1);
+      // The words name controls this page draws: More filters, then Status,
+      // whose All statuses lists every reward and payout.
+      const given = screen.getByRole("region", { name: "Given rewards" });
+      await user.click(
+        within(given).getByRole("button", { name: "More filters" }),
+      );
+      const status = within(given).getByRole("combobox", { name: "Status" });
+      expect(
+        within(status).getByRole("option", { name: "All statuses" }),
+      ).toBeInTheDocument();
+      expect(
+        within(status).getByRole("option", { name: "Scheduled" }),
+      ).toBeInTheDocument();
+    });
+  });
+
+  describe("a reward that may have paid never stops this browser giving (#5421 review round 1)", () => {
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(NOW);
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("with paying later off, a later reward sent again and answered not given before its paid time is held back: Give sends the other rewards, and it keeps its key (L4)", async () => {
+      keepRows([RETRIED_LATER]);
+      mocks.giveRewardList.mockImplementation(
+        async (rows: AdminV2RewardGiveRow[]) => answerFor(rows),
+      );
+      const user = userEvent.setup();
+      renderPage();
+      const list = within(
+        await screen.findByRole("region", { name: "Ready to give" }),
+      );
+      expect(list.getByText(LIST_PENDING_HELD)).toBeInTheDocument();
+      expect(list.getByText(LIST_HELD)).toBeInTheDocument();
+      expect(
+        list.getByText(
+          `Not given: the member's wallet is frozen. An earlier send had no clear answer, so it may have been given. ${HELD_SENT}`,
+        ),
+      ).toBeInTheDocument();
+      expect(
+        list.getByRole("button", { name: `Remove ${MEMBER_A} from the list` }),
+      ).toBeDisabled();
+      // Nothing to tick or give while it is the only reward; Clear list stays.
+      expect(list.queryByRole("checkbox")).toBeNull();
+      expect(list.queryByRole("button", { name: /^Give / })).toBeNull();
+      expect(list.getByRole("button", { name: "Clear list" })).toBeEnabled();
+      await fillSettings(user);
+      await addReward(user, MEMBER_B);
+      await user.click(tick());
+      await user.click(giveButton("Give 1 reward"));
+      expect(
+        await screen.findByText(
+          "1 given now, 1 held back while paying later is off. Each reward's answer is on its card below.",
+        ),
+      ).toBeInTheDocument();
+      expect(mocks.giveRewardList).toHaveBeenCalledTimes(1);
+      expect(sentRows().map((row) => row.user)).toEqual([MEMBER_B]);
+      expect(savedList()).toMatchObject({
+        rows: [
+          {
+            id: "row-retried",
+            key: "admin-reward:kept-retried",
+            sent: true,
+            payNow: false,
+            answer: { outcome: "not_given", code: "wallet_frozen" },
+          },
+          { intent: { user: MEMBER_B }, answer: { outcome: "paid" } },
+        ],
+      });
+    });
+
+    it("Clear list keeps the held reward with its key and clears the rest; once paying later is back on, Give sends it with the same key and its paid time (L4)", async () => {
+      keepRows([
+        RETRIED_LATER,
+        {
+          id: "row-paid",
+          user: MEMBER_B,
+          pay_at: null,
+          key: "admin-reward:kept-paid",
+          sent: true,
+          answer: {
+            outcome: "paid",
+            record_id: "665f0c0ffee0d00000000009",
+            replayed: false,
+          },
+        },
+      ]);
+      mocks.giveRewardList.mockImplementation(
+        async (rows: AdminV2RewardGiveRow[]) => laterAnswerFor(rows),
+      );
+      const user = userEvent.setup();
+      const first = renderPage();
+      const list = await screen.findByRole("region", { name: "Ready to give" });
+      await user.click(
+        within(list).getByRole("button", { name: "Clear list" }),
+      );
+      const notice = await screen.findByText(CLEARED_ONE);
+      await waitFor(() => expect(document.activeElement).toBe(notice));
+      expect(savedList()).toMatchObject({
+        rows: [{ id: "row-retried", key: "admin-reward:kept-retried" }],
+      });
+      expect((savedList() as { rows: unknown[] } | null)?.rows).toHaveLength(1);
+      expect(mocks.giveRewardList).not.toHaveBeenCalled();
+      first.unmount();
+      state.schedule = "on";
+      renderPage();
+      await screen.findByRole("region", { name: "Ready to give" });
+      await user.click(tick());
+      await user.click(giveButton("Give 1 reward"));
+      expect(
+        await screen.findByText(
+          `Given. 1 reward (30.00 THB) is scheduled for ${formatDateTimeLine("2026-11-04T06:00:00.000Z")} and goes into the wallet then. Logged as given by admin.ad.`,
+        ),
+      ).toBeInTheDocument();
+      expect(sentRows()).toEqual([
+        {
+          key: "admin-reward:kept-retried",
+          user: MEMBER_A,
+          reward_kind: "giveaway",
+          reason: REASON,
+          amount: "30",
+          currency: "THB",
+          pay_at: "2026-11-04T13:00:00+07:00",
+        },
+      ]);
+    });
+
+    it("a list refused because paying later is off reads the switches again, and says the later rewards are held back while the others can be given (L4)", async () => {
+      state.schedule = "on";
+      keepRows([RETRIED_LATER]);
+      mocks.giveRewardList.mockRejectedValueOnce(
+        refusedList(SCHEDULE_OFF, 503, "REWARD_SCHEDULE_DISABLED"),
+      );
+      const user = userEvent.setup();
+      const client = makeTestQueryClient();
+      const invalidate = vi.spyOn(client, "invalidateQueries");
+      renderPage(client);
+      await screen.findByRole("region", { name: "Ready to give" });
+      await fillSettings(user);
+      await addReward(user, MEMBER_B);
+      await user.click(tick());
+      await user.click(giveButton("Give 2 rewards"));
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        `${SCHEDULE_OFF} Every reward keeps its key. While paying later is off, a reward that pays later is held back in the list with its key, and the other rewards can still be given: give the list again.`,
+      );
+      expect(invalidate).toHaveBeenCalledWith({
+        queryKey: ["admin", "feature-status"],
+      });
+    });
+
+    it("a refusal about another reward keeps Fix the cause or remove rewards, names the server's Row N, and still points at Pay now instead (probe B, L2)", async () => {
+      state.schedule = "on";
+      keepRows([
+        STUCK,
+        {
+          id: "row-b",
+          user: MEMBER_B,
+          pay_at: null,
+          key: "admin-reward:kept-b",
+          sent: false,
+          answer: null,
+        },
+      ]);
+      mocks.giveRewardList.mockRejectedValueOnce(
+        refusedList(
+          "Row 2: A reward is at most 10,000.00 THB or 300.00 USD. Nothing in the list was given.",
+          400,
+          "REWARD_OVER_CAP",
+        ),
+      );
+      const user = userEvent.setup();
+      renderPage();
+      await screen.findByRole("region", { name: "Ready to give" });
+      await user.click(tick());
+      await user.click(giveButton("Give 2 rewards"));
+      const alert = await screen.findByRole("alert");
+      expect(alert).toHaveTextContent(
+        `${MEMBER_B}: A reward is at most 10,000.00 THB or 300.00 USD. Nothing in the list was given. Every reward keeps its key. Fix the cause or remove rewards, then give the list again. The paid time for ${MEMBER_A} has passed: press Pay now instead on its card, or ${FIND_IT}.`,
+      );
+      expect(alert).not.toHaveTextContent("Row 2");
+    });
+
+    it("a list refused because giving a list is off never points at Pay now instead, which that switch refuses too (L2)", async () => {
+      keepRows([STUCK]);
+      mocks.giveRewardList.mockRejectedValueOnce(
+        refusedList(LIST_OFF, 503, "REWARD_BATCH_DISABLED"),
+      );
+      state.schedule = "on";
+      const user = userEvent.setup();
+      renderPage();
+      await screen.findByRole("region", { name: "Ready to give" });
+      await user.click(tick());
+      await user.click(giveButton("Give 1 reward"));
+      const alert = await screen.findByRole("alert");
+      expect(alert).toHaveTextContent(
+        `${LIST_OFF} Every reward keeps its key. Fix the cause, then give the list again.`,
+      );
+      expect(alert).not.toHaveTextContent("Pay now instead");
     });
   });
 });
