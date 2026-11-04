@@ -8,12 +8,14 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import MemberReferralsPage from "./MemberReferralsPage";
 import { memberLinks } from "./memberLinks";
 
 import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
+import type { ReferralReceipt } from "@/types/adminModules";
 
 const h = vi.hoisted(() => ({
   getUserReferralSummary: vi.fn(),
@@ -124,9 +126,14 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-function renderPage() {
+/**
+ * The page, and with `topBar` the frame's search box beside it, which sits
+ * outside the page as the top bar does (Cmd/Ctrl+K moves focus to it).
+ */
+function renderPage({ topBar = false }: { topBar?: boolean } = {}) {
   return render(
     <QueryClientProvider client={makeTestQueryClient()}>
+      {topBar ? <input type="search" aria-label="Search the admin" /> : null}
       <MemberReferralsPage
         userId="u1"
         heading="Somchai Jaidee"
@@ -457,5 +464,189 @@ describe("MemberReferralsPage as board 8A draws it (owner, 25 Oct 2026)", () => 
     const table = await screen.findByRole("table", { name: "Repair history" });
     expect(within(table).getByText("In place")).toBeTruthy();
     expect(within(table).queryByRole("button", { name: "Undo" })).toBeNull();
+  });
+});
+
+/** The receipt behind Nicha Wongsa's row: two paid bonuses, newest first. */
+const RECEIPT: ReferralReceipt = {
+  inviter: { id: "u1", name: "somchai.p" },
+  friend: {
+    id: "670a8b13c2d94e5f6a7b8c90",
+    name: "Nicha Wongsa",
+    createdAt: "2026-09-12T03:00:00.000Z",
+  },
+  maxConversions: 5,
+  lines: [
+    {
+      conversion_id: "4419023",
+      state: "paid",
+      paid_at: "2026-10-08T02:00:00.000Z",
+      friend_received: 160,
+      percent: 15,
+      bonus: 24,
+    },
+    {
+      conversion_id: "4417292",
+      state: "paid",
+      paid_at: "2026-09-27T02:00:00.000Z",
+      friend_received: 107,
+      percent: 15,
+      bonus: 16,
+    },
+  ],
+  totals: { slots: 2, conversions: 2, friendReceived: 267, earned: 40 },
+};
+
+/**
+ * Presses View on the friend's row and returns the pop-up it opens, found by
+ * its role alone, so a missing name fails only the test that asks for it.
+ */
+async function openReceipt(user: ReturnType<typeof userEvent.setup>) {
+  const table = await screen.findByRole("table", { name: "Invited friends" });
+  const view = within(table).getByRole("button", { name: "View" });
+  await user.click(view);
+  const dialog = await screen.findByRole("dialog");
+  return { view, dialog };
+}
+
+/** The receipt has drawn its lines, not "Loading…". */
+async function receiptShown(dialog: HTMLElement) {
+  expect(await within(dialog).findByText("Inviter earned")).toBeTruthy();
+}
+
+describe("MemberReferralsPage: the referral receipt is drawn in the kit Dialog (#5457)", () => {
+  it("View opens a modal named Referral receipt, in the kit's shell over a dimmed page, not a native dialog", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const { dialog } = await openReceipt(user);
+    expect(screen.getByRole("dialog", { name: "Referral receipt" })).toBe(
+      dialog,
+    );
+    expect(dialog).toHaveAttribute("aria-modal", "true");
+    expect(document.querySelector("dialog")).toBeNull();
+    // The kit's scrim dims the whole window, drawn at the body.
+    const scrim = dialog.parentElement as HTMLElement;
+    expect(scrim.parentElement).toBe(document.body);
+    expect(scrim.classList.contains("bg-ggc-ink/55")).toBe(true);
+  });
+
+  it("each state of the receipt is drawn inside the pop-up: Loading…, the lines, and a read that failed", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const { dialog } = await openReceipt(user);
+    expect(within(dialog).getByText("Loading…")).toBeTruthy();
+    cleanup();
+
+    h.getReferralReceipt.mockResolvedValue(RECEIPT);
+    renderPage();
+    const loaded = await openReceipt(user);
+    await receiptShown(loaded.dialog);
+    expect(within(loaded.dialog).getByText("Nicha Wongsa")).toBeTruthy();
+    expect(
+      within(loaded.dialog).getAllByRole("button", {
+        name: "Copy conversion ID",
+      }),
+    ).toHaveLength(2);
+    cleanup();
+
+    h.getReferralReceipt.mockRejectedValue(new Error("Network Error"));
+    renderPage();
+    const failed = await openReceipt(user);
+    expect(
+      await within(failed.dialog).findByText(
+        "Could not load this referral's conversions.",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("focus moves in on open: onto the pop-up while the receipt loads", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const { dialog } = await openReceipt(user);
+    expect(within(dialog).getByText("Loading…")).toBeTruthy();
+    expect(dialog).toHaveFocus();
+  });
+
+  it("focus moves in on open: onto the receipt's first control once it has loaded, never the close icon", async () => {
+    const user = userEvent.setup();
+    h.getReferralReceipt.mockResolvedValue(RECEIPT);
+    renderPage();
+    const first = await openReceipt(user);
+    await receiptShown(first.dialog);
+    // Opened again, the app's client still holds the receipt, so it draws at once.
+    await user.click(
+      within(first.dialog).getByRole("button", { name: /^Close/ }),
+    );
+    const { dialog } = await openReceipt(user);
+    expect(
+      within(dialog).getByRole("button", { name: "Copy friend user ID" }),
+    ).toHaveFocus();
+  });
+
+  it("Tab and Shift+Tab wrap inside the pop-up, from its last copy button to its close icon and back", async () => {
+    const user = userEvent.setup();
+    h.getReferralReceipt.mockResolvedValue(RECEIPT);
+    renderPage();
+    const { dialog } = await openReceipt(user);
+    await receiptShown(dialog);
+    const buttons = within(dialog).getAllByRole("button");
+    const first = buttons[0]!;
+    const last = buttons[buttons.length - 1]!;
+    last.focus();
+    await user.tab();
+    expect(first).toHaveFocus();
+    await user.tab({ shift: true });
+    expect(last).toHaveFocus();
+    expect(first).toHaveAccessibleName("Close referral receipt");
+    expect(last).toHaveAccessibleName("Copy conversion ID");
+  });
+
+  it("Escape closes the pop-up and gives focus back to View", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const { view } = await openReceipt(user);
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(view).toHaveFocus();
+  });
+
+  it("the close icon closes the pop-up and gives focus back to View", async () => {
+    const user = userEvent.setup();
+    h.getReferralReceipt.mockResolvedValue(RECEIPT);
+    renderPage();
+    const { view, dialog } = await openReceipt(user);
+    await receiptShown(dialog);
+    await user.click(
+      within(dialog).getByRole("button", { name: "Close referral receipt" }),
+    );
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(view).toHaveFocus();
+  });
+
+  it("a press on the dimmed page is held: the pop-up stays open and keeps focus", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const { dialog } = await openReceipt(user);
+    const scrim = dialog.parentElement as HTMLElement;
+    // fireEvent returns false when a handler called preventDefault, which
+    // stops the browser moving focus to the page body.
+    expect(fireEvent.mouseDown(scrim)).toBe(false);
+    fireEvent.click(scrim);
+    expect(screen.getByRole("dialog")).toBe(dialog);
+    expect(dialog).toHaveFocus();
+  });
+
+  it("a focus move behind the pop-up (Cmd/Ctrl+K to the top bar's search, a script) comes back to the control that had it", async () => {
+    const user = userEvent.setup();
+    h.getReferralReceipt.mockResolvedValue(RECEIPT);
+    renderPage({ topBar: true });
+    const { dialog } = await openReceipt(user);
+    await receiptShown(dialog);
+    const copy = within(dialog).getByRole("button", {
+      name: "Copy friend user ID",
+    });
+    copy.focus();
+    screen.getByRole("searchbox", { name: "Search the admin" }).focus();
+    expect(copy).toHaveFocus();
   });
 });

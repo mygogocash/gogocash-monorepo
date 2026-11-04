@@ -6,7 +6,6 @@ import { useState } from "react";
 
 import InviteQrMark from "@/components/referral/InviteQrMark";
 import ReferralReceiptPanel from "@/components/referral/ReferralReceiptPanel";
-import { Modal } from "@/components/ui/modal";
 import {
   getReferralReceipt,
   getUserReferralSummary,
@@ -16,6 +15,7 @@ import { canDrawInviteQr, downloadInviteQrPng } from "@/lib/inviteQr";
 import { formatMoney } from "../format";
 import Button, { IconButton } from "../ui/Button";
 import DataTable, { type DataTableColumn } from "../ui/DataTable";
+import Dialog from "../ui/Dialog";
 import { CopyButton } from "../ui/IdCopy";
 import MemberCell from "../ui/MemberCell";
 import StatusPill from "../ui/StatusPill";
@@ -137,7 +137,10 @@ const MONO = "font-ggc-mono text-ggc-id-body [overflow-wrap:anywhere]";
  * Board 8A, "Referrals" (MemberC, referrals view): the invite and inviter,
  * the three figures, the friends this member invited (the server's own
  * referral rows, #2604), narrowed by Conversions, Joined and a name or user
- * id (#4067), and the inviter repair (#2608).
+ * id (#4067), and the inviter repair (#2608). View opens the friend's
+ * referral receipt in the kit Dialog (#5457), 760px wide so its six columns
+ * fit: focus moves in, Tab stays inside, Escape and the close icon close it, a
+ * focus move behind it (Cmd/Ctrl+K) comes back, and focus goes back to View.
  */
 export default function MemberReferralsPage({
   userId,
@@ -396,21 +399,24 @@ export default function MemberReferralsPage({
         <hr className="border-ggc-line my-2 w-full border-0 border-t" />
         <MemberRepairInviter userId={userId} />
       </div>
-      <Modal
-        isOpen={Boolean(openFriend)}
-        onClose={() => setOpenFriend(null)}
-        className="max-w-2xl p-6"
-      >
-        {receiptQ.isError ? (
-          <p className="text-ggc-body text-ggc-danger m-0">
-            Could not load this referral&apos;s conversions.
-          </p>
-        ) : receiptQ.data ? (
-          <ReferralReceiptPanel receipt={receiptQ.data} />
-        ) : (
-          <p className="text-ggc-body text-ggc-ink-muted m-0">Loading…</p>
-        )}
-      </Modal>
+      {openFriend ? (
+        <Dialog
+          title="Referral receipt"
+          width={760}
+          closeLabel="Close referral receipt"
+          onClose={() => setOpenFriend(null)}
+        >
+          {receiptQ.isError ? (
+            <p className="text-ggc-body text-ggc-danger m-0">
+              Could not load this referral&apos;s conversions.
+            </p>
+          ) : receiptQ.data ? (
+            <ReferralReceiptPanel receipt={receiptQ.data} />
+          ) : (
+            <p className="text-ggc-body text-ggc-ink-muted m-0">Loading…</p>
+          )}
+        </Dialog>
+      ) : null}
     </div>
   );
 }

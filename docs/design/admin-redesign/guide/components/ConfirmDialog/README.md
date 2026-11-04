@@ -55,7 +55,7 @@ Not for:
 - Don't add a close icon; Cancel and Escape close it.
 - Don't reword the server's refusal.
 - Don't use this dialog to gate a money step; use the inline tick.
-- Don't open it, or a Toast, from inside the legacy `Modal` (`components/ui/modal`, a native `<dialog>` that `MemberReferralsPage` still uses). `showModal()` makes everything outside that dialog inert and draws it on top, so a dialog drawn at the body would sit under it and ignore clicks.
+- Don't open it, or a Toast, from inside the legacy `Modal` (`components/ui/modal`, a native `<dialog>`; no redesign page uses it since #5457). `showModal()` makes everything outside that dialog inert and draws it on top, so a dialog drawn at the body would sit under it and ignore clicks.
 
 ## Source
 

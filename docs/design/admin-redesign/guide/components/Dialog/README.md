@@ -64,5 +64,6 @@ Not for:
 ## Source
 
 - `apps/admin/src/redesign/ui/Dialog.tsx` and its test (#5210).
-- Drawn in it: ConfirmDialog and KeyShownOnce, and the page pop-ups `commission/BestRateDialog.tsx`, `terms/TermsDialog.tsx`, `membership/TierDialog.tsx` and `DeleteBlockedDialog.tsx`, `subscription/PlanDialog.tsx`, `bulk-attach/LiveAddressDialog.tsx` and `contested/WhoOwnsItDialog.tsx`.
+- Drawn in it: ConfirmDialog and KeyShownOnce, and the page pop-ups `commission/BestRateDialog.tsx`, `terms/TermsDialog.tsx`, `membership/TierDialog.tsx` and `DeleteBlockedDialog.tsx`, `subscription/PlanDialog.tsx`, `bulk-attach/LiveAddressDialog.tsx`, `contested/WhoOwnsItDialog.tsx`, and the referral receipt on `member/MemberReferralsPage.tsx` (#5457).
 - Only the kit draws at the body: `apps/admin/src/lib/redesignPortalsGate.test.ts` fails when a file under `src/redesign` other than Dialog, DetailPanelDock and Toast does. Markets' waiting line is the one page part listed, with its reason: it is no dialog, and Toast holds no action.
+- No native `<dialog>` under `src/redesign`: the same test fails when a file there writes one, opens one with `showModal()`, or imports the legacy `Modal`, which the createPortal check cannot see (#5457).
