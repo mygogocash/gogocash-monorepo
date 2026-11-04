@@ -5,6 +5,7 @@
  * are added up here.
  */
 import type {
+  CountAndCommission,
   MoneyAmounts,
   PartnerRefreshResult,
   PartnerRefreshSummary,
@@ -110,13 +111,45 @@ function cutToSatang(amount: string): string {
   return /^-0(?:\.0*)?$/.test(cut) ? cut.slice(1) : cut;
 }
 
-/** "1,920.00 THB · 7.50 USD": each currency as it came, cut, never summed. */
+/** The server's key for an amount that came with no currency (#5211 round 2). */
+const NO_CURRENCY = "unknown";
+
+/**
+ * "1,920.00 THB · 7.50 USD": each currency as it came, cut, never summed. An
+ * amount that came with no currency prints with no code, never as THB or as
+ * "unknown" (#5211 round 2 review L4).
+ */
 export function moneyWords(amounts: MoneyAmounts | undefined): string {
   const entries = Object.entries(amounts ?? {});
   if (entries.length === 0) return EMPTY_VALUE;
   return entries
-    .map(([currency, amount]) => formatMoney(cutToSatang(amount), currency))
+    .map(([currency, amount]) =>
+      formatMoney(
+        cutToSatang(amount),
+        currency === NO_CURRENCY ? "" : currency,
+      ).trimEnd(),
+    )
     .join(" · ");
+}
+
+/** "not known for 2": rows whose commission the server could not read (#5211 round 2). */
+export function unknownWords(count: number): string {
+  return `not known for ${countWords(count)}`;
+}
+
+/**
+ * A status's commission: each currency as `moneyWords` gives it, and (#5211
+ * round 2 review M1) how many rows' commission the server could not read:
+ * "588.20 THB; not known for 2", or "Not known for 1" when no amount is
+ * known. An unknown amount is never drawn as 0 or a guess.
+ */
+function commissionWords(total: CountAndCommission): string {
+  const known = moneyWords(total.payout_by_currency);
+  const unknown = total.payout_unknown ?? 0;
+  if (unknown <= 0) return known;
+  if (known !== EMPTY_VALUE) return `${known}; ${unknownWords(unknown)}`;
+  const words = unknownWords(unknown);
+  return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
 const STATUS_WORDS: Record<string, { label: string; tone: StatusTone }> = {
@@ -136,9 +169,11 @@ export function statusWords(status: string): {
 } {
   const key = status.trim().toLowerCase();
   if (key === "") return { label: "No status", tone: "neutral" };
-  const known = STATUS_WORDS[key];
+  // #5211 round 2 review L3: own keys only, so a word such as "constructor"
+  // or "__proto__" gets its own words, never an empty pill.
+  const known = Object.hasOwn(STATUS_WORDS, key) ? STATUS_WORDS[key] : null;
   if (known) return known;
-  const words = key.replace(/_/g, " ");
+  const words = key.replace(/_/g, " ").trim() || key;
   return {
     label: words.charAt(0).toUpperCase() + words.slice(1),
     tone: "neutral",
@@ -148,18 +183,29 @@ export function statusWords(status: string): {
 export type ChangeRow = {
   key: string;
   from: string;
-  /** Null for rows not stored yet: the preview does not say their status. */
+  /**
+   * Null for rows not stored yet when the server does not say their status:
+   * a server before #5211 PR 3.
+   */
   to: string | null;
+  /**
+   * #5211 round 2 review L1: words under a row not stored yet that has a
+   * status: it is Involve's, before our checks, which may still hold the row.
+   */
+  toNote?: string;
   count: number;
   /** Null when the server does not send it: drawn "Waiting on the server". */
   money: string | null;
 };
 
+const NEW_STATUS_NOTE = "Involve's status, before our checks";
+
 /**
  * The changes table: one row per "from→to" the server counted, then the rows
- * GoGoCash has never stored. The preview gives no status or commission for
- * those, so their commission is drawn greyed, "Waiting on the server", never
- * 0 or a guess, until the summary sends them by status.
+ * GoGoCash has never stored, one per status Involve gives them, each with its
+ * commission, in the server's order (#5211). A server before #5211 PR 3 sends
+ * neither their status nor their commission: they are then one row, its
+ * commission drawn greyed, "Waiting on the server", never 0 or a guess.
  */
 export function changeRows(summary: PartnerRefreshSummary): ChangeRow[] {
   const rows: ChangeRow[] = Object.entries(summary.transitions).map(
@@ -174,7 +220,19 @@ export function changeRows(summary: PartnerRefreshSummary): ChangeRow[] {
       };
     },
   );
-  if (summary.new_rows > 0) {
+  const byStatus = summary.new_rows_by_status;
+  if (byStatus) {
+    for (const [status, value] of Object.entries(byStatus)) {
+      rows.push({
+        key: `new:${status}`,
+        from: "new",
+        to: status,
+        toNote: NEW_STATUS_NOTE,
+        count: value.count,
+        money: commissionWords(value),
+      });
+    }
+  } else if (summary.new_rows > 0) {
     rows.push({
       key: "new",
       from: "new",
@@ -225,6 +283,8 @@ function takeBacks(summary: PartnerRefreshSummary): TakeBack[] {
 export function previewFrames(summary: PartnerRefreshSummary): {
   approved: number;
   approvedMoney: string;
+  /** #5211 round 2: approved rows whose commission the server could not read. */
+  approvedUnknown: number;
   other: number;
   takenBack: number;
   read: number;
@@ -233,6 +293,7 @@ export function previewFrames(summary: PartnerRefreshSummary): {
   return {
     approved,
     approvedMoney: moneyWords(summary.newly_approved.payout_by_currency),
+    approvedUnknown: summary.newly_approved.payout_unknown ?? 0,
     other: Math.max(0, transitionTotal(summary) + summary.new_rows - approved),
     takenBack: takeBacks(summary).reduce(
       (total, back) => total + back.count,
@@ -318,12 +379,15 @@ export function heldFoot(summary: PartnerRefreshSummary): string | null {
  * them as approved.
  */
 export function confirmConsequence(summary: PartnerRefreshSummary): string {
-  const { approved, approvedMoney, other } = previewFrames(summary);
+  const { approved, approvedMoney, approvedUnknown, other } =
+    previewFrames(summary);
   const cap = previewCapWords(summary);
   const held = heldWords(summary);
   let approvedPart = "";
   if (approved > 0) {
-    approvedPart = `${countWords(approved)} ${plural(approved, "conversion becomes", "conversions become")} approved, with ${approvedMoney} commission; ${WITHDRAW_WHEN}.`;
+    const unknown =
+      approvedUnknown > 0 ? `, ${unknownWords(approvedUnknown)}` : "";
+    approvedPart = `${countWords(approved)} ${plural(approved, "conversion becomes", "conversions become")} approved, with ${approvedMoney} commission${unknown}; ${WITHDRAW_WHEN}.`;
   } else if (!held) {
     approvedPart = `${cap ? "no" : "No"} conversion becomes approved.`;
   }
@@ -589,6 +653,14 @@ const ID_NOT_READ: Record<string, string> = {
   read_failed: `${PARTNER_NAME} could not be read for this conversion, or it could not be stored. Try it again later.`,
 };
 
+/**
+ * #5211 round 2 review Low 4: the pill of a row whose read failed after our
+ * stored status had moved. The ingest writes the status first and the
+ * partner word and approval time last, so a read can move the status and
+ * still fail; that row is not "Not read".
+ */
+const CHANGED_NOT_FINISHED = "Changed, not finished";
+
 /** One row of the results table: its pill and the words under it. */
 export type IdResultRow = {
   id: string;
@@ -596,11 +668,23 @@ export type IdResultRow = {
   label: string;
   tone: StatusTone;
   words: string;
+  /** Set when the read failed after the stored status moved (Low 4). */
+  unfinished?: true;
 };
 
 /** A stored status as the table says it; null is no stored row. */
 function storedWords(status: string | null | undefined): string {
   return typeof status === "string" ? statusWords(status).label : "Not stored";
+}
+
+/** "Pending to Approved", or "New: Pending" for a row we did not hold. */
+function moveWords(
+  before: string | null | undefined,
+  after: string | null | undefined,
+): string {
+  return typeof before === "string"
+    ? `${storedWords(before)} to ${storedWords(after)}`
+    : `New: ${storedWords(after)}`;
 }
 
 /**
@@ -621,10 +705,7 @@ export function idsResultRows(answer: IdsRereadResult): IdResultRow[] {
           ok,
           label: "Changed",
           tone: "positive",
-          words:
-            typeof row.before === "string"
-              ? `${storedWords(row.before)} to ${storedWords(row.after)}`
-              : `New: ${storedWords(row.after)}`,
+          words: moveWords(row.before, row.after),
         };
       case "unchanged":
         return {
@@ -644,6 +725,19 @@ export function idsResultRows(answer: IdsRereadResult): IdResultRow[] {
         };
       case "not_found":
       case "read_failed":
+        // #5211 round 2 review Low 4: our status moved, yet the read failed.
+        // Reading it again is safe; a read that stored the status shows No
+        // status change the next time.
+        if ((row.before ?? null) !== (row.after ?? null)) {
+          return {
+            id,
+            ok,
+            label: CHANGED_NOT_FINISHED,
+            tone: "warning",
+            words: `${moveWords(row.before, row.after)}, but the read did not finish. Reading it again is safe.`,
+            unfinished: true,
+          };
+        }
         return {
           id,
           ok,
@@ -702,8 +796,16 @@ const IDS_STILL_RUNNING_WORDS =
  */
 const FAILED_EARLIER = /failed earlier/i;
 
+/**
+ * A batch that stopped usually has only its start entry in Platform activity
+ * (#5211, founder 4 Nov 2026), which names the IDs but not which were read.
+ * Rarely its finish entry exists too: storing the run's end failed after the
+ * entry was written, or a batch still running past its 30 minutes finished
+ * after its own request id ended it (PR 6 review Low 1). So the words say it
+ * may have none, and do not send the admin there for an outcome.
+ */
 const IDS_STOPPED_WORDS =
-  "This batch stopped before it finished, so some of these IDs may have been read again; check Platform activity. Cancel, then press Read these again: every ID is read again, and reading one twice is safe.";
+  "This batch stopped before it finished, so some of these IDs may have been read again, and Platform activity may have no entry saying how it ended. Cancel, then press Read these again: every ID is read again, and reading one twice is safe.";
 
 /**
  * What the IDs box's confirm says when the apply fails (#5211). The words
@@ -747,18 +849,29 @@ export function refusedAttempt(error: unknown): boolean {
 /**
  * The IDs box's last word on a batch, kept in its live region so the end of
  * the batch is announced: "Finished: 1 of 2 IDs read again. Not read:
- * 670041412."
+ * 670041412." A row whose status moved before its read failed is named with
+ * its pill, never as not read (#5211 round 2 review Low 4).
  */
 export function batchDoneWords(
-  results: readonly { id: string; ok: boolean }[],
+  results: readonly { id: string; ok: boolean; unfinished?: true }[],
 ): string {
   const total = results.length;
   const read = results.filter((result) => result.ok).length;
-  const failed = results
-    .filter((result) => !result.ok)
+  const notRead = results.filter((result) => !result.ok);
+  const moved = notRead
+    .filter((result) => result.unfinished)
     .map((result) => result.id);
-  const done = `Finished: ${countWords(read)} of ${countWords(total)} ${plural(total, "ID", "IDs")} read again.`;
-  return failed.length > 0 ? `${done} Not read: ${failed.join(", ")}.` : done;
+  const failed = notRead
+    .filter((result) => !result.unfinished)
+    .map((result) => result.id);
+  const words = [
+    `Finished: ${countWords(read)} of ${countWords(total)} ${plural(total, "ID", "IDs")} read again.`,
+  ];
+  if (moved.length > 0) {
+    words.push(`${CHANGED_NOT_FINISHED}: ${moved.join(", ")}.`);
+  }
+  if (failed.length > 0) words.push(`Not read: ${failed.join(", ")}.`);
+  return words.join(" ");
 }
 
 /**

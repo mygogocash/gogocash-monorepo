@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { Types } from 'mongoose';
 import { CURRENT_QUEST_SCORE_SCOPE } from 'src/tasks/quest-conversion-score-operator';
 
@@ -97,11 +98,23 @@ describe('QuestProvisionalScoreReconciliationService', () => {
     mode: process.env.QUEST_PROVISIONAL_SCORE_MODE,
     consumer: process.env.QUEST_PROVISIONAL_SCORE_CONSUMER_ENABLED,
     questIds: process.env.QUEST_PROVISIONAL_SCORE_QUEST_IDS,
+    reconciliation: process.env.INVOLVE_RECONCILIATION_ENABLED,
   };
+
+  // #5211: the partner re-read switch stops this re-read too, so every test
+  // starts with it unset (on).
+  beforeEach(() => {
+    delete process.env.INVOLVE_RECONCILIATION_ENABLED;
+  });
 
   afterEach(() => {
     jest.restoreAllMocks();
     jest.useRealTimers();
+    if (originalEnv.reconciliation === undefined) {
+      delete process.env.INVOLVE_RECONCILIATION_ENABLED;
+    } else {
+      process.env.INVOLVE_RECONCILIATION_ENABLED = originalEnv.reconciliation;
+    }
     if (originalEnv.mode === undefined) {
       delete process.env.QUEST_PROVISIONAL_SCORE_MODE;
     } else {
@@ -624,6 +637,156 @@ describe('QuestProvisionalScoreReconciliationService', () => {
           last_error_code: 'grace_closed_incomplete',
         }),
       }),
+    );
+  });
+
+  // #5211 (founder, 4 Nov 2026: "Yes, obey the switch"): one switch stops
+  // every partner re-read, this one too, on top of its own two switches.
+  describe('and the partner re-read switch INVOLVE_RECONCILIATION_ENABLED (#5211)', () => {
+    const SKIPPED =
+      'quest_provisional_score_authoritative_reconciliation_skipped reason=involve_reconciliation_disabled';
+    const SAVED_LEASE = {
+      reconciliation_cursor_id: CURSOR,
+      reconciliation_high_water_id: HIGH_WATER,
+    };
+    const ROWS = [
+      {
+        _id: new Types.ObjectId('000000000000000000000002'),
+        conversion_id: 1102,
+      },
+      {
+        _id: new Types.ObjectId('000000000000000000000003'),
+        conversion_id: 1103,
+      },
+    ];
+    let warn: jest.SpyInstance;
+
+    beforeEach(() => {
+      warn = jest
+        .spyOn(Logger.prototype, 'warn')
+        .mockImplementation(() => undefined);
+    });
+
+    it('switched off > then a tick its own switches would run reads nothing, writes nothing, calls Involve for nothing and logs one line with no member data', async () => {
+      setEnabledEnv();
+      process.env.INVOLVE_RECONCILIATION_ENABLED = 'false';
+      const harness = makeHarness({ lease: SAVED_LEASE, conversions: ROWS });
+
+      await expect(harness.service.reconcileOnce(RUN_AT)).resolves.toBe(0);
+
+      expect(harness.questModel.findOne).not.toHaveBeenCalled();
+      expect(harness.leaseModel.findOneAndUpdate).not.toHaveBeenCalled();
+      expect(harness.leaseModel.updateOne).not.toHaveBeenCalled();
+      expect(harness.conversionModel.findOne).not.toHaveBeenCalled();
+      expect(harness.conversionModel.find).not.toHaveBeenCalled();
+      expect(
+        harness.jobService.syncConversionByConversionId,
+      ).not.toHaveBeenCalled();
+      expect(warn.mock.calls).toEqual([[SKIPPED]]);
+    });
+
+    it.each([
+      {
+        name: 'its mode is off',
+        configure: () => {
+          setEnabledEnv();
+          process.env.QUEST_PROVISIONAL_SCORE_MODE = 'off';
+        },
+        now: RUN_AT,
+      },
+      {
+        name: 'its consumer is disabled',
+        configure: () => {
+          setEnabledEnv();
+          process.env.QUEST_PROVISIONAL_SCORE_CONSUMER_ENABLED = 'false';
+        },
+        now: RUN_AT,
+      },
+      {
+        name: 'the Quest is not allowlisted',
+        configure: () => {
+          setEnabledEnv();
+          process.env.QUEST_PROVISIONAL_SCORE_QUEST_IDS = '';
+        },
+        now: RUN_AT,
+      },
+      {
+        name: 'grace has not started',
+        configure: () => setEnabledEnv(),
+        now: new Date(WINDOW_END.getTime() - 1),
+      },
+      {
+        name: 'grace has ended',
+        configure: () => setEnabledEnv(),
+        now: GRACE_END,
+      },
+    ])(
+      'switched off while $name > then the tick logs nothing, since its own checks come first',
+      async ({ configure, now }) => {
+        configure();
+        process.env.INVOLVE_RECONCILIATION_ENABLED = 'false';
+        const harness = makeHarness();
+
+        await expect(harness.service.reconcileOnce(now)).resolves.toBe(0);
+
+        expect(harness.questModel.findOne).not.toHaveBeenCalled();
+        expect(warn).not.toHaveBeenCalled();
+      },
+    );
+
+    it('flipped between ticks > then each tick reads it afresh, and the first tick back on carries on from the saved cursor with one batch of at most 10, making up nothing', async () => {
+      setEnabledEnv();
+      const harness = makeHarness({ lease: SAVED_LEASE, conversions: ROWS });
+      const tick = (minutes: number) =>
+        harness.service.reconcileOnce(
+          new Date(RUN_AT.getTime() + minutes * 60_000),
+        );
+
+      process.env.INVOLVE_RECONCILIATION_ENABLED = 'false';
+      await expect(tick(0)).resolves.toBe(0);
+      await expect(tick(1)).resolves.toBe(0);
+      expect(harness.leaseModel.findOneAndUpdate).not.toHaveBeenCalled();
+      expect(
+        harness.jobService.syncConversionByConversionId,
+      ).not.toHaveBeenCalled();
+
+      delete process.env.INVOLVE_RECONCILIATION_ENABLED;
+      await expect(tick(2)).resolves.toBe(2);
+      expect(harness.leaseModel.findOneAndUpdate).toHaveBeenCalledTimes(1);
+      expect(harness.conversionModel.find).toHaveBeenCalledTimes(1);
+      expect(harness.conversionModel.find).toHaveBeenCalledWith(
+        expect.objectContaining({ _id: { $gt: CURSOR, $lte: HIGH_WATER } }),
+      );
+      expect(harness.conversionsQuery.limit).toHaveBeenCalledWith(10);
+      expect(
+        harness.jobService.syncConversionByConversionId.mock.calls,
+      ).toEqual([['1102'], ['1103']]);
+
+      process.env.INVOLVE_RECONCILIATION_ENABLED = 'false';
+      await expect(tick(3)).resolves.toBe(0);
+      expect(
+        harness.jobService.syncConversionByConversionId,
+      ).toHaveBeenCalledTimes(2);
+      expect(warn.mock.calls).toEqual([[SKIPPED], [SKIPPED], [SKIPPED]]);
+    });
+
+    it.each(['true', '1', '0', '', 'False', 'FALSE', ' false'])(
+      'set to %p > then the tick still runs, since only the exact word false stops it',
+      async (value) => {
+        setEnabledEnv();
+        process.env.INVOLVE_RECONCILIATION_ENABLED = value;
+        const harness = makeHarness({
+          lease: SAVED_LEASE,
+          conversions: [ROWS[0]],
+        });
+
+        await expect(harness.service.reconcileOnce(RUN_AT)).resolves.toBe(1);
+
+        expect(
+          harness.jobService.syncConversionByConversionId,
+        ).toHaveBeenCalledWith('1102');
+        expect(warn).not.toHaveBeenCalled();
+      },
     );
   });
 });

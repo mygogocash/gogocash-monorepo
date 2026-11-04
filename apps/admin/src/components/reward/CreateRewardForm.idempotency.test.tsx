@@ -304,9 +304,22 @@ describe("CreateRewardForm reward command lifecycle", () => {
   // #5358: a retry follows a send whose answer was lost, and that send may
   // have paid. A refusal that can come before the route reads the key says
   // nothing about it, so the key is kept and the next Give replays it.
+  // #5410: a coded 403 (a frozen wallet, a closed account) depends on the
+  // member's state, which can change while the earlier send still runs, so
+  // it keeps the key too.
   it.each([
     { label: "401", status: 401, code: undefined },
     { label: "403 without a code", status: 403, code: undefined },
+    {
+      label: "403 MEMBER_WALLET_FROZEN",
+      status: 403,
+      code: "MEMBER_WALLET_FROZEN",
+    },
+    {
+      label: "403 MEMBER_ACCOUNT_CLOSED",
+      status: 403,
+      code: "MEMBER_ACCOUNT_CLOSED",
+    },
     { label: "404", status: 404, code: undefined },
     {
       label: "409 ADMIN_ACTOR_PRECONDITION_FAILED",
@@ -348,11 +361,7 @@ describe("CreateRewardForm reward command lifecycle", () => {
 
   it.each([
     { label: "400", status: 400, code: undefined },
-    {
-      label: "403 MEMBER_WALLET_FROZEN",
-      status: 403,
-      code: "MEMBER_WALLET_FROZEN",
-    },
+    { label: "422", status: 422, code: undefined },
   ])(
     "releases the key when a retry is refused $label, which proves the reward was not paid, and the next Give starts a new key (#5358)",
     async ({ status, code }) => {

@@ -6,7 +6,7 @@
  */
 import type { ComponentProps } from "react";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { act, cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -237,6 +237,80 @@ describe("CommissionPage (#4224)", () => {
       offerId: "o1",
       deeplink: BEST.suggestedDeeplink,
     });
+  });
+
+  it("1B while Save link runs: focus rests on the pop-up, Tab keeps it there, and a move behind it comes back (#5210)", async () => {
+    const user = userEvent.setup();
+    api.fetchBestRate.mockResolvedValue(BEST);
+    let answer: (value?: unknown) => void = () => {};
+    api.saveProgramLink.mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    renderPage();
+    await user.click(
+      await screen.findByRole("button", { name: "Get best rate" }),
+    );
+    const dialog = await screen.findByRole("dialog", {
+      name: "Best rate from Involve Asia",
+    });
+    await user.click(within(dialog).getByRole("button", { name: "Save link" }));
+
+    // Every control is off while the link saves. A browser drops focus from
+    // the pressed Save link to the page body; it rests on the pop-up instead.
+    expect(
+      within(dialog).getByRole("button", { name: "Saving…" }),
+    ).toBeDisabled();
+    expect(dialog).toHaveAttribute("aria-busy", "true");
+    expect(document.activeElement).toBe(dialog);
+    await user.tab();
+    expect(document.activeElement).toBe(dialog);
+    await user.tab({ shift: true });
+    expect(document.activeElement).toBe(dialog);
+    // A move behind it (Cmd/Ctrl+K to the search box, a script) comes back.
+    screen.getByLabelText("Partner").focus();
+    expect(document.activeElement).toBe(dialog);
+    // Escape does nothing until the save answers.
+    await user.keyboard("{Escape}");
+    expect(screen.getByRole("dialog")).toBe(dialog);
+
+    await act(async () => {
+      answer(undefined);
+    });
+    expect(await screen.findByText("Link saved")).toBeTruthy();
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("1B closing gives focus back to Get best rate, also when a browser dropped it to the page while the rate loaded (#5210)", async () => {
+    const user = userEvent.setup();
+    let answer: (value: unknown) => void = () => {};
+    api.fetchBestRate.mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    renderPage();
+    await user.click(
+      await screen.findByRole("button", { name: "Get best rate" }),
+    );
+    // The pressed button is off while the rate loads, and a browser drops
+    // focus from it to the page body, so the pop-up opens with nothing focused.
+    // happy-dom keeps focus on a button that turns off, so the drop is made here.
+    expect(
+      screen.getByRole("button", { name: "Getting best rate…" }),
+    ).toBeDisabled();
+    document.body.focus();
+    expect(document.activeElement).toBe(document.body);
+    await act(async () => {
+      answer(BEST);
+    });
+    const dialog = await screen.findByRole("dialog", {
+      name: "Best rate from Involve Asia",
+    });
+    await user.click(within(dialog).getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByRole("button", { name: "Get best rate" })).toHaveFocus();
   });
 
   it("1D Could not reach the partner", async () => {

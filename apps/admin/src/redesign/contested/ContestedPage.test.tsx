@@ -884,6 +884,24 @@ describe("MyCashback contested, page 14 (#4197, slice 1)", () => {
     expect(back).toHaveFocus();
   });
 
+  it("a focus move behind the pop-up (Cmd/Ctrl+K to the top bar's search, a script) comes back to the control that had it (#5309 item 1, #5210)", async () => {
+    const user = userEvent.setup();
+    answer({ data: BOARD_LIST });
+    // The frame's top bar sits outside the page, so the page's inert never reaches it.
+    render(
+      <QueryClientProvider client={makeQueryClient()}>
+        <input type="search" aria-label="Search the admin" />
+        <ContestedPage />
+      </QueryClientProvider>,
+    );
+    const dialog = await openAccount(user, "4410023187");
+    await openConfirm(user, dialog, B1);
+    const reason = within(dialog).getByRole("textbox", { name: "Reason" });
+    await user.type(reason, "Checked");
+    screen.getByRole("searchbox", { name: "Search the admin" }).focus();
+    expect(reason).toHaveFocus();
+  });
+
   it("while Link runs, focus stays on the pop-up, and Escape, Close and Back do nothing", async () => {
     const user = userEvent.setup();
     const answerLink = deferred<Record<string, unknown>>();

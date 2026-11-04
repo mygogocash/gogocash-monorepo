@@ -87,6 +87,14 @@ describe("PlanDialog: keyboard", () => {
     );
   });
 
+  it("a focus move behind the pop-up (Cmd/Ctrl+K, a script) comes back to the field that had it (#5210)", () => {
+    renderDialog();
+    const name = screen.getByLabelText("Plan name");
+    expect(name).toHaveFocus();
+    screen.getByRole("button", { name: "Behind the pop-up" }).focus();
+    expect(name).toHaveFocus();
+  });
+
   it("Tab from the pop-up itself, while saving, stays inside", async () => {
     const user = userEvent.setup();
     renderDialog({ busy: true });

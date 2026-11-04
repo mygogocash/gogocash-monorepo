@@ -1,3 +1,4 @@
+import { ForbiddenException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { getModelToken } from '@nestjs/mongoose';
 import { Types } from 'mongoose';
@@ -753,6 +754,18 @@ describe('TasksService', () => {
   });
 
   describe('updateStatusConversionIsPending', () => {
+    // #5211: the partner re-read switch is read on every call, so each test
+    // starts with it unset and puts back what it found.
+    const SWITCH_BEFORE = process.env.INVOLVE_RECONCILIATION_ENABLED;
+    beforeEach(() => {
+      delete process.env.INVOLVE_RECONCILIATION_ENABLED;
+    });
+    afterEach(() => {
+      if (SWITCH_BEFORE === undefined)
+        delete process.env.INVOLVE_RECONCILIATION_ENABLED;
+      else process.env.INVOLVE_RECONCILIATION_ENABLED = SWITCH_BEFORE;
+    });
+
     // The job filters upstream by approved status and the customer ledger is
     // financial data — it must request the 'approved' filter, not anything else.
     it('updateStatusConversionIsPending > given approved conversions upstream > then it requests them with the approved filter', async () => {
@@ -903,6 +916,83 @@ describe('TasksService', () => {
         'involve',
       );
     });
+
+    // #5211 (founder, 4 Nov 2026: "Yes, gate it"): one switch stops every
+    // partner re-read, this break-glass too. Its guards (admin sign-in, Super
+    // Admin, rate limit) and its key run first, in the controller; then this
+    // refuses before anything is read or written.
+    it('updateStatusConversionIsPending > given INVOLVE_RECONCILIATION_ENABLED=false > then it answers 403 in the month Apply words and reads, asks and writes nothing (#5211)', async () => {
+      const { service, mocks } = await buildService();
+      process.env.INVOLVE_RECONCILIATION_ENABLED = 'false';
+      // With the switch on and no Pending row stored, this would send every
+      // approved conversion Involve holds through the ingest.
+      mocks.involveService.getConversionAll.mockResolvedValue({
+        data: {
+          data: [{ conversion_id: 101 }, { conversion_id: 102 }],
+          nextPage: false,
+        },
+      });
+
+      let refusal: unknown = 'not refused';
+      try {
+        await service.updateStatusConversionIsPending();
+      } catch (error) {
+        refusal = error;
+      }
+
+      expect(refusal).toBeInstanceOf(ForbiddenException);
+      expect((refusal as ForbiddenException).getResponse()).toEqual({
+        statusCode: 403,
+        message:
+          'Involve reconciliation is switched off on this server (INVOLVE_RECONCILIATION_ENABLED=false).',
+        error: 'Forbidden',
+      });
+      expect(mocks.conversionModel.find).not.toHaveBeenCalled();
+      expect(mocks.involveService.getConversionAll).not.toHaveBeenCalled();
+      expect(
+        mocks.conversionIngestService.upsertFromAuthoritativePull,
+      ).not.toHaveBeenCalled();
+      // Refused outside the catch, so it is not logged as a failed update.
+      expect(errorSpy).not.toHaveBeenCalled();
+    });
+
+    it('updateStatusConversionIsPending > given the switch flips between calls > then each call reads it afresh (#5211)', async () => {
+      const { service, mocks } = await buildService();
+      mocks.involveService.getConversionAll.mockResolvedValue({
+        data: { data: [], nextPage: false },
+      });
+
+      process.env.INVOLVE_RECONCILIATION_ENABLED = 'false';
+      await expect(service.updateStatusConversionIsPending()).rejects.toThrow(
+        new ForbiddenException(
+          'Involve reconciliation is switched off on this server (INVOLVE_RECONCILIATION_ENABLED=false).',
+        ),
+      );
+      expect(mocks.involveService.getConversionAll).not.toHaveBeenCalled();
+
+      delete process.env.INVOLVE_RECONCILIATION_ENABLED;
+      await service.updateStatusConversionIsPending();
+      expect(mocks.conversionModel.find).toHaveBeenCalledTimes(1);
+      expect(mocks.involveService.getConversionAll).toHaveBeenCalledTimes(1);
+    });
+
+    it.each(['true', '1', '0', '', 'False', 'FALSE', ' false'])(
+      'updateStatusConversionIsPending > given INVOLVE_RECONCILIATION_ENABLED=%p > then it still re-reads, since only the exact word false stops it (#5211)',
+      async (value) => {
+        const { service, mocks } = await buildService();
+        process.env.INVOLVE_RECONCILIATION_ENABLED = value;
+        mocks.involveService.getConversionAll.mockResolvedValueOnce({
+          data: { data: [{ conversion_id: 1 }], nextPage: false },
+        });
+
+        await service.updateStatusConversionIsPending();
+
+        expect(mocks.involveService.getConversionAll).toHaveBeenCalledTimes(1);
+        expect(
+          mocks.conversionIngestService.upsertFromAuthoritativePull,
+        ).toHaveBeenCalledTimes(1);
+      },
+    );
   });
 
   describe('getSpacialPointNextRound', () => {

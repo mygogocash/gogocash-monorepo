@@ -24,6 +24,7 @@ import {
   canonicalConversionStatus,
   isReleasableOriginalConversionStatus,
   isReleasableQuarantineReason,
+  movesFinalConversionStatusBackwards,
   RELEASABLE_QUARANTINE_REASONS,
 } from 'src/common/conversion-status';
 import {
@@ -34,6 +35,7 @@ import { holdReleaseOf } from 'src/involve/hold-release-receipt';
 import { normalizeConversionStatus } from 'src/involve/involve-postback.mapper';
 import {
   applyPostbackIntegrityQuarantine,
+  OUT_OF_RANGE_AMOUNT_QUARANTINE_REASON,
   UNATTRIBUTED_LINK_REASON,
 } from 'src/involve/postback-attribution';
 import {
@@ -251,6 +253,125 @@ type ClaimFence =
       orderNumbers: string[];
       match: ClaimMatch | null;
     };
+
+/**
+ * One partner row's commission before it is summed. #5211 round 2 (review
+ * M1): `unreadable` marks a never-stored row whose payout the ingest would
+ * hold as out of range, so its amount is not known and is never added.
+ */
+type PreviewMoney = { amount: unknown; currency: unknown; unreadable?: true };
+
+/**
+ * A count and its exact commission per currency. `payout_unknown`, sent only
+ * when above 0, counts the rows whose commission is not known (round 2).
+ */
+type PreviewTotal = {
+  count: number;
+  payout_by_currency: Record<string, string>;
+  payout_unknown?: number;
+};
+
+/** A never-stored row of the month preview: its status and its commission. */
+type NewPreviewRow = { next: string; money: PreviewMoney };
+
+/**
+ * #5211: adds one row's commission to its group in the month preview. The
+ * keys are status words, Involve's among them, so the groups live in a Map:
+ * a word such as `constructor` or `__proto__` is a group of its own, never a
+ * property every object already has.
+ */
+function groupMoney(
+  groups: Map<string, PreviewMoney[]>,
+  key: string,
+  money: PreviewMoney,
+): void {
+  const list = groups.get(key) ?? [];
+  list.push(money);
+  groups.set(key, list);
+}
+
+/**
+ * #5211: one list's count and its exact commission per currency
+ * (`sumDecimalsByCurrency`, never binary floats). A row with no amount is
+ * counted and adds no money. Round 2 (review M1): neither does a row whose
+ * amount is not known, and `payout_unknown` says how many there are.
+ */
+function countAndPayout(money: readonly PreviewMoney[]): PreviewTotal {
+  const unknown = money.filter((row) => row.unreadable).length;
+  return {
+    count: money.length,
+    payout_by_currency: sumDecimalsByCurrency(money),
+    ...(unknown > 0 ? { payout_unknown: unknown } : {}),
+  };
+}
+
+/**
+ * #5211: the month preview's shape per key, shared by `transitions` and
+ * `new_rows_by_status`: each key in order, with its `countAndPayout`.
+ */
+function countsWithPayout(
+  groups: ReadonlyMap<string, readonly PreviewMoney[]>,
+): Record<string, PreviewTotal> {
+  return Object.fromEntries(
+    [...groups]
+      .sort(([a], [b]) => (a < b ? -1 : 1))
+      .map(([key, money]) => [key, countAndPayout(money)]),
+  );
+}
+
+/**
+ * #5211 round 2 (review M1): a never-stored row's commission, its payout read
+ * as the ingest reads it, so no payout can fail the preview. No payout, null
+ * or blank text is no amount. A payout the ingest's own amount guard holds as
+ * `amount_out_of_range` (text that is not a number, a number that is not
+ * finite, or more than MAX_CONVERSION_AMOUNT), or one that is neither a
+ * number nor text, is not known: it adds no money. Any other payout adds the
+ * number the ingest stores, written out exactly.
+ */
+function newRowMoney(row: Record<string, unknown>): PreviewMoney {
+  const { payout, currency } = row;
+  if (
+    payout === undefined ||
+    payout === null ||
+    (typeof payout === 'string' && payout.trim() === '')
+  ) {
+    return { amount: undefined, currency };
+  }
+  if (
+    (typeof payout !== 'number' && typeof payout !== 'string') ||
+    applyPostbackIntegrityQuarantine({ payout }).flag_reason ===
+      OUT_OF_RANGE_AMOUNT_QUARANTINE_REASON
+  ) {
+    return { amount: undefined, currency, unreadable: true };
+  }
+  return { amount: plainDecimalText(Number(payout)), currency };
+}
+
+/**
+ * A finite number as plain decimal text: the shortest digits that read back
+ * as the same number, as `String` gives them, with an exponent written out.
+ * An amount the guard lets through is at most MAX_CONVERSION_AMOUNT, so only
+ * one under 1e-6 prints with an exponent: 1e-7 is "0.0000001".
+ */
+function plainDecimalText(value: number): string {
+  const text = String(value);
+  const tiny = /^(-?)(\d)(?:\.(\d+))?e-(\d+)$/.exec(text);
+  if (!tiny) return text;
+  const [, sign, lead, rest = '', exponent] = tiny;
+  return `${sign}0.${'0'.repeat(Number(exponent) - 1)}${lead}${rest}`;
+}
+
+/**
+ * #5211 round 2 (review L1): what makes two reads of one Involve conversion
+ * one row: its ID as a whole number, so '77' and 77 are one ID, as the
+ * stored-row read matches them. Any other ID has no key.
+ */
+function conversionIdKey(id: unknown): string | null {
+  const text =
+    typeof id === 'number' || typeof id === 'string' ? String(id).trim() : '';
+  const value = text === '' ? Number.NaN : Number(text);
+  return Number.isSafeInteger(value) ? String(value) : null;
+}
 
 /** Stable JSON: object keys sorted, so equal inputs hash equally. */
 function canonical(value: unknown): string {
@@ -1689,8 +1810,12 @@ export class AdminMoneyOperationsService {
    * request id, through runApply: the same request id replays the first
    * answer and never reads twice, and the same id for other IDs is refused.
    * Head office, the switch and the IDs are checked before anything is
-   * written. One Platform activity entry names the actor, the reason and
-   * every ID; each ID's result is its own row.
+   * written. Each ID's result is its own row. Two Platform activity entries
+   * (founder, 4 Nov 2026): one before the first Involve call names the
+   * actor, the reason and every ID; one when the batch finishes records each
+   * ID's outcome, our status before and after, like the month Apply's entry.
+   * A batch that stops or fails before its finish entry keeps only its start
+   * entry, and a replay writes neither.
    */
   async applyInvolveRereadIds(
     input: ConfirmFields & { conversion_ids: string[] },
@@ -1725,38 +1850,56 @@ export class AdminMoneyOperationsService {
           ),
       },
       async () => {
-        // #5211 review M1: the Platform activity entry is written before the
-        // first Involve call, so no ID is read without one, and each ID's
-        // outcome is recorded on this run as it lands (rereadInvolveIds).
-        await this.adminActivity.append({
-          actor_type: 'admin',
+        // Both of this batch's Platform activity entries name the actor, the
+        // request id, the reason and every ID. Every ID is in subject_ids,
+        // so a search by any one of them finds both entries.
+        const entry = {
+          actor_type: 'admin' as const,
           actor_id: actor.id,
           actor_label: actor.label,
           action: 'conversion.partner_refresh',
           entity_type: 'conversion_ids',
-          // Every ID is in subject_ids, so a search by any one of them finds
-          // this entry.
           entity_id: ids[0],
-          summary: `Reading ${ids.length} Involve conversion ${ids.length === 1 ? 'ID' : 'IDs'} again`,
-          metadata: {
-            idempotency_key: input.idempotency_key,
-            reason: String(input.reason).trim(),
-            conversion_ids: ids,
-            subject_ids: ids,
-          },
+        };
+        const trail = {
+          idempotency_key: input.idempotency_key,
+          reason: String(input.reason).trim(),
+          conversion_ids: ids,
+          subject_ids: ids,
+        };
+        const noun = ids.length === 1 ? 'ID' : 'IDs';
+        // #5211 review M1: the start entry is written before the first
+        // Involve call, so no ID is read without one, and each ID's outcome
+        // is recorded on this run as it lands (rereadInvolveIds).
+        await this.adminActivity.append({
+          ...entry,
+          summary: `Reading ${ids.length} Involve conversion ${noun} again`,
+          metadata: trail,
         });
         const results = await this.rereadInvolveIds(ids, input.idempotency_key);
-        const read = results.filter((row) => row.ok).length;
-        return {
-          status: 'completed',
-          result: { results, read },
-          before: Object.fromEntries(
-            results.map((row) => [row.conversion_id, row.before]),
-          ),
-          after: Object.fromEntries(
-            results.map((row) => [row.conversion_id, row.after]),
-          ),
+        const result = {
+          results,
+          read: results.filter((row) => row.ok).length,
         };
+        const before = Object.fromEntries(
+          results.map((row) => [row.conversion_id, row.before]),
+        );
+        const after = Object.fromEntries(
+          results.map((row) => [row.conversion_id, row.after]),
+        );
+        // #5211 (founder, 4 Nov 2026): the finish entry records each ID's
+        // outcome as the month Apply's entry does, with what the run keeps:
+        // our status before and after per ID, and the rows and `read`. It is
+        // written before the run is completed, so a completed run has both
+        // entries. If it cannot be written, the run is failed and the answer
+        // is that error, as for the month Apply's entry: every ID was read,
+        // its row is on the run, and the page says some may have been read.
+        await this.adminActivity.append({
+          ...entry,
+          summary: `Read ${result.read} of ${ids.length} Involve conversion ${noun} again`,
+          metadata: { ...trail, before, after, result },
+        });
+        return { status: 'completed', result, before, after };
       },
     );
   }
@@ -2683,19 +2826,32 @@ export class AdminMoneyOperationsService {
    * the re-read would pass on. Read-only. Partner spelling goes through the
    * postback normalizer and stored spelling through the read canonicaliser
    * (both fold paid to approved).
+   *
+   * #5211: a row we have never stored is counted in `new_rows`, and in
+   * `new_rows_by_status` under the status Involve gives it, before our checks
+   * (the ingest may still hold it), with its commission: the shape of
+   * `transitions`, built by the same `countsWithPayout`. A row before the
+   * floor month is skipped, never new.
+   *
+   * Round 2: its payout is read as the ingest reads it (`newRowMoney`, review
+   * M1), and a never-stored ID read more than once is one row (review L1).
+   * Stored rows keep their raw payouts, as before.
    */
   private summarizeCohortPreview(rows: readonly InvolveCohortPreviewRow[]) {
-    const transitions: Record<
-      string,
-      { count: number; rows: Array<{ amount: unknown; currency: unknown }> }
-    > = {};
+    const transitions = new Map<string, PreviewMoney[]>();
+    const newByStatus = new Map<string, PreviewMoney[]>();
+    // Review L1: one entry per never-stored ID. The later read replaces the
+    // earlier one, unless it would move a final status back to an open one,
+    // which the ingest refuses: then the earlier read stays. A row with no
+    // usable ID is counted on its own.
+    const newById = new Map<string, NewPreviewRow>();
+    const newWithoutId: NewPreviewRow[] = [];
     let unchanged = 0;
-    let newRows = 0;
     let heldRows = 0;
     let skippedBackwards = 0;
     let skippedFinal = 0;
     let skippedNeverStoredBeforeFloor = 0;
-    const newlyApproved: Array<{ amount: unknown; currency: unknown }> = [];
+    const newlyApproved: PreviewMoney[] = [];
     const samples: Array<Record<string, unknown>> = [];
 
     for (const { row, storedStatus, decision } of rows) {
@@ -2717,12 +2873,21 @@ export class AdminMoneyOperationsService {
           ? row.conversion_status
           : undefined,
       );
-      const money = { amount: row.payout, currency: row.currency };
       if (storedStatus === undefined) {
-        newRows += 1;
-        if (next === 'approved') newlyApproved.push(money);
+        const read = { next, money: newRowMoney(row) };
+        const key = conversionIdKey(row.conversion_id);
+        const earlier = key === null ? undefined : newById.get(key);
+        if (key === null) {
+          newWithoutId.push(read);
+        } else if (
+          !earlier ||
+          !movesFinalConversionStatusBackwards(earlier.next, next)
+        ) {
+          newById.set(key, read);
+        }
         continue;
       }
+      const money = { amount: row.payout, currency: row.currency };
       const current = canonicalConversionStatus(storedStatus);
       if (current === QUARANTINED) {
         heldRows += 1;
@@ -2733,9 +2898,7 @@ export class AdminMoneyOperationsService {
         continue;
       }
       const key = `${current}→${next}`;
-      transitions[key] ??= { count: 0, rows: [] };
-      transitions[key].count += 1;
-      transitions[key].rows.push(money);
+      groupMoney(transitions, key, money);
       if (next === 'approved') newlyApproved.push(money);
       if (samples.length < 50) {
         samples.push({
@@ -2747,30 +2910,23 @@ export class AdminMoneyOperationsService {
         });
       }
     }
+    const newRows = [...newById.values(), ...newWithoutId];
+    for (const { next, money } of newRows) {
+      groupMoney(newByStatus, next, money);
+      if (next === 'approved') newlyApproved.push(money);
+    }
 
     return {
       partner_rows: rows.length,
       unchanged,
-      new_rows: newRows,
+      new_rows: newRows.length,
+      new_rows_by_status: countsWithPayout(newByStatus),
       held_rows: heldRows,
       skipped_backwards: skippedBackwards,
       skipped_final: skippedFinal,
       skipped_never_stored_before_floor: skippedNeverStoredBeforeFloor,
-      transitions: Object.fromEntries(
-        Object.entries(transitions)
-          .sort(([a], [b]) => (a < b ? -1 : 1))
-          .map(([key, value]) => [
-            key,
-            {
-              count: value.count,
-              payout_by_currency: sumDecimalsByCurrency(value.rows),
-            },
-          ]),
-      ),
-      newly_approved: {
-        count: newlyApproved.length,
-        payout_by_currency: sumDecimalsByCurrency(newlyApproved),
-      },
+      transitions: countsWithPayout(transitions),
+      newly_approved: countAndPayout(newlyApproved),
       samples,
     };
   }

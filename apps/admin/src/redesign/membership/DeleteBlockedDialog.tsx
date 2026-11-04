@@ -1,8 +1,8 @@
 "use client";
 
 import Button from "../ui/Button";
+import Dialog from "../ui/Dialog";
 import Notice from "../ui/Notice";
-import PopUp from "./PopUp";
 
 // Off also refuses a store renewal (customer-entitlement.service.ts): the
 // store charges the member, and the membership is not extended.
@@ -43,6 +43,7 @@ type Props = {
  * are on it (#4367), and the tier RevenueCat maps even with no member on it
  * (OD1). The pop-up shows the API's words and what to do: Turn tier off
  * instead while members are on it, or a server change for the RevenueCat tier.
+ * Drawn in the kit Dialog, 520px wide, described by the API's words (#5210).
  */
 export default function DeleteBlockedDialog({
   tierName,
@@ -56,7 +57,7 @@ export default function DeleteBlockedDialog({
 }: Props) {
   const offerTurnOff = canTurnOff && kind === "members";
   return (
-    <PopUp
+    <Dialog
       title={`${tierName} cannot be deleted`}
       subtitle={reason}
       width={520}
@@ -84,6 +85,6 @@ export default function DeleteBlockedDialog({
           {error}
         </p>
       ) : null}
-    </PopUp>
+    </Dialog>
   );
 }

@@ -488,6 +488,19 @@ describe("BulkAttachPage: drawn states", () => {
     expect(document.activeElement).toBe(confirm);
   });
 
+  it("1B: a focus move behind the pop-up (Cmd/Ctrl+K, a script) comes back to the tick (#5210)", async () => {
+    serve(FIXTURE_LIVE_ADDRESS_PREVIEW);
+    renderPage();
+    chooseFile(FIXTURE_CSV);
+    await dryRunShown();
+    const apply = screen.getByRole("button", { name: "Link 1 brand" });
+    await userEvent.click(apply);
+    const tick = within(screen.getByRole("dialog")).getByRole("checkbox");
+    expect(document.activeElement).toBe(tick);
+    apply.focus();
+    expect(document.activeElement).toBe(tick);
+  });
+
   it("1B: the pop-up is described by its line, and a press on the backdrop does not close it", async () => {
     serve(FIXTURE_LIVE_ADDRESS_PREVIEW);
     renderPage();

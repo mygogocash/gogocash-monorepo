@@ -4,11 +4,11 @@ import type { ChangeEvent } from "react";
 
 import { EMPTY_VALUE } from "../format";
 import Button from "../ui/Button";
+import Dialog from "../ui/Dialog";
 import FormField from "../ui/FormField";
 import Notice from "../ui/Notice";
 import StateBlock from "../ui/StateBlock";
 import type { TierDraft, TierDraftField } from "./membershipModel";
-import PopUp from "./PopUp";
 
 // What the server does with a saved price (founder, 2 Nov 2026: the notice
 // says what the server does). PUT /admin/membership/tiers/:id sets the tier's
@@ -60,6 +60,7 @@ function subtitle(editing: Props["editing"]): string {
  * cashback; the yearly price, the monthly cap and the colour are drawn but
  * have no server field yet, so they show greyed as "Waiting on the server".
  * So does the member count on Edit when the read carries none (the API).
+ * Drawn in the kit Dialog, 640px wide, which holds the shell's rules (#5210).
  */
 export default function TierDialog({
   editing,
@@ -76,10 +77,11 @@ export default function TierDialog({
   }
 
   return (
-    <PopUp
+    <Dialog
       title={editing ? `Edit tier: ${editing.name}` : "Add a tier"}
       subtitle={subtitle(editing)}
       width={640}
+      closeLabel="Close"
       busy={busy}
       onClose={onClose}
       footer={
@@ -170,6 +172,6 @@ export default function TierDialog({
           {serverError}
         </p>
       ) : null}
-    </PopUp>
+    </Dialog>
   );
 }

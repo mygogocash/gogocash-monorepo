@@ -90,10 +90,12 @@ const FEATURES: readonly FeatureDefinition[] = [
   },
   {
     key: 'partner_reread',
-    // #5211: the switch also stops the admin re-reads on this service.
-    label: 'Partner re-read (nightly and admin)',
+    // #5211: the switch also stops the admin re-reads on this service and,
+    // since 4 Nov 2026, the quest provisional-score re-read where it runs. It
+    // does not stop the 12-hour pull or the month previews (round 1 review).
+    label: 'Partner re-read (nightly, quest and admin)',
     when_off:
-      'Partner changes are not read again at night, and the admin pages refuse to read a conversion or a month again, until it is back on.',
+      'Until it is back on, the nightly re-read and its manual runs are skipped, the quest-score re-read stops (the 12-hour pull still updates quest scores), and the admin re-reads are refused. The 12-hour pull and the month previews still read the partner.',
     isEnabled: () => isInvolveReconciliationEnabled(),
   },
   {
