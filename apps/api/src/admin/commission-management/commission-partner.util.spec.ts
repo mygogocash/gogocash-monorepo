@@ -59,6 +59,24 @@ describe('commission-partner.util', () => {
       );
     });
 
+    it('several partner percents and an amount: the answer is the percent the limit is taken from', () => {
+      const commissions = [
+        { Commission: '3.5%' },
+        { Commission: '8.25%' },
+        { Single: 'USD 9.10' },
+      ];
+
+      const answer = bestRatePercentFromPartnerRates(commissions);
+
+      expect(answer).toBe(8.25);
+      for (const fee of [0, 30, 50]) {
+        expect([fee, memberCeiling(answer, fee)]).toEqual([
+          fee,
+          classifyMemberRates({ commissions }, fee).percent_ceiling,
+        ]);
+      }
+    });
+
     it('answers the partner rate exactly as written, never cut and never rounded', () => {
       expect(bestRatePercentFromPartnerRates([{ Commission: '4.2857%' }])).toBe(
         4.2857,

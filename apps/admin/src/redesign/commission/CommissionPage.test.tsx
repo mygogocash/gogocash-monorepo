@@ -332,6 +332,9 @@ describe("CommissionPage (#4224)", () => {
     expect(
       within(dialog).getByText("Members get 1% after the fee"),
     ).toBeTruthy();
+    // The facts row under the program shows the same rate.
+    const partnerRateFact = screen.getByText("Partner rate").parentElement!;
+    expect(within(partnerRateFact).getByText("1.4286%")).toBeTruthy();
   });
 
   it("1C Link saved: toast after Save link", async () => {
