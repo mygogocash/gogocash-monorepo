@@ -23,7 +23,7 @@ import {
   sourceForAffiliateNetwork,
 } from './affiliate-networks';
 import {
-  bestPercentFromPartnerRates,
+  bestRatePercentFromPartnerRates,
   buildSuggestedAppDeeplink,
   formatPartnerRateLabels,
 } from './commission-partner.util';
@@ -31,8 +31,10 @@ import { FetchBestCommissionDto } from './dto/fetch-best.dto';
 import { UpdateCommissionDeeplinkDto } from './dto/update-deeplink.dto';
 import {
   HQ_ACCESS,
+  assertOfferWritable,
   countrySetInClause,
   isEmptyCountryAssignment,
+  tokensFromOffer,
   type AdminGeoAccess,
 } from '../scope/admin-geo-scope';
 
@@ -122,12 +124,26 @@ export class CommissionManagementService {
     return { data };
   }
 
+  /**
+   * Get best rate. It writes as well as reads: the partner's refresh is saved
+   * on the program (`mergePartnerFeed`).
+   *
+   * #5465: limited to the admin's own markets, by the rule every program
+   * write takes (`assertOfferWritable` on `tokensFromOffer`). A country team
+   * or a region lead may use it only on a program whose countries all sit in
+   * its markets; a worldwide program is head office's or a region lead's, and
+   * a program with no country is head office's. The 403 "This record is
+   * outside your assigned markets." comes before the network check, the
+   * partner and any write.
+   */
   async fetchBest(
     dto: FetchBestCommissionDto,
+    access: AdminGeoAccess,
     /** #4969: the admin who fetched, named by the Manual fee flag. */
     actor?: { id: string; label: string },
   ) {
     const offer = await this.loadOffer(dto.offerId);
+    assertOfferWritable(tokensFromOffer(offer), access);
     const expectedNw = affiliateNetworkIdForSource(offer.source ?? 'involve');
     const requestedNw = dto.affiliateNetworkId.trim();
     if (requestedNw && requestedNw !== expectedNw) {
@@ -144,15 +160,13 @@ export class CommissionManagementService {
     );
     const commissions = (merged.commissions ?? []) as Record<string, string>[];
     const partnerRates = formatPartnerRateLabels(commissions);
-    const fromPartner = bestPercentFromPartnerRates(commissions);
     const adminCommission =
       merged.commission_store != null ? Number(merged.commission_store) : null;
     // #5125: the partner rate only, 0 when none is on file. Never
     // `commission_store`: that is the member rate, and the admin's Auto mode
     // takes the fee off this number and saves it as the member rate, so a
     // fallback to it cut the member rate again on every Auto + Save.
-    const bestRatePercent =
-      fromPartner > 0 ? Math.round(fromPartner * 100) / 100 : 0;
+    const bestRatePercent = bestRatePercentFromPartnerRates(commissions);
 
     const suggestedDeeplink =
       merged.app_deeplink?.trim() ||
@@ -180,8 +194,16 @@ export class CommissionManagementService {
     };
   }
 
-  async updateDeeplink(dto: UpdateCommissionDeeplinkDto) {
+  /**
+   * Save link: replaces the program's app link. #5465: limited to the admin's
+   * own markets by the same rule as Get best rate, before anything is written.
+   */
+  async updateDeeplink(
+    dto: UpdateCommissionDeeplinkDto,
+    access: AdminGeoAccess,
+  ) {
     const offer = await this.loadOffer(dto.offerId);
+    assertOfferWritable(tokensFromOffer(offer), access);
     await this.offerModel.updateOne(
       { _id: offer._id },
       { $set: { app_deeplink: dto.deeplink.trim() } },

@@ -2,7 +2,6 @@ import {
   Body,
   Controller,
   Get,
-  Optional,
   Patch,
   Post,
   Query,
@@ -19,7 +18,6 @@ import { CommissionManagementService } from './commission-management.service';
 import { FetchBestCommissionDto } from './dto/fetch-best.dto';
 import { UpdateCommissionDeeplinkDto } from './dto/update-deeplink.dto';
 import { AdminScopeService } from '../scope/admin-scope.service';
-import { HQ_ACCESS } from '../scope/admin-geo-scope';
 import { optionalAdminActor } from '../activity/admin-activity.actor';
 
 @ApiTags('Commission Management')
@@ -29,16 +27,15 @@ import { optionalAdminActor } from '../activity/admin-activity.actor';
 @ApiSecurity('access-token')
 @ApiBearerAuth()
 export class CommissionManagementController {
+  /**
+   * #5465: the scope service is required. Get best rate and Save link write
+   * on one program and keep to the admin's own markets, so there is no head
+   * office fallback: without the service nothing is read or written.
+   */
   constructor(
     private readonly commissionManagementService: CommissionManagementService,
-    @Optional() private readonly adminScope?: AdminScopeService,
+    private readonly adminScope: AdminScopeService,
   ) {}
-
-  private resolveAccess(req?: Request) {
-    return this.adminScope
-      ? this.adminScope.resolveFromRequest(req ?? {})
-      : Promise.resolve(HQ_ACCESS);
-  }
 
   @Get('networks')
   getNetworks() {
@@ -47,21 +44,22 @@ export class CommissionManagementController {
 
   @Get('brands')
   async listBrands(
-    @Query('networkId') networkId?: string,
-    @Req() req?: Request,
+    @Query('networkId') networkId: string | undefined,
+    @Req() req: Request,
   ) {
     return this.commissionManagementService.listBrands(
       networkId,
-      await this.resolveAccess(req),
+      await this.adminScope.resolveFromRequest(req),
     );
   }
 
   @Post('fetch-best')
   @Roles('approver')
-  fetchBest(@Body() body: FetchBestCommissionDto, @Req() req?: Request) {
-    // #4969: the Manual fee flag names the admin who fetched.
+  async fetchBest(@Body() body: FetchBestCommissionDto, @Req() req: Request) {
     return this.commissionManagementService.fetchBest(
       body,
+      await this.adminScope.resolveFromRequest(req),
+      // #4969: the Manual fee flag names the admin who fetched.
       optionalAdminActor(req),
     );
   }
@@ -69,7 +67,13 @@ export class CommissionManagementController {
   @Patch('deeplink')
   @Roles('approver')
   @RequirePermission('brands:manage')
-  updateDeeplink(@Body() body: UpdateCommissionDeeplinkDto) {
-    return this.commissionManagementService.updateDeeplink(body);
+  async updateDeeplink(
+    @Body() body: UpdateCommissionDeeplinkDto,
+    @Req() req: Request,
+  ) {
+    return this.commissionManagementService.updateDeeplink(
+      body,
+      await this.adminScope.resolveFromRequest(req),
+    );
   }
 }

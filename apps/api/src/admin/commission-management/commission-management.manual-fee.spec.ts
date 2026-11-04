@@ -1,3 +1,4 @@
+import { HQ_ACCESS } from '../scope/admin-geo-scope';
 import { CommissionManagementController } from './commission-management.controller';
 import { CommissionManagementService } from './commission-management.service';
 
@@ -92,6 +93,7 @@ describe('Fetch best and the Manual GoGoCash fee (#4969)', () => {
 
       await service.fetchBest(
         { offerId: OFFER_ID, affiliateNetworkId: 'involve_asia' },
+        HQ_ACCESS,
         ADMIN,
       );
 
@@ -119,10 +121,10 @@ describe('Fetch best and the Manual GoGoCash fee (#4969)', () => {
     it('names Fetch best when the session carries no admin identity', async () => {
       const { service, adminActivity } = setup('manual');
 
-      await service.fetchBest({
-        offerId: OFFER_ID,
-        affiliateNetworkId: 'involve_asia',
-      });
+      await service.fetchBest(
+        { offerId: OFFER_ID, affiliateNetworkId: 'involve_asia' },
+        HQ_ACCESS,
+      );
 
       expect(flags(adminActivity)).toEqual([
         expect.objectContaining({
@@ -137,6 +139,7 @@ describe('Fetch best and the Manual GoGoCash fee (#4969)', () => {
 
       await service.fetchBest(
         { offerId: OFFER_ID, affiliateNetworkId: 'involve_asia' },
+        HQ_ACCESS,
         ADMIN,
       );
 
@@ -155,6 +158,7 @@ describe('Fetch best and the Manual GoGoCash fee (#4969)', () => {
 
       await service.fetchBest(
         { offerId: OFFER_ID, affiliateNetworkId: 'involve_asia' },
+        HQ_ACCESS,
         ADMIN,
       );
 
@@ -170,6 +174,7 @@ describe('Fetch best and the Manual GoGoCash fee (#4969)', () => {
 
       await service.fetchBest(
         { offerId: OFFER_ID, affiliateNetworkId: 'involve_asia' },
+        HQ_ACCESS,
         ADMIN,
       );
 
@@ -186,6 +191,7 @@ describe('Fetch best and the Manual GoGoCash fee (#4969)', () => {
 
     await service.fetchBest(
       { offerId: OFFER_ID, affiliateNetworkId: 'involve_asia' },
+      HQ_ACCESS,
       ADMIN,
     );
 
@@ -196,15 +202,25 @@ describe('Fetch best and the Manual GoGoCash fee (#4969)', () => {
 
   it('the route hands the signed-in admin to the service', async () => {
     const service = { fetchBest: jest.fn().mockResolvedValue({}) };
-    const controller = new CommissionManagementController(service as never);
+    // #5465: the route also hands over the admin's markets.
+    const scope = {
+      resolveFromRequest: jest.fn().mockResolvedValue(HQ_ACCESS),
+    };
+    const controller = new CommissionManagementController(
+      service as never,
+      scope as never,
+    );
+    const req = { user: { sub: 'admin-7', username: 'ploy.k' } };
 
     await controller.fetchBest(
       { offerId: OFFER_ID, affiliateNetworkId: 'involve_asia' },
-      { user: { sub: 'admin-7', username: 'ploy.k' } } as never,
+      req as never,
     );
 
+    expect(scope.resolveFromRequest).toHaveBeenCalledWith(req);
     expect(service.fetchBest).toHaveBeenCalledWith(
       { offerId: OFFER_ID, affiliateNetworkId: 'involve_asia' },
+      HQ_ACCESS,
       expect.objectContaining({ id: 'admin-7', label: 'ploy.k' }),
     );
   });

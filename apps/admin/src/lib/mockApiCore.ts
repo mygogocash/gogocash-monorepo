@@ -120,6 +120,7 @@ import { tryMockContestedRequest } from "@/lib/mockContested";
 import { deriveQuestStatus } from "@/lib/questStatus";
 import {
   APP_OPEN_POPUP_DURATIONS,
+  cutMoney2,
   HOME_MARKET,
   HOME_MARKET_ALWAYS_LAUNCHED_MESSAGE,
   MARKET_FEE_RULE_REQUIRED_TO_UNPAUSE_MESSAGE,
@@ -4312,7 +4313,10 @@ async function handleMockPOST(
       fromPartner > 0
         ? fromPartner + (networkBonus[affiliateNetworkId] ?? 0)
         : 0;
-    const bestRatePercent = Math.round(base * 100) / 100;
+    // #5465: as the API, cut to 2 decimals, never rounded: Auto takes the fee
+    // off this number, and a rounded one could land above the member-rate
+    // limit (4.2857% rounded to 4.29 gave 3.00 against 2.99 at a 30% fee).
+    const bestRatePercent = cutMoney2(base);
     const suggestedDeeplink = buildSuggestedAppDeeplink(
       offer,
       affiliateNetworkId,
