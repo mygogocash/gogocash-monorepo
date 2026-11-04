@@ -112,17 +112,30 @@ const ROWS_CORPUS: ReadonlyArray<unknown[]> = [
 /*
  * #5491 review (H1): partner rows with the network that wrote them.
  * AccessTrade writes a percent with its sign and a fixed reward as a plain
- * number; rows synced before the API wrote that number as an amount hold it
- * bare. On an AccessTrade row a value without % is not a percent; other
- * networks read a bare number as a percent.
+ * number, which its mapper stores as sent. Impact writes a percent with its
+ * sign too, and its bulk import stored a flat amount with no currency bare
+ * before #5176 (review round 2). On an AccessTrade or Impact row a value
+ * without % is not a percent; other networks read a bare number as a percent.
  */
 const SOURCED_CORPUS: ReadonlyArray<{ source: string; rows: unknown[] }> = [
-  // The AccessTrade live item as rows synced before the fix, and as now.
+  // The AccessTrade live item as its mapper stores it, and a row holding the
+  // fixed reward as an amount.
   { source: "accesstrade", rows: [{ CPA_SALES: "5%" }, { CPC: "100" }] },
   { source: "accesstrade", rows: [{ CPA_SALES: "5%" }, { CPC: "THB 100" }] },
   { source: "accesstrade", rows: [{ CPC: 100 }] },
   { source: "accesstrade", rows: [{ CPL: "7.25" }, { CPA_SALES: "3-5%" }] },
   { source: "accesstrade", rows: [{ CPA_SALES: "4.2857%" }, { CPC: "2 THB" }] },
+  // Impact: a flat amount the bulk import stored bare before #5176, and the
+  // forms its writers store (bulk import, seed, catalogue refresh).
+  { source: "impact", rows: [{ Commission: "5" }] },
+  { source: "impact", rows: [{ Commission: 5 }] },
+  { source: "impact", rows: [{ Commission: "9.1 USD" }] },
+  { source: "impact", rows: [{ Commission: "4.25%" }] },
+  { source: "impact", rows: [{ Commission: "35% - 45%" }] },
+  {
+    source: "impact",
+    rows: [{ Commission: "8%" }, { Commission: "USD 50.00" }],
+  },
   { source: "optimise", rows: [{ payout: "CPS 5%" }, { commission: "5" }] },
   { source: "involve", rows: [{ Commission: "7.25" }, { Single: "THB 50" }] },
   { source: "involve", rows: [{ CPA_SALES: "5%" }, { CPC: "100" }] },
@@ -203,10 +216,9 @@ describe("Auto mode on Get best rate's answer (#5491)", () => {
     },
   );
 
-  // #5491 review (H1): the AccessTrade live item, as rows synced before the
-  // API wrote its fixed reward as an amount. Read as a percent, the 100 put
-  // Get best rate at 100 and Auto at 70.00 against a partner paying 5%, and
-  // the limit agreed at 70.
+  // #5491 review (H1): the AccessTrade live item, as its mapper stores it.
+  // Read as a percent, the 100 put Get best rate at 100 and Auto at 70.00
+  // against a partner paying 5%, and the limit agreed at 70.
   it("the AccessTrade live row [5%, CPC 100] at a 30% fee: Get best rate answers 5, and Auto suggests 3.50, the limit, never 70 (#5491 review)", () => {
     const rows = [{ CPA_SALES: "5%" }, { CPC: "100" }];
 
@@ -229,6 +241,27 @@ describe("Auto mode on Get best rate's answer (#5491)", () => {
     );
   });
 
+  // #5491 review round 2 (M1): an Impact row the bulk import stored before
+  // #5176 holds a flat amount bare. Read as a percent, the 5 put Get best
+  // rate at 5 and Auto at 3.50 on a programme that pays a flat amount, and
+  // the limit agreed, so nothing flagged it.
+  it("an Impact row with a flat amount stored bare [5]: Get best rate answers 0, Auto suggests nothing, and the limit has no percent (#5491 review round 2)", () => {
+    const rows = [{ Commission: "5" }];
+
+    expect(apiBestRate(rows, "impact")).toBe(0);
+    expect(apiLimit(rows, 30, "impact")).toBeNull();
+    // The classic offer form, on Get best rate's answer and on the rows on
+    // file.
+    expect(
+      commissionFieldsFromPartnerRaw(apiBestRate(rows, "impact"), 30),
+    ).toBeNull();
+    expect(bestPartnerRawFromCommissions(rows, "impact")).toBe(0);
+    // The redesign Commission page.
+    expect(membersGetAfterFee(apiBestRate(rows, "impact"), 30)).toBe(
+      "No partner rate is a plain percent. Check the partner terms by hand.",
+    );
+  });
+
   it.each(SOURCED_CORPUS)(
     "$source rows $rows: the classic form reads the rows on file as Get best rate does, and Auto lands on the limit",
     ({ source, rows }) => {
@@ -248,11 +281,12 @@ describe("Auto mode on Get best rate's answer (#5491)", () => {
 
 describe("The admin mock's Get best rate answers as the API does (#5491)", () => {
   // The mock puts offers on networks by id: `o4` is on Involve Asia, `o5` on
-  // Optimise and `o6` on AccessTrade.
+  // Optimise, `o6` on AccessTrade and `o7` on Impact.
   const MOCK_PROGRAM: Record<string, { offerId: string; network: string }> = {
     involve: { offerId: "o4", network: "involve_asia" },
     optimise: { offerId: "o5", network: "optimise" },
     accesstrade: { offerId: "o6", network: "accesstrade" },
+    impact: { offerId: "o7", network: "impact" },
   };
   const offers = Object.values(MOCK_PROGRAM).map(({ offerId }) =>
     mockOffers.find((row) => row._id === offerId)!,
@@ -283,8 +317,8 @@ describe("The admin mock's Get best rate answers as the API does (#5491)", () =>
     return (result.body as { bestRatePercent: number }).bestRatePercent;
   }
 
-  // #5491 review (H1): on an AccessTrade program the mock reads a value
-  // without % as no percent, as the API does.
+  // #5491 review (H1, and M1 of round 2): on an AccessTrade or Impact program
+  // the mock reads a value without % as no percent, as the API does.
   it("answers the API's number for every row with the network that wrote it", async () => {
     const misses: string[] = [];
     for (const { source, rows } of SOURCED_CORPUS) {

@@ -79,6 +79,14 @@ export function hasPartnerPercent(bestRatePercent: number): boolean {
 }
 
 /**
+ * What a page says when Get best rate answers 0 (`hasPartnerPercent` false).
+ * The redesign Commission page and the classic Commission Management tab say
+ * the same words (#5491 review round 2).
+ */
+export const NO_PARTNER_PERCENT_LINE =
+  "No partner rate is a plain percent. Check the partner terms by hand.";
+
+/**
  * The partner's rate as Get best rate answers it: exactly as the partner
  * states it and the member-rate limit reads it, never cut or rounded (#5491).
  * Members get this number with the fee taken off once
@@ -114,9 +122,7 @@ export function membersGetAfterFee(
 ): string {
   // #5491 review: with no partner percent there is nothing to take the fee
   // off, and "Members get 0%" would be a rate nobody set.
-  if (!hasPartnerPercent(bestRatePercent)) {
-    return "No partner rate is a plain percent. Check the partner terms by hand.";
-  }
+  if (!hasPartnerPercent(bestRatePercent)) return NO_PARTNER_PERCENT_LINE;
   const fee =
     feePercent != null && Number.isFinite(feePercent)
       ? feePercent

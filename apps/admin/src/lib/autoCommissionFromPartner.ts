@@ -44,12 +44,15 @@ const PERCENT_OR_RANGE =
 /**
  * #5491 review: networks that write a percent only with its sign, as the
  * API's list (`PERCENT_SIGN_REQUIRED_SOURCES`, member-rate-rule.ts).
- * AccessTrade sends a fixed reward as a plain number, and rows synced before
- * the API wrote it as an amount hold it bare (`{ CPC: "100" }`, an amount per
- * click), which read as 100% put Auto at 70 at a 30% fee.
+ * AccessTrade sends a fixed reward as a plain number, stored as sent
+ * (`{ CPC: "100" }`, an amount per click), which read as 100% put Auto at 70
+ * at a 30% fee. Impact's bulk import stored a flat amount with no currency
+ * bare before #5176 (`{ Commission: "5" }`), which read as 5% put Auto at
+ * 3.50 on a programme that pays a flat amount (review round 2).
  */
 const PERCENT_SIGN_REQUIRED_SOURCES: ReadonlySet<string> = new Set([
   "accesstrade",
+  "impact",
 ]);
 
 /**

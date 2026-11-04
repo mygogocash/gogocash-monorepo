@@ -172,17 +172,26 @@ export function xtraPartnerFractionFloor(
 }
 
 /**
- * #5491 review: networks that write a percent only with its sign. AccessTrade
- * sends a percent reward as text (`'5%'`) and a fixed reward as a plain number
- * (`{ type: 'CPC', reward: 100 }`, the live item in
- * accesstrade.mappers.spec.ts). Rows synced before the mapper wrote that
- * number as an amount (`'THB 100'`) hold it bare (`{ CPC: '100' }`), and read
- * as 100% it put the limit at 70 and Get best rate at 100. On these rows a
- * value without `%` is never a percent. The admin copy
+ * #5491 review: networks that write a percent only with its sign. On their
+ * rows a value without `%` is never a percent (it is an amount when written
+ * as `CCC n`, and otherwise no rate at all). The admin copy
  * (apps/admin/src/lib/autoCommissionFromPartner.ts) keeps the same list.
+ *
+ * - AccessTrade sends a percent reward as text (`'5%'`) and a fixed reward as
+ *   a plain number (`{ type: 'CPC', reward: 100 }`, the live item in
+ *   accesstrade.mappers.spec.ts), which its mapper stores as sent
+ *   (`{ CPC: '100' }`). Read as 100%, it put the limit at 70 and Get best
+ *   rate at 100.
+ * - Impact (review round 2): the bulk CSV import writes `4.25%`, the seed
+ *   `5%` or `35% - 45%`, and the catalogue refresh `8%`; an amount is
+ *   `USD 9.10`. Before #5176 the bulk import stored a flat amount with no
+ *   currency bare (`{ Commission: '5' }`), and those rows keep it. Read as
+ *   5%, it put Get best rate at 5 and the limit at 3.50 on a programme that
+ *   pays a flat amount.
  */
 const PERCENT_SIGN_REQUIRED_SOURCES: ReadonlySet<string> = new Set([
   'accesstrade',
+  'impact',
 ]);
 
 function partnerRates(commissions: unknown, source?: unknown): PartnerRate[] {
@@ -227,9 +236,9 @@ function highestPercent(rates: readonly PartnerRate[]): number | null {
  * percent among a programme's partner rows, each value read whole by
  * `parsePartnerRate` (a range reads as its top, a bare number is a percent; a
  * fixed amount, or a number inside other words such as "Up to 12%", is not).
- * On a row from AccessTrade, which writes a percent with its sign, a value
- * without `%` is not a percent either (`source`, #5491 review). Exactly as
- * read, never cut or rounded. Null when no value is a percent.
+ * On a row from AccessTrade or Impact, which write a percent with its sign, a
+ * value without `%` is not a percent either (`source`, #5491 review). Exactly
+ * as read, never cut or rounded. Null when no value is a percent.
  *
  * #5491: Get best rate answers with this number too
  * (`bestRatePercentFromPartnerRates`), so the two never read a partner's rows

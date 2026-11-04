@@ -167,8 +167,8 @@ export class CommissionManagementService {
     // takes the fee off this number and saves it as the member rate, so a
     // fallback to it cut the member rate again on every Auto + Save.
     // #5491: read as the member-rate limit reads it, with the program's
-    // network (an AccessTrade value without % is no percent), and sent
-    // exactly as read, so Auto's one cut lands on the limit.
+    // network (an AccessTrade or Impact value without % is no percent), and
+    // sent exactly as read, so Auto's one cut lands on the limit.
     const bestRatePercent = bestRatePercentFromPartnerRates(
       commissions,
       merged.source,

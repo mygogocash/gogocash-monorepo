@@ -276,7 +276,7 @@ describe('CommissionManagementService', () => {
     commissions,
   });
 
-  it('fetchBest > given AccessTrade rows stored before the fixed reward had its currency > answers 5, never 100 (#5491 review)', async () => {
+  it('fetchBest > given AccessTrade rows on file with the fixed reward as AccessTrade sent it > answers 5, never 100 (#5491 review)', async () => {
     // AccessTrade off here: the answer comes from the rows on file.
     registry.providerFor.mockReturnValue(null);
     offerModel.findById.mockReturnValue({
@@ -300,7 +300,11 @@ describe('CommissionManagementService', () => {
     expect(offerModel.updateOne).not.toHaveBeenCalled();
   });
 
-  it('fetchBest > given the AccessTrade live item refreshed through its provider and mapper > answers 5 and saves the fixed reward as THB 100 (#5491 review)', async () => {
+  // #5491 review round 2 (L3): the mapper keeps a fixed reward as AccessTrade
+  // sends it. Written as an amount (`THB 100`), a per-click reward became a
+  // THB limit for members' cash plans and turned a Cashback above the
+  // percent limit into "the partner pays fixed amounts".
+  it('fetchBest > given the AccessTrade live item refreshed through its provider and mapper > answers 5 and saves the fixed reward as AccessTrade sent it (#5491 review)', async () => {
     const lookup = {
       findOfferByOfferId: jest
         .fn()
@@ -327,15 +331,49 @@ describe('CommissionManagementService', () => {
 
     expect(lookup.findOfferByOfferId).toHaveBeenCalledWith(1115);
     expect(result.bestRatePercent).toBe(5);
-    expect(result.partnerRates).toEqual(['5%', 'THB 100']);
+    expect(result.partnerRates).toEqual(['5%', '100']);
     expect(offerModel.updateOne).toHaveBeenCalledWith(
       { _id: '507f1f77bcf86cd799439011' },
       {
         $set: expect.objectContaining({
-          commissions: [{ CPA_SALES: '5%' }, { CPC: 'THB 100' }],
+          commissions: [{ CPA_SALES: '5%' }, { CPC: '100' }],
         }),
       },
     );
+  });
+
+  // #5491 review round 2 (M1): before #5176 the Impact bulk import stored a
+  // flat amount with no currency bare (`{ Commission: '5' }`), and those rows
+  // keep that label. Impact writes a percent with its sign, so the amount is
+  // no percent: Get best rate answers 0, as it did before #5491, never 5
+  // (Auto 3.50 on a programme that pays a flat amount).
+  it('fetchBest > given an Impact row the bulk import stored with a bare flat amount > answers 0, never 5 (#5491 review round 2)', async () => {
+    // Impact off here: the answer comes from the rows on file.
+    registry.providerFor.mockReturnValue(null);
+    offerModel.findById.mockReturnValue({
+      lean: jest.fn().mockResolvedValue({
+        _id: '507f1f77bcf86cd799439011',
+        offer_id: 99999,
+        offer_name: 'OPPO',
+        source: 'impact',
+        countries_iso: ['TH'],
+        currency: 'USD',
+        commissions: [{ Commission: '5' }],
+        commission_store: 0,
+      }),
+    });
+
+    const result = await service.fetchBest(
+      {
+        offerId: '507f1f77bcf86cd799439011',
+        affiliateNetworkId: 'impact',
+      },
+      HQ_ACCESS,
+    );
+
+    expect(result.bestRatePercent).toBe(0);
+    expect(result.partnerRates).toEqual(['5']);
+    expect(offerModel.updateOne).not.toHaveBeenCalled();
   });
 
   // #5465: both Commission page writes keep to the admin's own markets, by

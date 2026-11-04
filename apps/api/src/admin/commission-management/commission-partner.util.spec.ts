@@ -140,6 +140,24 @@ describe('commission-partner.util', () => {
       ).toBe(0);
     });
 
+    // #5491 review round 2 (M1): Impact writes a percent with its sign, and
+    // its bulk import stored a flat amount with no currency bare before #5176
+    // (`{ Commission: '5' }`). That amount is not a percent: the answer is 0,
+    // as it was before #5491, so Auto suggests no member rate from it, and
+    // the limit has no percent to compare with either.
+    it('an Impact row: a flat amount stored bare is not a percent, so the answer is 0 and the limit has no percent', () => {
+      const commissions = [{ Commission: '5' }];
+
+      expect(bestRatePercentFromPartnerRates(commissions, 'impact')).toBe(0);
+      expect(
+        classifyMemberRates({ source: 'impact', commissions }, 30)
+          .percent_ceiling,
+      ).toBeNull();
+      expect(
+        bestRatePercentFromPartnerRates([{ Commission: '4.25%' }], 'impact'),
+      ).toBe(4.25);
+    });
+
     it('answers 0 when no partner percent is on file (#5125)', () => {
       expect(bestRatePercentFromPartnerRates([])).toBe(0);
       expect(bestRatePercentFromPartnerRates(['Flat 10 THB'])).toBe(0);

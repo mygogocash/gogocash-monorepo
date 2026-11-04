@@ -111,6 +111,32 @@ describe("bestPartnerRawFromCommissions", () => {
     );
   });
 
+  // #5491 review round 2 (M1): Impact writes a percent with its sign too, and
+  // its bulk import stored a flat amount with no currency bare before #5176
+  // (`{ Commission: "5" }`). On an Impact row a value without % is no percent,
+  // as the API reads it, so Auto on the rows on file suggests no member rate
+  // from that amount, never 3.50 at a 30% fee.
+  it("#5491 review round 2 > on an Impact row a value without % is not a percent: a bare flat amount reads 0", () => {
+    expect(bestPartnerRawFromCommissions([{ Commission: "5" }], "impact")).toBe(
+      0,
+    );
+    expect(bestPartnerRawFromCommissions([{ Commission: 5 }], "impact")).toBe(
+      0,
+    );
+    expect(
+      commissionFieldsFromPartnerRaw(
+        bestPartnerRawFromCommissions([{ Commission: "5" }], "impact"),
+        30,
+      ),
+    ).toBeNull();
+    expect(
+      bestPartnerRawFromCommissions(
+        [{ Commission: "35% - 45%" }, { Commission: "USD 50.00" }],
+        "impact",
+      ),
+    ).toBe(45);
+  });
+
   it("#5491 review > other networks still read a bare number as a percent", () => {
     expect(
       bestPartnerRawFromCommissions(

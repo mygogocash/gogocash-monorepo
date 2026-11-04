@@ -4307,8 +4307,8 @@ async function handleMockPOST(
     // a number above the rows on file is one no limit check would agree with.
     // #5491 review: with the program's network, as the API reads the row's
     // `source`. Mock offers carry no `source`, so their network stands in:
-    // AccessTrade, the one network that writes a percent with its sign, has
-    // one name for both.
+    // AccessTrade and Impact, the networks that write a percent with its
+    // sign, have one name for both.
     const bestRatePercent = bestPartnerRawFromCommissions(
       offer.commissions ?? [],
       affiliateNetworkId,

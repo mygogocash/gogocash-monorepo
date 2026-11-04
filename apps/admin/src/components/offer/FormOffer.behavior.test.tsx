@@ -1204,6 +1204,77 @@ describe("FormOffer behavior", () => {
     );
   });
 
+  // #5491 review round 2 (M1): before #5176 the Impact bulk import stored a
+  // flat amount with no currency bare (`{ Commission: "5" }`), and those rows
+  // keep it. Impact writes a percent with its sign, so Get best rate answers
+  // 0 for that row, and Auto on the rows on file reads it as no percent too:
+  // it says no partner rate was found, never 3.5 from a flat amount.
+  it("Auto on an Impact program whose rows on file hold a bare flat amount finds no partner rate (#5491 review round 2)", async () => {
+    mocks.fetcher.mockImplementation((path: string) =>
+      Promise.resolve(path === "/offer/admin/category/list" ? [] : {}),
+    );
+    mocks.post.mockImplementation((path: string) =>
+      Promise.resolve(
+        path === "/admin/commission-management/fetch-best"
+          ? {
+              data: {
+                bestRatePercent: 0,
+                partnerRates: ["5"],
+                currency: "USD",
+                suggestedDeeplink: "",
+                trackingModel: "impact",
+                offerName: "OPPO",
+                affiliateNetworkId: "impact",
+                affiliateNetworkName: "Impact",
+                partnerMaxCap: null,
+                adminMaxCap: null,
+              },
+            }
+          : { data: {} },
+      ),
+    );
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const partnerOffer: Offer = {
+      ...offer("partner-impact"),
+      source: "impact",
+      commissions: [{ Commission: "5" }],
+    };
+    render(
+      root(
+        queryClient,
+        { ...form("partner-impact", 0.5), affiliate_network_id: "impact" },
+        partnerOffer,
+      ),
+    );
+    const user = userEvent.setup();
+
+    await user.click(
+      within(section("offer-section-cashback")).getByRole("button", {
+        name: "Edit",
+      }),
+    );
+    await user.click(
+      within(section("offer-section-cashback")).getByRole("button", {
+        name: "Auto applying with 30% fee",
+      }),
+    );
+
+    await waitFor(() => {
+      expect(toast.error).toHaveBeenCalledWith(
+        "No partner rate found. Set commission in Commission Management or switch to Manual.",
+      );
+    });
+    expect(mocks.post).toHaveBeenCalledWith(
+      "/admin/commission-management/fetch-best",
+      { offerId: "partner-impact", affiliateNetworkId: "impact" },
+    );
+    expect(toast).not.toHaveBeenCalled();
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(screen.getByTestId("commission-store")).toHaveTextContent(/^0\.5$/);
+  });
+
   // #518 — Edit Brand exposes the raw affiliate URL and auto-generates the app
   // link, replacing the old hand-editable app-deeplink input.
   function trackingInput(name: string): HTMLInputElement | null {

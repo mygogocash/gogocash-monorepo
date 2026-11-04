@@ -65,10 +65,9 @@ describe("mock API > POST admin/commission-management/fetch-best (#5491)", () =>
 
 /*
  * #5491 review (H1): `o6` is on AccessTrade, which writes a percent with its
- * sign and a fixed reward as a plain number. Rows synced before the API wrote
- * that number as an amount hold it bare (`{ CPC: "100" }`, a THB amount per
- * click). As the API, the mock reads it as no percent: the answer is 5, so
- * Auto at a 30% fee suggests 3.50, never 70.
+ * sign and a fixed reward as a plain number, stored as sent (`{ CPC: "100" }`,
+ * a THB amount per click). As the API, the mock reads it as no percent: the
+ * answer is 5, so Auto at a 30% fee suggests 3.50, never 70.
  */
 describe("mock API > POST admin/commission-management/fetch-best on an AccessTrade program (#5491 review)", () => {
   const offer = mockOffers.find((row) => row._id === "o6")!;
@@ -96,6 +95,41 @@ describe("mock API > POST admin/commission-management/fetch-best on an AccessTra
     expect(result.body).toMatchObject({
       bestRatePercent: 5,
       affiliateNetworkId: "accesstrade",
+    });
+  });
+});
+
+/*
+ * #5491 review round 2 (M1): `o7` is on Impact, which writes a percent with
+ * its sign too. Before #5176 its bulk import stored a flat amount with no
+ * currency bare (`{ Commission: "5" }`). As the API, the mock reads it as
+ * no percent: the answer is 0, never 5 (Auto 3.50 on a flat amount).
+ */
+describe("mock API > POST admin/commission-management/fetch-best on an Impact program (#5491 review round 2)", () => {
+  const offer = mockOffers.find((row) => row._id === "o7")!;
+  const commissionsBefore = offer.commissions;
+
+  afterEach(() => {
+    offer.commissions = commissionsBefore;
+  });
+
+  it("a value without % is not a percent: a flat amount stored bare answers 0, never 5", async () => {
+    offer.commissions = [
+      { Commission: "5" },
+    ] as unknown as typeof offer.commissions;
+
+    const result = await handleMockApiRequest({
+      method: "POST",
+      path: ["admin", "commission-management", "fetch-best"],
+      searchParams: new URLSearchParams(),
+      body: { offerId: "o7", affiliateNetworkId: "impact" },
+      role: "approver",
+    });
+
+    expect(result.status).toBe(200);
+    expect(result.body).toMatchObject({
+      bestRatePercent: 0,
+      affiliateNetworkId: "impact",
     });
   });
 });

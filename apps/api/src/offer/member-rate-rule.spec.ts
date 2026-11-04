@@ -108,10 +108,10 @@ describe('partnerPercent (#5491)', () => {
 /*
  * #5491 review (H1): AccessTrade writes a percent reward with its sign
  * (`'5%'`) and a fixed reward as a plain number (`{ type: 'CPC', reward: 100
- * }`, the live item in accesstrade.mappers.spec.ts). Rows synced before the
- * mapper wrote that number as an amount hold it bare (`{ CPC: '100' }`). Read
- * as a percent, it put Get best rate at 100 and the limit at 70 at a 30% fee,
- * so Auto suggested 70% where the partner pays 5%, and the limit agreed.
+ * }`, the live item in accesstrade.mappers.spec.ts), and its mapper stores
+ * that number as sent (`{ CPC: '100' }`). Read as a percent, it put Get best
+ * rate at 100 and the limit at 70 at a 30% fee, so Auto suggested 70% where
+ * the partner pays 5%, and the limit agreed.
  */
 describe('partner rows from AccessTrade, which writes a percent with its sign (#5491 review)', () => {
   const STORED_LIVE_ROW = [{ CPA_SALES: '5%' }, { CPC: '100' }];
@@ -160,6 +160,51 @@ describe('partner rows from AccessTrade, which writes a percent with its sign (#
       classifyMemberRates({ source: 'optimise', commissions: optimise }, 30)
         .percent_ceiling,
     ).toBe(3.5);
+  });
+});
+
+/*
+ * #5491 review round 2 (M1): Impact writes a percent with its sign too. The
+ * bulk CSV import stores `4.25%`, the seed `5%` or `35% - 45%`, and the
+ * catalogue refresh `8%`; an amount is `USD 9.10`. Before #5176 the bulk
+ * import stored a flat amount with no currency bare (`{ Commission: '5' }`),
+ * and #5176 left those rows as they were. Read as a percent, that amount put
+ * Get best rate at 5 and Auto at 3.50 on a programme that pays a flat
+ * amount, and the limit agreed, so nothing flagged it.
+ */
+describe('partner rows from Impact, which writes a percent with its sign (#5491 review round 2)', () => {
+  const LEGACY_FLAT_ROW = [{ Commission: '5' }];
+
+  it('a flat amount the bulk import stored bare is not a percent: the row has no partner percent', () => {
+    expect(partnerPercent(LEGACY_FLAT_ROW, 'impact')).toBeNull();
+    expect(partnerPercent([{ Commission: 5 }], 'impact')).toBeNull();
+  });
+
+  it('every form an Impact writer stores still reads as it did', () => {
+    expect(partnerPercent([{ Commission: '4.25%' }], 'impact')).toBe(4.25);
+    expect(partnerPercent([{ Commission: '35% - 45%' }], 'impact')).toBe(45);
+    expect(
+      partnerPercent(
+        [{ Commission: '8%' }, { Commission: 'USD 50.00' }],
+        'impact',
+      ),
+    ).toBe(8);
+    expect(
+      classifyMemberRates(
+        { source: 'impact', commissions: [{ Commission: 'USD 9.10' }] },
+        30,
+      ).amount_ceilings,
+    ).toEqual({ USD: 6.37 });
+  });
+
+  it('the limit has no partner percent on that row either: a Cashback is checked by hand, never passed against 3.50', () => {
+    const result = classifyMemberRates(
+      { source: 'impact', commissions: LEGACY_FLAT_ROW, commission_store: 3.5 },
+      30,
+    );
+
+    expect(result.percent_ceiling).toBeNull();
+    expect(result.status).toBe('not_checkable');
   });
 });
 

@@ -910,7 +910,8 @@ const FormOffer = ({
     if (!offer || commissionLockedToRows) return;
 
     // #5491 review: read with the program's network, as Get best rate reads
-    // it: an AccessTrade value without % (a fixed reward) is no percent.
+    // it: an AccessTrade or Impact value without % (a fixed amount) is no
+    // percent.
     const localRaw = bestPartnerRawFromCommissions(
       offer.commissions ?? [],
       offer.source,

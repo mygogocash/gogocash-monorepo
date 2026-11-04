@@ -404,6 +404,52 @@ describe("CommissionPage (#4224)", () => {
     expect(within(partnerRateFact).queryByText("0%")).toBeNull();
   });
 
+  // #5491 review round 2 (L5): Get best rate refreshes the partner's words.
+  // With a 0 answer, the facts row shows the words it answered with, not the
+  // older words the program list loaded.
+  it("1B Best rate fetched: with a 0 answer the facts row shows the partner's words from the answer, not the older ones on the list", async () => {
+    const user = userEvent.setup();
+    api.listCommissionPrograms.mockResolvedValue([
+      { ...PROGRAM, partnerRates: ["Up to 10%"] },
+    ]);
+    api.fetchBestRate.mockResolvedValue({
+      ...BEST,
+      bestRatePercent: 0,
+      partnerRates: ["Up to 12%"],
+    });
+    renderPage();
+    await screen.findByRole("button", { name: "Get best rate" });
+    await user.click(screen.getByRole("button", { name: "Get best rate" }));
+    await screen.findByRole("dialog");
+
+    const partnerRateFact = screen.getByText("Partner rate").parentElement!;
+    expect(within(partnerRateFact).getByText("Up to 12%")).toBeTruthy();
+    expect(within(partnerRateFact).queryByText("Up to 10%")).toBeNull();
+  });
+
+  // #5491 review round 2 (L5): a 0 answer with no partner words at all shows
+  // no partner rate. The member rate (Cashback 3.5%) is never shown as the
+  // partner's rate.
+  it("1B Best rate fetched: with a 0 answer and no partner words the facts row shows no partner rate, never the member rate", async () => {
+    const user = userEvent.setup();
+    api.listCommissionPrograms.mockResolvedValue([
+      { ...PROGRAM, partnerRates: [], adminCommission: 3.5 },
+    ]);
+    api.fetchBestRate.mockResolvedValue({
+      ...BEST,
+      bestRatePercent: 0,
+      partnerRates: [],
+    });
+    renderPage();
+    await screen.findByRole("button", { name: "Get best rate" });
+    await user.click(screen.getByRole("button", { name: "Get best rate" }));
+    await screen.findByRole("dialog");
+
+    const partnerRateFact = screen.getByText("Partner rate").parentElement!;
+    expect(within(partnerRateFact).getByText("—")).toBeTruthy();
+    expect(within(partnerRateFact).queryByText("3.5%")).toBeNull();
+  });
+
   it("1C Link saved: toast after Save link", async () => {
     const user = userEvent.setup();
     api.fetchBestRate.mockResolvedValue(BEST);
