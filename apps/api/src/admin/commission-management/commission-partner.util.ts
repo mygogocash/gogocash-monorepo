@@ -1,4 +1,7 @@
-import { cutMoney2 } from '@gogocash/contracts';
+// Relative, not `src/...`: the admin's parity test loads this file at run time
+// (apps/admin/src/lib/autoCommissionFromPartner.parity.test.ts), and the
+// admin's resolver has no `src/` path.
+import { partnerPercent } from '../../offer/member-rate-rule';
 
 type CommissionRow = Record<string, unknown> | string | number | null;
 
@@ -13,57 +16,31 @@ type CommissionRow = Record<string, unknown> | string | number | null;
 // the build on an export nothing imports.
 const APP_LINK_ORIGIN = 'https://app.gogocash.co';
 
-function parseCommissionPercentString(value: unknown): number | null {
-  if (value == null) return null;
-  const str = typeof value === 'string' ? value : String(value);
-  let best: number | null = null;
-  for (const match of str.trim().matchAll(/([\d.]+)\s*%/g)) {
-    const parsed = parseFloat(match[1]);
-    if (Number.isFinite(parsed)) {
-      best = best == null ? parsed : Math.max(best, parsed);
-    }
-  }
-  return best;
-}
-
-/** Best partner % from Involve-style commission rows or string arrays. */
-export function bestPercentFromPartnerRates(
-  commissions: CommissionRow[],
-): number {
-  let max = 0;
-  for (const row of commissions) {
-    if (row != null && typeof row === 'object' && !Array.isArray(row)) {
-      for (const value of Object.values(row as Record<string, unknown>)) {
-        const percent = parseCommissionPercentString(value);
-        if (percent != null && percent > max) max = percent;
-      }
-    } else {
-      const percent = parseCommissionPercentString(row);
-      if (percent != null && percent > max) max = percent;
-    }
-  }
-  return max;
-}
-
 /**
- * The partner rate Get best rate answers with (`bestRatePercent`): the best
- * partner percent cut to 2 decimals with the shared money rule, never rounded
- * (#3106, #5465). 0 when no partner percent is on file (#5125).
+ * The partner rate Get best rate answers with (`bestRatePercent`): the
+ * partner percent the member-rate limit reads (`partnerPercent`,
+ * offer/member-rate-rule.ts), exactly as read, never cut and never rounded.
+ * 0 when no partner percent is on file (#5125).
  *
- * The admin's Auto mode takes the Fee Structure fee off this number and saves
- * the result as the member rate, and the member-rate limit is partner x
- * (1 - fee), cut to 2 decimals (`memberCeiling`, offer/member-rate-rule.ts).
- * A rounded answer could sit above the partner's own rate: 4.2857% went out
- * as 4.29, and Auto saved 3.00 against a 2.99 limit at a 30% fee. A cut
- * answer is never above it, so Auto never lands above the limit. The admin
- * runs its real Auto mode on this function
- * (apps/admin/src/lib/autoCommissionFromPartner.parity.test.ts).
+ * #5491: the admin's Auto mode takes the Fee Structure fee off this number
+ * once, cuts the result to 2 decimals and saves it as the member rate. That
+ * is the limit's own formula, partner x (1 - fee), cut (`memberCeiling`), on
+ * the limit's own partner percent, so Auto lands on the limit exactly.
+ *
+ * - One reading. This used to take the largest N% found anywhere in a value,
+ *   while the limit reads a value whole: rows [4.2857%, "Up to 12%"] answered
+ *   12, and Auto suggested 8.40 against a 2.99 limit at a 30% fee.
+ * - One cut. A rounded answer could sit above the limit (4.29 gave 3.00,
+ *   #5465), and a cut answer made Auto cut twice, 0.01 under it (1.4286% gave
+ *   0.99 against 1.00).
+ *
+ * The admin runs its real Auto mode on this function, and its mock answers
+ * the same number (apps/admin/src/lib/autoCommissionFromPartner.parity.test.ts).
  */
 export function bestRatePercentFromPartnerRates(
   commissions: CommissionRow[],
 ): number {
-  const best = bestPercentFromPartnerRates(commissions);
-  return best > 0 ? cutMoney2(best) : 0;
+  return partnerPercent(commissions) ?? 0;
 }
 
 export function formatPartnerRateLabels(

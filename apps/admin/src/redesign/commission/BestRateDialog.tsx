@@ -7,6 +7,7 @@ import Dialog from "../ui/Dialog";
 import SideBySideCompare from "../ui/SideBySideCompare";
 import {
   formatCap,
+  formatPartnerRatePercent,
   formatRatePercent,
   membersGetAfterFee,
   partnerRatesLine,
@@ -57,7 +58,7 @@ function OpenBestRateDialog({
   returnFocus,
 }: BestRateDialogProps) {
   const nowRate = formatRatePercent(program.adminCommission);
-  const partnerRate = formatRatePercent(best.bestRatePercent);
+  const partnerRate = formatPartnerRatePercent(best.bestRatePercent);
   const nowPartnerCap = formatCap(
     program.partnerMaxCap ?? null,
     program.currency,

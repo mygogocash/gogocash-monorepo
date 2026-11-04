@@ -30,6 +30,7 @@ import {
 } from "./commissionApi";
 import {
   formatCap,
+  formatPartnerRatePercent,
   formatRatePercent,
   partnerNetworkRows,
   partnerRatesLine,
@@ -624,7 +625,7 @@ function FactsRow({
 }) {
   const currency = best?.currency || program.currency;
   const rate = best
-    ? formatRatePercent(best.bestRatePercent)
+    ? formatPartnerRatePercent(best.bestRatePercent)
     : partnerRatesLine(program.partnerRates) !== "—"
       ? partnerRatesLine(program.partnerRates)
       : formatRatePercent(program.adminCommission);

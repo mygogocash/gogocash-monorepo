@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  bestPercentFromPartnerRates,
   buildSuggestedAppDeeplink,
   formatOfferCashbackLabel,
   formatPartnerRatesMinMax,
@@ -96,17 +95,6 @@ describe("formatPartnerRatesMinMax", () => {
         commissions: [{ Commission: "2.80%" }, { Commission: "6.50%" }],
       }),
     ).toBe("Min 2.8% · Max 6.5%");
-  });
-});
-
-describe("bestPercentFromPartnerRates", () => {
-  it("reads percentages from Involve-style commission objects", () => {
-    expect(
-      bestPercentFromPartnerRates([
-        { Commission: "2.80%" },
-        { Commission: "6.50%" },
-      ]),
-    ).toBe(6.5);
   });
 });
 

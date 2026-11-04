@@ -1,105 +1,144 @@
-import { memberCeiling } from 'src/offer/member-rate-rule';
+import { classifyMemberRates, memberCeiling } from 'src/offer/member-rate-rule';
 
 import {
-  bestPercentFromPartnerRates,
   bestRatePercentFromPartnerRates,
   buildSuggestedAppDeeplink,
   formatPartnerRateLabels,
 } from './commission-partner.util';
 
+/** Every x/7 rate from 0.01% to 25%: x in hundredths, from 0.07 to 175. */
+const X7_RATES: readonly number[] = Array.from(
+  { length: 17500 - 7 + 1 },
+  (_, index) => (index + 7) / 700,
+);
+
+/** A rate as a partner writes it: to 4 decimals (1.4286%), and in full. */
+const writings = (rate: number): string[] => [rate.toFixed(4), String(rate)];
+
 describe('commission-partner.util', () => {
-  it('bestPercentFromPartnerRates > given Involve-style commission rows > returns highest percent', () => {
+  it('bestRatePercentFromPartnerRates > given Involve-style commission rows > returns the highest percent', () => {
     const commissions = [
       { Commission: '3.5%' },
       { Commission: '8.25%' },
       { 'New users': '5%' },
     ];
-    expect(bestPercentFromPartnerRates(commissions)).toBe(8.25);
+    expect(bestRatePercentFromPartnerRates(commissions)).toBe(8.25);
   });
 
-  it('bestPercentFromPartnerRates > given a range string > returns the upper bound percent', () => {
+  it('bestRatePercentFromPartnerRates > given a range string > returns the upper bound percent', () => {
     expect(
-      bestPercentFromPartnerRates([
+      bestRatePercentFromPartnerRates([
         { 'Successful Sales (refer to offer description)': '0.49% - 1.47%' },
       ]),
     ).toBe(1.47);
   });
 
-  // #5465: Get best rate answers with the partner rate cut to 2 decimals,
-  // never rounded (#3106). The admin's Auto mode takes the fee off the answer
-  // and saves the result as the member rate. A rounded answer can sit above
-  // the partner's own rate: 4.2857% went out as 4.29, and Auto saved 3.00
-  // against a 2.99 limit at a 30% fee.
-  describe('bestRatePercentFromPartnerRates (#5465)', () => {
-    it('cuts a partner rate with more decimals to 2, never rounding it up', () => {
+  // #5491: Get best rate reads a partner's rows with the member-rate limit's
+  // own reading (`partnerPercent`, offer/member-rate-rule.ts) and answers with
+  // the rate exactly as read. The admin's Auto mode takes the fee off the
+  // answer once and cuts the result (`applyPlatformFee`, the same formula as
+  // `memberCeiling`), so Auto lands on the limit itself. It used to take the
+  // largest N% found anywhere in a value: rows [4.2857%, "Up to 12%"]
+  // answered 12 while the limit read 4.2857, and Auto suggested 8.40 against
+  // a 2.99 limit at a 30% fee. And since #5482 it cut the answer, so Auto cut
+  // twice and could land 0.01 under the limit (1.4286% at 30%: 0.99 against
+  // 1.00).
+  describe('bestRatePercentFromPartnerRates (#5491)', () => {
+    it('rows [4.2857%, "Up to 12%"]: answers 4.2857, the rate the limit reads, so Auto at a 30% fee is 2.99, the limit', () => {
+      const commissions = [
+        { Commission: '4.2857%' },
+        { 'New users': 'Up to 12%' },
+      ];
+
+      const answer = bestRatePercentFromPartnerRates(commissions);
+
+      expect(answer).toBe(4.2857);
+      expect(memberCeiling(answer, 30)).toBe(2.99);
+      expect(classifyMemberRates({ commissions }, 30).percent_ceiling).toBe(
+        2.99,
+      );
+    });
+
+    it('answers the partner rate exactly as written, never cut and never rounded', () => {
       expect(bestRatePercentFromPartnerRates([{ Commission: '4.2857%' }])).toBe(
-        4.28,
+        4.2857,
       );
       expect(bestRatePercentFromPartnerRates([{ Commission: '9.999%' }])).toBe(
-        9.99,
+        9.999,
       );
       expect(
         bestRatePercentFromPartnerRates([
           { 'Successful Sales (refer to offer description)': '0.49% - 1.479%' },
         ]),
-      ).toBe(1.47);
-    });
-
-    it('keeps a 2-decimal rate as it is, where a float multiply would move it (4.35 stays 4.35)', () => {
+      ).toBe(1.479);
       expect(bestRatePercentFromPartnerRates([{ Commission: '4.35%' }])).toBe(
         4.35,
       );
+    });
+
+    it('1.4286% at a 30% fee: the Auto rate of the answer is 1.00, the limit, not 0.99', () => {
+      const answer = bestRatePercentFromPartnerRates([
+        { Commission: '1.4286%' },
+      ]);
+
+      expect(memberCeiling(1.4286, 30)).toBe(1);
+      expect(memberCeiling(answer, 30)).toBe(1);
+    });
+
+    it('reads a partner row as the limit does: a bare number is a percent, and an amount or words around a number are not', () => {
+      expect(bestRatePercentFromPartnerRates([{ Commission: '7.25' }])).toBe(
+        7.25,
+      );
+      expect(bestRatePercentFromPartnerRates([{ Commission: '3-5%' }])).toBe(5);
       expect(
         bestRatePercentFromPartnerRates([
-          { Commission: '3.5%' },
-          { Commission: '8.25%' },
+          { Commission: '2%' },
+          { 'New users': '12% for new users' },
+          { Single: 'THB 50' },
         ]),
-      ).toBe(8.25);
+      ).toBe(2);
     });
 
     it('answers 0 when no partner percent is on file (#5125)', () => {
       expect(bestRatePercentFromPartnerRates([])).toBe(0);
       expect(bestRatePercentFromPartnerRates(['Flat 10 THB'])).toBe(0);
+      expect(
+        bestRatePercentFromPartnerRates([{ Commission: 'Up to 12%' }]),
+      ).toBe(0);
+      expect(bestRatePercentFromPartnerRates([{ Single: 'USD 9.10' }])).toBe(0);
     });
 
-    // The Auto rate is partner x (1 - fee), cut to 2 decimals: the admin's
-    // `applyPlatformFee`, the same formula as the member-rate limit
-    // (`memberCeiling`). So the Auto rate of the answer is `memberCeiling` of
-    // the answer, and it must never be above `memberCeiling` of the partner's
-    // own rate. The admin's parity test runs its real Auto mode on this
-    // answer (autoCommissionFromPartner.parity.test.ts).
-    it.each([
-      [4.2857, 30],
-      [4.2857, 0],
-      [14.2857, 30],
-      [9.999, 45],
-      [2.857, 30],
-      [6.666, 10],
-      [0.715, 12.5],
-      [5.005, 12.5],
-      [4.35, 30],
-      [8.25, 30],
-    ])(
-      'a %p%% partner rate at a %p%% fee: the Auto rate of the answer is at or below the member-rate limit',
-      (partner, fee) => {
-        const answer = bestRatePercentFromPartnerRates([
-          { Commission: `${partner}%` },
-        ]);
+    // The Auto rate is the answer x (1 - fee), cut to 2 decimals: the admin's
+    // `applyPlatformFee`, the same formula as `memberCeiling`. The admin's
+    // parity test runs its real Auto mode on this answer
+    // (autoCommissionFromPartner.parity.test.ts).
+    it.each([0, 30, 50])(
+      'every x/7 rate from 0.01%% to 25%% at a %p%% fee: the Auto rate of the answer is the limit exactly',
+      (fee) => {
+        const misses: string[] = [];
+        for (const rate of X7_RATES) {
+          for (const text of writings(rate)) {
+            const commissions = [{ Commission: `${text}%` }];
+            const auto = memberCeiling(
+              bestRatePercentFromPartnerRates(commissions),
+              fee,
+            );
+            const limit = classifyMemberRates(
+              { commissions },
+              fee,
+            ).percent_ceiling;
+            if (auto !== limit || auto !== memberCeiling(Number(text), fee)) {
+              misses.push(`${text}%: Auto ${auto}, limit ${limit}`);
+            }
+          }
+        }
 
-        expect(memberCeiling(answer, fee)).toBeLessThanOrEqual(
-          memberCeiling(partner, fee),
-        );
+        expect({ misses: misses.length, first: misses.slice(0, 5) }).toEqual({
+          misses: 0,
+          first: [],
+        });
       },
     );
-
-    it('a 4.2857% partner rate at the 30% fee: Auto gives 2.99, the limit, not 3.00', () => {
-      const answer = bestRatePercentFromPartnerRates([
-        { Commission: '4.2857%' },
-      ]);
-
-      expect(memberCeiling(4.2857, 30)).toBe(2.99);
-      expect(memberCeiling(answer, 30)).toBe(2.99);
-    });
   });
 
   it('formatPartnerRateLabels > given mixed rows > flattens to display strings', () => {

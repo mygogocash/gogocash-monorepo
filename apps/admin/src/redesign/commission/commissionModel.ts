@@ -69,6 +69,20 @@ export function formatRatePercent(percent: number | null | undefined): string {
   return `${formatPercentAmount(percent)}%`;
 }
 
+/**
+ * The partner's rate as Get best rate answers it: exactly as the partner
+ * states it and the member-rate limit reads it, never cut or rounded (#5491).
+ * Members get this number with the fee taken off once
+ * (`membersGetAfterFee`), so the two lines on the page agree: 1.4286% gives
+ * 1%. Cut to 1.42% for show, it would not.
+ */
+export function formatPartnerRatePercent(
+  percent: number | null | undefined,
+): string {
+  if (percent == null || !Number.isFinite(percent)) return EMPTY_VALUE;
+  return `${percent}%`;
+}
+
 export function formatCap(
   amount: number | null | undefined,
   currency: string,

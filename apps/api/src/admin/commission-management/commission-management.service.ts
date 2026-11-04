@@ -166,6 +166,8 @@ export class CommissionManagementService {
     // `commission_store`: that is the member rate, and the admin's Auto mode
     // takes the fee off this number and saves it as the member rate, so a
     // fallback to it cut the member rate again on every Auto + Save.
+    // #5491: read as the member-rate limit reads it, and sent exactly as
+    // read, so Auto's one cut lands on the limit.
     const bestRatePercent = bestRatePercentFromPartnerRates(commissions);
 
     const suggestedDeeplink =

@@ -176,10 +176,12 @@ describe('CommissionManagementService', () => {
     expect(offerModel.updateOne).not.toHaveBeenCalled();
   });
 
-  // #5465: the partner rate is cut to 2 decimals, never rounded (#3106). The
-  // admin's Auto mode takes the fee off it and saves the result as the member
-  // rate: a rounded 4.29 gave 3.00 against a 2.99 limit at a 30% fee.
-  it('fetchBest > given a 4.2857% partner rate > answers 4.28, never the rounded 4.29 (#5465)', async () => {
+  // #5491: the partner rate exactly as the member-rate limit reads it, never
+  // cut or rounded. The admin's Auto mode takes the fee off it once and cuts
+  // the result, which is then the limit itself: 2.99 at a 30% fee. A rounded
+  // 4.29 gave 3.00 (#5465), and the cut 4.28 put Auto 0.01 under the limit
+  // for other rates (1.4286% gave 0.99 against 1.00).
+  it('fetchBest > given a 4.2857% partner rate > answers 4.2857 exactly, never cut or rounded (#5491)', async () => {
     registry.providerFor.mockReturnValue({
       source: 'involve',
       isEnabled: jest.fn().mockReturnValue(true),
@@ -207,8 +209,43 @@ describe('CommissionManagementService', () => {
       HQ_ACCESS,
     );
 
-    expect(result.bestRatePercent).toBe(4.28);
+    expect(result.bestRatePercent).toBe(4.2857);
     expect(result.partnerRates).toEqual(['4.2857%']);
+  });
+
+  // #5491: Get best rate and the member-rate limit read a partner's rows the
+  // same way. "Up to 12%" is not a rate the limit can read, so the answer is
+  // 4.2857, never the 12 that put Auto at 8.40 against a 2.99 limit.
+  it('fetchBest > given partner rows [4.2857%, "Up to 12%"] > answers 4.2857, the rate the member-rate limit reads (#5491)', async () => {
+    registry.providerFor.mockReturnValue({
+      source: 'involve',
+      isEnabled: jest.fn().mockReturnValue(true),
+      refreshOffer: jest.fn().mockResolvedValue({
+        commissions: [{ Commission: '4.2857%' }, { 'New users': 'Up to 12%' }],
+      }),
+    });
+    offerModel.findById.mockReturnValue({
+      lean: jest.fn().mockResolvedValue({
+        _id: '507f1f77bcf86cd799439011',
+        offer_id: 1001,
+        offer_name: 'Shop A',
+        source: 'involve',
+        countries_iso: ['TH'],
+        commissions: [{ Commission: '5%' }],
+        currency: 'THB',
+      }),
+    });
+
+    const result = await service.fetchBest(
+      {
+        offerId: '507f1f77bcf86cd799439011',
+        affiliateNetworkId: 'involve_asia',
+      },
+      HQ_ACCESS,
+    );
+
+    expect(result.bestRatePercent).toBe(4.2857);
+    expect(result.partnerRates).toEqual(['4.2857%', 'Up to 12%']);
   });
 
   // #5465: both Commission page writes keep to the admin's own markets, by

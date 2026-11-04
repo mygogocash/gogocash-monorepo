@@ -10,6 +10,7 @@ import {
   MEMBER_RATE_MISSING,
   memberCeiling,
   memberRateCheck,
+  partnerPercent,
   resolveMemberRateFeePercent,
   xtraMemberRate,
   xtraPartnerFractionFloor,
@@ -52,6 +53,55 @@ describe('memberCeiling (#3112 S4)', () => {
   it('follows the Fee Structure fee, and an unusable fee counts as 30%', () => {
     expect(memberCeiling(4, 25)).toBe(3);
     expect(memberCeiling(4, Number.NaN)).toBe(2.8);
+  });
+});
+
+/*
+ * #5491: the partner percent the limit is taken from. Get best rate answers
+ * with this same number (commission-partner.util.ts), so the two never read
+ * a partner's rows differently.
+ */
+describe('partnerPercent (#5491)', () => {
+  it('is the highest percent among the partner rows, exactly as read', () => {
+    expect(
+      partnerPercent([
+        { Commission: '3.5%' },
+        { Commission: '4.2857%' },
+        { 'New users': '0.49% - 1.47%' },
+      ]),
+    ).toBe(4.2857);
+  });
+
+  it('reads each value whole: a range is its top, and a bare number is a percent', () => {
+    expect(partnerPercent([{ Commission: '3-5%' }])).toBe(5);
+    expect(partnerPercent([{ Commission: '7.25' }])).toBe(7.25);
+    expect(partnerPercent(['6%', 2.5])).toBe(6);
+  });
+
+  it('a fixed amount, or a number inside other words, is not a percent', () => {
+    expect(
+      partnerPercent([{ Commission: '4.2857%' }, { 'New users': 'Up to 12%' }]),
+    ).toBe(4.2857);
+    expect(
+      partnerPercent([
+        { Single: 'USD 9.10' },
+        '12% for new users',
+        'Flat 10 THB',
+      ]),
+    ).toBeNull();
+    expect(partnerPercent([])).toBeNull();
+    expect(partnerPercent(undefined)).toBeNull();
+  });
+
+  it('is the number the limit is taken from', () => {
+    const commissions = [
+      { Commission: '4.2857%' },
+      { 'New users': 'Up to 12%' },
+      { Single: 'USD 9.10' },
+    ];
+
+    expect(memberCeiling(partnerPercent(commissions)!, 30)).toBe(2.99);
+    expect(classifyMemberRates({ commissions }, 30).percent_ceiling).toBe(2.99);
   });
 });
 

@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   connectionWords,
   formatCap,
+  formatPartnerRatePercent,
   formatRatePercent,
   lastSyncedLine,
   membersGetAfterFee,
@@ -59,5 +60,21 @@ describe("commissionModel", () => {
     expect(membersGetAfterFee(10, 30)).toBe("Members get 7% after the fee");
     expect(valuesDiffer("5%", "6%")).toBe(true);
     expect(lastSyncedLine(null)).toBe("Never");
+  });
+
+  // #5491: Get best rate answers the partner's rate exactly as the member-rate
+  // limit reads it. The page shows that number, and members get it with the
+  // fee taken off once: 1.4286 x 0.7 = 1.00002 is 1%, the limit. Shown cut to
+  // 1.42%, the partner rate would not add up to what members get.
+  it("shows the partner rate exactly as Get best rate answers it, and members get the fee taken off it once", () => {
+    expect(formatPartnerRatePercent(1.4286)).toBe("1.4286%");
+    expect(formatPartnerRatePercent(5.05)).toBe("5.05%");
+    expect(formatPartnerRatePercent(7)).toBe("7%");
+    expect(formatPartnerRatePercent(null)).toBe("—");
+    expect(formatPartnerRatePercent(Number.NaN)).toBe("—");
+    expect(membersGetAfterFee(1.4286, 30)).toBe("Members get 1% after the fee");
+    expect(membersGetAfterFee(4.2857, 30)).toBe(
+      "Members get 2.99% after the fee",
+    );
   });
 });

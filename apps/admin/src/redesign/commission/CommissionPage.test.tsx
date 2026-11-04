@@ -308,6 +308,32 @@ describe("CommissionPage (#4224)", () => {
     ).toBeTruthy();
   });
 
+  // #5491: Get best rate answers the partner rate exactly as the member-rate
+  // limit reads it. The pop-up shows that rate and takes the fee off it once:
+  // 1.4286 x 0.7 = 1.00002 is 1%, the limit. A rate cut to 1.42% first would
+  // say 0.99%.
+  it("1B Best rate fetched: shows the partner's exact rate, and members get the fee taken off it once", async () => {
+    const user = userEvent.setup();
+    api.fetchBestRate.mockResolvedValue({
+      ...BEST,
+      bestRatePercent: 1.4286,
+      partnerRates: ["1.4286%", "Up to 12%"],
+    });
+    renderPage();
+    await screen.findByRole("button", { name: "Get best rate" });
+    await user.click(screen.getByRole("button", { name: "Get best rate" }));
+
+    const dialog = await screen.findByRole("dialog");
+    const compare = within(dialog).getByRole("table", {
+      name: "Now against what the partner says",
+    });
+    expect(within(compare).getByText("1.4286%")).toBeTruthy();
+    expect(within(compare).queryByText("1.42%")).toBeNull();
+    expect(
+      within(dialog).getByText("Members get 1% after the fee"),
+    ).toBeTruthy();
+  });
+
   it("1C Link saved: toast after Save link", async () => {
     const user = userEvent.setup();
     api.fetchBestRate.mockResolvedValue(BEST);

@@ -187,6 +187,33 @@ function partnerRates(commissions: unknown): PartnerRate[] {
   return rates;
 }
 
+/** The highest percent among partner rates, or null when none is a percent. */
+function highestPercent(rates: readonly PartnerRate[]): number | null {
+  let top: number | null = null;
+  for (const rate of rates) {
+    if (rate.kind === 'percent' && (top === null || rate.value > top)) {
+      top = rate.value;
+    }
+  }
+  return top;
+}
+
+/**
+ * The partner percent the member-rate limit is taken from: the highest
+ * percent among a programme's partner rows, each value read whole by
+ * `parsePartnerRate` (a range reads as its top, a bare number is a percent; a
+ * fixed amount, or a number inside other words such as "Up to 12%", is not).
+ * Exactly as read, never cut or rounded. Null when no value is a percent.
+ *
+ * #5491: Get best rate answers with this number too
+ * (`bestRatePercentFromPartnerRates`), so the two never read a partner's rows
+ * differently, and the admin's Auto mode, which takes the fee off the answer
+ * once, lands on `memberCeiling` of it: the limit itself.
+ */
+export function partnerPercent(commissions: unknown): number | null {
+  return highestPercent(partnerRates(commissions));
+}
+
 function percentText(value: number): string {
   return `${Number(value.toFixed(2))}%`;
 }
@@ -304,13 +331,13 @@ export function classifyMemberRates(
   feePercent: number,
 ): MemberRateResult {
   const rates = partnerRates(row.commissions);
-  const percents = rates.filter((r) => r.kind === 'percent');
   const amounts = rates.filter(
     (r): r is Extract<PartnerRate, { kind: 'amount' }> => r.kind === 'amount',
   );
-  const percent_ceiling = percents.length
-    ? memberCeiling(Math.max(...percents.map((r) => r.value)), feePercent)
-    : null;
+  // The same reading Get best rate answers with (`partnerPercent`, #5491).
+  const partner = highestPercent(rates);
+  const percent_ceiling =
+    partner === null ? null : memberCeiling(partner, feePercent);
   const amount_ceilings: Record<string, number> = {};
   for (const rate of amounts) {
     const ceiling = memberCeiling(rate.value, feePercent);
